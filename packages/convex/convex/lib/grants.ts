@@ -1,18 +1,25 @@
-import { DIRECTORY_GROUP_CAP, isOrganizationTenantId } from "@itam/shared";
+import { DIRECTORY_GROUP_CAP } from "@itam/shared";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
+import { resolveOrganizationTenant } from "./entraSettings";
 import { itamError } from "./errors";
 
-export function requireConfiguredTenant() {
-  const tenantId = process.env.MICROSOFT_TENANT_ID?.trim() ?? "";
-  if (!isOrganizationTenantId(tenantId)) {
+export async function requireConfiguredTenant(ctx: MutationCtx) {
+  const tenant = await resolveOrganizationTenant(ctx);
+  if (tenant.status === "ready") {
+    return tenant.tenantId;
+  }
+  if (tenant.status === "invalid") {
     throw itamError(
       "MISCONFIGURED",
-      "MICROSOFT_TENANT_ID must be the organization tenant GUID.",
+      "Saved Entra settings are invalid. Correct them in Entra sign-in settings.",
     );
   }
-  return tenantId;
+  throw itamError(
+    "MISCONFIGURED",
+    "Set the organization tenant in Entra sign-in settings. MICROSOFT_TENANT_ID is only used until an admin saves settings.",
+  );
 }
 
 export async function groupIdsForUser(ctx: MutationCtx, userId: Id<"users">) {
@@ -29,7 +36,7 @@ export async function replaceEntraAccess(
   groupIds: string[],
   source: "graph" | "token",
 ) {
-  const tenantId = requireConfiguredTenant();
+  const tenantId = await requireConfiguredTenant(ctx);
   const now = Date.now();
   const desired = new Map<Id<"roles">, string>();
 

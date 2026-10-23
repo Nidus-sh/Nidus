@@ -58,6 +58,11 @@ export {
   type TicketOrigin,
 } from "./model";
 export {
+  LOCAL_DEV_ADMIN_EMAIL,
+  LOCAL_DEV_ADMIN_NAME,
+  LOCAL_DEV_ADMIN_PASSWORD,
+} from "./localDev";
+export {
   isPermission,
   isRoleKey,
   PERMISSION_LABELS,
