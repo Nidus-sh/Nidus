@@ -1,6 +1,7 @@
 import { api } from "@itam/convex/api";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
+import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { Badge } from "~/components/ui/badge";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -16,7 +17,7 @@ const LATER = [
   },
   {
     title: "Custody",
-    body: "Assignments request an acknowledgment. Intune can suggest a match later. It does not assign equipment.",
+    body: "IT confirms an assignment. The handoff is complete only after the employee signs. Intune can suggest a primary user and never assigns by itself.",
   },
   {
     title: "Reliability",
@@ -30,6 +31,10 @@ const LATER = [
 
 function DashboardPage() {
   const access = useQuery(api.authz.getMyAccess, {});
+  const pending = useQuery(
+    api.custody.pendingAcknowledgments,
+    access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
+  );
 
   if (!access || access.status !== "allowed" || !access.user) {
     return (
@@ -58,6 +63,7 @@ function DashboardPage() {
           ))}
         </div>
       </div>
+      <AcknowledgmentSigner acknowledgments={pending?.acknowledgments ?? []} />
       <div className="grid gap-4 md:grid-cols-2">
         {LATER.map((item) => (
           <Card key={item.title}>

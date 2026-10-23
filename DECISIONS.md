@@ -24,8 +24,8 @@ Field choices:
 - **External payloads.** Only `assetSourceRecords.payloadJson` and `discoveryCandidates.payloadJson`. `assetSourceRecords.assetId` stays empty until a person links or creates the asset.
 - **Discovery.** Status `pending | approved | ignored | conflict`. A decision is `approve_create | approve_link | ignore | reject` and is a separate `discoveryApprovals` row written in the same mutation as the asset or link. Sync never writes that row.
 - **Absence.** `absentSince` on source records and candidates, and `assets.sourceAbsentSince` when every linked source is missing. Missing devices are flagged. Status and archive are left alone.
-- **Custody.** `custodyAssignments` keeps history (`active | returned | cancelled`) and `suggestedFromIntune`. `assets.assigneeId` is updated in the same mutation as the assignment, the pending acknowledgment, and the audit row. Manual assignment always stores `suggestedFromIntune: false`.
-- **Acknowledgments.** Status `pending | signed | declined | expired`. A signature is `typed_name_v1` (typed name plus timestamp) until §14 confirms another format. The legal text is a version string, not a copy of the policy. `acknowledgments.respond` is required, and the signer must be the assignee.
+- **Custody.** `custodyAssignments` keeps history (`active | returned | cancelled`) and `suggestedFromIntune`. `assets.assigneeId` is updated in the same mutation as the assignment, the pending acknowledgment, and the audit row. `suggestedFromIntune` is true only when IT confirms the person matched from a linked Intune primary user. A manual assignment stores false. See Custody handoff below.
+- **Acknowledgments.** Status `pending | signed | declined | expired`. `typed_name_v1` stores the typed name and timestamp. `drawn_stroke_v1` stores that plus normalized stroke points. The legal text is a version string (`assignment-ack-v1`), not a copy of the policy. `acknowledgments.respond` is required, and the signer must be the assignee. `emailDelivery` records the email workflow. `emailMessageId` is set only after a provider accepts the message.
 - **People.** Created only when directory sync succeeds (sign-in), or by the localhost preview bypass, never from a device record. `lifecycle` is `active | offboarding | offboarded`. Email and UPN are stored and are not authorization keys. The Better Auth user id is the session subject. The Entra object id (`oid`) is stored separately because Better Auth 1.6.33 still uses the pairwise `sub` as the account id.
 - **Tickets.** `tickets` plus `ticketAssetLinks`. Origin `webhook_new | manual` matches “new tickets only” plus a manual link. Link source `asset_tag | manual | sidebar`.
 - **Reliability.** Confirmed rule is five qualifying tickets in a rolling 90 days (`qualifyingTicketCount` on `reliabilityReviews`). The recurring-issue subtype (three incidents in 90 days) is the §14 proposal: stored as optional `recurringIncidentCount`, not computed.
@@ -133,22 +133,33 @@ The localhost preview admin remains `ITAM_LOCAL_DEV_BYPASS=true` and a localhost
 
 ## Product tenets inside each company
 
-- Intune and Datto suggest a match. Hourly sync writes `discoveryCandidates` and `assetSourceRecords` only. `discovery.decide` creates or links an official asset when a person with `discovery.approve` confirms. `custody.assign` sets `suggestedFromIntune` to false. A stored Intune user principal name is not an assignment.
+- Intune and Datto suggest a match. Hourly sync writes `discoveryCandidates` and `assetSourceRecords` only. `discovery.decide` creates or links an official asset when a person with `discovery.approve` confirms. A stored Intune user principal name is not an assignment. `custody.intuneSuggestion` reads it. `custody.assign` writes `suggestedFromIntune: true` only when `acceptIntuneSuggestion` is true and the assignee is that matched directory person. Any other confirm attempt is rejected and writes nothing.
 - Source absence is a flag. Sync sets `absentSince` and `assets.sourceAbsentSince`. It does not retire, archive, or delete the asset. Serial matching is one active asset in the same company, after `normalizeSerial`. Two matches, a missing serial, or a field disagreement stays a queue item. Intune wins the precedence flag when Intune and Datto disagree; neither value is written onto the asset until approval. Approving a new asset is rejected when that serial already exists, including on an archived asset. Catalog create can still store a repeated serial because the tag is the identity. The same source device cannot be approved twice.
 - Roles are deny-by-default. Email and display name never authorize. Group object ids map to the shared role matrix, and grants are stored per company. `acknowledgments.respond` lets a person sign only their own pending acknowledgment.
 - Archive is soft. Stock `move` writes `stockMovements`, `stockBalances`, and `auditEvents` in one mutation. Issue quantity is stored negative. Transfer quantity is the amount moved and is not added into on-hand by summing the ledger. A repeated idempotency key returns the original movement. A negative balance rejects the whole mutation.
 - Serials are optional and are not unique identity. The asset tag is unique per company. The same tag may exist in another company. The Convex id is the permanent identity.
 - ITAM-owned fields stay on `assets`. External payloads stay on `assetSourceRecords` and `discoveryCandidates`.
 - Count sync stores unknown codes as `unresolved` and does not create assets or stock. Stock lines apply a count movement whose idempotency key is the client line key. An asset condition noted on a count is a human observation with an audit row.
-- Acknowledgment signature format is `typed_name_v1`: the signer types their name and the server stores that name with the timestamp. This is the inference while §14 leaves the legal signature format open.
+- Acknowledgment evidence is `typed_name_v1` or `drawn_stroke_v1`. Both store the signer name and timestamp. Drawn strokes are optional. §14 still has the legal signature format open.
 - Push send uses `EXPO_ACCESS_TOKEN`. Without it, the in-app notification still exists. The field app skips token registration when `EXPO_PUBLIC_EAS_PROJECT_ID` is unset.
+- Acknowledgment email uses `ITAM_EMAIL_API_KEY`, `ITAM_EMAIL_FROM`, and optional `ITAM_EMAIL_API_URL` (default `https://api.resend.com/emails`, JSON `{ from, to, subject, text }` and response `{ id }`). Without a key and a from address, delivery stays `not_configured` and `emailMessageId` stays empty. The in-app and mobile sign path still completes the handoff.
+
+## Custody handoff (M4)
+
+`custody.assign` is the IT confirmation. One mutation inserts the `custodyAssignments` row (`status: active`), inserts a `pending` acknowledgment, sets `assets.assigneeId` and `status: assigned`, writes the in-app notification, records `emailDelivery`, and writes `custody.assigned`. That records who holds the asset. It does not complete the handoff.
+
+An individual employee handoff is complete only when that assignee signs. `signAcknowledgment` stores the signature payload and `signedAt`, sets `custodyAssignments.acknowledgedAt`, and writes `custody.acknowledgment_signed`. Until `acknowledgedAt` is set, queries report `handoffComplete: false`. Declining does not complete the handoff and does not return, archive, or retire the asset.
+
+`returnToStock` sets the assignment to `returned`, clears `assigneeId`, expires a still-pending acknowledgment, and leaves the assignment row in place. A later assignment is a new row. Archive remains a separate catalog action and is rejected while the asset is assigned. Offboarding (`people.setLifecycle`) sets `returnRequestedAt` on active assignments and does not change asset status, assignee, or archive. People are the company directory (Entra sign-in or the localhost preview user), never a row created from an Intune device.
+
+Local preview exercises assign, pending acknowledgment, sign, and return with the local admin. No Entra mailbox is required. Email stays `not_configured` until the email env vars are set.
 
 Catalog inferences: asset tags are trimmed, uppercased, and spaces become hyphens (`^[A-Z0-9][A-Z0-9._/-]{0,39}$`). Status `assigned` is only written by custody. Catalog edit is rejected while an asset is assigned. Archived custom-field values are dropped on the next edit. Location scope on grants is still stored and not enforced.
 
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.
-- No live Freshdesk, Teams, or email calls. Intune and Datto sync runs when that company’s connector is enabled. `ITAM_LOCAL_DEV_BYPASS`, or `ITAM_DISCOVERY_DRY_RUN=fixtures`, fills the queue with sample devices and does not call Graph or Datto. `ITAM_DISCOVERY_DRY_RUN=fail` records a visible failure without a network call.
-- No automatic asset create, retire, or custody assignment. Discovery approval is the only path from a source device to an asset.
+- No live Freshdesk or Teams calls. Acknowledgment email is sent only when `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` are set. Otherwise the row stays `not_configured`. Intune and Datto sync runs when that company’s connector is enabled. `ITAM_LOCAL_DEV_BYPASS`, or `ITAM_DISCOVERY_DRY_RUN=fixtures`, fills the queue with sample devices and does not call Graph or Datto. `ITAM_DISCOVERY_DRY_RUN=fail` records a visible failure without a network call.
+- No automatic asset create, retire, or custody assignment. Discovery approval is the only path from a source device to an asset. Intune primary user is a suggestion until IT submits the assignment.
 - No pagination cursors and no location-scope enforcement.
-- No drawn legal signature. Acknowledgments use `typed_name_v1`.
+- §14 still has the legal signature format open. Stored evidence is `typed_name_v1` or `drawn_stroke_v1`.

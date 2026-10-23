@@ -115,6 +115,17 @@ export const ACKNOWLEDGMENT_STATUSES = [
 ] as const;
 export type AcknowledgmentStatus = (typeof ACKNOWLEDGMENT_STATUSES)[number];
 
+/** Durable email workflow state. `sent` is written only after a provider accepts the message. */
+export const EMAIL_DELIVERY_STATUSES = [
+  "queued",
+  "sent",
+  "failed",
+  "not_configured",
+  "no_address",
+  "skipped",
+] as const;
+export type EmailDeliveryStatus = (typeof EMAIL_DELIVERY_STATUSES)[number];
+
 export const DISCOVERY_STATUSES = [
   "pending",
   "approved",

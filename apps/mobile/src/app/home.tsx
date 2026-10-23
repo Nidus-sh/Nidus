@@ -1,10 +1,11 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import { ASSIGNMENT_ACK_TEXT, readConvexError } from "@itam/shared";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { Link, Redirect } from "expo-router";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { FieldNav } from "../components/field-nav";
+import { SignaturePad } from "../components/signature-pad";
 import { authClient } from "../lib/auth-client";
 import { registerFieldPush } from "../lib/push";
 
@@ -22,6 +23,7 @@ export default function HomeScreen() {
   const [attempted, setAttempted] = useState(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
   const [signerName, setSignerName] = useState("");
+  const [strokesJson, setStrokesJson] = useState("");
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
@@ -65,25 +67,42 @@ export default function HomeScreen() {
         <Link key={row.assignmentId} href={`/asset/${row.assetId}`} style={styles.card}>
           <Text style={styles.tag}>{row.assetTag}</Text>
           <Text style={styles.name}>{row.name}</Text>
+          <Text style={styles.meta}>{row.handoffComplete ? "Acknowledgment signed" : "Acknowledgment pending"}</Text>
         </Link>
       ))}
       {assignments && assignments.assignments.length === 0 ? (
         <Text style={styles.meta}>No active assignments in this company.</Text>
       ) : null}
       <Text style={styles.heading}>Pending acknowledgments</Text>
-      <TextInput
-        value={signerName}
-        placeholder="Type your name to sign"
-        style={styles.input}
-        onChangeText={setSignerName}
-      />
+      {(pending?.acknowledgments ?? []).length === 0 ? (
+        <Text style={styles.meta}>No acknowledgment is waiting in this company.</Text>
+      ) : (
+        <View style={styles.card}>
+          <Text style={styles.meta}>{ASSIGNMENT_ACK_TEXT}</Text>
+          <TextInput
+            value={signerName}
+            placeholder="Type your name to sign"
+            style={styles.input}
+            onChangeText={setSignerName}
+          />
+          <SignaturePad onChange={setStrokesJson} />
+        </View>
+      )}
       {(pending?.acknowledgments ?? []).map((row) => (
         <View key={row.acknowledgmentId} style={styles.card}>
           <Text style={styles.name}>{row.assetTag} · {row.name}</Text>
+          <Text style={styles.meta}>
+            {row.emailDelivery === "sent"
+              ? "An email was sent. Sign here to complete the handoff."
+              : "Sign here. Email is not required to complete the handoff."}
+          </Text>
           <Pressable
             onPress={() => {
-              void sign({ acknowledgmentId: row.acknowledgmentId, signerName })
-                .catch((error: unknown) => setMessage(readConvexError(error, "Could not sign.")));
+              void sign({
+                acknowledgmentId: row.acknowledgmentId,
+                signerName,
+                ...(strokesJson ? { strokesJson } : {}),
+              }).catch((error: unknown) => setMessage(readConvexError(error, "Could not sign.")));
             }}
           >
             <Text style={styles.link}>Sign acknowledgment</Text>

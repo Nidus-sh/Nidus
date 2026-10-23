@@ -1,31 +1,56 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import {
+  ASSET_CONDITIONS,
+  ASSET_CONDITION_LABELS,
+  type EmailDeliveryStatus,
+  readConvexError,
+} from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Field, FieldLabel } from "~/components/ui/field";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Field, FieldLabel } from "~/components/ui/field";
 
 export const Route = createFileRoute("/_app/assets/$assetId")({
   component: AssetDetailPage,
 });
+
+const EMAIL_LABELS: Record<EmailDeliveryStatus, string> = {
+  queued: "Email is queued",
+  sent: "Acknowledgment email was sent",
+  failed: "Acknowledgment email failed",
+  not_configured: "Email was not sent. Set ITAM_EMAIL_API_KEY and ITAM_EMAIL_FROM on Convex.",
+  no_address: "This person has no email address. They can sign in the app.",
+  skipped: "Email was not sent.",
+};
 
 function AssetDetailPage() {
   const { assetId } = Route.useParams();
   const access = useQuery(api.authz.getMyAccess, {});
   const asset = useQuery(api.assets.get, { assetId: assetId as never });
   const history = useQuery(api.custody.assignmentsForAsset, { assetId: assetId as never });
-  const people = useQuery(
-    api.people.list,
-    access?.permissions.includes("people.read") ? {} : "skip",
+  const suggestion = useQuery(api.custody.intuneSuggestion, { assetId: assetId as never });
+  const pending = useQuery(
+    api.custody.pendingAcknowledgments,
+    access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
   );
+  const people = useQuery(api.people.list, access?.permissions.includes("people.read") ? {} : "skip");
   const assign = useMutation(api.custody.assign);
   const returnToStock = useMutation(api.custody.returnToStock);
   const [assigneeId, setAssigneeId] = useState("");
+  const [touchedAssignee, setTouchedAssignee] = useState(false);
+  const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
+
+  useEffect(() => {
+    if (!touchedAssignee && suggestion?.suggestion?.userId) {
+      setAssigneeId(suggestion.suggestion.userId);
+    }
+  }, [suggestion?.suggestion?.userId, touchedAssignee]);
 
   if (asset === undefined) {
     return <p className="text-sm text-muted-foreground">Loading asset…</p>;
@@ -33,6 +58,10 @@ function AssetDetailPage() {
   if (asset === null) {
     return <p className="text-sm text-muted-foreground">This asset was not found in your company.</p>;
   }
+
+  const active = history?.assignments.find((row) => row.status === "active") ?? null;
+  const mine = (pending?.acknowledgments ?? []).filter((row) => row.assetId === asset.id);
+  const suggestedUserId = suggestion?.suggestion?.userId ?? null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -46,9 +75,13 @@ function AssetDetailPage() {
         <div className="flex flex-wrap gap-2">
           <Badge variant="outline">{asset.isArchived ? "Archived" : asset.statusLabel}</Badge>
           <Badge variant="secondary">{asset.conditionLabel}</Badge>
+          {active ? (
+            <Badge variant="outline">{active.handoffComplete ? "Handoff signed" : "Acknowledgment pending"}</Badge>
+          ) : null}
           {asset.sourceAbsentSince ? <Badge variant="outline">Missing from source</Badge> : null}
         </div>
       </div>
+      <AcknowledgmentSigner acknowledgments={mine} />
       <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
@@ -68,61 +101,128 @@ function AssetDetailPage() {
             <CardTitle>Custody</CardTitle>
           </CardHeader>
           <CardContent className="flex flex-col gap-3 text-sm">
-            {asset.status === "assigned" ? (
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!canAssign}
-                onClick={() => {
-                  void returnToStock({ assetId: asset.id })
+            {history === undefined ? (
+              <p className="text-muted-foreground">Loading custody…</p>
+            ) : asset.status === "assigned" && active ? (
+              <form
+                className="flex flex-col gap-3"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  void returnToStock({ assetId: asset.id, returnCondition })
                     .then(() => toast.success("Returned to stock"))
                     .catch((error: unknown) => toast.error(readConvexError(error, "Return failed.")));
                 }}
               >
-                Confirm return to stock
-              </Button>
+                <p>
+                  {active.assigneeName} holds this asset.
+                  {active.handoffComplete ? " The acknowledgment is signed." : " The handoff is not complete until they sign."}
+                  {active.returnRequestedAt ? " Offboarding asked for this return." : ""}
+                </p>
+                {active.emailDelivery ? <p className="text-muted-foreground">{EMAIL_LABELS[active.emailDelivery]}</p> : null}
+                <Field>
+                  <FieldLabel htmlFor="return-condition">Condition on return</FieldLabel>
+                  <select
+                    id="return-condition"
+                    className="h-9 rounded-md border bg-transparent px-3 text-sm"
+                    value={returnCondition}
+                    onChange={(event) => setReturnCondition(event.target.value as (typeof ASSET_CONDITIONS)[number])}
+                  >
+                    {ASSET_CONDITIONS.map((condition) => (
+                      <option key={condition} value={condition}>
+                        {ASSET_CONDITION_LABELS[condition]}
+                      </option>
+                    ))}
+                  </select>
+                </Field>
+                <Button type="submit" variant="outline" disabled={!canAssign}>
+                  Confirm return to stock
+                </Button>
+              </form>
             ) : (
               <form
                 className="flex flex-col gap-3"
                 onSubmit={(event) => {
                   event.preventDefault();
-                  void assign({ assetId: asset.id, assigneeId: assigneeId as never })
-                    .then(() => toast.success("Assignment requested"))
+                  const acceptIntuneSuggestion = Boolean(suggestedUserId && assigneeId === suggestedUserId);
+                  void assign({
+                    assetId: asset.id,
+                    assigneeId: assigneeId as never,
+                    ...(acceptIntuneSuggestion ? { acceptIntuneSuggestion: true } : {}),
+                  })
+                    .then(() => toast.success("Assignment requested. The handoff stays open until they sign."))
                     .catch((error: unknown) => toast.error(readConvexError(error, "Assign failed.")));
                 }}
               >
+                {suggestion?.suggestion ? (
+                  <p>
+                    Intune primary user: {suggestion.suggestion.displayName ?? suggestion.suggestion.userPrincipalName}
+                    {suggestion.suggestion.matched
+                      ? ". Submitting that person confirms the suggestion. It is not assigned until you submit."
+                      : ". No directory person matches that account, so Intune will not create one."}
+                    {suggestion.suggestion.sourceAbsent ? " The source device is currently absent." : ""}
+                  </p>
+                ) : (
+                  <p className="text-muted-foreground">No Intune primary user is linked to this asset.</p>
+                )}
                 <Field>
                   <FieldLabel htmlFor="assignee">Assignee</FieldLabel>
                   <select
                     id="assignee"
                     className="h-9 rounded-md border bg-transparent px-3 text-sm"
                     value={assigneeId}
-                    onChange={(event) => setAssigneeId(event.target.value)}
+                    onChange={(event) => {
+                      setTouchedAssignee(true);
+                      setAssigneeId(event.target.value);
+                    }}
                   >
                     <option value="">Select a person</option>
-                    {(people?.people ?? []).map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.displayName}
-                      </option>
-                    ))}
+                    {(people?.people ?? [])
+                      .filter((person) => person.lifecycle === "active")
+                      .map((person) => (
+                        <option key={person.id} value={person.id}>
+                          {person.displayName}
+                        </option>
+                      ))}
                   </select>
                 </Field>
-                <Button type="submit" disabled={!canAssign || !assigneeId}>
-                  Assign and request acknowledgment
+                <Button type="submit" disabled={!canAssign || !assigneeId || asset.isArchived}>
+                  {suggestedUserId && assigneeId === suggestedUserId
+                    ? "Confirm Intune user and request acknowledgment"
+                    : "Assign and request acknowledgment"}
                 </Button>
               </form>
             )}
-            <ul className="flex flex-col gap-1 text-muted-foreground">
-              {(history?.assignments ?? []).map((row) => (
-                <li key={row.id}>
-                  {row.assigneeName} · {row.status}
-                  {row.suggestedFromIntune ? " · suggested" : ""}
-                </li>
-              ))}
-            </ul>
           </CardContent>
         </Card>
       </div>
+      <Card>
+        <CardHeader>
+          <CardTitle>Assignment history</CardTitle>
+        </CardHeader>
+        <CardContent>
+          {(history?.assignments ?? []).length === 0 ? (
+            <p className="text-sm text-muted-foreground">No assignments yet. A return stays in this list.</p>
+          ) : (
+            <ul className="flex flex-col gap-2 text-sm">
+              {(history?.assignments ?? []).map((row) => (
+                <li key={row.id} className="flex flex-col gap-1 border-b pb-2">
+                  <span>
+                    {row.assigneeName} · {row.status}
+                    {row.suggestedFromIntune ? " · Intune suggestion confirmed" : ""}
+                    {row.handoffComplete ? " · signed" : " · unsigned"}
+                  </span>
+                  <span className="text-muted-foreground">
+                    Assigned {new Date(row.assignedAt).toLocaleString()}
+                    {row.returnedAt ? ` · Returned ${new Date(row.returnedAt).toLocaleString()}` : ""}
+                    {row.returnCondition ? ` · ${ASSET_CONDITION_LABELS[row.returnCondition]}` : ""}
+                    {row.signerName ? ` · ${row.signerName}` : ""}
+                  </span>
+                </li>
+              ))}
+            </ul>
+          )}
+        </CardContent>
+      </Card>
     </div>
   );
 }

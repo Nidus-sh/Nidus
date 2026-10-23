@@ -1,5 +1,6 @@
 import {
   ACKNOWLEDGMENT_STATUSES,
+  EMAIL_DELIVERY_STATUSES,
   ASSET_CONDITIONS,
   ASSET_STATUSES,
   ATTACHMENT_KINDS,
@@ -23,6 +24,7 @@ import {
   TICKET_LINK_SOURCES,
   TICKET_ORIGINS,
   type AcknowledgmentStatus,
+  type EmailDeliveryStatus,
   type AssetCondition,
   type AssetStatus,
   type AttachmentKind,
@@ -75,6 +77,7 @@ export const externalSource = literals(EXTERNAL_SOURCES);
 export const stockMovementType = literals(STOCK_MOVEMENT_TYPES);
 export const custodyStatus = literals(CUSTODY_STATUSES);
 export const acknowledgmentStatus = literals(ACKNOWLEDGMENT_STATUSES);
+export const emailDeliveryStatus = literals(EMAIL_DELIVERY_STATUSES);
 export const discoveryStatus = literals(DISCOVERY_STATUSES);
 export const discoveryDecision = literals(DISCOVERY_DECISIONS);
 export const personLifecycle = literals(PERSON_LIFECYCLES);
@@ -107,6 +110,7 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof stockMovementType>, StockMovementType>>,
   Expect<Equal<Infer<typeof custodyStatus>, CustodyStatus>>,
   Expect<Equal<Infer<typeof acknowledgmentStatus>, AcknowledgmentStatus>>,
+  Expect<Equal<Infer<typeof emailDeliveryStatus>, EmailDeliveryStatus>>,
   Expect<Equal<Infer<typeof discoveryStatus>, DiscoveryStatus>>,
   Expect<Equal<Infer<typeof discoveryDecision>, DiscoveryDecision>>,
   Expect<Equal<Infer<typeof personLifecycle>, PersonLifecycle>>,
