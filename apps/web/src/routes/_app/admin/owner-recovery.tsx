@@ -6,7 +6,19 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { renderSVG } from "uqr";
 import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
@@ -257,31 +269,38 @@ function OwnerRecoveryPanel({
               </div>
             ) : null}
             {status.recovery.passwordSet || status.recovery.totpEnrolled || status.recovery.disabledAt ? (
-              <div className="flex flex-col gap-2">
-                {confirmDisable ? (
-                  <Button
-                    type="button"
-                    variant="destructive"
-                    disabled={pending}
-                    onClick={() =>
-                      void run(async () => {
-                        await disable({});
-                        setConfirmDisable(false);
-                        setEnrollment(null);
-                      }, "Owner recovery disabled. Microsoft sign-in is unchanged.")
-                    }
-                  >
-                    Confirm disable
-                  </Button>
-                ) : (
-                  <Button type="button" variant="outline" disabled={pending} onClick={() => setConfirmDisable(true)}>
+              <AlertDialog open={confirmDisable} onOpenChange={setConfirmDisable}>
+                <AlertDialogTrigger asChild>
+                  <Button type="button" variant="outline" disabled={pending}>
                     Disable owner recovery
                   </Button>
-                )}
-                <p className="text-xs text-muted-foreground">
-                  Disabling removes the password and the verification secret. Entra sign-in stays as it is.
-                </p>
-              </div>
+                </AlertDialogTrigger>
+                <AlertDialogContent>
+                  <AlertDialogHeader>
+                    <AlertDialogTitle>Disable owner recovery?</AlertDialogTitle>
+                    <AlertDialogDescription>
+                      This removes the password and the verification secret. Entra sign-in stays as it is.
+                    </AlertDialogDescription>
+                  </AlertDialogHeader>
+                  <AlertDialogFooter>
+                    <AlertDialogCancel disabled={pending}>Cancel</AlertDialogCancel>
+                    <AlertDialogAction
+                      variant="destructive"
+                      disabled={pending}
+                      onClick={(event) => {
+                        event.preventDefault();
+                        void run(async () => {
+                          await disable({});
+                          setConfirmDisable(false);
+                          setEnrollment(null);
+                        }, "Owner recovery disabled. Microsoft sign-in is unchanged.");
+                      }}
+                    >
+                      Confirm disable
+                    </AlertDialogAction>
+                  </AlertDialogFooter>
+                </AlertDialogContent>
+              </AlertDialog>
             ) : null}
           </CardContent>
         </Card>
@@ -302,19 +321,15 @@ function OwnerRecoveryPanel({
               <>
                 <Field>
                   <FieldLabel htmlFor="owner-transfer">New owner</FieldLabel>
-                  <select
+                  <OptionSelect
                     id="owner-transfer"
-                    className="h-9 rounded-md border bg-background px-3 text-sm"
                     value={targetId}
-                    onChange={(event) => setTargetId(event.target.value)}
-                  >
-                    {status.transferCandidates.map((person) => (
-                      <option key={person.id} value={person.id}>
-                        {person.displayName}
-                        {person.email ? ` (${person.email})` : ""}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={setTargetId}
+                    options={status.transferCandidates.map((person) => ({
+                      value: person.id,
+                      label: person.email ? `${person.displayName} (${person.email})` : person.displayName,
+                    }))}
+                  />
                 </Field>
                 <Button
                   type="button"

@@ -6,11 +6,15 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { ThemeToggle } from "~/components/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Button } from "~/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { brandCssVars } from "~/lib/brand-theme";
 import { authClient } from "~/lib/auth-client";
 import { companySlugFromBrowser } from "~/lib/company-host";
 import { setCompanySlug } from "~/lib/company-session";
@@ -77,6 +81,7 @@ function SignInPage() {
     placeholder || company.trim().length < 2 ? "skip" : { slug: company },
   );
   const localPreview = localDev?.enabled === true;
+  const brand = branding ? brandCssVars(branding.primaryColor, branding.accentColor) : null;
 
   useEffect(() => {
     if (!search.company) {
@@ -92,12 +97,25 @@ function SignInPage() {
   }, [company]);
 
   return (
-    <main className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
+    <main
+      className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]"
+      style={brand ? (brand as CSSProperties) : undefined}
+    >
       <section className="flex flex-col justify-between bg-sidebar px-6 py-8 text-sidebar-foreground md:px-10">
         <div>
-          <p className="font-mono text-xs tracking-[0.2em] text-sidebar-primary uppercase">
-            {branding?.brandName ?? "IT asset management"}
-          </p>
+          <div className="flex items-center gap-3">
+            {branding?.logoUrl ? (
+              <Avatar className="size-10 rounded-md">
+                <AvatarImage src={branding.logoUrl} alt="" className="object-contain" />
+                <AvatarFallback className="rounded-md">
+                  {branding.brandName.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+            ) : null}
+            <p className="font-mono text-xs tracking-[0.2em] text-sidebar-primary uppercase">
+              {branding?.brandName ?? "IT asset management"}
+            </p>
+          </div>
           <h1 className="mt-6 max-w-md text-4xl font-semibold tracking-tight">
             {branding ? branding.name : "Tagged devices and stock, with a human on every custody change."}
           </h1>
@@ -112,11 +130,14 @@ function SignInPage() {
         </p>
       </section>
       <section className="flex flex-col justify-center gap-6 px-6 py-10 md:px-12">
-        <div className="flex flex-col gap-2">
+        <div className="flex items-start justify-between gap-3">
+          <div className="flex flex-col gap-2">
           <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
           <p className="text-sm text-muted-foreground">
             Enter your company slug, then use the Microsoft account in that company's directory.
           </p>
+          </div>
+          <ThemeToggle />
         </div>
         <Field>
           <FieldLabel htmlFor="company-slug">Company slug</FieldLabel>
@@ -182,9 +203,9 @@ function SignInPage() {
           {pending === "microsoft" ? "Redirecting to Microsoft…" : "Continue with Microsoft"}
         </Button>
         {company.trim().length >= 2 && !placeholder ? (
-          <details className="rounded-md border px-3 py-2">
-            <summary className="cursor-pointer text-sm font-medium">Owner recovery</summary>
-            <div className="mt-3 flex flex-col gap-3">
+          <Collapsible className="rounded-md border px-3 py-2">
+            <CollapsibleTrigger className="text-sm font-medium">Owner recovery</CollapsibleTrigger>
+            <CollapsibleContent className="mt-3 flex flex-col gap-3">
               <p className="text-xs leading-5 text-muted-foreground">
                 Company owners only, when Microsoft sign-in is unavailable. This password works on
                 this company and does not sign in to another company.
@@ -268,8 +289,8 @@ function SignInPage() {
                     : "Owner recovery is not enrolled for this company. Use Microsoft sign-in."}
                 </p>
               )}
-            </div>
-          </details>
+            </CollapsibleContent>
+          </Collapsible>
         ) : null}
         {localPreview ? (
           <div className="flex flex-col gap-2">

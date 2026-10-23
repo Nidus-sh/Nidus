@@ -9,6 +9,7 @@ import {
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import {
   Table,
@@ -47,17 +48,15 @@ export function DiscrepancyReview({
             Expected and actual stay on the record. Dismiss leaves balances alone. Adjust is an explicit stock movement.
           </p>
         </div>
-        <select
-          className="h-9 rounded-md border bg-transparent px-3 text-sm"
+        <OptionSelect
+          ariaLabel="Discrepancy status"
           value={status}
-          onChange={(event) => setStatus(event.target.value as DiscrepancyStatus)}
-        >
-          {DISCREPANCY_STATUSES.map((value) => (
-            <option key={value} value={value}>
-              {DISCREPANCY_STATUS_LABELS[value]}
-            </option>
-          ))}
-        </select>
+          onValueChange={(value) => setStatus(value as DiscrepancyStatus)}
+          options={DISCREPANCY_STATUSES.map((value) => ({
+            value,
+            label: DISCREPANCY_STATUS_LABELS[value],
+          }))}
+        />
       </div>
       {rows === undefined ? (
         <p className="text-sm text-muted-foreground">Loading discrepancies…</p>

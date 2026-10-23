@@ -1,22 +1,47 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { ADMIN_SECTIONS } from "~/lib/navigation";
-import { Button } from "~/components/ui/button";
+import {
+  Breadcrumb,
+  BreadcrumbItem,
+  BreadcrumbLink,
+  BreadcrumbList,
+  BreadcrumbPage,
+  BreadcrumbSeparator,
+} from "~/components/ui/breadcrumb";
+import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export function AdminSectionNav() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const current =
+    ADMIN_SECTIONS.find((section) => pathname === section.to || pathname.startsWith(`${section.to}/`)) ??
+    ADMIN_SECTIONS[0];
 
   return (
-    <nav aria-label="Administration" className="flex flex-wrap gap-2">
-      {ADMIN_SECTIONS.map((section) => {
-        const active = pathname === section.to || pathname.startsWith(`${section.to}/`);
-        return (
-          <Button key={section.to} asChild variant={active ? "secondary" : "outline"} size="sm">
-            <Link to={section.to} aria-current={active ? "page" : undefined}>
-              {section.sectionLabel}
-            </Link>
-          </Button>
-        );
-      })}
-    </nav>
+    <div className="flex flex-col gap-3">
+      <Breadcrumb>
+        <BreadcrumbList>
+          <BreadcrumbItem>
+            <BreadcrumbLink asChild>
+              <Link to="/admin/groups">Administration</Link>
+            </BreadcrumbLink>
+          </BreadcrumbItem>
+          <BreadcrumbSeparator />
+          <BreadcrumbItem>
+            <BreadcrumbPage>{current.sectionLabel}</BreadcrumbPage>
+          </BreadcrumbItem>
+        </BreadcrumbList>
+      </Breadcrumb>
+      <Tabs value={current.to}>
+        <TabsList className="h-auto w-full flex-wrap justify-start">
+          {ADMIN_SECTIONS.map((section) => (
+            <TabsTrigger key={section.to} value={section.to} asChild>
+              <Link to={section.to} aria-current={pathname === section.to ? "page" : undefined}>
+                {section.sectionLabel}
+              </Link>
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+    </div>
   );
 }

@@ -235,6 +235,14 @@ Audits, each with `tenantId` and `actorUserId`: `owner.assigned`, `owner.transfe
 
 This path does not cover a company that has never completed a directory sync. Provision still does not create a user. The owner enrolls recovery while Entra works. The field app has no recovery screen.
 
+## Web UI
+
+The web app uses shadcn/ui on Tailwind CSS v4, with the Radix base and the existing `new-york` registry style. Components live in `apps/web/src/components/ui`. `apps/web/components.json` points the CLI at `src/styles/app.css` and the `~` alias. The ITAM palette stays in that CSS file as OKLCH variables. A `.dark` class on `html` switches the same variables. The choice is `itam-theme` in local storage (`light`, `dark`, or `system`) and is applied before paint by a small script in the document head. Marketing, company sign-in, onboarding, the operator console, and the signed-in shell all expose that control. Platform and marketing do not read a company brand.
+
+Company colors still come from `tenants.primaryColor` and `tenants.accentColor`. On the signed-in shell and on `/sign-in` once `tenants.previewBySlug` returns a company, those hex values are written onto the shadcn variables for that subtree: `--primary` and `--sidebar` from the primary color, `--ring` and `--sidebar-primary` from the accent. Foreground variables are chosen for WCAG AA (4.5:1). If neither near-black nor white text clears that bar, the fill is shifted only as far as needed. The default primary `#143531` is unchanged. The default accent `#1f8a7b` is darkened slightly where it is used as a text background, because the raw hex misses 4.5:1. Neutral surfaces (`--background`, `--card`, `--muted`, `--accent` hover) stay on the ITAM theme, including in dark mode, so a company color does not repaint the whole page. The saved hex in Convex is still the value the admin typed.
+
+Forms stay on the existing submit handlers and `Field` layout. They are not rewritten onto react-hook-form. Selects that used an empty option use a sentinel inside the Radix select, because a Radix item value cannot be `""`. Required selects that can no longer use native constraint validation disable the submit control until a value is chosen. The signature canvas, QR markup, and scan-label text stay as they are. `apps/mobile` is unchanged.
+
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.

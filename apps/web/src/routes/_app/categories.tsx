@@ -4,6 +4,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { CheckField } from "~/components/check-field";
+import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -53,18 +55,12 @@ function CategoriesPage() {
         </Field>
         <Field>
           <FieldLabel htmlFor="category-kind">Kind</FieldLabel>
-          <select
+          <OptionSelect
             id="category-kind"
-            className="h-9 rounded-md border bg-transparent px-3 text-sm"
             value={kind}
-            onChange={(event) => setKind(event.target.value as typeof kind)}
-          >
-            {CATEGORY_KINDS.map((value) => (
-              <option key={value} value={value}>
-                {CATEGORY_KIND_LABELS[value]}
-              </option>
-            ))}
-          </select>
+            onValueChange={(value) => setKind(value as typeof kind)}
+            options={CATEGORY_KINDS.map((value) => ({ value, label: CATEGORY_KIND_LABELS[value] }))}
+          />
         </Field>
         <Button type="submit">Add category</Button>
       </form>
@@ -152,23 +148,14 @@ function FieldEditor({ categoryId }: { categoryId: string }) {
             </Field>
             <Field>
               <FieldLabel htmlFor="field-type">Type</FieldLabel>
-              <select
+              <OptionSelect
                 id="field-type"
-                className="h-9 rounded-md border bg-transparent px-3 text-sm"
                 value={fieldType}
-                onChange={(event) => setFieldType(event.target.value as typeof fieldType)}
-              >
-                {FIELD_TYPES.map((value) => (
-                  <option key={value} value={value}>
-                    {FIELD_TYPE_LABELS[value]}
-                  </option>
-                ))}
-              </select>
+                onValueChange={(value) => setFieldType(value as typeof fieldType)}
+                options={FIELD_TYPES.map((value) => ({ value, label: FIELD_TYPE_LABELS[value] }))}
+              />
             </Field>
-            <label className="flex items-center gap-2 text-sm">
-              <input type="checkbox" checked={required} onChange={(event) => setRequired(event.target.checked)} />
-              Required
-            </label>
+            <CheckField id="field-required" label="Required" checked={required} onCheckedChange={setRequired} />
             <Button type="submit">Add field</Button>
           </FieldGroup>
         </form>

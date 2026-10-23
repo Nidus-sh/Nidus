@@ -3,6 +3,7 @@ import { readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldLabel } from "~/components/ui/field";
@@ -59,36 +60,31 @@ export function AssetTransferForm({
           {assigned ? <p>This asset stays assigned. The transfer only changes its location.</p> : null}
           <Field>
             <FieldLabel htmlFor="found-at">Found at</FieldLabel>
-            <select
+            <OptionSelect
               id="found-at"
-              className="h-9 rounded-md border bg-transparent px-3 text-sm"
               value={foundAt}
-              onChange={(event) => setFoundAt(event.target.value)}
-            >
-              <option value="">Unassigned</option>
-              {(locations?.locations ?? []).map((location) => (
-                <option key={location.id} value={location.id}>
-                  {location.path} · {location.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={setFoundAt}
+              placeholder="Unassigned"
+              options={[
+                { value: "", label: "Unassigned" },
+                ...(locations?.locations ?? []).map((location) => ({
+                  value: location.id,
+                  label: `${location.path} · ${location.name}`,
+                })),
+              ]}
+            />
           </Field>
           <Field>
             <FieldLabel htmlFor="move-to">Move to</FieldLabel>
-            <select
+            <OptionSelect
               id="move-to"
-              className="h-9 rounded-md border bg-transparent px-3 text-sm"
               value={toLocationId}
-              required
-              onChange={(event) => setToLocationId(event.target.value)}
-            >
-              <option value="">Select</option>
-              {(locations?.locations ?? []).map((location) => (
-                <option key={location.id} value={location.id}>
-                  {location.path} · {location.name}
-                </option>
-              ))}
-            </select>
+              onValueChange={setToLocationId}
+              options={(locations?.locations ?? []).map((location) => ({
+                value: location.id,
+                label: `${location.path} · ${location.name}`,
+              }))}
+            />
           </Field>
           <Button type="submit" disabled={archived || !toLocationId}>
             Confirm location

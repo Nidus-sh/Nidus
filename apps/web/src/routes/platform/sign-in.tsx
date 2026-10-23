@@ -5,6 +5,8 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { renderSVG } from "uqr";
 import { OperatorPasskeys } from "~/components/operator-passkeys";
+import { ThemeToggle } from "~/components/theme-toggle";
+import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -142,13 +144,16 @@ function PlatformSignInPage() {
 
   return (
     <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-6 px-6 py-12">
-      <div>
+      <div className="flex items-start justify-between gap-3">
+        <div>
         <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Platform operator</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">Operator sign-in</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
           Email and password plus a verification app, or a passkey. This account is not a company user and
           does not receive company admin access.
         </p>
+        </div>
+        <ThemeToggle />
       </div>
       {session?.state === "not_operator" ? (
         <p className="text-sm">This Microsoft or preview session is not the platform operator.</p>
@@ -272,7 +277,11 @@ function PlatformSignInPage() {
           ) : null}
         </section>
       )}
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
       <Link to="/" className="text-sm underline">
         Back to the overview
       </Link>

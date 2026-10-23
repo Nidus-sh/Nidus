@@ -3,7 +3,10 @@ import { readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
+import { ThemeToggle } from "~/components/theme-toggle";
 import { Button } from "~/components/ui/button";
+import { Alert, AlertDescription } from "~/components/ui/alert";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { setCompanySlug } from "~/lib/company-session";
@@ -31,7 +34,10 @@ function StartPage() {
   return (
     <main className="mx-auto grid min-h-screen max-w-5xl gap-10 px-6 py-12 lg:grid-cols-[0.9fr_1.1fr]">
       <section>
-        <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Onboarding</p>
+        <div className="flex items-center justify-between gap-3">
+          <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Onboarding</p>
+          <ThemeToggle />
+        </div>
         <h1 className="mt-3 text-4xl font-semibold tracking-tight">Reserve a company subdomain.</h1>
         <p className="mt-4 text-sm leading-6 text-muted-foreground">
           This stores the company, its colors, and its Microsoft app registration. It does not create
@@ -45,30 +51,34 @@ function StartPage() {
         </p>
       </section>
       {created ? (
-        <section className="rounded-2xl border bg-card px-6 py-6">
-          <h2 className="text-xl font-semibold">Company reserved</h2>
-          <p className="mt-3 text-sm leading-6">
-            Sign in at{" "}
-            <a className="font-mono underline" href={created.url}>
-              {created.url}
-            </a>{" "}
-            with a Microsoft account in that directory. That first sign-in is the admin until group
-            mappings replace it.
-          </p>
-          <Button
-            className="mt-6"
-            type="button"
-            onClick={() => {
-              setCompanySlug(created.slug);
-              window.location.assign(`/sign-in?company=${encodeURIComponent(created.slug)}`);
-            }}
-          >
-            Continue to company sign-in
-          </Button>
-        </section>
+        <Card>
+          <CardHeader>
+            <CardTitle>Company reserved</CardTitle>
+            <CardDescription>
+              Sign in at{" "}
+              <a className="font-mono underline" href={created.url}>
+                {created.url}
+              </a>{" "}
+              with a Microsoft account in that directory. That first sign-in is the admin until group
+              mappings replace it.
+            </CardDescription>
+          </CardHeader>
+          <CardContent>
+            <Button
+              type="button"
+              onClick={() => {
+                setCompanySlug(created.slug);
+                window.location.assign(`/sign-in?company=${encodeURIComponent(created.slug)}`);
+              }}
+            >
+              Continue to company sign-in
+            </Button>
+          </CardContent>
+        </Card>
       ) : (
+        <Card>
         <form
-          className="rounded-2xl border bg-card px-6 py-6"
+          className="px-6 pb-6"
           onSubmit={(event) => {
             event.preventDefault();
             setPending(true);
@@ -179,12 +189,17 @@ function StartPage() {
             {preview && !preview.signupEnabled ? (
               <p className="text-sm">Public signup is closed. The address above is a dry run and will not be reserved.</p>
             ) : null}
-            {error ? <p className="text-sm text-destructive">{error}</p> : null}
+            {error ? (
+              <Alert variant="destructive">
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
             <Button type="submit" disabled={pending || preview?.signupEnabled === false || preview?.ok === false}>
               {pending ? "Reserving…" : "Reserve company"}
             </Button>
           </FieldGroup>
         </form>
+        </Card>
       )}
     </main>
   );

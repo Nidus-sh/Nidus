@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { Textarea } from "~/components/ui/textarea";
 
 export const Route = createFileRoute("/_app/admin/entra")({
   component: EntraSettingsPage,
@@ -225,13 +226,13 @@ function EntraSettingsForm({
               </Field>
               <Field>
                 <FieldLabel htmlFor="scopes">Scopes</FieldLabel>
-                <textarea
+                <Textarea
                   id="scopes"
                   value={scopes}
                   onChange={(event) => setScopes(event.target.value)}
                   rows={6}
                   spellCheck={false}
-                  className="min-h-24 w-full rounded-md border bg-transparent px-3 py-2 font-mono text-sm shadow-xs outline-none focus-visible:border-ring focus-visible:ring-[3px] focus-visible:ring-ring/50"
+                  className="min-h-24 font-mono"
                 />
                 <FieldDescription>
                   One scope per line. openid, profile, email, offline_access, User.Read,

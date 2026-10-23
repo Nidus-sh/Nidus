@@ -11,6 +11,8 @@ import { useMutation, useQuery } from "convex/react";
 import { Boxes } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { CheckField } from "~/components/check-field";
+import { OptionSelect } from "~/components/option-select";
 import { SectionPlaceholder } from "~/components/section-placeholder";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -68,14 +70,12 @@ function AssetsList() {
             placeholder="LAPTOP-1"
           />
         </Field>
-        <label className="flex items-center gap-2 pb-2 text-sm">
-          <input
-            type="checkbox"
-            checked={includeArchived}
-            onChange={(event) => setIncludeArchived(event.target.checked)}
-          />
-          Include archived
-        </label>
+        <CheckField
+          id="assets-archived"
+          label="Include archived"
+          checked={includeArchived}
+          onCheckedChange={setIncludeArchived}
+        />
       </div>
       {canWrite ? <CreateAssetForm /> : null}
       {result === undefined ? (
@@ -220,35 +220,25 @@ function CreateAssetForm() {
         </Field>
         <Field>
           <FieldLabel htmlFor="category">Category</FieldLabel>
-          <select
+          <OptionSelect
             id="category"
-            className="h-9 rounded-md border bg-transparent px-3 text-sm"
             value={categoryId}
-            onChange={(event) => setCategoryId(event.target.value)}
-          >
-            <option value="">Select</option>
-            {assetCategories.map((category) => (
-              <option key={category.id} value={category.id}>
-                {category.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setCategoryId}
+            options={assetCategories.map((category) => ({ value: category.id, label: category.name }))}
+          />
         </Field>
         <Field>
           <FieldLabel htmlFor="location">Location</FieldLabel>
-          <select
+          <OptionSelect
             id="location"
-            className="h-9 rounded-md border bg-transparent px-3 text-sm"
             value={locationId}
-            onChange={(event) => setLocationId(event.target.value)}
-          >
-            <option value="">None</option>
-            {(locations?.locations ?? []).map((location) => (
-              <option key={location.id} value={location.id}>
-                {location.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setLocationId}
+            placeholder="None"
+            options={[
+              { value: "", label: "None" },
+              ...(locations?.locations ?? []).map((location) => ({ value: location.id, label: location.name })),
+            ]}
+          />
         </Field>
         <Field>
           <FieldLabel htmlFor="serial">Serial (optional)</FieldLabel>
@@ -256,33 +246,21 @@ function CreateAssetForm() {
         </Field>
         <Field>
           <FieldLabel htmlFor="condition">Condition</FieldLabel>
-          <select
+          <OptionSelect
             id="condition"
-            className="h-9 rounded-md border bg-transparent px-3 text-sm"
             value={condition}
-            onChange={(event) => setCondition(event.target.value as typeof condition)}
-          >
-            {ASSET_CONDITIONS.map((value) => (
-              <option key={value} value={value}>
-                {ASSET_CONDITION_LABELS[value]}
-              </option>
-            ))}
-          </select>
+            onValueChange={(value) => setCondition(value as typeof condition)}
+            options={ASSET_CONDITIONS.map((value) => ({ value, label: ASSET_CONDITION_LABELS[value] }))}
+          />
         </Field>
         <Field>
           <FieldLabel htmlFor="status">Status</FieldLabel>
-          <select
+          <OptionSelect
             id="status"
-            className="h-9 rounded-md border bg-transparent px-3 text-sm"
             value={status}
-            onChange={(event) => setStatus(event.target.value as typeof status)}
-          >
-            {editableStatuses.map((value) => (
-              <option key={value} value={value}>
-                {ASSET_STATUS_LABELS[value]}
-              </option>
-            ))}
-          </select>
+            onValueChange={(value) => setStatus(value as typeof status)}
+            options={editableStatuses.map((value) => ({ value, label: ASSET_STATUS_LABELS[value] }))}
+          />
         </Field>
         <div className="flex items-end">
           <Button type="submit" disabled={pending}>

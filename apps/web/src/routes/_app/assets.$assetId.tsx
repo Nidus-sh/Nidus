@@ -15,6 +15,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
+import { OptionSelect } from "~/components/option-select";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
 import { ScanLabel } from "~/components/scan-label";
 import { Badge } from "~/components/ui/badge";
@@ -134,18 +135,15 @@ function AssetDetailPage() {
                 {active.emailDelivery ? <p className="text-muted-foreground">{EMAIL_LABELS[active.emailDelivery]}</p> : null}
                 <Field>
                   <FieldLabel htmlFor="return-condition">Condition on return</FieldLabel>
-                  <select
+                  <OptionSelect
                     id="return-condition"
-                    className="h-9 rounded-md border bg-transparent px-3 text-sm"
                     value={returnCondition}
-                    onChange={(event) => setReturnCondition(event.target.value as (typeof ASSET_CONDITIONS)[number])}
-                  >
-                    {ASSET_CONDITIONS.map((condition) => (
-                      <option key={condition} value={condition}>
-                        {ASSET_CONDITION_LABELS[condition]}
-                      </option>
-                    ))}
-                  </select>
+                    onValueChange={(value) => setReturnCondition(value as (typeof ASSET_CONDITIONS)[number])}
+                    options={ASSET_CONDITIONS.map((condition) => ({
+                      value: condition,
+                      label: ASSET_CONDITION_LABELS[condition],
+                    }))}
+                  />
                 </Field>
                 <Button type="submit" variant="outline" disabled={!canAssign}>
                   Confirm return to stock
@@ -179,24 +177,18 @@ function AssetDetailPage() {
                 )}
                 <Field>
                   <FieldLabel htmlFor="assignee">Assignee</FieldLabel>
-                  <select
+                  <OptionSelect
                     id="assignee"
-                    className="h-9 rounded-md border bg-transparent px-3 text-sm"
                     value={assigneeId}
-                    onChange={(event) => {
+                    placeholder="Select a person"
+                    onValueChange={(value) => {
                       setTouchedAssignee(true);
-                      setAssigneeId(event.target.value);
+                      setAssigneeId(value);
                     }}
-                  >
-                    <option value="">Select a person</option>
-                    {(people?.people ?? [])
+                    options={(people?.people ?? [])
                       .filter((person) => person.lifecycle === "active")
-                      .map((person) => (
-                        <option key={person.id} value={person.id}>
-                          {person.displayName}
-                        </option>
-                      ))}
-                  </select>
+                      .map((person) => ({ value: person.id, label: person.displayName }))}
+                  />
                 </Field>
                 <Button type="submit" disabled={!canAssign || !assigneeId || asset.isArchived}>
                   {suggestedUserId && assigneeId === suggestedUserId

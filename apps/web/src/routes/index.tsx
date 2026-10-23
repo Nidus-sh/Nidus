@@ -1,4 +1,7 @@
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { ThemeToggle } from "~/components/theme-toggle";
+import { Button } from "~/components/ui/button";
+import { Card, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 
 export const Route = createFileRoute("/")({
   beforeLoad: ({ context }) => {
@@ -37,15 +40,18 @@ const features = [
 function MarketingPage() {
   return (
     <div className="min-h-screen bg-background text-foreground">
-      <header className="mx-auto flex max-w-6xl items-center justify-between px-6 py-5">
+      <header className="mx-auto flex max-w-6xl items-center justify-between gap-4 px-6 py-5">
         <p className="font-mono text-xs tracking-[0.22em] text-primary uppercase">ITAM</p>
-        <nav className="flex items-center gap-5 text-sm">
-          <Link to="/sign-in" search={{ company: "" }} className="text-muted-foreground hover:text-foreground">
-            Company sign-in
-          </Link>
-          <Link to="/start" className="rounded-md bg-primary px-3 py-1.5 text-primary-foreground">
-            Start a company
-          </Link>
+        <nav className="flex items-center gap-2">
+          <ThemeToggle />
+          <Button asChild variant="ghost">
+            <Link to="/sign-in" search={{ company: "" }}>
+              Company sign-in
+            </Link>
+          </Button>
+          <Button asChild size="sm">
+            <Link to="/start">Start a company</Link>
+          </Button>
         </nav>
       </header>
       <main>
@@ -62,21 +68,19 @@ function MarketingPage() {
               becomes the admin until you map Entra groups.
             </p>
             <div className="mt-8 flex flex-wrap gap-3">
-              <Link to="/start" className="rounded-md bg-sidebar px-4 py-2.5 text-sm text-sidebar-foreground">
-                Get a subdomain
-              </Link>
-              <Link
-                to="/sign-in"
-                search={{ company: "" }}
-                className="rounded-md border px-4 py-2.5 text-sm"
-              >
-                Sign in to an existing company
-              </Link>
+              <Button asChild>
+                <Link to="/start">Get a subdomain</Link>
+              </Button>
+              <Button asChild variant="outline">
+                <Link to="/sign-in" search={{ company: "" }}>
+                  Sign in to an existing company
+                </Link>
+              </Button>
             </div>
           </div>
           <aside className="rounded-2xl bg-sidebar px-6 py-7 text-sidebar-foreground">
             <p className="font-mono text-xs tracking-[0.16em] text-sidebar-primary uppercase">What stays true</p>
-            <ul className="mt-5 space-y-4 text-sm leading-6 text-sidebar-foreground/85">
+            <ul className="mt-5 flex flex-col gap-4 text-sm leading-6 text-sidebar-foreground/85">
               <li>Five tickets in 90 days opens a review. It does not retire the asset.</li>
               <li>Archive is soft. The tag stays unique inside the company.</li>
               <li>A count sync never creates an asset, a stock item, or a location.</li>
@@ -85,10 +89,12 @@ function MarketingPage() {
         </section>
         <section className="mx-auto grid max-w-6xl gap-4 px-6 pb-20 sm:grid-cols-2">
           {features.map((feature) => (
-            <article key={feature.title} className="rounded-xl border bg-card px-5 py-5">
-              <h2 className="text-lg font-semibold">{feature.title}</h2>
-              <p className="mt-2 text-sm leading-6 text-muted-foreground">{feature.body}</p>
-            </article>
+            <Card key={feature.title}>
+              <CardHeader>
+                <CardTitle>{feature.title}</CardTitle>
+                <CardDescription>{feature.body}</CardDescription>
+              </CardHeader>
+            </Card>
           ))}
         </section>
       </main>

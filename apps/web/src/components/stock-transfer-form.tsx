@@ -3,6 +3,7 @@ import { readConvexError } from "@itam/shared";
 import { useMutation } from "convex/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -62,23 +63,15 @@ export function StockTransferForm({
       <div className="flex flex-wrap items-end gap-3">
         <Field>
           <FieldLabel htmlFor="xfer-sku">SKU</FieldLabel>
-          <select
+          <OptionSelect
             id="xfer-sku"
-            className="h-9 rounded-md border bg-transparent px-3 text-sm"
             value={stockItemId}
-            onChange={(event) => setStockItemId(event.target.value)}
-            required
-          >
-            <option value="">Select</option>
-            {items.map((item) => (
-              <option key={item.id} value={item.id}>
-                {item.sku} · {item.name}
-              </option>
-            ))}
-          </select>
+            onValueChange={setStockItemId}
+            options={items.map((item) => ({ value: item.id, label: `${item.sku} · ${item.name}` }))}
+          />
         </Field>
-        <LocationField label="From" value={fromLocationId} onChange={setFromLocationId} locations={locations} />
-        <LocationField label="To" value={toLocationId} onChange={setToLocationId} locations={locations} />
+        <LocationField id="xfer-from" label="From" value={fromLocationId} onChange={setFromLocationId} locations={locations} />
+        <LocationField id="xfer-to" label="To" value={toLocationId} onChange={setToLocationId} locations={locations} />
         <Field>
           <FieldLabel htmlFor="xfer-expected">Expected</FieldLabel>
           <Input
@@ -97,18 +90,22 @@ export function StockTransferForm({
             onChange={(event) => setActualQuantity(event.target.value)}
           />
         </Field>
-        <Button type="submit">Confirm transfer</Button>
+        <Button type="submit" disabled={!stockItemId || !fromLocationId || !toLocationId}>
+          Confirm transfer
+        </Button>
       </div>
     </form>
   );
 }
 
 function LocationField({
+  id,
   label,
   value,
   onChange,
   locations,
 }: {
+  id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
@@ -116,20 +113,16 @@ function LocationField({
 }) {
   return (
     <Field>
-      <FieldLabel>{label}</FieldLabel>
-      <select
-        className="h-9 rounded-md border bg-transparent px-3 text-sm"
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <OptionSelect
+        id={id}
         value={value}
-        required
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">Select</option>
-        {locations.map((location) => (
-          <option key={location.id} value={location.id}>
-            {location.path} · {location.name}
-          </option>
-        ))}
-      </select>
+        onValueChange={onChange}
+        options={locations.map((location) => ({
+          value: location.id,
+          label: `${location.path} · ${location.name}`,
+        }))}
+      />
     </Field>
   );
 }

@@ -10,7 +10,7 @@
     "dev:convex": "pnpm --filter @itam/convex dev",
     "dev:mobile": "pnpm --filter @itam/mobile start",
     "typecheck": "pnpm -r --if-present typecheck",
-    "test": "pnpm --filter @itam/convex test",
+    "test": "pnpm --filter @itam/convex test && pnpm --filter @itam/web test",
     "build:web": "pnpm --filter @itam/web build"
   },
   "pnpm": {

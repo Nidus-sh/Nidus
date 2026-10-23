@@ -14,7 +14,9 @@ import {
 } from "@tanstack/react-router";
 import type { HostResolution } from "@itam/shared";
 import { createServerFn } from "@tanstack/react-start";
+import { themeInitScript } from "~/components/theme-toggle";
 import { Toaster } from "~/components/ui/sonner";
+import { TooltipProvider } from "~/components/ui/tooltip";
 import { authClient } from "~/lib/auth-client";
 import { getToken } from "~/lib/auth-server";
 import { apexFromEnv } from "~/lib/company-host";
@@ -85,13 +87,16 @@ function RootComponent() {
       authClient={authClient as unknown as AuthClient}
       initialToken={context.token}
     >
-      <html lang="en">
+      <html lang="en" suppressHydrationWarning>
         <head>
+          <script dangerouslySetInnerHTML={{ __html: themeInitScript() }} />
           <HeadContent />
         </head>
         <body>
-          <Outlet />
-          <Toaster />
+          <TooltipProvider>
+            <Outlet />
+            <Toaster />
+          </TooltipProvider>
           <Scripts />
         </body>
       </html>
