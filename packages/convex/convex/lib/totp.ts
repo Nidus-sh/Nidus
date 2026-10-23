@@ -8,9 +8,9 @@ export function generateTotpSecret() {
   return base32Encode(bytes);
 }
 
-export function otpauthUrl(email: string, secret: string) {
-  const label = encodeURIComponent(`ITAM:${email}`);
-  const issuer = encodeURIComponent("ITAM");
+export function otpauthUrl(email: string, secret: string, issuerName = "ITAM") {
+  const label = encodeURIComponent(`${issuerName}:${email}`);
+  const issuer = encodeURIComponent(issuerName);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;
 }
 

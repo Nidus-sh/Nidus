@@ -65,6 +65,11 @@ export default defineSchema({
     logoStorageId: v.optional(v.id("_storage")),
     primaryContactName: v.optional(v.string()),
     primaryContactEmail: v.optional(v.string()),
+    /**
+     * The company owner. Set from the signup bootstrap admin, or claimed by
+     * an Admin when no owner exists. Not an authorization role by itself.
+     */
+    ownerUserId: v.optional(v.id("users")),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -627,6 +632,38 @@ export default defineSchema({
     origin: v.string(),
     expiresAt: v.number(),
   }).index("by_challenge", ["challenge"]),
+
+  /**
+   * Break-glass email, password, and TOTP for the company owner only.
+   * One row per company. The password hash and TOTP secret are write-only.
+   * Queries that serve the admin UI must not return them.
+   */
+  ownerRecovery: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    email: v.string(),
+    passwordHash: v.optional(v.string()),
+    passwordSetAt: v.optional(v.number()),
+    totpSecret: v.optional(v.string()),
+    totpEnrolled: v.boolean(),
+    totpVerifiedAt: v.optional(v.number()),
+    disabledAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_user", ["userId"]),
+
+  /**
+   * Sliding failure stamps for owner recovery and platform TOTP.
+   * The key is a company+email, a client IP, or an operator id. Stamps older
+   * than the window are ignored, so this cannot be a permanent lock.
+   */
+  authAttemptWindows: defineTable({
+    key: v.string(),
+    failures: v.array(v.number()),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
 
   /** Singleton `global` row. Absent means every tenet uses the safe default. */
   platformSettings: defineTable({

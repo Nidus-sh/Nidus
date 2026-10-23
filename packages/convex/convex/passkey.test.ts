@@ -266,7 +266,9 @@ describe("platform operator passkeys", () => {
 
       const authOptions = await t.mutation(api.platform.beginPasskeyAuthentication, { origin: ORIGIN });
       const assertion = await passkey.assert({ ...authOptions, origin: ORIGIN }, 1);
-      const flipped = `${assertion.signature.slice(0, -1)}${assertion.signature.endsWith("A") ? "B" : "A"}`;
+      // Flip the first character. The last character of a raw P-256 signature can
+      // be unused base64 padding, so changing it does not always change the bytes.
+      const flipped = `${assertion.signature.startsWith("A") ? "B" : "A"}${assertion.signature.slice(1)}`;
       await expect(
         t.mutation(internal.platform.consumePasskeyAssertion, { ...assertion, signature: flipped }),
       ).rejects.toThrow(/passkey sign-in failed/i);

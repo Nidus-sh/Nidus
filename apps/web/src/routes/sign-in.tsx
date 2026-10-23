@@ -59,7 +59,10 @@ function SignInPage() {
   const search = Route.useSearch();
   const [company, setCompany] = useState(search.company);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
-  const [pending, setPending] = useState<"microsoft" | "local" | null>(null);
+  const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | null>(null);
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
   const placeholder = convexIsPlaceholder();
   const connection = useConvexConnectionState();
   const health = useQuery(api.system.health, placeholder ? "skip" : {});
@@ -67,6 +70,10 @@ function SignInPage() {
   const signup = useQuery(api.system.signupAvailable, placeholder ? "skip" : {});
   const branding = useQuery(
     api.tenants.previewBySlug,
+    placeholder || company.trim().length < 2 ? "skip" : { slug: company },
+  );
+  const recovery = useQuery(
+    api.ownerRecovery.signInAvailable,
     placeholder || company.trim().length < 2 ? "skip" : { slug: company },
   );
   const localPreview = localDev?.enabled === true;
@@ -174,6 +181,96 @@ function SignInPage() {
         >
           {pending === "microsoft" ? "Redirecting to Microsoft…" : "Continue with Microsoft"}
         </Button>
+        {company.trim().length >= 2 && !placeholder ? (
+          <details className="rounded-md border px-3 py-2">
+            <summary className="cursor-pointer text-sm font-medium">Owner recovery</summary>
+            <div className="mt-3 flex flex-col gap-3">
+              <p className="text-xs leading-5 text-muted-foreground">
+                Company owners only, when Microsoft sign-in is unavailable. This password works on
+                this company and does not sign in to another company.
+              </p>
+              {recovery?.available ? (
+                <>
+                  <Field>
+                    <FieldLabel htmlFor="recovery-email">Email</FieldLabel>
+                    <Input
+                      id="recovery-email"
+                      type="email"
+                      autoComplete="username"
+                      value={recoveryEmail}
+                      onChange={(event) => setRecoveryEmail(event.target.value)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="recovery-password">Password</FieldLabel>
+                    <Input
+                      id="recovery-password"
+                      type="password"
+                      autoComplete="current-password"
+                      value={recoveryPassword}
+                      onChange={(event) => setRecoveryPassword(event.target.value)}
+                    />
+                  </Field>
+                  <Field>
+                    <FieldLabel htmlFor="recovery-code">Authenticator code</FieldLabel>
+                    <Input
+                      id="recovery-code"
+                      inputMode="numeric"
+                      autoComplete="one-time-code"
+                      value={recoveryCode}
+                      onChange={(event) => setRecoveryCode(event.target.value)}
+                    />
+                  </Field>
+                  <Button
+                    type="button"
+                    variant="outline"
+                    disabled={pending !== null || !recoveryEmail || recoveryPassword.length < 12 || recoveryCode.trim().length < 6}
+                    onClick={() => {
+                      setPending("recovery");
+                      setError(null);
+                      const slug = company.trim().toLowerCase();
+                      setCompanySlug(slug);
+                      void fetch("/api/auth/owner-recovery/sign-in", {
+                        method: "POST",
+                        credentials: "include",
+                        headers: {
+                          "content-type": "application/json",
+                          "x-itam-company": slug,
+                        },
+                        body: JSON.stringify({
+                          email: recoveryEmail,
+                          password: recoveryPassword,
+                          code: recoveryCode,
+                        }),
+                      })
+                        .then(async (response) => {
+                          if (!response.ok) {
+                            throw new Error("Owner recovery sign-in failed.");
+                          }
+                          window.location.assign("/dashboard");
+                        })
+                        .catch((caught: unknown) => {
+                          setError({
+                            title: "Owner recovery did not complete",
+                            message: caught instanceof Error ? caught.message : "Owner recovery sign-in failed.",
+                          });
+                          setPending(null);
+                        });
+                    }}
+                  >
+                    {pending === "recovery" ? "Checking recovery sign-in…" : "Sign in as owner"}
+                  </Button>
+                </>
+              ) : (
+                <p className="text-xs leading-5 text-muted-foreground">
+                  {recovery === undefined
+                    ? "Checking whether this company has owner recovery."
+                    : "Owner recovery is not enrolled for this company. Use Microsoft sign-in."}
+                </p>
+              )}
+            </div>
+          </details>
+        ) : null}
         {localPreview ? (
           <div className="flex flex-col gap-2">
             <Button

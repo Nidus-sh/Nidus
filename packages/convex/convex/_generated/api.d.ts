@@ -49,6 +49,7 @@ import type * as locations from "../locations.js";
 import type * as notifications from "../notifications.js";
 import type * as notificationsPush from "../notificationsPush.js";
 import type * as operations from "../operations.js";
+import type * as ownerRecovery from "../ownerRecovery.js";
 import type * as people from "../people.js";
 import type * as platform from "../platform.js";
 import type * as reporting from "../reporting.js";
@@ -107,6 +108,7 @@ declare const fullApi: ApiFromModules<{
   notifications: typeof notifications;
   notificationsPush: typeof notificationsPush;
   operations: typeof operations;
+  ownerRecovery: typeof ownerRecovery;
   people: typeof people;
   platform: typeof platform;
   reporting: typeof reporting;
