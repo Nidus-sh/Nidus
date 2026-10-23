@@ -195,7 +195,7 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, operations, support, reporting, and the platform operator: two-factor gate, tenet defaults, audited enforcement, reserved subdomains, and host resolution).
+`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, operations, support, reporting, and the platform operator: two-factor gate, passkey enroll and sign-in, tenet defaults, audited enforcement, reserved subdomains, and host resolution).
 
 Acknowledgment email is optional. Set `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` on the Convex deployment to send. Without them, the assignment still requests an in-app acknowledgment and does not record a sent message. See [DECISIONS.md](DECISIONS.md).
 

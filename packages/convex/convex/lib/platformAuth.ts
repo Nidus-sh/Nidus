@@ -151,10 +151,14 @@ export async function clearPlatformTotp(ctx: unknown, email: unknown) {
   }
   if (hasDb(ctx)) {
     const operator = await operatorByEmail(ctx, normalized);
-    if (!operator?.totpVerifiedAt) {
+    if (!operator?.totpVerifiedAt && !operator?.passkeyVerifiedAt) {
       return;
     }
-    await (ctx as MutationCtx).db.patch(operator._id, { totpVerifiedAt: undefined, updatedAt: Date.now() });
+    await (ctx as MutationCtx).db.patch(operator._id, {
+      totpVerifiedAt: undefined,
+      passkeyVerifiedAt: undefined,
+      updatedAt: Date.now(),
+    });
     return;
   }
   if (hasRunMutation(ctx)) {
@@ -162,15 +166,23 @@ export async function clearPlatformTotp(ctx: unknown, email: unknown) {
   }
 }
 
+function freshFactor(at: number | undefined, now: number) {
+  return at !== undefined && now >= at && now - at < TOTP_SATISFACTION_MS;
+}
+
 export function totpSatisfied(
   operator: { totpEnrolled: boolean; totpVerifiedAt?: number },
   now = Date.now(),
 ) {
-  return (
-    operator.totpEnrolled &&
-    operator.totpVerifiedAt !== undefined &&
-    now - operator.totpVerifiedAt < TOTP_SATISFACTION_MS
-  );
+  return operator.totpEnrolled && freshFactor(operator.totpVerifiedAt, now);
+}
+
+/** Password+TOTP or a passkey assertion in the last 12 hours. TOTP must already be enrolled. */
+export function consoleUnlocked(
+  operator: { totpEnrolled: boolean; totpVerifiedAt?: number; passkeyVerifiedAt?: number },
+  now = Date.now(),
+) {
+  return operator.totpEnrolled && (freshFactor(operator.totpVerifiedAt, now) || freshFactor(operator.passkeyVerifiedAt, now));
 }
 
 export async function assertNotPlatformOperator(

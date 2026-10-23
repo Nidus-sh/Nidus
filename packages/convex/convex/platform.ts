@@ -3,14 +3,16 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
+import { bytesToBase64Url, resolvePasskeyCeremony } from "@itam/shared";
 import {
+  consoleUnlocked,
   normalizeOperatorEmail,
   operatorByEmail,
   operatorBySubject,
   platformAdminEmail,
   platformEmailDecision,
-  totpSatisfied,
 } from "./lib/platformAuth";
+import { decodeBounded, readClientData, verifyAssertion, verifyRegistration } from "./lib/webauthn";
 import {
   assertTenetPatch,
   loadCompanyOverride,
@@ -58,7 +60,7 @@ async function requireReadyOperator(ctx: QueryCtx | MutationCtx) {
   if (!found.operator.totpEnrolled) {
     throw itamError("FORBIDDEN", "Enroll two-factor authentication before using the operator console.");
   }
-  if (!totpSatisfied(found.operator)) {
+  if (!consoleUnlocked(found.operator)) {
     throw itamError("FORBIDDEN", "Enter the current two-factor code before using the operator console.");
   }
   return found;
@@ -69,6 +71,7 @@ function sessionState(operator: {
   displayName: string;
   totpEnrolled: boolean;
   totpVerifiedAt?: number;
+  passkeyVerifiedAt?: number;
 }) {
   if (!operator.totpEnrolled) {
     return {
@@ -77,7 +80,7 @@ function sessionState(operator: {
       displayName: operator.displayName,
     };
   }
-  if (!totpSatisfied(operator)) {
+  if (!consoleUnlocked(operator)) {
     return {
       state: "needs_totp" as const,
       email: operator.email,
@@ -483,10 +486,14 @@ export const clearTotpForEmail = internalMutation({
   args: { email: v.string() },
   handler: async (ctx, args) => {
     const operator = await operatorByEmail(ctx, args.email);
-    if (!operator?.totpVerifiedAt) {
+    if (!operator?.totpVerifiedAt && !operator?.passkeyVerifiedAt) {
       return { cleared: false as const };
     }
-    await ctx.db.patch(operator._id, { totpVerifiedAt: undefined, updatedAt: Date.now() });
+    await ctx.db.patch(operator._id, {
+      totpVerifiedAt: undefined,
+      passkeyVerifiedAt: undefined,
+      updatedAt: Date.now(),
+    });
     return { cleared: true as const };
   },
 });
@@ -517,6 +524,423 @@ export const apexDomain = internalQuery({
     return { apexDomain: policy.apexDomain };
   },
 });
+
+const CHALLENGE_TTL_MS = 5 * 60 * 1000;
+const PASSKEY_CAP = 8;
+const TRANSPORTS = new Set(["usb", "nfc", "ble", "internal", "hybrid"]);
+
+function cleanNickname(value: string | undefined) {
+  const name = (value ?? "").trim().replace(/\s+/g, " ");
+  const chosen = name || `Passkey ${new Date().toISOString().slice(0, 10)}`;
+  if (chosen.length > 40 || /[\u0000-\u001f]/.test(chosen)) {
+    throw itamError("BAD_REQUEST", "Passkey nickname must be 1–40 characters.");
+  }
+  return chosen;
+}
+
+function cleanTransports(values: string[] | undefined) {
+  if (!values) {
+    return undefined;
+  }
+  const transports = values.filter((value) => TRANSPORTS.has(value)).slice(0, 5);
+  return transports.length > 0 ? transports : undefined;
+}
+
+async function activePasskeys(ctx: QueryCtx | MutationCtx, operatorId: DocId) {
+  const rows = await ctx.db
+    .query("platformPasskeys")
+    .withIndex("by_operator", (q) => q.eq("operatorId", operatorId))
+    .take(PASSKEY_CAP + 1);
+  return rows.filter((row) => !row.revokedAt);
+}
+
+async function pruneChallenges(ctx: MutationCtx) {
+  const rows = await ctx.db.query("platformPasskeyChallenges").take(80);
+  const now = Date.now();
+  const openAuth: Array<(typeof rows)[number]> = [];
+  for (const row of rows) {
+    if (row.expiresAt <= now) {
+      await ctx.db.delete(row._id);
+    } else if (row.purpose === "authenticate") {
+      openAuth.push(row);
+    }
+  }
+  openAuth.sort((left, right) => left.expiresAt - right.expiresAt);
+  for (const row of openAuth.slice(0, Math.max(0, openAuth.length - 8))) {
+    await ctx.db.delete(row._id);
+  }
+}
+
+type DocId = import("./_generated/dataModel").Id<"platformOperators">;
+
+const passkeyView = v.object({
+  id: v.id("platformPasskeys"),
+  nickname: v.string(),
+  createdAt: v.number(),
+  lastUsedAt: v.union(v.number(), v.null()),
+  backedUp: v.boolean(),
+  discoverable: v.union(v.boolean(), v.null()),
+});
+
+export const listPasskeys = query({
+  args: {},
+  returns: v.object({
+    passkeys: v.array(passkeyView),
+    suggestAnother: v.boolean(),
+  }),
+  handler: async (ctx) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const rows = await activePasskeys(ctx, operator._id);
+    return {
+      passkeys: rows.map((row) => ({
+        id: row._id,
+        nickname: row.nickname,
+        createdAt: row.createdAt,
+        lastUsedAt: row.lastUsedAt ?? null,
+        backedUp: row.backedUp,
+        discoverable: row.discoverable ?? null,
+      })),
+      suggestAnother: rows.length < 2,
+    };
+  },
+});
+
+export const beginPasskeyRegistration = mutation({
+  args: { origin: v.string(), search: v.optional(v.string()) },
+  returns: v.object({
+    challenge: v.string(),
+    rpId: v.string(),
+    userId: v.string(),
+    userName: v.string(),
+    userDisplayName: v.string(),
+    excludeCredentialIds: v.array(v.string()),
+    timeoutMs: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const ceremony = await ceremonyFor(ctx, args.origin, args.search);
+    await pruneChallenges(ctx);
+    const existing = await activePasskeys(ctx, operator._id);
+    if (existing.length >= PASSKEY_CAP) {
+      throw itamError("BAD_REQUEST", "Revoke an old passkey before adding another.");
+    }
+    const userIdBytes = new TextEncoder().encode(operator._id);
+    if (userIdBytes.byteLength > 64) {
+      throw itamError("MISCONFIGURED", "Operator id is too long for a passkey user handle.");
+    }
+    const challenge = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    await ctx.db.insert("platformPasskeyChallenges", {
+      challenge,
+      purpose: "register",
+      operatorId: operator._id,
+      rpId: ceremony.rpId,
+      origin: ceremony.origin,
+      expiresAt: Date.now() + CHALLENGE_TTL_MS,
+    });
+    return {
+      challenge,
+      rpId: ceremony.rpId,
+      userId: bytesToBase64Url(userIdBytes),
+      userName: operator.email,
+      userDisplayName: operator.displayName,
+      excludeCredentialIds: existing.map((row) => row.credentialId),
+      timeoutMs: CHALLENGE_TTL_MS,
+    };
+  },
+});
+
+export const finishPasskeyRegistration = mutation({
+  args: {
+    clientDataJSON: v.string(),
+    attestationObject: v.string(),
+    nickname: v.optional(v.string()),
+    transports: v.optional(v.array(v.string())),
+    discoverable: v.optional(v.boolean()),
+  },
+  returns: v.object({
+    id: v.id("platformPasskeys"),
+    nickname: v.string(),
+    createdAt: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const clientDataJSON = decodeClient(args.clientDataJSON, 4096);
+    const attestationObject = decodeClient(args.attestationObject, 12_000);
+    const client = readClient(clientDataJSON);
+    const challenge = await challengeRow(ctx, client.challenge, "register");
+    if (!challenge || challenge.operatorId !== operator._id || client.origin !== challenge.origin) {
+      throw itamError("BAD_REQUEST", "Passkey verification failed.");
+    }
+    let verified;
+    try {
+      verified = await verifyRegistration({
+        clientDataJSON,
+        attestationObject,
+        expectedChallenge: challenge.challenge,
+        expectedOrigin: challenge.origin,
+        expectedRpId: challenge.rpId,
+      });
+    } catch {
+      throw itamError("BAD_REQUEST", "Passkey verification failed.");
+    }
+    const duplicate = await ctx.db
+      .query("platformPasskeys")
+      .withIndex("by_credential_id", (q) => q.eq("credentialId", verified.credentialId))
+      .unique();
+    if (duplicate) {
+      throw itamError("BAD_REQUEST", "That passkey is already registered.");
+    }
+    const now = Date.now();
+    const nickname = cleanNickname(args.nickname);
+    const transports = cleanTransports(args.transports);
+    const passkeyId = await ctx.db.insert("platformPasskeys", {
+      operatorId: operator._id,
+      credentialId: verified.credentialId,
+      publicKeyCose: verified.publicKeyCose,
+      algorithm: verified.algorithm,
+      signCount: verified.signCount,
+      nickname,
+      aaguid: verified.aaguid,
+      backedUp: verified.backedUp,
+      ...(args.discoverable !== undefined ? { discoverable: args.discoverable } : {}),
+      ...(transports ? { transports } : {}),
+      createdAt: now,
+    });
+    await ctx.db.delete(challenge._id);
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.passkey_enrolled",
+      entityTable: "platformPasskeys",
+      entityId: passkeyId,
+      afterJson: JSON.stringify({ nickname, backedUp: verified.backedUp }),
+    });
+    return { id: passkeyId, nickname, createdAt: now };
+  },
+});
+
+export const renamePasskey = mutation({
+  args: { passkeyId: v.id("platformPasskeys"), nickname: v.string() },
+  returns: v.object({ nickname: v.string() }),
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const passkey = await ownedPasskey(ctx, operator._id, args.passkeyId);
+    const nickname = cleanNickname(args.nickname);
+    await ctx.db.patch(passkey._id, { nickname });
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.passkey_renamed",
+      entityTable: "platformPasskeys",
+      entityId: passkey._id,
+      beforeJson: JSON.stringify({ nickname: passkey.nickname }),
+      afterJson: JSON.stringify({ nickname }),
+    });
+    return { nickname };
+  },
+});
+
+export const revokePasskey = mutation({
+  args: { passkeyId: v.id("platformPasskeys") },
+  returns: v.object({ revoked: v.boolean() }),
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const passkey = await ownedPasskey(ctx, operator._id, args.passkeyId);
+    const now = Date.now();
+    await ctx.db.patch(passkey._id, { revokedAt: now });
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.passkey_revoked",
+      entityTable: "platformPasskeys",
+      entityId: passkey._id,
+      afterJson: JSON.stringify({ nickname: passkey.nickname, revoked: true }),
+    });
+    return { revoked: true as const };
+  },
+});
+
+export const beginPasskeyAuthentication = mutation({
+  args: { origin: v.string(), search: v.optional(v.string()) },
+  returns: v.object({
+    challenge: v.string(),
+    rpId: v.string(),
+    timeoutMs: v.number(),
+  }),
+  handler: async (ctx, args) => {
+    const ceremony = await ceremonyFor(ctx, args.origin, args.search);
+    await pruneChallenges(ctx);
+    const challenge = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(32)));
+    await ctx.db.insert("platformPasskeyChallenges", {
+      challenge,
+      purpose: "authenticate",
+      rpId: ceremony.rpId,
+      origin: ceremony.origin,
+      expiresAt: Date.now() + CHALLENGE_TTL_MS,
+    });
+    return { challenge, rpId: ceremony.rpId, timeoutMs: CHALLENGE_TTL_MS };
+  },
+});
+
+export const consumePasskeyAssertion = internalMutation({
+  args: {
+    credentialId: v.string(),
+    clientDataJSON: v.string(),
+    authenticatorData: v.string(),
+    signature: v.string(),
+  },
+  returns: v.object({ betterAuthUserId: v.string(), email: v.string() }),
+  handler: async (ctx, args) => {
+    const credentialId = canonicalCredentialId(args.credentialId);
+    if (!credentialId) {
+      rejectPasskeySignIn();
+    }
+    const passkey = await ctx.db
+      .query("platformPasskeys")
+      .withIndex("by_credential_id", (q) => q.eq("credentialId", credentialId))
+      .unique();
+    if (!passkey || passkey.revokedAt) {
+      rejectPasskeySignIn();
+    }
+    const operator = await ctx.db.get(passkey.operatorId);
+    const betterAuthUserId = operator?.betterAuthUserId;
+    if (!operator || operator.disabledAt || !operator.totpEnrolled || !betterAuthUserId) {
+      rejectPasskeySignIn();
+    }
+    const parsed = parseAssertion(args);
+    if (!parsed) {
+      rejectPasskeySignIn();
+    }
+    const challenge = await challengeRow(ctx, parsed.client.challenge, "authenticate");
+    if (!challenge || parsed.client.origin !== challenge.origin) {
+      rejectPasskeySignIn();
+    }
+    const policy = await signupPolicy(ctx);
+    const ceremony = resolvePasskeyCeremony({ origin: parsed.client.origin, apexDomain: policy.apexDomain });
+    if (!ceremony.ok || ceremony.rpId !== challenge.rpId || ceremony.origin !== challenge.origin) {
+      rejectPasskeySignIn();
+    }
+    const verified = await checkAssertion(parsed, challenge, passkey.publicKeyCose, passkey.signCount);
+    if (!verified) {
+      rejectPasskeySignIn();
+    }
+    const now = Date.now();
+    await ctx.db.delete(challenge._id);
+    await ctx.db.patch(passkey._id, { signCount: verified.signCount, lastUsedAt: now });
+    await ctx.db.patch(operator._id, { passkeyVerifiedAt: now, updatedAt: now });
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.passkey_signed_in",
+      entityTable: "platformPasskeys",
+      entityId: passkey._id,
+      afterJson: JSON.stringify({ nickname: passkey.nickname }),
+    });
+    return { betterAuthUserId, email: operator.email };
+  },
+});
+
+function rejectPasskeySignIn(): never {
+  throw itamError("FORBIDDEN", "Passkey sign-in failed.");
+}
+
+function canonicalCredentialId(value: string) {
+  try {
+    return bytesToBase64Url(decodeBounded(value, 1024));
+  } catch {
+    return null;
+  }
+}
+
+function parseAssertion(args: { clientDataJSON: string; authenticatorData: string; signature: string }) {
+  try {
+    const clientDataJSON = decodeBounded(args.clientDataJSON, 4096);
+    return {
+      clientDataJSON,
+      authenticatorData: decodeBounded(args.authenticatorData, 1024),
+      signature: decodeBounded(args.signature, 1024),
+      client: readClientData(clientDataJSON),
+    };
+  } catch {
+    return null;
+  }
+}
+
+async function checkAssertion(
+  parsed: NonNullable<ReturnType<typeof parseAssertion>>,
+  challenge: { challenge: string; origin: string; rpId: string },
+  publicKeyCose: string,
+  storedSignCount: number,
+) {
+  try {
+    return await verifyAssertion({
+      clientDataJSON: parsed.clientDataJSON,
+      authenticatorData: parsed.authenticatorData,
+      signature: parsed.signature,
+      expectedChallenge: challenge.challenge,
+      expectedOrigin: challenge.origin,
+      expectedRpId: challenge.rpId,
+      publicKeyCose,
+      storedSignCount,
+    });
+  } catch {
+    return null;
+  }
+}
+
+function decodeClient(value: string, maxChars: number) {
+  try {
+    return decodeBounded(value, maxChars);
+  } catch {
+    throw itamError("BAD_REQUEST", "Passkey verification failed.");
+  }
+}
+
+function readClient(bytes: Uint8Array) {
+  try {
+    return readClientData(bytes);
+  } catch {
+    throw itamError("BAD_REQUEST", "Passkey verification failed.");
+  }
+}
+
+async function ceremonyFor(ctx: QueryCtx | MutationCtx, origin: string, search: string | undefined) {
+  const policy = await signupPolicy(ctx);
+  const ceremony = resolvePasskeyCeremony({ origin, search: search ?? "", apexDomain: policy.apexDomain });
+  if (!ceremony.ok) {
+    throw itamError("BAD_REQUEST", "Passkey origin is not allowed.");
+  }
+  return ceremony;
+}
+
+async function challengeRow(
+  ctx: QueryCtx | MutationCtx,
+  challenge: string,
+  purpose: "register" | "authenticate",
+) {
+  let normalized = "";
+  try {
+    normalized = bytesToBase64Url(decodeBounded(challenge, 200));
+  } catch {
+    return null;
+  }
+  const row = await ctx.db
+    .query("platformPasskeyChallenges")
+    .withIndex("by_challenge", (q) => q.eq("challenge", normalized))
+    .unique();
+  if (!row || row.purpose !== purpose || row.expiresAt <= Date.now()) {
+    return null;
+  }
+  return row;
+}
+
+async function ownedPasskey(
+  ctx: QueryCtx | MutationCtx,
+  operatorId: DocId,
+  passkeyId: import("./_generated/dataModel").Id<"platformPasskeys">,
+) {
+  const passkey = await ctx.db.get(passkeyId);
+  if (!passkey || passkey.operatorId !== operatorId || passkey.revokedAt) {
+    throw itamError("NOT_FOUND", "Passkey was not found.");
+  }
+  return passkey;
+}
 
 async function companyBySlugUnsafe(ctx: QueryCtx | MutationCtx, slug: string) {
   const normalized = slug.trim().toLowerCase();

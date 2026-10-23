@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { OperatorPasskeys } from "~/components/operator-passkeys";
 import { apexFromEnv } from "~/lib/company-host";
 import { setCompanySlug } from "~/lib/company-session";
 import { authClient } from "~/lib/auth-client";
@@ -96,6 +97,8 @@ function PlatformConsole() {
 
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {notice ? <p className="text-sm">{notice}</p> : null}
+
+      <OperatorPasskeys />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-xl font-semibold">Companies</h2>

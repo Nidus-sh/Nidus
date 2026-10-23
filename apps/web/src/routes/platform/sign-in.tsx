@@ -4,11 +4,13 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { renderSVG } from "uqr";
+import { OperatorPasskeys } from "~/components/operator-passkeys";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { authClient } from "~/lib/auth-client";
 import { setCompanySlug } from "~/lib/company-session";
+import { getOperatorPasskey, passkeyErrorMessage } from "~/lib/passkey-browser";
 
 export const Route = createFileRoute("/platform/sign-in")({
   component: PlatformSignInPage,
@@ -30,6 +32,7 @@ function PlatformSignInPage() {
   const beginTotp = useMutation(api.platform.beginTotpEnrollment);
   const confirmTotp = useMutation(api.platform.confirmTotp);
   const verifyTotp = useMutation(api.platform.verifyTotp);
+  const beginPasskey = useMutation(api.platform.beginPasskeyAuthentication);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
   const [password, setPassword] = useState("");
@@ -37,16 +40,22 @@ function PlatformSignInPage() {
   const [enrollment, setEnrollment] = useState<{ secret: string; otpauthUrl: string } | null>(null);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const [stayForPasskey, setStayForPasskey] = useState(false);
+  const [passkeysAvailable, setPasskeysAvailable] = useState(false);
 
   useEffect(() => {
     setCompanySlug("");
   }, []);
 
   useEffect(() => {
-    if (session?.state === "ready") {
+    setPasskeysAvailable(typeof PublicKeyCredential !== "undefined");
+  }, []);
+
+  useEffect(() => {
+    if (session?.state === "ready" && !stayForPasskey) {
       window.location.assign("/platform");
     }
-  }, [session?.state]);
+  }, [session?.state, stayForPasskey]);
 
   async function establishPassword(mode: "bootstrap" | "signin") {
     setPending(true);
@@ -89,12 +98,41 @@ function PlatformSignInPage() {
     try {
       if (kind === "enroll") {
         await confirmTotp({ code });
+        setEnrollment(null);
+        setStayForPasskey(true);
+        setPending(false);
       } else {
         await verifyTotp({ code });
+        window.location.assign("/platform");
+      }
+    } catch (caught) {
+      setError(readConvexError(caught, "That code did not match."));
+      setPending(false);
+    }
+  }
+
+  async function signInWithPasskey() {
+    setPending(true);
+    setError(null);
+    try {
+      const started = await beginPasskey({ origin: window.location.origin, search: window.location.search });
+      const assertion = await getOperatorPasskey(started);
+      const response = await fetch("/api/auth/operator-passkey/verify", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(assertion),
+      });
+      if (!response.ok) {
+        throw new Error("Passkey sign-in failed.");
       }
       window.location.assign("/platform");
     } catch (caught) {
-      setError(readConvexError(caught, "That code did not match."));
+      setError(
+        caught instanceof DOMException
+          ? passkeyErrorMessage(caught)
+          : readConvexError(caught, "Passkey sign-in failed."),
+      );
       setPending(false);
     }
   }
@@ -108,8 +146,8 @@ function PlatformSignInPage() {
         <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Platform operator</p>
         <h1 className="mt-2 text-3xl font-semibold tracking-tight">Operator sign-in</h1>
         <p className="mt-2 text-sm leading-6 text-muted-foreground">
-          Email and password plus a verification app. This account is not a company user and does not
-          receive company admin access.
+          Email and password plus a verification app, or a passkey. This account is not a company user and
+          does not receive company admin access.
         </p>
       </div>
       {session?.state === "not_operator" ? (
@@ -135,6 +173,17 @@ function PlatformSignInPage() {
           </Field>
           <Button type="button" disabled={pending} onClick={() => void submitCode("enroll")}>
             Confirm two-factor
+          </Button>
+        </section>
+      ) : stayForPasskey && session?.state === "ready" ? (
+        <section className="flex flex-col gap-4">
+          <p className="text-sm leading-6">
+            Two-factor is on. Add a passkey for this device, or continue with the password and verification
+            app as your backup.
+          </p>
+          <OperatorPasskeys />
+          <Button type="button" variant="outline" onClick={() => window.location.assign("/platform")}>
+            Continue to the console
           </Button>
         </section>
       ) : session?.state === "needs_enrollment" ? (
@@ -196,13 +245,20 @@ function PlatformSignInPage() {
               onChange={(event) => setPassword(event.target.value)}
             />
           </Field>
-          <Button
-            type="button"
-            disabled={pending || !email || !password || (setupOpen && displayName.trim().length < 2)}
-            onClick={() => void establishPassword(setupOpen ? "bootstrap" : "signin")}
-          >
-            {setupOpen ? "Create operator and set up two-factor" : "Sign in"}
-          </Button>
+          <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              disabled={pending || !email || !password || (setupOpen && displayName.trim().length < 2)}
+              onClick={() => void establishPassword(setupOpen ? "bootstrap" : "signin")}
+            >
+              {setupOpen ? "Create operator and set up two-factor" : "Sign in with password"}
+            </Button>
+            {!setupOpen && passkeysAvailable ? (
+              <Button type="button" variant="outline" disabled={pending} onClick={() => void signInWithPasskey()}>
+                Sign in with a passkey
+              </Button>
+            ) : null}
+          </div>
           {!setupOpen && bootstrapStatus?.emailConfigured ? (
             <p className="text-xs leading-5 text-muted-foreground">
               The first operator is created only while none exists, and only for the email in
