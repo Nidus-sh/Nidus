@@ -21,14 +21,14 @@ import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
 import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
-import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
-import { Route as AppAdminIntegrationsRouteImport } from './routes/_app/admin/integrations'
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
+import { Route as AppAdminIntegrationsRouteImport } from './routes/_app/admin/integrations'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
+import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -110,14 +110,14 @@ const AppAdminEntraRoute = AppAdminEntraRouteImport.update({
   path: '/admin/entra',
   getParentRoute: () => AppRoute,
 } as any)
-const AppAdminIntegrationsRoute = AppAdminIntegrationsRouteImport.update({
-  id: '/admin/integrations',
-  path: '/admin/integrations',
-  getParentRoute: () => AppRoute,
-} as any)
 const AppAdminGroupsRoute = AppAdminGroupsRouteImport.update({
   id: '/admin/groups',
   path: '/admin/groups',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppAdminIntegrationsRoute = AppAdminIntegrationsRouteImport.update({
+  id: '/admin/integrations',
+  path: '/admin/integrations',
   getParentRoute: () => AppRoute,
 } as any)
 const AppAssetsAssetIdRoute = AppAssetsAssetIdRouteImport.update({
@@ -152,8 +152,8 @@ export interface FileRoutesByFullPath {
   '/support': typeof AppSupportRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
-  '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/groups': typeof AppAdminGroupsRoute
+  '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -174,8 +174,8 @@ export interface FileRoutesByTo {
   '/support': typeof AppSupportRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
-  '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/groups': typeof AppAdminGroupsRoute
+  '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -198,8 +198,8 @@ export interface FileRoutesById {
   '/_app/support': typeof AppSupportRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
-  '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
+  '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -222,8 +222,8 @@ export interface FileRouteTypes {
     | '/support'
     | '/admin/branding'
     | '/admin/entra'
-    | '/admin/integrations'
     | '/admin/groups'
+    | '/admin/integrations'
     | '/assets/$assetId'
     | '/people/$userId'
     | '/api/auth/$'
@@ -244,8 +244,8 @@ export interface FileRouteTypes {
     | '/support'
     | '/admin/branding'
     | '/admin/entra'
-    | '/admin/integrations'
     | '/admin/groups'
+    | '/admin/integrations'
     | '/assets/$assetId'
     | '/people/$userId'
     | '/api/auth/$'
@@ -267,8 +267,8 @@ export interface FileRouteTypes {
     | '/_app/support'
     | '/_app/admin/branding'
     | '/_app/admin/entra'
-    | '/_app/admin/integrations'
     | '/_app/admin/groups'
+    | '/_app/admin/integrations'
     | '/_app/assets/$assetId'
     | '/_app/people/$userId'
     | '/api/auth/$'
@@ -397,18 +397,18 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminEntraRouteImport
       parentRoute: typeof AppRoute
     }
-    '/_app/admin/integrations': {
-      id: '/_app/admin/integrations'
-      path: '/admin/integrations'
-      fullPath: '/admin/integrations'
-      preLoaderRoute: typeof AppAdminIntegrationsRouteImport
-      parentRoute: typeof AppRoute
-    }
     '/_app/admin/groups': {
       id: '/_app/admin/groups'
       path: '/admin/groups'
       fullPath: '/admin/groups'
       preLoaderRoute: typeof AppAdminGroupsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/admin/integrations': {
+      id: '/_app/admin/integrations'
+      path: '/admin/integrations'
+      fullPath: '/admin/integrations'
+      preLoaderRoute: typeof AppAdminIntegrationsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/assets/$assetId': {
@@ -471,8 +471,8 @@ interface AppRouteChildren {
   AppSupportRoute: typeof AppSupportRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
   AppAdminEntraRoute: typeof AppAdminEntraRoute
-  AppAdminIntegrationsRoute: typeof AppAdminIntegrationsRoute
   AppAdminGroupsRoute: typeof AppAdminGroupsRoute
+  AppAdminIntegrationsRoute: typeof AppAdminIntegrationsRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -487,8 +487,8 @@ const AppRouteChildren: AppRouteChildren = {
   AppSupportRoute: AppSupportRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
   AppAdminEntraRoute: AppAdminEntraRoute,
-  AppAdminIntegrationsRoute: AppAdminIntegrationsRoute,
   AppAdminGroupsRoute: AppAdminGroupsRoute,
+  AppAdminIntegrationsRoute: AppAdminIntegrationsRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
