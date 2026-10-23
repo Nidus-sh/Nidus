@@ -30,6 +30,9 @@ function AssetDetailPage() {
   if (asset === undefined) {
     return <p className="text-sm text-muted-foreground">Loading asset…</p>;
   }
+  if (asset === null) {
+    return <p className="text-sm text-muted-foreground">This asset was not found in your company.</p>;
+  }
 
   return (
     <div className="flex flex-col gap-6">

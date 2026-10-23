@@ -6,7 +6,7 @@ import {
   ASSET_STATUS_LABELS,
   readConvexError,
 } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { Boxes } from "lucide-react";
 import { useState } from "react";
@@ -32,6 +32,14 @@ export const Route = createFileRoute("/_app/assets")({
 const editableStatuses = ASSET_STATUSES.filter((status) => status !== "assigned");
 
 function AssetsPage() {
+  const detail = useMatch({ from: "/_app/assets/$assetId", shouldThrow: false });
+  if (detail) {
+    return <Outlet />;
+  }
+  return <AssetsList />;
+}
+
+function AssetsList() {
   const access = useQuery(api.authz.getMyAccess, {});
   const [term, setTerm] = useState("");
   const [includeArchived, setIncludeArchived] = useState(false);
