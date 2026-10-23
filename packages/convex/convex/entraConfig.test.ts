@@ -33,6 +33,7 @@ const ENV_KEYS = [
   "SITE_URL",
   "BETTER_AUTH_SECRET",
   "ITAM_BOOTSTRAP_ADMIN_GROUP_ID",
+  "ITAM_LOCAL_DEV_BYPASS",
 ] as const;
 
 function restoreEnv() {

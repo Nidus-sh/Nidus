@@ -109,7 +109,7 @@ export default defineSchema({
   userRoleGrants: defineTable({
     userId: v.id("users"),
     roleId: v.id("roles"),
-    source: v.literal("entra_group"),
+    source: v.union(v.literal("entra_group"), v.literal("local_dev")),
     entraGroupObjectId: v.optional(v.string()),
     locationScope,
     grantedAt: v.number(),

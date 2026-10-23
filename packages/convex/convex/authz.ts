@@ -2,6 +2,8 @@ import {
   isEntraGuid,
   isOrganizationTenantId,
   LIST_CAP,
+  LOCAL_DEV_ADMIN_EMAIL,
+  LOCAL_DEV_ADMIN_NAME,
   ROLE_DETAILS,
   type Permission,
 } from "@itam/shared";
@@ -16,6 +18,7 @@ import {
   replaceEntraAccess,
   requireConfiguredTenant,
 } from "./lib/grants";
+import { isLocalAdminEmail, localDevBypassEnabled } from "./lib/localDevBypass";
 import { seedSystemRoles } from "./lib/seed";
 import { membershipSource, roleKey } from "./validators";
 
@@ -228,6 +231,104 @@ export const removeGroupMapping = mutation({
       metadataJson: JSON.stringify({ recomputedUsers: recomputed }),
     });
     return { removed: true };
+  },
+});
+
+export const ensureLocalAdmin = internalMutation({
+  args: {
+    betterAuthUserId: v.string(),
+    email: v.string(),
+  },
+  handler: async (ctx, args) => {
+    if (!localDevBypassEnabled()) {
+      throw itamError(
+        "FORBIDDEN",
+        "Local preview sign-in is off. Set ITAM_LOCAL_DEV_BYPASS=true and a localhost SITE_URL.",
+      );
+    }
+    if (!isLocalAdminEmail(args.email)) {
+      throw itamError("FORBIDDEN", "Local preview access is only the fixed admin account.");
+    }
+    const betterAuthUserId = args.betterAuthUserId.trim();
+    if (!betterAuthUserId) {
+      throw itamError("BAD_REQUEST", "Local preview sign-in is missing a session id.");
+    }
+
+    await seedSystemRoles(ctx);
+    const admin = await ctx.db
+      .query("roles")
+      .withIndex("by_key", (q) => q.eq("key", "admin"))
+      .unique();
+    if (!admin) {
+      throw itamError("MISCONFIGURED", "The Admin role is not available.");
+    }
+
+    const now = Date.now();
+    let user = await ctx.db
+      .query("users")
+      .withIndex("by_better_auth_user_id", (q) => q.eq("betterAuthUserId", betterAuthUserId))
+      .unique();
+    const created = !user;
+    if (!user) {
+      const userId = await ctx.db.insert("users", {
+        betterAuthUserId,
+        email: LOCAL_DEV_ADMIN_EMAIL,
+        displayName: LOCAL_DEV_ADMIN_NAME,
+        lifecycle: "active",
+        accountEnabled: true,
+        isArchived: false,
+        lastMembershipSyncAt: now,
+        createdAt: now,
+        updatedAt: now,
+      });
+      user = await ctx.db.get(userId);
+    } else {
+      await ctx.db.patch(user._id, {
+        email: LOCAL_DEV_ADMIN_EMAIL,
+        displayName: LOCAL_DEV_ADMIN_NAME,
+        lifecycle: "active",
+        accountEnabled: true,
+        isArchived: false,
+        lastMembershipSyncAt: now,
+        updatedAt: now,
+      });
+      user = await ctx.db.get(user._id);
+    }
+    if (!user) {
+      throw itamError("BAD_REQUEST", "The local preview admin could not be saved.");
+    }
+    const savedUser = user;
+
+    const grants = await ctx.db
+      .query("userRoleGrants")
+      .withIndex("by_user_and_role", (q) => q.eq("userId", savedUser._id).eq("roleId", admin._id))
+      .take(5);
+    const hasLocalGrant = grants.some((grant) => grant.source === "local_dev");
+    if (!hasLocalGrant) {
+      await ctx.db.insert("userRoleGrants", {
+        userId: savedUser._id,
+        roleId: admin._id,
+        source: "local_dev",
+        locationScope: "all",
+        grantedAt: now,
+      });
+    }
+
+    if (created || !hasLocalGrant) {
+      await writeAudit(ctx, {
+        actorUserId: savedUser._id,
+        action: "auth.local_dev_admin_ensured",
+        entityTable: "users",
+        entityId: savedUser._id,
+        metadataJson: JSON.stringify({
+          email: LOCAL_DEV_ADMIN_EMAIL,
+          roleKey: "admin",
+          source: "local_dev",
+        }),
+      });
+    }
+
+    return { userId: savedUser._id, roleCount: 1 };
   },
 });
 

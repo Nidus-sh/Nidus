@@ -4,6 +4,7 @@ import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
 import { INVALID_ENTRA_SETTINGS_MESSAGE } from "./lib/entraSettings";
+import { localAdminRefreshPlan } from "./lib/localDevBypass";
 
 const GRAPH_MEMBER_OBJECTS = "https://graph.microsoft.com/v1.0/me/getMemberObjects";
 const GRAPH_ME = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail";
@@ -27,6 +28,23 @@ export const refreshMyAccess = action({
         roleCount: 0,
         message: "Sign in required.",
       };
+    }
+
+    if (localAdminRefreshPlan(identity) === "local") {
+      try {
+        const synced: { roleCount: number } = await ctx.runMutation(internal.authz.ensureLocalAdmin, {
+          betterAuthUserId: identity.subject,
+          email: identity.email ?? "",
+        });
+        return {
+          status: "synced" as const,
+          roleCount: synced.roleCount,
+          message: "Signed in as the local preview admin. Microsoft Graph was not called.",
+        };
+      } catch (error) {
+        const message = error instanceof Error ? error.message : "Local preview sign-in failed.";
+        return { status: "error" as const, roleCount: 0, message: message.slice(0, 300) };
+      }
     }
 
     const effectiveTenant = await ctx.runQuery(internal.entraConfig.readEffectiveTenant, {});

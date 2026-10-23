@@ -120,6 +120,16 @@ CONVEX_AGENT_MODE=anonymous npx convex dev --once
 
 That starts a local backend at `http://127.0.0.1:3210` (HTTP actions at port 3211). Use those URLs in `.env.local` when you are on that backend. A normal `npx convex dev` after `npx convex login` creates a cloud deployment instead. Do not force anonymous mode once you are logged in; it would rebind `.env.local`.
 
+To open the UI without a Microsoft tenant, set these on that Convex deployment while `SITE_URL` is localhost or `127.0.0.1`:
+
+```bash
+pnpm exec convex env set ITAM_LOCAL_DEV_BYPASS true
+pnpm exec convex env set SITE_URL http://127.0.0.1:43123
+pnpm exec convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
+```
+
+Restart `convex dev` after the env change. `/sign-in` then shows **Continue as local admin** beside Microsoft. The button signs in `local-admin@itam.localhost` with password `local-admin-dev-only`, writes the ITAM user and Admin grant, and does not call Microsoft Graph. The password is a local preview value, not a production secret. Unset `ITAM_LOCAL_DEV_BYPASS` (or point `SITE_URL` at any other host) and the control disappears; email/password stays disabled and sign-in is Microsoft only. Do not set the flag on a deployed site.
+
 Check the public health query after the backend is up:
 
 ```bash
@@ -165,7 +175,7 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex authorization tests (deny by default, bootstrap admin group, viewer cannot map groups, Entra settings admin gate, secret redaction, serial normalization, public health).
+`pnpm test` runs the Convex authorization tests (deny by default, bootstrap admin group, viewer cannot map groups, Entra settings admin gate, secret redaction, the localhost preview bypass, serial normalization, public health).
 
 ## Staging
 

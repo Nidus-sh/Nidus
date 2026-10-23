@@ -2,6 +2,7 @@ import { expo } from "@better-auth/expo";
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex } from "@convex-dev/better-auth/plugins";
 import { MOBILE_SCHEME } from "@itam/shared";
+import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth/minimal";
 import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
@@ -15,6 +16,7 @@ import {
   readEnvMicrosoftConfig,
   readSiteUrl,
 } from "./lib/entraSettings";
+import { localDevBypassEnabled, localEmailAuthRejection } from "./lib/localDevBypass";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
@@ -153,7 +155,23 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     trustedOrigins: trustedOrigins(url),
     database: authComponent.adapter(ctx),
     emailAndPassword: {
-      enabled: false,
+      enabled: localDevBypassEnabled(),
+      requireEmailVerification: false,
+    },
+    hooks: {
+      before: createAuthMiddleware(async (ctx) => {
+        const email =
+          ctx.body && typeof ctx.body === "object" && "email" in ctx.body
+            ? ctx.body.email
+            : undefined;
+        const rejection = localEmailAuthRejection(ctx.path ?? "", email);
+        if (rejection) {
+          throw APIError.from("BAD_REQUEST", {
+            code: "LOCAL_DEV_ACCOUNT_ONLY",
+            message: rejection,
+          });
+        }
+      }),
     },
     socialProviders: {
       microsoft: () => loadMicrosoftProviderOptions(ctx, allowPlaceholder),

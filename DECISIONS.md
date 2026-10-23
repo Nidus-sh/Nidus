@@ -11,7 +11,7 @@ Suggested tables were all created. These extra tables were added:
 | Table | Why |
 | --- | --- |
 | `userGroupMemberships` | Last resolved Entra group object IDs, so a mapping change can recompute grants without another Graph call |
-| `userRoleGrants` | The calculated role set. Source is `entra_group` only in this milestone |
+| `userRoleGrants` | The calculated role set. Source is `entra_group`, plus `local_dev` for the localhost preview admin |
 | `assetSourceRecords` | Intune/Datto payload and stable external id, kept off the ITAM-owned asset |
 | `reliabilityReviews` | The five-in-90 review from §1, plus an optional recurring-incident count |
 | `attachments` | Condition photos and documents. Bytes go to Convex `_storage` later |
@@ -26,7 +26,7 @@ Field choices:
 - **Absence.** `absentSince` on source records and candidates. Missing devices are flagged, never deleted, by a later sync.
 - **Custody.** `custodyAssignments` keeps history (`active | returned | cancelled`) and `suggestedFromIntune`. `assets.assigneeId` is the current pointer a later transactional mutation must update together with the assignment and an audit row.
 - **Acknowledgments.** Status `pending | signed | declined | expired`. `signaturePayload` and `signatureFormat` are opaque until §14 confirms a signature format. The legal text is a version string, not a copy of the policy.
-- **People.** Created only when directory sync succeeds (sign-in), never from a device record. `lifecycle` is `active | offboarding | offboarded`. Email and UPN are stored and are not authorization keys. The Better Auth user id is the session subject. The Entra object id (`oid`) is stored separately because Better Auth 1.6.33 still uses the pairwise `sub` as the account id.
+- **People.** Created only when directory sync succeeds (sign-in), or by the localhost preview bypass, never from a device record. `lifecycle` is `active | offboarding | offboarded`. Email and UPN are stored and are not authorization keys. The Better Auth user id is the session subject. The Entra object id (`oid`) is stored separately because Better Auth 1.6.33 still uses the pairwise `sub` as the account id.
 - **Tickets.** `tickets` plus `ticketAssetLinks`. Origin `webhook_new | manual` matches “new tickets only” plus a manual link. Link source `asset_tag | manual | sidebar`.
 - **Reliability.** Confirmed rule is five qualifying tickets in a rolling 90 days (`qualifyingTicketCount` on `reliabilityReviews`). The recurring-issue subtype (three incidents in 90 days) is the §14 proposal: stored as optional `recurringIncidentCount`, not computed.
 - **Notifications.** Channels `in_app | email | teams | push`, severity `info | urgent`, optional `digestKey`. No sender in this milestone.
@@ -37,7 +37,7 @@ Field choices:
 - **Stock.** `stockItems` (SKU), `stockBalances` (per location), `stockMovements` (`receipt | issue | return | transfer | adjustment | count`) with an optional idempotency key. Movement mutations are not implemented. When they are, one mutation must write the movement, update the balance, and write the audit row.
 - **Lists.** Queries take at most 50 rows (`LIST_CAP`) and return `capped`. No pagination cursor yet.
 
-`system.health` is the only unauthenticated data function. It returns `{ ok: true, service: "itam" }`.
+`system.health` returns `{ ok: true, service: "itam" }`. `system.localDevBypass` is also unauthenticated and returns only `{ enabled }` so the sign-in page can show the localhost preview control. Neither query returns tenant, asset, or directory data.
 
 ## Roles and permissions (proposed)
 
@@ -85,7 +85,9 @@ The supported integration is the published component: `app.use(betterAuth)` from
 
 `registerRoutes` calls `createAuth({})` synchronously while the module is analyzed, before a request exists. `@convex-dev/better-auth` 0.12 does not await `createAuth`, so the Microsoft provider is an async factory that Better Auth resolves when it builds the request context. That static call may use placeholders so a fresh `convex dev` can push. A real request still requires `SITE_URL` and `BETTER_AUTH_SECRET` on the deployment.
 
-Email and password are disabled. The Microsoft provider options in 1.6.33 are `clientId`, `clientSecret`, `tenantId`, `authority`, `prompt`, `scope` (string array), and `mapProfileToUser`. PKCE is not a separate flag: `createAuthorizationURL` always sends `code_verifier`. Scopes requested: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`. `prompt` is `select_account`. The provider is built with `disableDefaultScope` so the saved scope list is the request, not that list plus Better Auth's defaults.
+Email and password stay disabled unless `ITAM_LOCAL_DEV_BYPASS` is `true` and `SITE_URL` has hostname `localhost` or `127.0.0.1`. That gate shows **Continue as local admin** on `/sign-in` and creates a Better Auth session for `local-admin@itam.localhost` only. `refreshMyAccess` then writes the ITAM user and an Admin grant with source `local_dev`, and does not call Microsoft Graph or read an Entra token. Other emails are rejected on the email routes. Microsoft sign-in stays available. Any other host, or the flag unset, keeps email/password disabled. The preview password is not a production secret. `BETTER_AUTH_SECRET` stays env-only.
+
+The Microsoft provider options in 1.6.33 are `clientId`, `clientSecret`, `tenantId`, `authority`, `prompt`, `scope` (string array), and `mapProfileToUser`. PKCE is not a separate flag: `createAuthorizationURL` always sends `code_verifier`. Scopes requested: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`. `prompt` is `select_account`. The provider is built with `disableDefaultScope` so the saved scope list is the request, not that list plus Better Auth's defaults.
 
 ## Entra app settings
 

@@ -1,4 +1,9 @@
 import { api } from "@itam/convex/api";
+import {
+  LOCAL_DEV_ADMIN_EMAIL,
+  LOCAL_DEV_ADMIN_NAME,
+  LOCAL_DEV_ADMIN_PASSWORD,
+} from "@itam/shared";
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { useConvexConnectionState, useQuery } from "convex/react";
 import { useState } from "react";
@@ -16,12 +21,41 @@ export const Route = createFileRoute("/sign-in")({
   component: SignInPage,
 });
 
+function authErrorMessage(error: { message?: string } | null | undefined, fallback: string) {
+  return error?.message ?? fallback;
+}
+
+async function continueAsLocalAdmin() {
+  const credentials = {
+    email: LOCAL_DEV_ADMIN_EMAIL,
+    password: LOCAL_DEV_ADMIN_PASSWORD,
+    callbackURL: "/dashboard",
+  };
+  const signedUp = await authClient.signUp.email({
+    ...credentials,
+    name: LOCAL_DEV_ADMIN_NAME,
+  });
+  const alreadyExists =
+    signedUp.error?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" ||
+    signedUp.error?.code === "USER_ALREADY_EXISTS";
+  if (signedUp.error && !alreadyExists) {
+    throw new Error(authErrorMessage(signedUp.error, "Local admin sign-in failed."));
+  }
+  const session = alreadyExists ? await authClient.signIn.email(credentials) : signedUp;
+  if (session.error) {
+    throw new Error(authErrorMessage(session.error, "Local admin sign-in failed."));
+  }
+  window.location.assign("/dashboard");
+}
+
 function SignInPage() {
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [error, setError] = useState<{ title: string; message: string } | null>(null);
+  const [pending, setPending] = useState<"microsoft" | "local" | null>(null);
   const placeholder = convexIsPlaceholder();
   const connection = useConvexConnectionState();
   const health = useQuery(api.system.health, placeholder ? "skip" : {});
+  const localDev = useQuery(api.system.localDevBypass, placeholder ? "skip" : {});
+  const localPreview = localDev?.enabled === true;
 
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
@@ -69,15 +103,15 @@ function SignInPage() {
         )}
         {error ? (
           <Alert variant="destructive">
-            <AlertTitle>Microsoft sign-in did not complete</AlertTitle>
-            <AlertDescription>{error}</AlertDescription>
+            <AlertTitle>{error.title}</AlertTitle>
+            <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         ) : null}
         <Button
           type="button"
-          disabled={pending}
+          disabled={pending !== null}
           onClick={() => {
-            setPending(true);
+            setPending("microsoft");
             setError(null);
             void authClient
               .signIn.social({
@@ -86,18 +120,52 @@ function SignInPage() {
               })
               .then((result) => {
                 if (result.error) {
-                  setError(result.error.message ?? "Microsoft sign-in failed.");
-                  setPending(false);
+                  setError({
+                    title: "Microsoft sign-in did not complete",
+                    message: result.error.message ?? "Microsoft sign-in failed.",
+                  });
+                  setPending(null);
                 }
               })
               .catch((caught: unknown) => {
-                setError(caught instanceof Error ? caught.message : "Microsoft sign-in failed.");
-                setPending(false);
+                setError({
+                  title: "Microsoft sign-in did not complete",
+                  message: caught instanceof Error ? caught.message : "Microsoft sign-in failed.",
+                });
+                setPending(null);
               });
           }}
         >
-          {pending ? "Redirecting to Microsoft…" : "Continue with Microsoft"}
+          {pending === "microsoft" ? "Redirecting to Microsoft…" : "Continue with Microsoft"}
         </Button>
+        {localPreview ? (
+          <div className="flex flex-col gap-2">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending !== null}
+              onClick={() => {
+                setPending("local");
+                setError(null);
+                void continueAsLocalAdmin()
+                  .catch((caught: unknown) => {
+                    setError({
+                      title: "Local admin sign-in did not complete",
+                      message:
+                        caught instanceof Error ? caught.message : "Local admin sign-in failed.",
+                    });
+                    setPending(null);
+                  });
+              }}
+            >
+              {pending === "local" ? "Signing in as local admin…" : "Continue as local admin"}
+            </Button>
+            <p className="text-xs leading-5 text-muted-foreground">
+              Local preview only. This signs in a fixed admin on this machine and does not
+              contact Microsoft.
+            </p>
+          </div>
+        ) : null}
         <p className="text-xs leading-5 text-muted-foreground">
           Redirect URI for the Entra app registration: {import.meta.env.VITE_SITE_URL}
           /api/auth/callback/microsoft. The flow uses the authorization code with PKCE.
