@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { defaultTenets, readConvexError, type PlatformTenets } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
@@ -10,6 +10,11 @@ import { setCompanySlug } from "~/lib/company-session";
 import { authClient } from "~/lib/auth-client";
 
 export const Route = createFileRoute("/platform/")({
+  beforeLoad: ({ context }) => {
+    if (!context.isAuthenticated) {
+      throw redirect({ to: "/platform/sign-in" });
+    }
+  },
   component: PlatformConsole,
 });
 

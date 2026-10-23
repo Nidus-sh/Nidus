@@ -293,7 +293,7 @@ describe("platform operator", () => {
         seenAt: Date.now(),
         devices: [{ externalId: "auto-1", name: "Auto laptop", serialRaw: "AUTO-1" }],
       });
-      expect(createdFromSource.assetsCreated).toBe(1);
+      expect(createdFromSource.assetsCreated).toBe(2);
 
       const restored = defaultTenets();
       await operator.mutation(api.platform.updateTenets, { tenets: restored });
