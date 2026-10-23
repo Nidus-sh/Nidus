@@ -1,0 +1,1175 @@
+import {
+  buildSearchText,
+  canonicalAssetTag,
+  validateCustomFields,
+  type FieldSpec,
+} from "@itam/shared";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+  type ActionCtx,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
+import { requirePermission } from "./lib/access";
+import { writeAudit } from "./lib/audit";
+import { requireCompanyDoc } from "./lib/company";
+import { fetchDattoDevices, fetchIntuneDevices } from "./lib/discoveryFetch";
+import {
+  ingestSourceDevices,
+  refreshAssetAbsence,
+  sourceRecordForCandidate,
+  type IngestStats,
+} from "./lib/discoveryIngest";
+import {
+  sampleDevices,
+  suggestAssetTag,
+  type DiscoveryBucket,
+  type DiscoveryProvider,
+  type SourceDevice,
+} from "./lib/discoveryModel";
+import {
+  assertSecretOmitted,
+  auditSecret,
+  dattoEnvMatchesCompany,
+  dattoRuntimeFromRow,
+  describeDattoRow,
+  describeIntuneRow,
+  existingDattoSecrets,
+  existingIntuneSecret,
+  intuneEnvMatchesCompany,
+  intuneRuntimeFromRow,
+  normalizeDattoWrite,
+  normalizeIntuneWrite,
+  providerLabel,
+  readDattoEnv,
+  readIntuneEnv,
+  type DattoRuntime,
+  type IntuneRuntime,
+  type PublicDattoSettings,
+  type PublicIntuneSettings,
+} from "./lib/discoverySettings";
+import { loadEntraAuthMaterialForCompany } from "./lib/entraSettings";
+import { itamError } from "./lib/errors";
+import { localDevBypassEnabled } from "./lib/localDevBypass";
+import { discoveryDecision } from "./validators";
+
+type Reader = QueryCtx | MutationCtx;
+
+const DEVICE_CAP = 200;
+const LIST_CAP = 50;
+
+const deviceValidator = v.object({
+  externalId: v.string(),
+  name: v.string(),
+  serialRaw: v.optional(v.string()),
+  manufacturer: v.optional(v.string()),
+  model: v.optional(v.string()),
+  operatingSystem: v.optional(v.string()),
+  userPrincipalName: v.optional(v.string()),
+});
+
+const providerValidator = v.union(v.literal("intune"), v.literal("datto"));
+
+const bucketValidator = v.union(
+  v.literal("new"),
+  v.literal("proposed"),
+  v.literal("conflict"),
+  v.literal("ignored"),
+  v.literal("approved"),
+  v.literal("absent"),
+);
+
+const intuneSettingsValidator = v.object({
+  enabled: v.boolean(),
+  source: v.union(v.literal("database"), v.literal("environment"), v.literal("unconfigured")),
+  credentialSource: v.union(v.literal("entra"), v.literal("custom")),
+  directoryId: v.union(v.string(), v.null()),
+  clientId: v.union(v.string(), v.null()),
+  clientSecretConfigured: v.boolean(),
+  clientSecretLast4: v.union(v.string(), v.null()),
+  updatedAt: v.union(v.number(), v.null()),
+  problem: v.union(v.string(), v.null()),
+});
+
+const dattoSettingsValidator = v.object({
+  enabled: v.boolean(),
+  source: v.union(v.literal("database"), v.literal("environment"), v.literal("unconfigured")),
+  apiUrl: v.union(v.string(), v.null()),
+  username: v.union(v.string(), v.null()),
+  apiKeyConfigured: v.boolean(),
+  apiKeyLast4: v.union(v.string(), v.null()),
+  apiSecretConfigured: v.boolean(),
+  apiSecretLast4: v.union(v.string(), v.null()),
+  passwordConfigured: v.boolean(),
+  updatedAt: v.union(v.number(), v.null()),
+  problem: v.union(v.string(), v.null()),
+});
+
+export const getSettings = query({
+  args: {},
+  returns: v.object({
+    intune: intuneSettingsValidator,
+    datto: dattoSettingsValidator,
+    sampleSyncAllowed: v.boolean(),
+  }),
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const intune = await publicIntune(ctx, access.company);
+    const datto = await publicDatto(ctx, access.company);
+    return {
+      intune,
+      datto,
+      sampleSyncAllowed: localDevBypassEnabled(),
+    };
+  },
+});
+
+export const updateIntune = mutation({
+  args: {
+    enabled: v.boolean(),
+    credentialSource: v.union(v.literal("entra"), v.literal("custom")),
+    directoryId: v.optional(v.string()),
+    clientId: v.optional(v.string()),
+    clientSecret: v.optional(v.string()),
+  },
+  returns: v.object({
+    updatedAt: v.number(),
+    clientSecretConfigured: v.boolean(),
+    clientSecretLast4: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const rows = await providerRows(ctx, access.company._id, "intune");
+    const current = rows[0] ?? null;
+    const now = Date.now();
+    const next = normalizeIntuneWrite(args, existingIntuneSecret(current), now);
+    const before = current ? intuneAuditBefore(current) : null;
+    const after = {
+      enabled: next.enabled,
+      credentialSource: next.credentialSource,
+      directoryId: next.directoryId,
+      clientId: next.clientId,
+      clientSecret: auditSecret(next.clientSecret),
+    };
+    assertSecretOmitted(after, [args.clientSecret, next.clientSecret]);
+    const configId = await saveProvider(ctx, {
+      rows,
+      current,
+      tenantId: access.company._id,
+      provider: "intune",
+      enabled: next.enabled,
+      settingsJson: next.settingsJson,
+      secretEnvName: "INTUNE_CLIENT_SECRET",
+      secretValue: next.clientSecret ?? undefined,
+      actorUserId: access.user._id,
+      now,
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.intune_settings_updated",
+      entityTable: "integrationConfigs",
+      entityId: configId,
+      ...(before ? { beforeJson: JSON.stringify(before) } : {}),
+      afterJson: JSON.stringify(after),
+    });
+    return {
+      updatedAt: now,
+      clientSecretConfigured: after.clientSecret.configured,
+      clientSecretLast4: after.clientSecret.last4,
+    };
+  },
+});
+
+export const updateDatto = mutation({
+  args: {
+    enabled: v.boolean(),
+    apiUrl: v.string(),
+    username: v.string(),
+    apiKey: v.optional(v.string()),
+    apiSecret: v.optional(v.string()),
+    password: v.optional(v.string()),
+  },
+  returns: v.object({
+    updatedAt: v.number(),
+    apiSecretLast4: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const rows = await providerRows(ctx, access.company._id, "datto");
+    const current = rows[0] ?? null;
+    const now = Date.now();
+    const existing = existingDattoSecrets(current);
+    const next = normalizeDattoWrite(args, existing, now);
+    const after = {
+      enabled: next.enabled,
+      apiUrl: next.apiUrl,
+      username: next.username,
+      apiKey: auditSecret(next.secrets.apiKey),
+      apiSecret: auditSecret(next.secrets.apiSecret),
+      password: auditSecret(next.secrets.password),
+    };
+    assertSecretOmitted(after, [args.apiKey, args.apiSecret, args.password, next.secrets.apiKey, next.secrets.apiSecret, next.secrets.password]);
+    const configId = await saveProvider(ctx, {
+      rows,
+      current,
+      tenantId: access.company._id,
+      provider: "datto",
+      enabled: next.enabled,
+      settingsJson: next.settingsJson,
+      secretEnvName: "DATTO_API_SECRET",
+      secretValue: next.secretValue,
+      actorUserId: access.user._id,
+      now,
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.datto_settings_updated",
+      entityTable: "integrationConfigs",
+      entityId: configId,
+      afterJson: JSON.stringify(after),
+    });
+    return { updatedAt: now, apiSecretLast4: after.apiSecret.last4 };
+  },
+});
+
+export const queue = query({
+  args: { bucket: bucketValidator },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "discovery.read");
+    const companyId = access.company._id;
+    const counts = await bucketCounts(ctx, companyId);
+    const rows = await ctx.db
+      .query("discoveryCandidates")
+      .withIndex("by_company_and_status", (q) => q.eq("tenantId", companyId))
+      .take(DEVICE_CAP);
+    const filtered = rows.filter((row) => inBucket(row, args.bucket));
+    const page = filtered.slice(0, LIST_CAP);
+    const candidates = [];
+    for (const row of page) {
+      candidates.push(await presentCandidate(ctx, row));
+    }
+    return {
+      bucket: args.bucket,
+      candidates,
+      capped: filtered.length > LIST_CAP,
+      counts,
+      health: {
+        intune: await providerHealth(ctx, access.company, "intune"),
+        datto: await providerHealth(ctx, access.company, "datto"),
+      },
+      sampleSyncAllowed: localDevBypassEnabled(),
+    };
+  },
+});
+
+export const decide = mutation({
+  args: {
+    candidateId: v.id("discoveryCandidates"),
+    decision: discoveryDecision,
+    categoryId: v.optional(v.id("categories")),
+    assetTag: v.optional(v.string()),
+    assetId: v.optional(v.id("assets")),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "discovery.approve");
+    const candidate = await requireCompanyDoc(
+      await ctx.db.get(args.candidateId),
+      access.company._id,
+      "Discovery candidate was not found.",
+    );
+    if (candidate.status === "approved") {
+      throw itamError("BAD_REQUEST", "This source device is already linked to an official asset.");
+    }
+    if (candidate.status === "ignored" && args.decision !== "ignore" && args.decision !== "reject") {
+      throw itamError("BAD_REQUEST", "Reopen the candidate before approving it.");
+    }
+    const notes = args.notes?.trim();
+    if (notes && notes.length > 500) {
+      throw itamError("BAD_REQUEST", "Notes must be 500 characters or fewer.");
+    }
+    const now = Date.now();
+    if (args.decision === "ignore" || args.decision === "reject") {
+      await ctx.db.patch(candidate._id, { status: "ignored" });
+      await ctx.db.insert("discoveryApprovals", {
+        tenantId: access.company._id,
+        candidateId: candidate._id,
+        decision: args.decision,
+        decidedByUserId: access.user._id,
+        decidedAt: now,
+        ...(notes ? { notes } : {}),
+      });
+      await writeAudit(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        action: args.decision === "ignore" ? "discovery.ignored" : "discovery.rejected",
+        entityTable: "discoveryCandidates",
+        entityId: candidate._id,
+        afterJson: JSON.stringify({ decision: args.decision }),
+      });
+      return { candidateId: candidate._id, assetId: null };
+    }
+
+    const sourceRecord = await sourceRecordForCandidate(ctx, candidate);
+    if (sourceRecord?.assetId) {
+      throw itamError("BAD_REQUEST", "This source device is already linked to an official asset.");
+    }
+    const serialHits = candidate.serialNormalized
+      ? await serialAssets(ctx, access.company._id, candidate.serialNormalized, true)
+      : [];
+
+    let assetId: Id<"assets">;
+    if (args.decision === "approve_create") {
+      if (serialHits.length > 0) {
+        throw itamError(
+          "BAD_REQUEST",
+          "An asset in this company already has this serial. Link that asset instead of creating another.",
+        );
+      }
+      if (!args.categoryId) {
+        throw itamError("BAD_REQUEST", "Choose a category before creating an asset.");
+      }
+      assetId = await createFromCandidate(ctx, {
+        companyId: access.company._id,
+        actorId: access.user._id,
+        candidate,
+        categoryId: args.categoryId,
+        assetTag: args.assetTag,
+        now,
+      });
+    } else {
+      assetId = await resolveLinkTarget(ctx, access.company._id, candidate, args.assetId, args.assetTag);
+      await attachSerialIfFree(ctx, access.company._id, assetId, candidate, now);
+    }
+
+    await linkSource(ctx, access.company._id, candidate, sourceRecord, assetId, now);
+    await ctx.db.patch(candidate._id, {
+      status: "approved",
+      proposedAssetId: assetId,
+    });
+    await ctx.db.insert("discoveryApprovals", {
+      tenantId: access.company._id,
+      candidateId: candidate._id,
+      decision: args.decision,
+      decidedByUserId: access.user._id,
+      decidedAt: now,
+      resultingAssetId: assetId,
+      ...(notes ? { notes } : {}),
+    });
+    await refreshAssetAbsence(ctx, access.company._id, assetId);
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: args.decision === "approve_create" ? "discovery.approved_create" : "discovery.approved_link",
+      entityTable: "assets",
+      entityId: assetId,
+      afterJson: JSON.stringify({
+        candidateId: candidate._id,
+        source: candidate.source,
+        externalId: candidate.externalId,
+        decision: args.decision,
+      }),
+      metadataJson: JSON.stringify({ recordKind: "external_source" }),
+    });
+    return { candidateId: candidate._id, assetId };
+  },
+});
+
+export const reopen = mutation({
+  args: { candidateId: v.id("discoveryCandidates") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "discovery.approve");
+    const candidate = await requireCompanyDoc(
+      await ctx.db.get(args.candidateId),
+      access.company._id,
+      "Discovery candidate was not found.",
+    );
+    if (candidate.status !== "ignored") {
+      throw itamError("BAD_REQUEST", "Only an ignored candidate can be reopened.");
+    }
+    const status = candidate.conflictFlags.some(
+      (flag) => flag === "serial_ambiguous" || flag.startsWith("disagree:") || flag.startsWith("asset_field:"),
+    )
+      ? "conflict"
+      : "pending";
+    await ctx.db.patch(candidate._id, { status });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "discovery.reopened",
+      entityTable: "discoveryCandidates",
+      entityId: candidate._id,
+      afterJson: JSON.stringify({ status }),
+    });
+    return { candidateId: candidate._id, status };
+  },
+});
+
+export const loadSample = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "discovery.approve");
+    if (!localDevBypassEnabled()) {
+      throw itamError(
+        "FORBIDDEN",
+        "Sample discovery devices are only loaded for the localhost preview.",
+      );
+    }
+    const seenAt = Date.now();
+    const intune = await ingestSourceDevices(ctx, {
+      tenantId: access.company._id,
+      source: "intune",
+      devices: sampleDevices("intune"),
+      seenAt,
+    });
+    const datto = await ingestSourceDevices(ctx, {
+      tenantId: access.company._id,
+      source: "datto",
+      devices: sampleDevices("datto"),
+      seenAt,
+    });
+    return { intune, datto, assetsCreated: 0 as const };
+  },
+});
+
+export const syncNow = mutation({
+  args: { provider: providerValidator },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const configured = await providerIsEnabled(ctx, access.company, args.provider);
+    if (!configured) {
+      throw itamError("BAD_REQUEST", `${providerLabel(args.provider)} is not enabled for this company.`);
+    }
+    await ctx.scheduler.runAfter(0, internal.discovery.syncProvider, {
+      tenantId: access.company._id,
+      provider: args.provider,
+    });
+    return { scheduled: true as const };
+  },
+});
+
+export const applySyncBatch = internalMutation({
+  args: {
+    tenantId: v.id("tenants"),
+    provider: providerValidator,
+    devices: v.array(deviceValidator),
+    seenAt: v.number(),
+    runId: v.optional(v.id("integrationSyncRuns")),
+  },
+  handler: async (ctx, args): Promise<IngestStats> => {
+    const stats = await ingestSourceDevices(ctx, {
+      tenantId: args.tenantId,
+      source: args.provider,
+      devices: args.devices,
+      seenAt: args.seenAt,
+    });
+    if (args.runId) {
+      const run = await ctx.db.get(args.runId);
+      if (run && run.tenantId === args.tenantId) {
+        await ctx.db.patch(run._id, {
+          status: "succeeded",
+          finishedAt: Date.now(),
+          statsJson: JSON.stringify(stats),
+          error: undefined,
+        });
+      }
+    }
+    return stats;
+  },
+});
+
+export const beginSyncRun = internalMutation({
+  args: {
+    tenantId: v.id("tenants"),
+    provider: providerValidator,
+  },
+  handler: async (ctx, args) => {
+    const company = await ctx.db.get(args.tenantId);
+    if (!company || company.status !== "active") {
+      return { started: false as const, runId: null };
+    }
+    const enabled = await providerIsEnabled(ctx, company, args.provider);
+    if (!enabled) {
+      return { started: false as const, runId: null };
+    }
+    const recent = await ctx.db
+      .query("integrationSyncRuns")
+      .withIndex("by_company_provider_started", (q) =>
+        q.eq("tenantId", args.tenantId).eq("provider", args.provider),
+      )
+      .order("desc")
+      .take(1);
+    const current = recent[0];
+    if (current?.status === "running" && Date.now() - current.startedAt < 10 * 60 * 1000) {
+      return { started: false as const, runId: null };
+    }
+    const runId = await ctx.db.insert("integrationSyncRuns", {
+      tenantId: args.tenantId,
+      provider: args.provider,
+      startedAt: Date.now(),
+      status: "running",
+    });
+    return { started: true as const, runId };
+  },
+});
+
+export const finishSyncRun = internalMutation({
+  args: {
+    runId: v.id("integrationSyncRuns"),
+    status: v.union(v.literal("succeeded"), v.literal("failed")),
+    error: v.optional(v.string()),
+    statsJson: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const run = await ctx.db.get(args.runId);
+    if (!run) {
+      return { updated: false as const };
+    }
+    await ctx.db.patch(run._id, {
+      status: args.status,
+      finishedAt: Date.now(),
+      ...(args.error ? { error: args.error.slice(0, 300) } : { error: undefined }),
+      ...(args.statsJson ? { statsJson: args.statsJson } : {}),
+    });
+    return { updated: true as const };
+  },
+});
+
+export const listSyncTargets = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const targets: Array<{ tenantId: Id<"tenants">; provider: DiscoveryProvider }> = [];
+    for (const provider of ["intune", "datto"] as const) {
+      const rows = await ctx.db
+        .query("integrationConfigs")
+        .withIndex("by_provider", (q) => q.eq("provider", provider))
+        .take(40);
+      for (const row of rows) {
+        if (!row.enabled) {
+          continue;
+        }
+        const company = await ctx.db.get(row.tenantId);
+        if (company?.status === "active") {
+          targets.push({ tenantId: row.tenantId, provider });
+        }
+      }
+    }
+    return targets;
+  },
+});
+
+export const loadRuntime = internalQuery({
+  args: {
+    tenantId: v.id("tenants"),
+    provider: providerValidator,
+  },
+  handler: async (ctx, args) => {
+    const company = await ctx.db.get(args.tenantId);
+    if (!company || company.status !== "active") {
+      return { ok: false as const, error: "Company was not found." };
+    }
+    if (args.provider === "intune") {
+      const runtime = await resolveIntuneRuntime(ctx, company);
+      if (!runtime) {
+        return { ok: false as const, error: "Intune credentials are not configured." };
+      }
+      return { ok: true as const, provider: "intune" as const, intune: runtime };
+    }
+    const runtime = await resolveDattoRuntime(ctx, company);
+    if (!runtime) {
+      return { ok: false as const, error: "Datto credentials are not configured." };
+    }
+    return { ok: true as const, provider: "datto" as const, datto: runtime };
+  },
+});
+
+export const syncProvider = internalAction({
+  args: {
+    tenantId: v.id("tenants"),
+    provider: providerValidator,
+  },
+  handler: async (ctx, args): Promise<{ ok: true; stats: IngestStats } | { ok: false; skipped: boolean }> => {
+    const started = await ctx.runMutation(internal.discovery.beginSyncRun, args);
+    if (!started.started || !started.runId) {
+      return { ok: false as const, skipped: true as const };
+    }
+    try {
+      const devices = await devicesForSync(ctx, args.tenantId, args.provider);
+      const stats = await ctx.runMutation(internal.discovery.applySyncBatch, {
+        tenantId: args.tenantId,
+        provider: args.provider,
+        devices,
+        seenAt: Date.now(),
+        runId: started.runId,
+      });
+      return { ok: true as const, stats };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Sync failed.";
+      await ctx.runMutation(internal.discovery.finishSyncRun, {
+        runId: started.runId,
+        status: "failed",
+        error: message.slice(0, 300),
+      });
+      return { ok: false as const, skipped: false as const };
+    }
+  },
+});
+
+export const syncAll = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ ran: number }> => {
+    const targets = await ctx.runQuery(internal.discovery.listSyncTargets, {});
+    let ran = 0;
+    for (const target of targets) {
+      await ctx.runAction(internal.discovery.syncProvider, target);
+      ran += 1;
+    }
+    return { ran };
+  },
+});
+
+async function devicesForSync(
+  ctx: ActionCtx,
+  tenantId: Id<"tenants">,
+  provider: DiscoveryProvider,
+): Promise<SourceDevice[]> {
+  const mode = process.env.ITAM_DISCOVERY_DRY_RUN?.trim();
+  if (mode === "fail") {
+    throw new Error(`${providerLabel(provider)} token request failed (401).`);
+  }
+  if (mode === "fixtures" || localDevBypassEnabled()) {
+    return sampleDevices(provider);
+  }
+  const runtime = await ctx.runQuery(internal.discovery.loadRuntime, { tenantId, provider });
+  if (!runtime.ok) {
+    throw new Error(runtime.error);
+  }
+  if (runtime.provider === "intune") {
+    return await fetchIntuneDevices(runtime.intune);
+  }
+  return await fetchDattoDevices(runtime.datto);
+}
+
+function intuneAuditBefore(row: Doc<"integrationConfigs">) {
+  let parsed: Record<string, unknown> = {};
+  try {
+    const value = JSON.parse(row.settingsJson) as unknown;
+    if (value && typeof value === "object") {
+      parsed = value as Record<string, unknown>;
+    }
+  } catch {
+    parsed = {};
+  }
+  return {
+    enabled: row.enabled,
+    credentialSource: parsed.credentialSource === "custom" ? "custom" : "entra",
+    directoryId: typeof parsed.directoryId === "string" ? parsed.directoryId : null,
+    clientId: typeof parsed.clientId === "string" ? parsed.clientId : null,
+    clientSecret: auditSecret(existingIntuneSecret(row)),
+  };
+}
+
+async function publicIntune(ctx: Reader, company: Doc<"tenants">): Promise<PublicIntuneSettings> {
+  const row = await newestRow(ctx, company._id, "intune");
+  if (row) {
+    return describeIntuneRow(row);
+  }
+  if (intuneEnvMatchesCompany(company.entraDirectoryId)) {
+    return describeIntuneRow(null);
+  }
+  return {
+    enabled: false,
+    source: "unconfigured",
+    credentialSource: "entra",
+    directoryId: null,
+    clientId: null,
+    clientSecretConfigured: false,
+    clientSecretLast4: null,
+    updatedAt: null,
+    problem: null,
+  };
+}
+
+async function publicDatto(ctx: Reader, company: Doc<"tenants">): Promise<PublicDattoSettings> {
+  const row = await newestRow(ctx, company._id, "datto");
+  if (row) {
+    return describeDattoRow(row);
+  }
+  if (dattoEnvMatchesCompany(company.slug)) {
+    return describeDattoRow(null);
+  }
+  return {
+    enabled: false,
+    source: "unconfigured",
+    apiUrl: null,
+    username: null,
+    apiKeyConfigured: false,
+    apiKeyLast4: null,
+    apiSecretConfigured: false,
+    apiSecretLast4: null,
+    passwordConfigured: false,
+    updatedAt: null,
+    problem: null,
+  };
+}
+
+async function providerHealth(ctx: Reader, company: Doc<"tenants">, provider: DiscoveryProvider) {
+  const intune = provider === "intune" ? await publicIntune(ctx, company) : null;
+  const datto = provider === "datto" ? await publicDatto(ctx, company) : null;
+  const settings = intune ?? datto;
+  if (!settings) {
+    throw new Error("Discovery provider was not found.");
+  }
+  const configured = intune
+    ? intune.source !== "unconfigured" &&
+      (intune.credentialSource === "entra" || intune.clientSecretConfigured) &&
+      !intune.problem
+    : Boolean(datto && datto.source !== "unconfigured" && datto.apiSecretConfigured && !datto.problem);
+  const runs = await ctx.db
+    .query("integrationSyncRuns")
+    .withIndex("by_company_provider_started", (q) =>
+      q.eq("tenantId", company._id).eq("provider", provider),
+    )
+    .order("desc")
+    .take(1);
+  const run = runs[0] ?? null;
+  return {
+    enabled: settings.enabled,
+    configured: settings.source !== "unconfigured" && configured && !settings.problem,
+    source: settings.source,
+    problem: settings.problem,
+    lastStatus: run?.status ?? null,
+    lastStartedAt: run?.startedAt ?? null,
+    lastFinishedAt: run?.finishedAt ?? null,
+    lastError: run?.error ?? null,
+    lastStats: run?.statsJson ?? null,
+  };
+}
+
+function inBucket(row: Doc<"discoveryCandidates">, bucket: DiscoveryBucket) {
+  if (bucket === "absent") {
+    return row.absentSince !== undefined;
+  }
+  if (bucket === "new") {
+    return row.status === "pending" && !row.proposedAssetId;
+  }
+  if (bucket === "proposed") {
+    return row.status === "pending" && Boolean(row.proposedAssetId);
+  }
+  if (bucket === "conflict") {
+    return row.status === "conflict";
+  }
+  if (bucket === "ignored") {
+    return row.status === "ignored";
+  }
+  return row.status === "approved";
+}
+
+async function bucketCounts(ctx: Reader, tenantId: Id<"tenants">) {
+  const rows = await ctx.db
+    .query("discoveryCandidates")
+    .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId))
+    .take(DEVICE_CAP);
+  const counts = { new: 0, proposed: 0, conflict: 0, ignored: 0, approved: 0, absent: 0 };
+  for (const row of rows) {
+    if (row.absentSince !== undefined) {
+      counts.absent += 1;
+    }
+    if (row.status === "pending" && !row.proposedAssetId) {
+      counts.new += 1;
+    } else if (row.status === "pending" && row.proposedAssetId) {
+      counts.proposed += 1;
+    } else if (row.status === "conflict") {
+      counts.conflict += 1;
+    } else if (row.status === "ignored") {
+      counts.ignored += 1;
+    } else if (row.status === "approved") {
+      counts.approved += 1;
+    }
+  }
+  return counts;
+}
+
+async function presentCandidate(ctx: Reader, row: Doc<"discoveryCandidates">) {
+  let proposedAssetTag: string | null = null;
+  let proposedAssetName: string | null = null;
+  if (row.proposedAssetId) {
+    const asset = await ctx.db.get(row.proposedAssetId);
+    if (asset && asset.tenantId === row.tenantId) {
+      proposedAssetTag = asset.assetTag;
+      proposedAssetName = asset.name;
+    }
+  }
+  const sourceRecord = await sourceRecordForCandidate(ctx, row);
+  return {
+    id: row._id,
+    source: row.source,
+    externalId: row.externalId,
+    displayName: row.displayName ?? "Unnamed device",
+    serialRaw: row.serialRaw ?? null,
+    manufacturer: row.manufacturer ?? null,
+    model: row.model ?? null,
+    status: row.status,
+    conflictFlags: row.conflictFlags,
+    proposedAssetId: proposedAssetTag ? row.proposedAssetId ?? null : null,
+    proposedAssetTag,
+    proposedAssetName,
+    absentSince: row.absentSince ?? null,
+    lastSeenAt: row.lastSeenAt,
+    linkedAssetId: sourceRecord?.assetId && sourceRecord.tenantId === row.tenantId ? sourceRecord.assetId : null,
+    recordKind: "external_source" as const,
+  };
+}
+
+async function createFromCandidate(
+  ctx: MutationCtx,
+  args: {
+    companyId: Id<"tenants">;
+    actorId: Id<"users">;
+    candidate: Doc<"discoveryCandidates">;
+    categoryId: Id<"categories">;
+    assetTag?: string;
+    now: number;
+  },
+) {
+  const category = await requireCompanyDoc(
+    await ctx.db.get(args.categoryId),
+    args.companyId,
+    "Category was not found.",
+  );
+  if (category.isArchived || category.kind === "stock") {
+    throw itamError("BAD_REQUEST", "Choose an active asset category.");
+  }
+  const fields = await ctx.db
+    .query("categoryFields")
+    .withIndex("by_category", (q) => q.eq("categoryId", category._id))
+    .take(40);
+  const specs: FieldSpec[] = fields
+    .filter((field) => field.tenantId === args.companyId)
+    .map((field) => ({
+      key: field.key,
+      label: field.label,
+      fieldType: field.fieldType,
+      required: field.required,
+      allowedValues: field.allowedValues,
+      defaultJson: field.defaultJson,
+      validationJson: field.validationJson,
+      isArchived: field.isArchived,
+    }));
+  const custom = validateCustomFields(specs, []);
+  if (!custom.ok) {
+    throw itamError("BAD_REQUEST", custom.error);
+  }
+  const device = {
+    externalId: args.candidate.externalId,
+    name: args.candidate.displayName ?? "Discovered device",
+    serialRaw: args.candidate.serialRaw ?? null,
+    serialNormalized: args.candidate.serialNormalized ?? null,
+    manufacturer: args.candidate.manufacturer ?? null,
+    model: args.candidate.model ?? null,
+    operatingSystem: null,
+    userPrincipalName: null,
+  };
+  const requestedTag = args.assetTag ? canonicalAssetTag(args.assetTag) : null;
+  if (args.assetTag && !requestedTag) {
+    throw itamError("BAD_REQUEST", "Asset tags use letters, numbers, and . _ / -.");
+  }
+  let assetTag = requestedTag;
+  if (requestedTag) {
+    const taken = await ctx.db
+      .query("assets")
+      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", args.companyId).eq("assetTag", requestedTag))
+      .unique();
+    if (taken) {
+      throw itamError("BAD_REQUEST", "That asset tag is already used in this company.");
+    }
+  } else {
+    assetTag = null;
+    for (let suffix = 1; suffix < 20; suffix += 1) {
+      const guess = suggestAssetTag(args.candidate.source, device, suffix);
+      const canonical = canonicalAssetTag(guess);
+      if (!canonical) {
+        continue;
+      }
+      const taken = await ctx.db
+        .query("assets")
+        .withIndex("by_company_and_tag", (q) => q.eq("tenantId", args.companyId).eq("assetTag", canonical))
+        .unique();
+      if (!taken) {
+        assetTag = canonical;
+        break;
+      }
+    }
+  }
+  if (!assetTag) {
+    throw itamError("BAD_REQUEST", "A unique asset tag could not be reserved.");
+  }
+  const assetId = await ctx.db.insert("assets", {
+    tenantId: args.companyId,
+    assetTag,
+    categoryId: category._id,
+    name: device.name,
+    condition: "unknown",
+    status: "in_stock",
+    customFields: custom.values,
+    searchText: buildSearchText([assetTag, device.name, device.manufacturer, device.model, device.serialRaw]),
+    isArchived: false,
+    createdByUserId: args.actorId,
+    createdAt: args.now,
+    updatedAt: args.now,
+    ...(device.manufacturer ? { make: device.manufacturer } : {}),
+    ...(device.model ? { model: device.model } : {}),
+  });
+  if (device.serialRaw && device.serialNormalized) {
+    await ctx.db.insert("assetSerials", {
+      tenantId: args.companyId,
+      assetId,
+      serialRaw: device.serialRaw,
+      serialNormalized: device.serialNormalized,
+      isPrimary: true,
+      source: args.candidate.source,
+      createdAt: args.now,
+    });
+  }
+  return assetId;
+}
+
+async function resolveLinkTarget(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  candidate: Doc<"discoveryCandidates">,
+  assetId: Id<"assets"> | undefined,
+  assetTag: string | undefined,
+) {
+  if (assetId) {
+    const asset = await requireCompanyDoc(await ctx.db.get(assetId), tenantId, "Asset was not found.");
+    if (asset.isArchived) {
+      throw itamError("BAD_REQUEST", "Restore the asset before linking a source device.");
+    }
+    return asset._id;
+  }
+  if (assetTag?.trim()) {
+    const tag = canonicalAssetTag(assetTag);
+    if (!tag) {
+      throw itamError("BAD_REQUEST", "Asset tags use letters, numbers, and . _ / -.");
+    }
+    const asset = await ctx.db
+      .query("assets")
+      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", tenantId).eq("assetTag", tag))
+      .unique();
+    if (!asset || asset.isArchived) {
+      throw itamError("NOT_FOUND", "Asset was not found.");
+    }
+    return asset._id;
+  }
+  if (candidate.proposedAssetId) {
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(candidate.proposedAssetId),
+      tenantId,
+      "Asset was not found.",
+    );
+    if (asset.isArchived) {
+      throw itamError("BAD_REQUEST", "Restore the asset before linking a source device.");
+    }
+    return asset._id;
+  }
+  throw itamError("BAD_REQUEST", "Choose an asset to link. A serial match was not unique.");
+}
+
+async function attachSerialIfFree(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  assetId: Id<"assets">,
+  candidate: Doc<"discoveryCandidates">,
+  now: number,
+) {
+  if (!candidate.serialRaw || !candidate.serialNormalized) {
+    return;
+  }
+  const hits = await serialAssets(ctx, tenantId, candidate.serialNormalized, true);
+  if (hits.some((asset) => asset._id !== assetId)) {
+    return;
+  }
+  if (hits.some((asset) => asset._id === assetId)) {
+    return;
+  }
+  const existing = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+    .take(8);
+  const hasPrimary = existing.some((serial) => serial.tenantId === tenantId && serial.isPrimary);
+  await ctx.db.insert("assetSerials", {
+    tenantId,
+    assetId,
+    serialRaw: candidate.serialRaw,
+    serialNormalized: candidate.serialNormalized,
+    isPrimary: !hasPrimary,
+    source: candidate.source,
+    createdAt: now,
+  });
+}
+
+async function linkSource(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  candidate: Doc<"discoveryCandidates">,
+  sourceRecord: Doc<"assetSourceRecords"> | null,
+  assetId: Id<"assets">,
+  now: number,
+) {
+  if (sourceRecord?.assetId && sourceRecord.assetId !== assetId) {
+    throw itamError("BAD_REQUEST", "This source device is already linked to an official asset.");
+  }
+  if (sourceRecord) {
+    await ctx.db.patch(sourceRecord._id, { assetId, lastSeenAt: now });
+    return;
+  }
+  await ctx.db.insert("assetSourceRecords", {
+    tenantId,
+    assetId,
+    source: candidate.source,
+    externalId: candidate.externalId,
+    payloadJson: candidate.payloadJson,
+    lastSeenAt: now,
+    ...(candidate.absentSince ? { absentSince: candidate.absentSince } : {}),
+  });
+}
+
+async function serialAssets(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  serial: string,
+  includeArchived: boolean,
+) {
+  const serials = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_company_and_serial", (q) => q.eq("tenantId", tenantId).eq("serialNormalized", serial))
+    .take(8);
+  const assets: Doc<"assets">[] = [];
+  const seen = new Set<string>();
+  for (const serialRow of serials) {
+    if (seen.has(serialRow.assetId)) {
+      continue;
+    }
+    seen.add(serialRow.assetId);
+    const asset = await ctx.db.get(serialRow.assetId);
+    if (!asset || asset.tenantId !== tenantId) {
+      continue;
+    }
+    if (!includeArchived && asset.isArchived) {
+      continue;
+    }
+    assets.push(asset);
+  }
+  return assets;
+}
+
+async function providerRows(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  provider: "intune" | "datto" | "entra",
+) {
+  const rows = await ctx.db
+    .query("integrationConfigs")
+    .withIndex("by_company_and_provider", (q) => q.eq("tenantId", tenantId).eq("provider", provider))
+    .take(5);
+  rows.sort((left, right) => right.updatedAt - left.updatedAt);
+  return rows;
+}
+
+async function newestRow(ctx: Reader, tenantId: Id<"tenants">, provider: "intune" | "datto") {
+  const rows = await ctx.db
+    .query("integrationConfigs")
+    .withIndex("by_company_and_provider", (q) => q.eq("tenantId", tenantId).eq("provider", provider))
+    .take(5);
+  rows.sort((left, right) => right.updatedAt - left.updatedAt);
+  return rows[0] ?? null;
+}
+
+async function saveProvider(
+  ctx: MutationCtx,
+  args: {
+    rows: Doc<"integrationConfigs">[];
+    current: Doc<"integrationConfigs"> | null;
+    tenantId: Id<"tenants">;
+    provider: "intune" | "datto";
+    enabled: boolean;
+    settingsJson: string;
+    secretEnvName: string;
+    secretValue?: string;
+    actorUserId: Id<"users">;
+    now: number;
+  },
+) {
+  const document = {
+    tenantId: args.tenantId,
+    provider: args.provider,
+    enabled: args.enabled,
+    settingsJson: args.settingsJson,
+    secretEnvName: args.secretEnvName,
+    ...(args.secretValue ? { secretValue: args.secretValue } : { secretValue: undefined }),
+    updatedByUserId: args.actorUserId,
+    updatedAt: args.now,
+  };
+  const configId = args.current
+    ? args.current._id
+    : await ctx.db.insert("integrationConfigs", document);
+  if (args.current) {
+    await ctx.db.patch(args.current._id, document);
+  }
+  for (const extra of args.rows.slice(1)) {
+    await ctx.db.delete(extra._id);
+  }
+  return configId;
+}
+
+async function providerIsEnabled(ctx: Reader, company: Doc<"tenants">, provider: DiscoveryProvider) {
+  const settings = provider === "intune" ? await publicIntune(ctx, company) : await publicDatto(ctx, company);
+  return settings.enabled && !settings.problem;
+}
+
+async function resolveIntuneRuntime(ctx: Reader, company: Doc<"tenants">): Promise<IntuneRuntime | null> {
+  const row = await newestRow(ctx, company._id, "intune");
+  if (row) {
+    if (!row.enabled) {
+      return null;
+    }
+    const described = describeIntuneRow(row);
+    if (described.credentialSource === "entra") {
+      const material = await loadEntraAuthMaterialForCompany(ctx, company.slug);
+      if (material.status !== "ready") {
+        return null;
+      }
+      return {
+        directoryId: material.config.tenantId,
+        clientId: material.config.clientId,
+        clientSecret: material.config.clientSecret,
+      };
+    }
+    return intuneRuntimeFromRow(row);
+  }
+  if (intuneEnvMatchesCompany(company.entraDirectoryId)) {
+    return readIntuneEnv();
+  }
+  return null;
+}
+
+async function resolveDattoRuntime(ctx: Reader, company: Doc<"tenants">): Promise<DattoRuntime | null> {
+  const row = await newestRow(ctx, company._id, "datto");
+  if (row) {
+    return dattoRuntimeFromRow(row);
+  }
+  if (dattoEnvMatchesCompany(company.slug)) {
+    return readDattoEnv();
+  }
+  return null;
+}

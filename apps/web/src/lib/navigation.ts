@@ -7,6 +7,7 @@ import {
   LifeBuoy,
   MapPin,
   Palette,
+  Plug,
   Radar,
   Settings,
   Tags,
@@ -28,6 +29,7 @@ export type NavItem = {
     | "/reports"
     | "/admin/groups"
     | "/admin/entra"
+    | "/admin/integrations"
     | "/admin/branding";
   label: string;
   description: string;
@@ -111,6 +113,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Entra",
     description: "Microsoft tenant and app credentials",
     icon: KeyRound,
+    permission: "admin.access",
+  },
+  {
+    to: "/admin/integrations",
+    label: "Integrations",
+    description: "Intune and Datto sync health",
+    icon: Plug,
     permission: "admin.access",
   },
   {

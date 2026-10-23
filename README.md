@@ -2,7 +2,7 @@
 
 Multi-tenant IT asset management for tagged devices and quantity-based stock. One deployment serves many companies. Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
 
-The web app can create, search, and archive assets and record auditable stock movements. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, attaches condition photos, and registers for push alerts. Discovery connectors are not live. Nothing creates an official asset from Intune, Datto, or a barcode.
+The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, attaches condition photos, and registers for push alerts. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
 
 ## Layout
 
@@ -70,6 +70,9 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
 | `ITAM_SIGNUP_ENABLED` | Optional. `true` keeps the public company signup form open after the first company exists. While unset, signup stays open only until a customer company exists |
 | `EXPO_ACCESS_TOKEN` | Optional. When set, urgent and assignment alerts are also sent through the Expo push API. The in-app notification is written either way |
+| `INTUNE_DIRECTORY_ID`, `INTUNE_CLIENT_ID`, `INTUNE_CLIENT_SECRET` | Optional bootstrap for Intune, only for the company whose Entra directory matches `INTUNE_DIRECTORY_ID` (or `MICROSOFT_TENANT_ID` when the directory var is unset). A saved Intune row replaces them |
+| `DATTO_API_URL`, `DATTO_API_KEY`, `DATTO_API_SECRET`, `DATTO_USERNAME`, `DATTO_PASSWORD`, `DATTO_COMPANY_SLUG` | Optional Datto bootstrap for the one company slug in `DATTO_COMPANY_SLUG`. Ignored when that slug is unset |
+| `ITAM_DISCOVERY_DRY_RUN` | Optional. `fixtures` syncs sample devices. `fail` records a failed sync. Unset calls Graph and Datto. Localhost preview (`ITAM_LOCAL_DEV_BYPASS`) also uses sample devices |
 
 `SITE_URL` and `BETTER_AUTH_SECRET` stay deployment env vars. Microsoft app values do not, once an admin has saved them.
 
@@ -152,6 +155,8 @@ The app listens on [http://127.0.0.1:43123](http://127.0.0.1:43123).
 - `/dashboard` and the other shells require a session. Navigation items appear only for permissions the Convex access query returns.
 - `/admin/groups` maps an Entra group object ID to Admin, Manager, Tech, Inventory, or Viewer.
 - `/admin/entra` saves the Entra tenant, application id, client secret, authority, and scopes. Admins only.
+- `/admin/integrations` saves Intune and Datto for this company. Secrets are write-only.
+- `/discovery` is the approval queue: new devices, proposed links, conflicts, ignored candidates, approvals, and devices missing from a source. Approving creates or links an asset. Sync does not.
 
 Production build and Worker deploy:
 
@@ -178,7 +183,7 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex authorization tests (deny by default, bootstrap admin group, viewer cannot map groups, Entra settings admin gate, secret redaction, the localhost preview bypass, serial normalization, public health).
+`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, and discovery: no asset on sync, duplicate serials, missing-device flags, and source failures).
 
 ## Staging
 

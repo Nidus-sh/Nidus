@@ -513,6 +513,7 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     vendor: asset.vendor ?? null,
     warrantyExpiresAt: asset.warrantyExpiresAt ?? null,
     customFields: asset.customFields,
+    sourceAbsentSince: asset.sourceAbsentSince ?? null,
     serials: serials
       .filter((serial) => serial.tenantId === asset.tenantId)
       .map((serial) => ({

@@ -15,6 +15,7 @@ import type * as authz from "../authz.js";
 import type * as categories from "../categories.js";
 import type * as counts from "../counts.js";
 import type * as custody from "../custody.js";
+import type * as discovery from "../discovery.js";
 import type * as entra from "../entra.js";
 import type * as entraConfig from "../entraConfig.js";
 import type * as http from "../http.js";
@@ -52,6 +53,7 @@ declare const fullApi: ApiFromModules<{
   categories: typeof categories;
   counts: typeof counts;
   custody: typeof custody;
+  discovery: typeof discovery;
   entra: typeof entra;
   entraConfig: typeof entraConfig;
   http: typeof http;

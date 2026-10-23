@@ -36,7 +36,8 @@ import {
  *
  * Asset, stock, and custody writes that change official state update the
  * durable event, the current row, and auditEvents in one mutation.
- * Intune and Datto never insert those rows.
+ * Intune and Datto write discovery candidates and source records only.
+ * They do not insert, assign, retire, or delete assets.
  */
 export default defineSchema({
   tenants: defineTable({
@@ -221,6 +222,8 @@ export default defineSchema({
     customFields: v.array(customFieldValue),
     notes: v.optional(v.string()),
     searchText: v.string(),
+    /** Set when every linked source record is missing. Never a retire. */
+    sourceAbsentSince: v.optional(v.number()),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id("users")),
@@ -372,6 +375,10 @@ export default defineSchema({
     status: discoveryStatus,
     conflictFlags: v.array(v.string()),
     payloadJson: v.string(),
+    displayName: v.optional(v.string()),
+    manufacturer: v.optional(v.string()),
+    model: v.optional(v.string()),
+    serialRaw: v.optional(v.string()),
     firstSeenAt: v.number(),
     lastSeenAt: v.number(),
     absentSince: v.optional(v.number()),

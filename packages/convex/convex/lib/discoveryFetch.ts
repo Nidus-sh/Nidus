@@ -1,0 +1,173 @@
+import {
+  DISCOVERY_DEVICE_CAP,
+  DISCOVERY_PAGE_CAP,
+  type SourceDevice,
+} from "./discoveryModel";
+import type { DattoRuntime, IntuneRuntime } from "./discoverySettings";
+
+function asRecord(value: unknown) {
+  if (!value || typeof value !== "object") {
+    return null;
+  }
+  return value as Record<string, unknown>;
+}
+
+function text(value: unknown) {
+  return typeof value === "string" ? value : undefined;
+}
+
+export function parseIntunePage(body: unknown): { devices: SourceDevice[]; nextUrl: string | null } {
+  const record = asRecord(body);
+  const rows = Array.isArray(record?.value) ? record.value : [];
+  const devices: SourceDevice[] = [];
+  for (const row of rows) {
+    const item = asRecord(row);
+    if (!item) {
+      continue;
+    }
+    const externalId = text(item.id);
+    if (!externalId) {
+      continue;
+    }
+    devices.push({
+      externalId,
+      name: text(item.deviceName) ?? text(item.managedDeviceName) ?? "Unnamed device",
+      serialRaw: text(item.serialNumber),
+      manufacturer: text(item.manufacturer),
+      model: text(item.model),
+      operatingSystem: text(item.operatingSystem),
+      userPrincipalName: text(item.userPrincipalName),
+    });
+  }
+  const next = text(record?.["@odata.nextLink"]);
+  const nextUrl = next && next.startsWith("https://graph.microsoft.com/") ? next : null;
+  return { devices, nextUrl };
+}
+
+export function parseDattoPage(body: unknown, apiOrigin: string): { devices: SourceDevice[]; nextUrl: string | null } {
+  const record = asRecord(body);
+  const rows = Array.isArray(record?.devices) ? record.devices : Array.isArray(record?.value) ? record.value : [];
+  const devices: SourceDevice[] = [];
+  for (const row of rows) {
+    const item = asRecord(row);
+    if (!item) {
+      continue;
+    }
+    const externalId = text(item.uid) ?? text(item.id) ?? text(item.deviceUid);
+    if (!externalId) {
+      continue;
+    }
+    devices.push({
+      externalId,
+      name: text(item.hostname) ?? text(item.deviceName) ?? text(item.name) ?? "Unnamed device",
+      serialRaw: text(item.serialNumber) ?? text(item.serial),
+      manufacturer: text(item.manufacturer),
+      model: text(item.model),
+      operatingSystem: text(item.operatingSystem),
+    });
+  }
+  const page = asRecord(record?.pageDetails);
+  const next = text(page?.nextPageUrl) ?? text(record?.nextPageUrl);
+  let nextUrl: string | null = null;
+  if (next) {
+    try {
+      const url = new URL(next);
+      if (url.origin === apiOrigin && url.protocol === "https:") {
+        nextUrl = url.toString();
+      }
+    } catch {
+      nextUrl = null;
+    }
+  }
+  return { devices, nextUrl };
+}
+
+async function statusError(response: Response, label: string) {
+  throw new Error(`${label} failed (${response.status}).`);
+}
+
+export async function fetchIntuneDevices(config: IntuneRuntime, fetchImpl: typeof fetch = fetch) {
+  const tokenResponse = await fetchImpl(
+    `https://login.microsoftonline.com/${encodeURIComponent(config.directoryId)}/oauth2/v2.0/token`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        scope: "https://graph.microsoft.com/.default",
+      }),
+    },
+  );
+  if (!tokenResponse.ok) {
+    await statusError(tokenResponse, "Intune token request");
+  }
+  const tokenBody = asRecord(await tokenResponse.json());
+  const accessToken = text(tokenBody?.access_token);
+  if (!accessToken) {
+    throw new Error("Intune token request failed (no token).");
+  }
+  const devices: SourceDevice[] = [];
+  let url: string | null =
+    "https://graph.microsoft.com/v1.0/deviceManagement/managedDevices?$top=100";
+  for (let page = 0; page < DISCOVERY_PAGE_CAP && url; page += 1) {
+    const response = await fetchImpl(url, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    });
+    if (!response.ok) {
+      await statusError(response, "Intune device list");
+    }
+    const parsed = parseIntunePage(await response.json());
+    devices.push(...parsed.devices);
+    url = devices.length >= DISCOVERY_DEVICE_CAP ? null : parsed.nextUrl;
+  }
+  return devices.slice(0, DISCOVERY_DEVICE_CAP);
+}
+
+function basicAuth(apiKey: string, apiSecret: string) {
+  const bytes = new TextEncoder().encode(`${apiKey}:${apiSecret}`);
+  let binary = "";
+  for (const byte of bytes) {
+    binary += String.fromCharCode(byte);
+  }
+  return btoa(binary);
+}
+
+export async function fetchDattoDevices(config: DattoRuntime, fetchImpl: typeof fetch = fetch) {
+  const origin = new URL(config.apiUrl).origin;
+  const tokenResponse = await fetchImpl(`${config.apiUrl}/auth/oauth/token`, {
+    method: "POST",
+    headers: {
+      Authorization: `Basic ${basicAuth(config.apiKey, config.apiSecret)}`,
+      "Content-Type": "application/x-www-form-urlencoded",
+    },
+    body: new URLSearchParams({
+      grant_type: "password",
+      username: config.username,
+      password: config.password,
+    }),
+  });
+  if (!tokenResponse.ok) {
+    await statusError(tokenResponse, "Datto token request");
+  }
+  const tokenBody = asRecord(await tokenResponse.json());
+  const accessToken = text(tokenBody?.access_token);
+  if (!accessToken) {
+    throw new Error("Datto token request failed (no token).");
+  }
+  const devices: SourceDevice[] = [];
+  let url: string | null = `${config.apiUrl}/api/v2/account/devices?max=100`;
+  for (let page = 0; page < DISCOVERY_PAGE_CAP && url; page += 1) {
+    const response = await fetchImpl(url, {
+      headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+    });
+    if (!response.ok) {
+      await statusError(response, "Datto device list");
+    }
+    const parsed = parseDattoPage(await response.json(), origin);
+    devices.push(...parsed.devices);
+    url = devices.length >= DISCOVERY_DEVICE_CAP ? null : parsed.nextUrl;
+  }
+  return devices.slice(0, DISCOVERY_DEVICE_CAP);
+}
