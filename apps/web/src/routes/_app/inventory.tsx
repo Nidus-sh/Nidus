@@ -1,9 +1,13 @@
 import { api } from "@itam/convex/api";
-import { STOCK_MOVEMENT_TYPES, STOCK_MOVEMENT_LABELS, readConvexError } from "@itam/shared";
+import { STOCK_MOVEMENT_TYPES, STOCK_MOVEMENT_LABELS, readConvexError, stockLabelPayload } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { DiscrepancyReview } from "~/components/discrepancy-review";
+import { OfflineCountPanel } from "~/components/offline-count-panel";
+import { ScanLabel } from "~/components/scan-label";
+import { StockTransferForm } from "~/components/stock-transfer-form";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -26,6 +30,8 @@ function InventoryPage() {
   const locations = useQuery(api.locations.list, {});
   const sessions = useQuery(api.counts.list, {});
   const canWrite = access?.permissions.includes("inventory.write") ?? false;
+  const canCount = canWrite || (access?.permissions.includes("assets.write") ?? false);
+  const activity = useQuery(api.operations.list, {});
   const [selected, setSelected] = useState("");
   const detail = useQuery(api.stock.get, selected ? { stockItemId: selected as never } : "skip");
 
@@ -34,10 +40,20 @@ function InventoryPage() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Inventory</h1>
         <p className="text-sm text-muted-foreground">
-          Each movement writes the ledger row, the current balance, and an audit event together.
+          Each movement writes the ledger row, the current balance, and an audit event together. A count
+          does not change on-hand until someone approves an adjustment.
         </p>
       </div>
       {canWrite ? <CreateStockForm /> : null}
+      {canWrite && items && locations ? (
+        <StockTransferForm items={items.items} locations={locations.locations} />
+      ) : null}
+      {canCount ? <OfflineCountPanel /> : null}
+      <DiscrepancyReview
+        canAdjust={canWrite}
+        canDismissStock={canWrite}
+        canDismissOther={canWrite || (access?.permissions.includes("assets.write") ?? false)}
+      />
       {items === undefined ? (
         <p className="text-sm text-muted-foreground">Loading stock…</p>
       ) : (
@@ -69,6 +85,7 @@ function InventoryPage() {
       {selected && detail ? (
         <div className="flex flex-col gap-3">
           <h2 className="font-medium">{detail.sku}</h2>
+          <ScanLabel title="Stock label" payload={stockLabelPayload(detail.sku)} />
           <p className="text-sm">
             On hand:{" "}
             {detail.balances.length === 0
@@ -88,11 +105,41 @@ function InventoryPage() {
         </div>
       ) : null}
       <div>
+        <h2 className="font-medium">Recent transfers and adjustments</h2>
+        <ul className="mt-2 text-sm text-muted-foreground">
+          {(activity?.stockTransfers ?? []).map((row) => (
+            <li key={row.id}>
+              Transfer {row.sku} · {row.quantity} · {row.fromPath ?? "—"} → {row.toPath ?? "—"} · {row.actorName} ·{" "}
+              {new Date(row.createdAt).toLocaleString()}
+            </li>
+          ))}
+          {(activity?.assetTransfers ?? []).map((row) => (
+            <li key={row.id}>
+              Asset {row.assetTag} · {row.fromPath ?? "—"} → {row.toPath ?? "—"}
+              {row.assigneeName ? ` · still with ${row.assigneeName}` : ""} · {row.actorName} ·{" "}
+              {new Date(row.createdAt).toLocaleString()}
+            </li>
+          ))}
+          {(activity?.adjustments ?? []).map((row) => (
+            <li key={row.id}>
+              Adjustment {row.sku} · {row.quantity} · {row.actorName} · {new Date(row.createdAt).toLocaleString()}
+            </li>
+          ))}
+          {activity &&
+          activity.stockTransfers.length === 0 &&
+          activity.assetTransfers.length === 0 &&
+          activity.adjustments.length === 0 ? (
+            <li>No transfers or adjustments yet.</li>
+          ) : null}
+        </ul>
+      </div>
+      <div>
         <h2 className="font-medium">Count sessions</h2>
         <ul className="mt-2 text-sm text-muted-foreground">
           {(sessions?.sessions ?? []).map((session) => (
             <li key={session.id}>
-              {session.clientSessionKey} · {session.status}
+              {session.clientSessionKey} · {session.status} · {session.startedByName} ·{" "}
+              {new Date(session.syncedAt ?? session.openedAt).toLocaleString()}
             </li>
           ))}
           {sessions && sessions.sessions.length === 0 ? <li>No synced counts yet.</li> : null}
@@ -147,6 +194,7 @@ function MoveForm({
   const [toLocationId, setToLocationId] = useState("");
   const needsFrom = movementType === "issue" || movementType === "transfer";
   const needsTo = movementType !== "issue";
+  const ledgerTypes = STOCK_MOVEMENT_TYPES.filter((value) => value !== "transfer" && value !== "count");
   return (
     <form
       className="flex flex-wrap items-end gap-3"
@@ -171,7 +219,7 @@ function MoveForm({
           value={movementType}
           onChange={(event) => setMovementType(event.target.value as typeof movementType)}
         >
-          {STOCK_MOVEMENT_TYPES.map((value) => (
+          {ledgerTypes.map((value) => (
             <option key={value} value={value}>
               {STOCK_MOVEMENT_LABELS[value]}
             </option>

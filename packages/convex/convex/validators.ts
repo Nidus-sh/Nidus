@@ -19,6 +19,9 @@ import {
   PERSON_LIFECYCLES,
   RELIABILITY_STATUSES,
   SERIAL_SOURCES,
+  COUNT_LINE_KINDS,
+  DISCREPANCY_SOURCES,
+  DISCREPANCY_STATUSES,
   STOCK_MOVEMENT_TYPES,
   SYNC_STATUSES,
   TICKET_LINK_SOURCES,
@@ -29,7 +32,10 @@ import {
   type AssetStatus,
   type AttachmentKind,
   type CategoryKind,
+  type CountLineKind,
   type CustodyStatus,
+  type DiscrepancySource,
+  type DiscrepancyStatus,
   type DiscoveryDecision,
   type DiscoveryStatus,
   type ExternalSource,
@@ -75,6 +81,15 @@ export const locationKind = literals(LOCATION_KINDS);
 export const serialSource = literals(SERIAL_SOURCES);
 export const externalSource = literals(EXTERNAL_SOURCES);
 export const stockMovementType = literals(STOCK_MOVEMENT_TYPES);
+export const countLineKind = literals(COUNT_LINE_KINDS);
+export const discrepancySource = literals(DISCREPANCY_SOURCES);
+export const discrepancyStatus = literals(DISCREPANCY_STATUSES);
+export const countReviewStatus = v.union(
+  v.literal("open"),
+  v.literal("matched"),
+  v.literal("dismissed"),
+  v.literal("adjusted"),
+);
 export const custodyStatus = literals(CUSTODY_STATUSES);
 export const acknowledgmentStatus = literals(ACKNOWLEDGMENT_STATUSES);
 export const emailDeliveryStatus = literals(EMAIL_DELIVERY_STATUSES);
@@ -108,6 +123,9 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof serialSource>, SerialSource>>,
   Expect<Equal<Infer<typeof externalSource>, ExternalSource>>,
   Expect<Equal<Infer<typeof stockMovementType>, StockMovementType>>,
+  Expect<Equal<Infer<typeof countLineKind>, CountLineKind>>,
+  Expect<Equal<Infer<typeof discrepancySource>, DiscrepancySource>>,
+  Expect<Equal<Infer<typeof discrepancyStatus>, DiscrepancyStatus>>,
   Expect<Equal<Infer<typeof custodyStatus>, CustodyStatus>>,
   Expect<Equal<Infer<typeof acknowledgmentStatus>, AcknowledgmentStatus>>,
   Expect<Equal<Infer<typeof emailDeliveryStatus>, EmailDeliveryStatus>>,
