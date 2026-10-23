@@ -11,6 +11,20 @@ export async function hashPassword(password: string) {
   return `${PREFIX}$${ITERATIONS}$${bytesToBase64Url(salt)}$${bytesToBase64Url(hash)}`;
 }
 
+export function isStoredPasswordHash(stored: string) {
+  const parts = stored.split("$");
+  if (parts.length !== 4 || parts[0] !== PREFIX || Number(parts[1]) !== ITERATIONS) {
+    return false;
+  }
+  try {
+    const salt = base64UrlToBytes(parts[2] ?? "");
+    const hash = base64UrlToBytes(parts[3] ?? "");
+    return salt.length === 16 && hash.length === 32;
+  } catch {
+    return false;
+  }
+}
+
 export async function verifyPassword(stored: string, password: string) {
   const parts = stored.split("$");
   if (parts.length !== 4 || parts[0] !== PREFIX) {

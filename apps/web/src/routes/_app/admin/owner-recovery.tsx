@@ -17,6 +17,31 @@ export const Route = createFileRoute("/_app/admin/owner-recovery")({
   component: OwnerRecoveryPage,
 });
 
+async function postOwnerRecovery(path: string, slug: string, body: Record<string, string>) {
+  const response = await fetch(path, {
+    method: "POST",
+    credentials: "include",
+    headers: {
+      "content-type": "application/json",
+      "x-itam-company": slug,
+    },
+    body: JSON.stringify(body),
+  });
+  if (response.ok) {
+    return;
+  }
+  let message = "Owner recovery could not be updated.";
+  try {
+    const payload = (await response.json()) as { message?: unknown };
+    if (typeof payload.message === "string" && payload.message.length > 0 && payload.message.length < 180) {
+      message = payload.message;
+    }
+  } catch {
+    message = "Owner recovery could not be updated.";
+  }
+  throw new Error(message);
+}
+
 function OwnerRecoveryPage() {
   const access = useQuery(api.authz.getMyAccess, {});
   const allowed = access?.permissions.includes("admin.access") ?? false;
@@ -57,9 +82,7 @@ function OwnerRecoveryPanel({
 }) {
   const claim = useMutation(api.ownerRecovery.claim);
   const transfer = useMutation(api.ownerRecovery.transfer);
-  const setPassword = useMutation(api.ownerRecovery.setPassword);
   const beginTotp = useMutation(api.ownerRecovery.beginTotpEnrollment);
-  const confirmTotp = useMutation(api.ownerRecovery.confirmTotp);
   const disable = useMutation(api.ownerRecovery.disable);
   const [password, setPasswordValue] = useState("");
   const [confirmPassword, setConfirmPassword] = useState("");
@@ -173,7 +196,7 @@ function OwnerRecoveryPanel({
               disabled={pending || password.length < 12 || password !== confirmPassword}
               onClick={() =>
                 void run(async () => {
-                  await setPassword({ password });
+                  await postOwnerRecovery("/api/auth/owner-recovery/password", status.slug, { password });
                   setPasswordValue("");
                   setConfirmPassword("");
                   setEnrollment(null);
@@ -207,7 +230,7 @@ function OwnerRecoveryPanel({
                       disabled={pending || code.trim().length < 6}
                       onClick={() =>
                         void run(async () => {
-                          await confirmTotp({ code });
+                          await postOwnerRecovery("/api/auth/owner-recovery/confirm-totp", status.slug, { code });
                           setEnrollment(null);
                           setCode("");
                         }, "Verification app enrolled.")

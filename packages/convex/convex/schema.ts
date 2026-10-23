@@ -654,6 +654,17 @@ export default defineSchema({
     .index("by_company", ["tenantId"])
     .index("by_user", ["userId"]),
 
+  /**
+   * Sliding failure stamps for owner recovery and platform TOTP.
+   * The key is a company+email, a client IP, or an operator id. Stamps older
+   * than the window are ignored, so this cannot be a permanent lock.
+   */
+  authAttemptWindows: defineTable({
+    key: v.string(),
+    failures: v.array(v.number()),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
+
   /** Singleton `global` row. Absent means every tenet uses the safe default. */
   platformSettings: defineTable({
     key: v.literal("global"),

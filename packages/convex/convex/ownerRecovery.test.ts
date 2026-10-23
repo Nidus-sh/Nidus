@@ -4,8 +4,11 @@ import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import { createAuth } from "./auth";
 import { emailCredentialRejection } from "./lib/platformAuth";
+import { ATTEMPT_WINDOW_MS, backoffMs, lockedUntil } from "./lib/attemptWindow";
+import { normalizeClientIp } from "./lib/clientIp";
+import { recoveryCredentialsMatch } from "./lib/ownerRecoveryVerify";
 import { hashPassword, verifyPassword } from "./lib/password";
-import { totpCode } from "./lib/totp";
+import { totpCode, totpMatches } from "./lib/totp";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -101,13 +104,98 @@ async function syncUser(
   return t.withIdentity({ subject: args.betterAuthUserId, email: args.email, name: args.displayName });
 }
 
-async function enroll(actor: { mutation: Function }, password: string) {
-  await actor.mutation(api.ownerRecovery.setPassword, { password });
+async function storePassword(
+  t: ReturnType<typeof convexTest>,
+  args: { slug: string; betterAuthUserId: string; password: string },
+) {
+  await t.mutation(internal.ownerRecovery.storePasswordForSession, {
+    slug: args.slug,
+    betterAuthUserId: args.betterAuthUserId,
+    passwordHash: await hashPassword(args.password),
+  });
+}
+
+async function confirmEnrollment(
+  t: ReturnType<typeof convexTest>,
+  args: {
+    slug: string;
+    betterAuthUserId: string;
+    code: string;
+    clientIp?: string;
+    nowMs?: number;
+  },
+) {
+  const nowMs = args.nowMs ?? Date.now();
+  const gate = await t.query(internal.ownerRecovery.enrollmentGate, {
+    slug: args.slug,
+    betterAuthUserId: args.betterAuthUserId,
+    clientIp: args.clientIp,
+    nowMs,
+  });
+  if (!gate.allowed) {
+    return { status: "locked" as const, retryAt: gate.retryAt };
+  }
+  const material = await t.query(internal.ownerRecovery.enrollmentMaterial, {
+    slug: args.slug,
+    betterAuthUserId: args.betterAuthUserId,
+  });
+  const matched = Boolean(material.totpSecret && (await totpMatches(material.totpSecret, args.code, nowMs)));
+  return await t.mutation(internal.ownerRecovery.commitEnrollment, {
+    slug: args.slug,
+    betterAuthUserId: args.betterAuthUserId,
+    clientIp: args.clientIp,
+    matched,
+    nowMs,
+  });
+}
+
+async function enroll(
+  t: ReturnType<typeof convexTest>,
+  actor: { mutation: Function },
+  args: { slug: string; betterAuthUserId: string; password: string },
+) {
+  await storePassword(t, args);
   const started = await actor.mutation(api.ownerRecovery.beginTotpEnrollment, {});
-  await actor.mutation(api.ownerRecovery.confirmTotp, {
+  const confirmed = await confirmEnrollment(t, {
+    slug: args.slug,
+    betterAuthUserId: args.betterAuthUserId,
     code: await totpCode(started.secret, Date.now()),
   });
+  expect(confirmed.status).toBe("ok");
   return started.secret as string;
+}
+
+async function attemptSignIn(
+  t: ReturnType<typeof convexTest>,
+  args: { slug: string; email: string; password: string; code: string; clientIp?: string; nowMs?: number },
+) {
+  const nowMs = args.nowMs ?? Date.now();
+  const gate = await t.query(internal.ownerRecovery.signInGate, {
+    slug: args.slug,
+    email: args.email,
+    clientIp: args.clientIp,
+    nowMs,
+  });
+  if (!gate.allowed) {
+    return { status: "locked" as const, betterAuthUserId: null, email: null, retryAt: gate.retryAt };
+  }
+  const material = await t.query(internal.ownerRecovery.signInMaterial, {
+    slug: args.slug,
+    email: args.email,
+  });
+  const matched = await recoveryCredentialsMatch(material, {
+    email: args.email,
+    password: args.password,
+    code: args.code,
+    nowMs,
+  });
+  return await t.mutation(internal.ownerRecovery.commitSignIn, {
+    slug: args.slug,
+    email: args.email,
+    clientIp: args.clientIp,
+    matched,
+    nowMs,
+  });
 }
 
 describe("company owner recovery", () => {
@@ -183,16 +271,20 @@ describe("company owner recovery", () => {
         email: "bob@northwind.example",
         groupIds: [ADMIN_GROUP],
       });
-      await expect(vera.mutation(api.ownerRecovery.setPassword, { password: PASSWORD_A })).rejects.toThrow(
-        /missing permission/i,
-      );
-      await expect(bob.mutation(api.ownerRecovery.setPassword, { password: PASSWORD_A })).rejects.toThrow(
-        /only the company owner/i,
-      );
+      await expect(
+        storePassword(t, { slug: "northwind", betterAuthUserId: "ba-vera", password: PASSWORD_A }),
+      ).rejects.toThrow(/only the company owner/i);
+      await expect(
+        storePassword(t, { slug: "northwind", betterAuthUserId: "ba-bob", password: PASSWORD_A }),
+      ).rejects.toThrow(/only the company owner/i);
       expect((await vera.query(api.assets.list, {})).assets).toEqual([]);
       expect((await bob.query(api.assets.list, {})).assets).toEqual([]);
 
-      const secretA = await enroll(ada, PASSWORD_A);
+      const secretA = await enroll(t, ada, {
+        slug: "northwind",
+        betterAuthUserId: "ba-ada",
+        password: PASSWORD_A,
+      });
       const status = await ada.query(api.ownerRecovery.getStatus, {});
       expect(status.isOwner).toBe(true);
       expect(status.recovery.ready).toBe(true);
@@ -202,14 +294,13 @@ describe("company owner recovery", () => {
         available: true,
       });
       const currentCode = await totpCode(secretA, Date.now());
-      await expect(
-        ada.mutation(internal.ownerRecovery.consumeSignIn, {
-          slug: "northwind",
-          email: EMAIL,
-          password: PASSWORD_A,
-          code: currentCode === "000000" ? "111111" : "000000",
-        }),
-      ).rejects.toThrow(/did not match/i);
+      const wrongCode = await attemptSignIn(t, {
+        slug: "northwind",
+        email: EMAIL,
+        password: PASSWORD_A,
+        code: currentCode === "000000" ? "111111" : "000000",
+      });
+      expect(wrongCode.status).toBe("mismatch");
 
       await provision(t, {
         name: "Contoso",
@@ -224,40 +315,50 @@ describe("company owner recovery", () => {
         displayName: "Bea Owner",
         email: EMAIL,
       });
-      const secretB = await enroll(bea, PASSWORD_B);
-      await expect(
-        t.mutation(internal.ownerRecovery.consumeSignIn, {
-          slug: "contoso",
-          email: EMAIL,
-          password: PASSWORD_A,
-          code: await totpCode(secretA, Date.now()),
-        }),
-      ).rejects.toThrow(/did not match/i);
-      await expect(
-        t.mutation(internal.ownerRecovery.consumeSignIn, {
-          slug: "northwind",
-          email: EMAIL,
-          password: PASSWORD_B,
-          code: await totpCode(secretB, Date.now()),
-        }),
-      ).rejects.toThrow(/did not match/i);
-      await expect(
-        t.mutation(internal.ownerRecovery.consumeSignIn, {
-          slug: "missing-co",
-          email: EMAIL,
-          password: PASSWORD_A,
-          code: await totpCode(secretA, Date.now()),
-        }),
-      ).rejects.toThrow(/not available/i);
+      const secretB = await enroll(t, bea, {
+        slug: "contoso",
+        betterAuthUserId: "ba-bea",
+        password: PASSWORD_B,
+      });
+      expect(
+        (
+          await attemptSignIn(t, {
+            slug: "contoso",
+            email: EMAIL,
+            password: PASSWORD_A,
+            code: await totpCode(secretA, Date.now()),
+          })
+        ).status,
+      ).toBe("mismatch");
+      expect(
+        (
+          await attemptSignIn(t, {
+            slug: "northwind",
+            email: EMAIL,
+            password: PASSWORD_B,
+            code: await totpCode(secretB, Date.now()),
+          })
+        ).status,
+      ).toBe("mismatch");
+      expect(
+        (
+          await attemptSignIn(t, {
+            slug: "missing-co",
+            email: EMAIL,
+            password: PASSWORD_A,
+            code: await totpCode(secretA, Date.now()),
+          })
+        ).status,
+      ).toBe("unavailable");
 
-      const signedIn = await t.mutation(internal.ownerRecovery.consumeSignIn, {
+      const signedIn = await attemptSignIn(t, {
         slug: "northwind",
         email: EMAIL,
         password: PASSWORD_A,
         code: await totpCode(secretA, Date.now()),
       });
-      expect(signedIn).toEqual({ betterAuthUserId: "ba-ada", email: EMAIL });
-      const otherCompany = await t.mutation(internal.ownerRecovery.consumeSignIn, {
+      expect(signedIn).toMatchObject({ status: "ok", betterAuthUserId: "ba-ada", email: EMAIL });
+      const otherCompany = await attemptSignIn(t, {
         slug: "contoso",
         email: EMAIL,
         password: PASSWORD_B,
@@ -268,14 +369,16 @@ describe("company owner recovery", () => {
       await t.run(async (ctx) => {
         await ctx.db.patch(northwind!._id, { status: "suspended" });
       });
-      await expect(
-        t.mutation(internal.ownerRecovery.consumeSignIn, {
-          slug: "northwind",
-          email: EMAIL,
-          password: PASSWORD_A,
-          code: await totpCode(secretA, Date.now()),
-        }),
-      ).rejects.toThrow(/not available/i);
+      expect(
+        (
+          await attemptSignIn(t, {
+            slug: "northwind",
+            email: EMAIL,
+            password: PASSWORD_A,
+            code: await totpCode(secretA, Date.now()),
+          })
+        ).status,
+      ).toBe("unavailable");
       await t.run(async (ctx) => {
         await ctx.db.patch(northwind!._id, { status: "active" });
       });
@@ -284,14 +387,16 @@ describe("company owner recovery", () => {
       expect(await t.query(api.ownerRecovery.signInAvailable, { slug: "northwind" })).toEqual({
         available: false,
       });
-      await expect(
-        t.mutation(internal.ownerRecovery.consumeSignIn, {
-          slug: "northwind",
-          email: EMAIL,
-          password: PASSWORD_A,
-          code: await totpCode(secretA, Date.now()),
-        }),
-      ).rejects.toThrow(/not available/i);
+      expect(
+        (
+          await attemptSignIn(t, {
+            slug: "northwind",
+            email: EMAIL,
+            password: PASSWORD_A,
+            code: await totpCode(secretA, Date.now()),
+          })
+        ).status,
+      ).toBe("unavailable");
       expect((await ada.query(api.assets.list, {})).assets).toEqual([]);
       expect((await vera.query(api.assets.list, {})).assets).toEqual([]);
 
@@ -360,25 +465,35 @@ describe("company owner recovery", () => {
         email: "bob@northwind.example",
         groupIds: [ADMIN_GROUP],
       });
-      const secret = await enroll(ada, PASSWORD_A);
+      const secret = await enroll(t, ada, {
+        slug: "northwind",
+        betterAuthUserId: "ba-ada",
+        password: PASSWORD_A,
+      });
       const candidates = await ada.query(api.ownerRecovery.getStatus, {});
       const bobCandidate = candidates.transferCandidates.find((person) => person.displayName === "Bob Admin");
       expect(bobCandidate).toBeTruthy();
       await ada.mutation(api.ownerRecovery.transfer, { userId: bobCandidate!.id });
-      await expect(ada.mutation(api.ownerRecovery.setPassword, { password: PASSWORD_B })).rejects.toThrow(
-        /only the company owner/i,
-      );
       await expect(
-        t.mutation(internal.ownerRecovery.consumeSignIn, {
-          slug: "northwind",
-          email: EMAIL,
-          password: PASSWORD_A,
-          code: await totpCode(secret, Date.now()),
-        }),
-      ).rejects.toThrow(/not available/i);
+        storePassword(t, { slug: "northwind", betterAuthUserId: "ba-ada", password: PASSWORD_B }),
+      ).rejects.toThrow(/only the company owner/i);
+      expect(
+        (
+          await attemptSignIn(t, {
+            slug: "northwind",
+            email: EMAIL,
+            password: PASSWORD_A,
+            code: await totpCode(secret, Date.now()),
+          })
+        ).status,
+      ).toBe("unavailable");
       expect((await ada.query(api.assets.list, {})).assets).toEqual([]);
-      const bobSecret = await enroll(bob, PASSWORD_B);
-      const bobSignIn = await t.mutation(internal.ownerRecovery.consumeSignIn, {
+      const bobSecret = await enroll(t, bob, {
+        slug: "northwind",
+        betterAuthUserId: "ba-bob",
+        password: PASSWORD_B,
+      });
+      const bobSignIn = await attemptSignIn(t, {
         slug: "northwind",
         email: "bob@northwind.example",
         password: PASSWORD_B,
@@ -416,6 +531,126 @@ describe("company owner recovery", () => {
         groupIds: [],
       });
       await expect(viewer.mutation(api.ownerRecovery.claim, {})).rejects.toThrow(/missing permission|already has an owner/i);
+    } finally {
+      restore();
+    }
+  });
+
+  test("backs off failed sign-in and enrollment without a permanent lock", async () => {
+    const restore = restoreEnv();
+    try {
+      openSignup();
+      expect(backoffMs(4)).toBe(0);
+      expect(backoffMs(5)).toBe(30_000);
+      expect(backoffMs(12)).toBe(ATTEMPT_WINDOW_MS);
+      const started = 1_700_000_000_000;
+      expect(lockedUntil([started], started + ATTEMPT_WINDOW_MS)).toBeNull();
+      expect(normalizeClientIp("203.0.113.10")).toBe("203.0.113.10");
+      expect(normalizeClientIp("not an ip")).toBeNull();
+
+      const t = convexTest(schema, modules);
+      await provision(t, {
+        name: "Northwind",
+        slug: "northwind",
+        entraDirectoryId: TENANT_A,
+        clientId: CLIENT_A,
+      });
+      const ada = await syncUser(t, {
+        betterAuthUserId: "ba-ada",
+        entraObjectId: ADA_OID,
+        entraTenantId: TENANT_A,
+        displayName: "Ada Admin",
+        email: EMAIL,
+      });
+      await expect(
+        t.mutation(internal.ownerRecovery.storePasswordForSession, {
+          slug: "northwind",
+          betterAuthUserId: "ba-ada",
+          passwordHash: PASSWORD_A,
+        }),
+      ).rejects.toThrow(/12–128/);
+      await storePassword(t, { slug: "northwind", betterAuthUserId: "ba-ada", password: PASSWORD_A });
+      const startedTotp = await ada.mutation(api.ownerRecovery.beginTotpEnrollment, {});
+      const enrollAt = Date.now();
+      const enrollCode = await totpCode(startedTotp.secret, enrollAt);
+      const wrongEnrollCode = enrollCode === "000000" ? "111111" : "000000";
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const failed = await confirmEnrollment(t, {
+          slug: "northwind",
+          betterAuthUserId: "ba-ada",
+          code: wrongEnrollCode,
+          clientIp: "203.0.113.10",
+          nowMs: enrollAt,
+        });
+        expect(failed.status).toBe("mismatch");
+      }
+      const lockedCode = await confirmEnrollment(t, {
+        slug: "northwind",
+        betterAuthUserId: "ba-ada",
+        code: await totpCode(startedTotp.secret, enrollAt),
+        clientIp: "203.0.113.50",
+        nowMs: enrollAt + 1000,
+      });
+      expect(lockedCode.status).toBe("locked");
+      const enrolled = await confirmEnrollment(t, {
+        slug: "northwind",
+        betterAuthUserId: "ba-ada",
+        code: await totpCode(startedTotp.secret, enrollAt + 31_000),
+        clientIp: "203.0.113.50",
+        nowMs: enrollAt + 31_000,
+      });
+      expect(enrolled.status).toBe("ok");
+
+      const now = Date.now();
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        const failed = await attemptSignIn(t, {
+          slug: "northwind",
+          email: EMAIL,
+          password: "wrong-password-1",
+          code: "000000",
+          clientIp: "203.0.113.10",
+          nowMs: now,
+        });
+        expect(failed.status).toBe("mismatch");
+      }
+      const lockedOwner = await attemptSignIn(t, {
+        slug: "northwind",
+        email: EMAIL,
+        password: PASSWORD_A,
+        code: await totpCode(startedTotp.secret, now + 1000),
+        clientIp: "198.51.100.20",
+        nowMs: now + 1000,
+      });
+      expect(lockedOwner.status).toBe("locked");
+      for (let attempt = 0; attempt < 5; attempt += 1) {
+        await attemptSignIn(t, {
+          slug: "northwind",
+          email: "other@northwind.example",
+          password: "wrong-password-1",
+          code: "000000",
+          clientIp: "203.0.113.77",
+          nowMs: now,
+        });
+      }
+      const otherNetwork = await attemptSignIn(t, {
+        slug: "northwind",
+        email: EMAIL,
+        password: PASSWORD_A,
+        code: await totpCode(startedTotp.secret, now + ATTEMPT_WINDOW_MS + 1000),
+        clientIp: "198.51.100.20",
+        nowMs: now + ATTEMPT_WINDOW_MS + 1000,
+      });
+      expect(otherNetwork).toMatchObject({ status: "ok", betterAuthUserId: "ba-ada" });
+
+      const audits = await t.run(async (ctx) => ctx.db.query("auditEvents").take(40));
+      const locks = audits.filter((row) => row.action === "owner.recovery_locked");
+      expect(locks.length).toBeGreaterThan(0);
+      expect(locks.every((row) => row.tenantId && row.actorUserId)).toBe(true);
+      const lockJson = JSON.stringify(locks);
+      expect(lockJson).not.toContain(PASSWORD_A);
+      expect(lockJson).not.toContain(startedTotp.secret);
+      expect(lockJson).not.toContain("password");
+      expect(lockJson).not.toContain("code");
     } finally {
       restore();
     }

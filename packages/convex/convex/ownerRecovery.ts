@@ -2,16 +2,16 @@ import { LOCAL_PREVIEW_SLUG } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { companyBySlug } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { hashPassword, verifyPassword } from "./lib/password";
-import { generateTotpSecret, otpauthUrl, totpMatches } from "./lib/totp";
-
-const MISMATCH = "Those owner recovery credentials did not match.";
-const UNAVAILABLE = "Owner recovery is not available for this company.";
+import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./lib/attemptWindow";
+import { normalizeClientIp } from "./lib/clientIp";
+import { isStoredPasswordHash } from "./lib/password";
+import { normalizeRecoveryEmail } from "./lib/ownerRecoveryVerify";
+import { generateTotpSecret, otpauthUrl } from "./lib/totp";
 
 const recoveryState = v.object({
   passwordSet: v.boolean(),
@@ -30,18 +30,11 @@ const candidate = v.object({
 type AccessCtx = QueryCtx | MutationCtx;
 
 function normalizeEmail(email: string) {
-  return email.trim().toLowerCase();
+  return normalizeRecoveryEmail(email);
 }
 
 function validEmail(email: string) {
   return email.includes("@") && email.length <= 120 && !/\s/.test(email) && email.split("@")[1]?.includes(".");
-}
-
-function requirePassword(password: string) {
-  if (password.length < 12 || password.length > 128 || /[\u0000-\u001f]/.test(password)) {
-    throw itamError("BAD_REQUEST", "Password must be 12–128 characters.");
-  }
-  return password;
 }
 
 function recoveryReady(row: Doc<"ownerRecovery"> | null) {
@@ -269,69 +262,161 @@ export const transfer = mutation({
   },
 });
 
-export const setPassword = mutation({
-  args: { password: v.string() },
+const attemptKeyArgs = {
+  slug: v.string(),
+  email: v.string(),
+  clientIp: v.optional(v.string()),
+  nowMs: v.optional(v.number()),
+};
+
+const signInResult = v.object({
+  status: v.union(v.literal("ok"), v.literal("mismatch"), v.literal("unavailable"), v.literal("locked")),
+  betterAuthUserId: v.union(v.string(), v.null()),
+  email: v.union(v.string(), v.null()),
+  retryAt: v.union(v.number(), v.null()),
+});
+
+function boundedNow(nowMs: number | undefined) {
+  const now = nowMs ?? Date.now();
+  if (!Number.isFinite(now) || now < 0) {
+    return Date.now();
+  }
+  return now;
+}
+
+function attemptEmail(email: string) {
+  return normalizeEmail(email).slice(0, 120);
+}
+
+function attemptSlug(slug: string) {
+  return slug.trim().toLowerCase().slice(0, 80);
+}
+
+function optionalIp(value: string | undefined) {
+  return normalizeClientIp(value);
+}
+
+function signInKeys(slug: string, email: string, clientIp: string | null) {
+  const keys = [`owner-sign-in:email:${attemptSlug(slug)}:${attemptEmail(email)}`];
+  if (clientIp) {
+    keys.push(`owner-sign-in:ip:${clientIp}`);
+  }
+  return keys;
+}
+
+async function userForAuthId(ctx: AccessCtx, betterAuthUserId: string, tenantId: Id<"tenants">) {
+  const matches = await ctx.db
+    .query("users")
+    .withIndex("by_better_auth_user_id", (q) => q.eq("betterAuthUserId", betterAuthUserId))
+    .take(5);
+  return matches.find((user) => user.tenantId === tenantId) ?? null;
+}
+
+async function companyForSession(ctx: AccessCtx, slug: string, betterAuthUserId: string) {
+  const company = await companyBySlug(ctx, slug);
+  if (!company || company.status !== "active" || company.slug === LOCAL_PREVIEW_SLUG) {
+    return null;
+  }
+  const user = await userForAuthId(ctx, betterAuthUserId, company._id);
+  if (!user || user.isArchived || !user.accountEnabled || company.ownerUserId !== user._id) {
+    return null;
+  }
+  return { company, user };
+}
+
+async function savePasswordHash(
+  ctx: MutationCtx,
+  company: Doc<"tenants">,
+  user: Doc<"users">,
+  passwordHash: string,
+) {
+  const email = normalizeEmail(user.email ?? "");
+  if (!validEmail(email)) {
+    throw itamError("BAD_REQUEST", "The owner account needs an email before recovery can be enrolled.");
+  }
+  if (!isStoredPasswordHash(passwordHash)) {
+    throw itamError("BAD_REQUEST", "Password must be 12–128 characters.");
+  }
+  const now = Date.now();
+  const existing = await recoveryForCompany(ctx, company._id);
+  const rotating = Boolean(existing && existing.totpEnrolled && !existing.disabledAt && existing.passwordHash);
+  let entityId: string;
+  if (!existing) {
+    entityId = await ctx.db.insert("ownerRecovery", {
+      tenantId: company._id,
+      userId: user._id,
+      email,
+      passwordHash,
+      passwordSetAt: now,
+      totpEnrolled: false,
+      createdAt: now,
+      updatedAt: now,
+    });
+  } else if (rotating) {
+    await ctx.db.patch(existing._id, {
+      userId: user._id,
+      email,
+      passwordHash,
+      passwordSetAt: now,
+      updatedAt: now,
+    });
+    entityId = existing._id;
+  } else {
+    await ctx.db.patch(existing._id, {
+      userId: user._id,
+      email,
+      passwordHash,
+      passwordSetAt: now,
+      totpSecret: undefined,
+      totpEnrolled: false,
+      totpVerifiedAt: undefined,
+      disabledAt: undefined,
+      updatedAt: now,
+    });
+    entityId = existing._id;
+  }
+  await auditOwner(
+    ctx,
+    {
+      tenantId: company._id,
+      actorUserId: user._id,
+      action: "owner.recovery_password_set",
+      entityId,
+      afterJson: JSON.stringify({ passwordSet: true, rotated: rotating }),
+    },
+    [passwordHash],
+  );
+}
+
+export const sessionOwner = internalQuery({
+  args: { slug: v.string(), betterAuthUserId: v.string() },
+  returns: v.object({
+    email: v.union(v.string(), v.null()),
+    isOwner: v.boolean(),
+  }),
   handler: async (ctx, args) => {
-    const access = await requireOwner(ctx);
-    const email = normalizeEmail(access.user.email ?? "");
-    if (!validEmail(email)) {
-      throw itamError("BAD_REQUEST", "The owner account needs an email before recovery can be enrolled.");
+    const found = await companyForSession(ctx, args.slug, args.betterAuthUserId);
+    if (!found) {
+      return { email: null, isOwner: false };
     }
-    const password = requirePassword(args.password);
-    if (password.toLowerCase() === email) {
-      throw itamError("BAD_REQUEST", "Choose a password that is not the owner email.");
+    const email = normalizeEmail(found.user.email ?? "");
+    return { email: validEmail(email) ? email : null, isOwner: true };
+  },
+});
+
+export const storePasswordForSession = internalMutation({
+  args: {
+    slug: v.string(),
+    betterAuthUserId: v.string(),
+    passwordHash: v.string(),
+  },
+  returns: v.object({ passwordSet: v.literal(true) }),
+  handler: async (ctx, args) => {
+    const found = await companyForSession(ctx, args.slug, args.betterAuthUserId);
+    if (!found) {
+      throw itamError("FORBIDDEN", "Only the company owner can manage owner recovery.");
     }
-    const hash = await hashPassword(password);
-    const now = Date.now();
-    const existing = await recoveryForCompany(ctx, access.company._id);
-    const rotating = Boolean(existing && existing.totpEnrolled && !existing.disabledAt && existing.passwordHash);
-    let entityId: string;
-    if (!existing) {
-      entityId = await ctx.db.insert("ownerRecovery", {
-        tenantId: access.company._id,
-        userId: access.user._id,
-        email,
-        passwordHash: hash,
-        passwordSetAt: now,
-        totpEnrolled: false,
-        createdAt: now,
-        updatedAt: now,
-      });
-    } else if (rotating) {
-      await ctx.db.patch(existing._id, {
-        userId: access.user._id,
-        email,
-        passwordHash: hash,
-        passwordSetAt: now,
-        updatedAt: now,
-      });
-      entityId = existing._id;
-    } else {
-      await ctx.db.patch(existing._id, {
-        userId: access.user._id,
-        email,
-        passwordHash: hash,
-        passwordSetAt: now,
-        totpSecret: undefined,
-        totpEnrolled: false,
-        totpVerifiedAt: undefined,
-        disabledAt: undefined,
-        updatedAt: now,
-      });
-      entityId = existing._id;
-    }
-    const afterJson = JSON.stringify({ passwordSet: true, rotated: rotating });
-    await auditOwner(
-      ctx,
-      {
-        tenantId: access.company._id,
-        actorUserId: access.user._id,
-        action: "owner.recovery_password_set",
-        entityId,
-        afterJson,
-      },
-      [password, hash],
-    );
+    await savePasswordHash(ctx, found.company, found.user, args.passwordHash);
     return { passwordSet: true as const };
   },
 });
@@ -360,31 +445,97 @@ export const beginTotpEnrollment = mutation({
   },
 });
 
-export const confirmTotp = mutation({
-  args: { code: v.string() },
+const enrollmentResult = v.object({
+  status: v.union(v.literal("ok"), v.literal("mismatch"), v.literal("unavailable"), v.literal("locked")),
+  retryAt: v.union(v.number(), v.null()),
+});
+
+function enrollmentKeys(companyId: Id<"tenants">, userId: Id<"users">, clientIp: string | null) {
+  const keys = [`owner-enroll:${companyId}:${userId}`];
+  if (clientIp) {
+    keys.push(`owner-enroll:ip:${clientIp}`);
+  }
+  return keys;
+}
+
+export const enrollmentGate = internalQuery({
+  args: {
+    slug: v.string(),
+    betterAuthUserId: v.string(),
+    clientIp: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
+  },
+  returns: v.object({
+    allowed: v.boolean(),
+    retryAt: v.union(v.number(), v.null()),
+  }),
   handler: async (ctx, args) => {
-    const access = await requireOwner(ctx);
-    const row = await recoveryForCompany(ctx, access.company._id);
-    if (!row?.passwordHash || row.disabledAt) {
-      throw itamError("BAD_REQUEST", "Set a recovery password before the verification app.");
+    const found = await companyForSession(ctx, args.slug, args.betterAuthUserId);
+    if (!found) {
+      return { allowed: true, retryAt: null };
     }
-    if (row.totpEnrolled) {
-      throw itamError("BAD_REQUEST", "The verification app is already enrolled.");
+    return await gateForKeys(ctx, enrollmentKeys(found.company._id, found.user._id, optionalIp(args.clientIp)), boundedNow(args.nowMs));
+  },
+});
+
+export const enrollmentMaterial = internalQuery({
+  args: { slug: v.string(), betterAuthUserId: v.string() },
+  returns: v.object({
+    pending: v.boolean(),
+    totpSecret: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const found = await companyForSession(ctx, args.slug, args.betterAuthUserId);
+    if (!found) {
+      return { pending: false, totpSecret: null };
     }
-    if (!row.totpSecret) {
-      throw itamError("BAD_REQUEST", "Start verification setup before confirming a code.");
+    const row = await recoveryForCompany(ctx, found.company._id);
+    const pending = Boolean(
+      row && !row.disabledAt && row.passwordHash && row.totpSecret && !row.totpEnrolled && row.userId === found.user._id,
+    );
+    return { pending, totpSecret: pending ? (row?.totpSecret ?? null) : null };
+  },
+});
+
+export const commitEnrollment = internalMutation({
+  args: {
+    slug: v.string(),
+    betterAuthUserId: v.string(),
+    clientIp: v.optional(v.string()),
+    matched: v.boolean(),
+    nowMs: v.optional(v.number()),
+  },
+  returns: enrollmentResult,
+  handler: async (ctx, args) => {
+    const now = boundedNow(args.nowMs);
+    const found = await companyForSession(ctx, args.slug, args.betterAuthUserId);
+    if (!found) {
+      return { status: "unavailable" as const, retryAt: null };
     }
-    if (!(await totpMatches(row.totpSecret, args.code, Date.now()))) {
-      throw itamError("BAD_REQUEST", "That verification code did not match.");
+    const keys = enrollmentKeys(found.company._id, found.user._id, optionalIp(args.clientIp));
+    const gate = await gateForKeys(ctx, keys, now);
+    if (!gate.allowed) {
+      return { status: "locked" as const, retryAt: gate.retryAt };
     }
-    const now = Date.now();
+    const row = await recoveryForCompany(ctx, found.company._id);
+    const pending = Boolean(
+      row && !row.disabledAt && row.passwordHash && row.totpSecret && !row.totpEnrolled && row.userId === found.user._id,
+    );
+    if (!pending || !row) {
+      return { status: "unavailable" as const, retryAt: null };
+    }
+    if (!args.matched) {
+      const retryAt = await recordFailures(ctx, keys, found.company._id, found.user._id, "enrollment", now);
+      return { status: "mismatch" as const, retryAt };
+    }
     await ctx.db.patch(row._id, { totpEnrolled: true, totpVerifiedAt: now, updatedAt: now });
-    const secret = row.totpSecret;
+    await clearKeys(ctx, keys);
+    const secret = row.totpSecret ?? "";
     await auditOwner(
       ctx,
       {
-        tenantId: access.company._id,
-        actorUserId: access.user._id,
+        tenantId: found.company._id,
+        actorUserId: found.user._id,
         action: "owner.recovery_totp_verified",
         entityId: row._id,
         afterJson: JSON.stringify({ totpVerified: true }),
@@ -394,15 +545,15 @@ export const confirmTotp = mutation({
     await auditOwner(
       ctx,
       {
-        tenantId: access.company._id,
-        actorUserId: access.user._id,
+        tenantId: found.company._id,
+        actorUserId: found.user._id,
         action: "owner.recovery_enrolled",
         entityId: row._id,
         afterJson: JSON.stringify({ enrolled: true }),
       },
       [secret],
     );
-    return { enrolled: true as const };
+    return { status: "ok" as const, retryAt: null };
   },
 });
 
@@ -432,63 +583,166 @@ export const disable = mutation({
   },
 });
 
-export const consumeSignIn = internalMutation({
-  args: {
-    slug: v.string(),
-    email: v.string(),
-    password: v.string(),
-    code: v.string(),
-  },
+export const signInGate = internalQuery({
+  args: attemptKeyArgs,
   returns: v.object({
-    betterAuthUserId: v.string(),
-    email: v.string(),
+    allowed: v.boolean(),
+    retryAt: v.union(v.number(), v.null()),
   }),
   handler: async (ctx, args) => {
-    const company = await companyBySlug(ctx, args.slug);
-    if (!company || company.status !== "active" || company.slug === LOCAL_PREVIEW_SLUG) {
-      throw itamError("FORBIDDEN", UNAVAILABLE);
+    return await gateForKeys(
+      ctx,
+      signInKeys(args.slug, args.email, optionalIp(args.clientIp)),
+      boundedNow(args.nowMs),
+    );
+  },
+});
+
+export const signInMaterial = internalQuery({
+  args: { slug: v.string(), email: v.string() },
+  returns: v.object({
+    ready: v.boolean(),
+    email: v.union(v.string(), v.null()),
+    passwordHash: v.union(v.string(), v.null()),
+    totpSecret: v.union(v.string(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const loaded = await readyRecovery(ctx, args.slug);
+    if (!loaded || args.email.length > 120) {
+      return { ready: false, email: null, passwordHash: null, totpSecret: null };
     }
-    const row = await recoveryForCompany(ctx, company._id);
-    if (!recoveryReady(row) || !row || company.ownerUserId !== row.userId) {
-      throw itamError("FORBIDDEN", UNAVAILABLE);
+    return {
+      ready: true,
+      email: loaded.row.email,
+      passwordHash: loaded.row.passwordHash ?? null,
+      totpSecret: loaded.row.totpSecret ?? null,
+    };
+  },
+});
+
+export const commitSignIn = internalMutation({
+  args: {
+    ...attemptKeyArgs,
+    matched: v.boolean(),
+  },
+  returns: signInResult,
+  handler: async (ctx, args) => {
+    const now = boundedNow(args.nowMs);
+    const clientIp = optionalIp(args.clientIp);
+    const keys = signInKeys(args.slug, args.email, clientIp);
+    const gate = await gateForKeys(ctx, keys, now);
+    if (!gate.allowed) {
+      return { status: "locked" as const, betterAuthUserId: null, email: null, retryAt: gate.retryAt };
     }
-    if (args.password.length < 12 || args.password.length > 128 || args.code.length > 16 || args.email.length > 120) {
-      throw itamError("FORBIDDEN", MISMATCH);
+    const loaded = await readyRecovery(ctx, args.slug);
+    if (!loaded) {
+      const company = await companyBySlug(ctx, args.slug);
+      const active = Boolean(company && company.status === "active" && company.slug !== LOCAL_PREVIEW_SLUG);
+      if (active && company) {
+        const owner = await loadOwner(ctx, company);
+        await recordFailures(
+          ctx,
+          keys,
+          company._id,
+          owner && activeOwner(company, owner) ? owner._id : undefined,
+          "sign_in",
+          now,
+        );
+      } else if (clientIp) {
+        await recordFailures(ctx, [`owner-sign-in:ip:${clientIp}`], undefined, undefined, "sign_in", now);
+      }
+      return { status: "unavailable" as const, betterAuthUserId: null, email: null, retryAt: null };
     }
-    const email = normalizeEmail(args.email);
-    const passwordOk = await verifyPassword(row.passwordHash ?? "", args.password);
-    const emailOk = email === row.email;
-    const totpOk =
-      passwordOk && emailOk ? await totpMatches(row.totpSecret ?? "", args.code, Date.now()) : false;
-    if (!passwordOk || !emailOk || !totpOk) {
-      throw itamError("FORBIDDEN", MISMATCH);
+    if (!args.matched || attemptEmail(args.email) !== loaded.row.email) {
+      const retryAt = await recordFailures(ctx, keys, loaded.company._id, loaded.user._id, "sign_in", now);
+      return { status: "mismatch" as const, betterAuthUserId: null, email: null, retryAt };
     }
-    const user = await ctx.db.get(row.userId);
-    if (
-      !user ||
-      user.tenantId !== company._id ||
-      user.isArchived ||
-      !user.accountEnabled ||
-      !user.betterAuthUserId
-    ) {
-      throw itamError("FORBIDDEN", MISMATCH);
-    }
-    const now = Date.now();
-    await ctx.db.patch(row._id, { totpVerifiedAt: now, updatedAt: now });
+    await ctx.db.patch(loaded.row._id, { totpVerifiedAt: now, updatedAt: now });
+    await clearKeys(ctx, keys);
     await auditOwner(
       ctx,
       {
-        tenantId: company._id,
-        actorUserId: user._id,
+        tenantId: loaded.company._id,
+        actorUserId: loaded.user._id,
         action: "owner.recovery_signed_in",
-        entityId: row._id,
+        entityId: loaded.row._id,
         afterJson: JSON.stringify({ method: "owner_recovery" }),
       },
-      [args.password, args.code, row.totpSecret ?? "", row.passwordHash ?? ""],
+      [loaded.row.totpSecret ?? "", loaded.row.passwordHash ?? ""],
     );
-    return { betterAuthUserId: user.betterAuthUserId, email: row.email };
+    return {
+      status: "ok" as const,
+      betterAuthUserId: loaded.user.betterAuthUserId ?? null,
+      email: loaded.row.email,
+      retryAt: null,
+    };
   },
 });
+
+async function readyRecovery(ctx: AccessCtx, slug: string) {
+  const company = await companyBySlug(ctx, slug);
+  if (!company || company.status !== "active" || company.slug === LOCAL_PREVIEW_SLUG) {
+    return null;
+  }
+  const row = await recoveryForCompany(ctx, company._id);
+  if (!recoveryReady(row) || !row || company.ownerUserId !== row.userId) {
+    return null;
+  }
+  const user = await ctx.db.get(row.userId);
+  if (!user || user.tenantId !== company._id || user.isArchived || !user.accountEnabled || !user.betterAuthUserId) {
+    return null;
+  }
+  return { company, row, user };
+}
+
+async function gateForKeys(ctx: AccessCtx, keys: string[], now: number) {
+  let retryAt: number | null = null;
+  for (const key of keys) {
+    const until = await attemptLockedUntil(ctx, key, now);
+    if (until !== null && (retryAt === null || until > retryAt)) {
+      retryAt = until;
+    }
+  }
+  return { allowed: retryAt === null, retryAt };
+}
+
+async function clearKeys(ctx: MutationCtx, keys: string[]) {
+  for (const key of keys) {
+    await clearAttemptWindow(ctx, key);
+  }
+}
+
+async function recordFailures(
+  ctx: MutationCtx,
+  keys: string[],
+  tenantId: Id<"tenants"> | undefined,
+  actorUserId: Id<"users"> | undefined,
+  kind: "sign_in" | "enrollment",
+  now: number,
+) {
+  let retryAt: number | null = null;
+  for (const key of keys) {
+    const noted = await noteAllowedFailure(ctx, key, now);
+    if (noted.until !== null && (retryAt === null || noted.until > retryAt)) {
+      retryAt = noted.until;
+    }
+    if (noted.shouldAudit && tenantId && actorUserId) {
+      const scope = key.includes(":ip:") ? "ip" : kind === "enrollment" ? "enrollment" : "email";
+      await auditOwner(
+        ctx,
+        {
+          tenantId,
+          actorUserId,
+          action: "owner.recovery_locked",
+          entityId: tenantId,
+          afterJson: JSON.stringify({ scope, retryAt: noted.until }),
+        },
+        [],
+      );
+    }
+  }
+  return retryAt;
+}
 
 async function clearRecovery(ctx: MutationCtx, row: Doc<"ownerRecovery">, now: number) {
   await ctx.db.patch(row._id, {
