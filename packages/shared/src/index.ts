@@ -105,6 +105,13 @@ export {
   isReservedCompanySlug,
   normalizeCompanySlug,
 } from "./company";
+export { base64UrlToBytes, bytesToBase64Url } from "./base64url";
+export {
+  canonicalApex,
+  operatorAuthOriginPatterns,
+  resolvePasskeyCeremony,
+  type PasskeyCeremony,
+} from "./passkey";
 export {
   resolveHostWithPreview,
   resolveRequestHost,

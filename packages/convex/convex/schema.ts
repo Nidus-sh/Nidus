@@ -588,12 +588,45 @@ export default defineSchema({
     totpSecret: v.optional(v.string()),
     totpEnrolled: v.boolean(),
     totpVerifiedAt: v.optional(v.number()),
+    /** Set by a successful passkey assertion. Satisfies the console gate without a TOTP code. */
+    passkeyVerifiedAt: v.optional(v.number()),
     disabledAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_email", ["email"])
     .index("by_better_auth_user", ["betterAuthUserId"]),
+
+  /**
+   * Public COSE key only. Queries that serve the console must not return
+   * `publicKeyCose`. WebAuthn has no private key on the server.
+   */
+  platformPasskeys: defineTable({
+    operatorId: v.id("platformOperators"),
+    credentialId: v.string(),
+    publicKeyCose: v.string(),
+    algorithm: v.union(v.literal("ES256"), v.literal("RS256")),
+    signCount: v.number(),
+    nickname: v.string(),
+    aaguid: v.string(),
+    backedUp: v.boolean(),
+    discoverable: v.optional(v.boolean()),
+    transports: v.optional(v.array(v.string())),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_credential_id", ["credentialId"])
+    .index("by_operator", ["operatorId"]),
+
+  platformPasskeyChallenges: defineTable({
+    challenge: v.string(),
+    purpose: v.union(v.literal("register"), v.literal("authenticate")),
+    operatorId: v.optional(v.id("platformOperators")),
+    rpId: v.string(),
+    origin: v.string(),
+    expiresAt: v.number(),
+  }).index("by_challenge", ["challenge"]),
 
   /** Singleton `global` row. Absent means every tenet uses the safe default. */
   platformSettings: defineTable({

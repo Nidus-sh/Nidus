@@ -1,7 +1,7 @@
 import { expo } from "@better-auth/expo";
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex } from "@convex-dev/better-auth/plugins";
-import { MOBILE_SCHEME } from "@itam/shared";
+import { MOBILE_SCHEME, operatorAuthOriginPatterns } from "@itam/shared";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth/minimal";
 import { components, internal } from "./_generated/api";
@@ -19,6 +19,7 @@ import {
 } from "./lib/entraSettings";
 import { currentCompanySlug } from "./lib/companyRequest";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
+import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
 import {
   clearPlatformTotp,
   emailCredentialRejection,
@@ -158,7 +159,7 @@ export async function loadMicrosoftProviderOptions(
   return missingMicrosoftOptions(allowPlaceholder);
 }
 
-function trustedOrigins(url: string) {
+function staticTrustedOrigins(url: string) {
   const origins = [url, `${MOBILE_SCHEME}://`, `${MOBILE_SCHEME}://*`];
   const localSite = url.includes("localhost") || url.includes("127.0.0.1");
   const trustExpoDev =
@@ -170,6 +171,21 @@ function trustedOrigins(url: string) {
   return origins;
 }
 
+async function apexForTrustedOrigins(ctx: GenericCtx<DataModel>) {
+  const fromEnv = process.env.ITAM_APEX_DOMAIN?.trim().toLowerCase().replace(/\.$/, "");
+  if (ctx && typeof ctx === "object" && "runQuery" in ctx && typeof ctx.runQuery === "function") {
+    try {
+      const loaded = await ctx.runQuery(internal.platform.apexDomain, {});
+      if (loaded.apexDomain) {
+        return loaded.apexDomain;
+      }
+    } catch {
+      // Email and Entra sign-in still proceed with the env apex.
+    }
+  }
+  return fromEnv || "itam.localhost";
+}
+
 export const createAuth = (ctx: GenericCtx<DataModel>) => {
   const allowPlaceholder = isStaticRegistration(ctx);
   const { siteUrl: url, secret } = readDeploymentConfig(allowPlaceholder);
@@ -178,7 +194,10 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     appName: "ITAM",
     baseURL: url,
     secret,
-    trustedOrigins: trustedOrigins(url),
+    trustedOrigins: async () => {
+      const apex = await apexForTrustedOrigins(ctx);
+      return [...staticTrustedOrigins(url), ...operatorAuthOriginPatterns(apex)];
+    },
     database: authComponent.adapter(ctx),
     emailAndPassword: {
       enabled: localDevBypassEnabled() || platformEmailAuthConfigured(),
@@ -206,6 +225,6 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     socialProviders: {
       microsoft: () => loadMicrosoftProviderOptions(ctx, allowPlaceholder),
     },
-    plugins: [expo(), convex({ authConfig })],
+    plugins: [expo(), convex({ authConfig }), operatorPasskeyPlugin(ctx)],
   } satisfies BetterAuthOptions);
 };
