@@ -7,8 +7,12 @@ import {
   assetStatus,
   attachmentKind,
   categoryKind,
+  countLineKind,
+  countReviewStatus,
   custodyStatus,
   customFieldValue,
+  discrepancySource,
+  discrepancyStatus,
   discoveryDecision,
   discoveryStatus,
   externalSource,
@@ -37,6 +41,8 @@ import {
  *
  * Asset, stock, and custody writes that change official state update the
  * durable event, the current row, and auditEvents in one mutation.
+ * A physical count records the variance and does not change on-hand.
+ * An approved adjustment is a separate stock movement.
  * Intune and Datto write discovery candidates and source records only.
  * They do not insert, assign, retire, or delete assets.
  */
@@ -273,11 +279,18 @@ export default defineSchema({
     assetId: v.id("assets"),
     fromLocationId: v.optional(v.id("locations")),
     toLocationId: v.id("locations"),
+    expectedFromLocationId: v.optional(v.id("locations")),
+    actualFromLocationId: v.optional(v.id("locations")),
+    assigneeId: v.optional(v.id("users")),
     actorUserId: v.id("users"),
     note: v.optional(v.string()),
+    discrepancy: v.optional(v.boolean()),
+    idempotencyKey: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_company_and_asset", ["tenantId", "assetId"])
+    .index("by_company_and_created", ["tenantId", "createdAt"])
+    .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_asset", ["assetId"]),
 
   stockItems: defineTable({
@@ -327,6 +340,7 @@ export default defineSchema({
   })
     .index("by_item", ["stockItemId"])
     .index("by_company_and_item", ["tenantId", "stockItemId"])
+    .index("by_company_type_created", ["tenantId", "movementType", "createdAt"])
     .index("by_actor", ["actorUserId"])
     .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_created", ["createdAt"]),
@@ -550,16 +564,46 @@ export default defineSchema({
     sessionId: v.id("countSessions"),
     clientLineKey: v.string(),
     scannedCode: v.string(),
-    kind: v.union(v.literal("asset"), v.literal("stock"), v.literal("unresolved")),
+    kind: countLineKind,
     assetId: v.optional(v.id("assets")),
     stockItemId: v.optional(v.id("stockItems")),
     countedQuantity: v.number(),
     expectedQuantity: v.optional(v.number()),
     discrepancy: v.boolean(),
+    reviewStatus: v.optional(countReviewStatus),
     condition: v.optional(assetCondition),
     note: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_session", ["sessionId"])
     .index("by_company_session_line", ["tenantId", "sessionId", "clientLineKey"]),
+
+  /**
+   * Expected versus actual for a transfer or a count. Recording a row never
+   * changes a stock balance. An approved count adjustment is a later mutation.
+   */
+  discrepancies: defineTable({
+    tenantId: v.id("tenants"),
+    source: discrepancySource,
+    status: discrepancyStatus,
+    countSessionId: v.optional(v.id("countSessions")),
+    countLineId: v.optional(v.id("countLines")),
+    stockMovementId: v.optional(v.id("stockMovements")),
+    assetTransferId: v.optional(v.id("assetTransfers")),
+    assetId: v.optional(v.id("assets")),
+    stockItemId: v.optional(v.id("stockItems")),
+    locationId: v.optional(v.id("locations")),
+    expectedJson: v.string(),
+    actualJson: v.string(),
+    note: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
+    actorUserId: v.id("users"),
+    createdAt: v.number(),
+    resolvedByUserId: v.optional(v.id("users")),
+    resolvedAt: v.optional(v.number()),
+  })
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_company_and_created", ["tenantId", "createdAt"])
+    .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
+    .index("by_count_line", ["countLineId"]),
 });

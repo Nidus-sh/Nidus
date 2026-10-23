@@ -17,6 +17,7 @@ import { mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
+import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
 import { assetCondition, assetStatus, customFieldValue } from "./validators";
 
@@ -426,10 +427,47 @@ export const transferLocation = mutation({
   args: {
     assetId: v.id("assets"),
     toLocationId: v.id("locations"),
+    expectedFromLocationId: v.optional(v.id("locations")),
+    actualFromLocationId: v.optional(v.id("locations")),
     note: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.write");
+    const key = cleanTransferKey(args.idempotencyKey);
+    if (key) {
+      const existing = await ctx.db
+        .query("assetTransfers")
+        .withIndex("by_company_and_idempotency", (q) =>
+          q.eq("tenantId", access.company._id).eq("idempotencyKey", key),
+        )
+        .unique();
+      if (existing) {
+        if (existing.assetId !== args.assetId || existing.toLocationId !== args.toLocationId) {
+          throw itamError("BAD_REQUEST", "That idempotency key was already used for another transfer.");
+        }
+        const discrepancy = await findDiscrepancyByKey(ctx, access.company._id, key);
+        return {
+          transferId: existing._id,
+          discrepancyId: discrepancy?._id ?? null,
+          replayed: true as const,
+          moved: true as const,
+        };
+      }
+      const discrepancyOnly = await findDiscrepancyByKey(ctx, access.company._id, key);
+      if (discrepancyOnly) {
+        if (discrepancyOnly.assetId !== args.assetId || discrepancyOnly.source !== "asset_transfer") {
+          throw itamError("BAD_REQUEST", "That idempotency key was already used for another transfer.");
+        }
+        return {
+          transferId: null,
+          discrepancyId: discrepancyOnly._id,
+          replayed: true as const,
+          moved: false as const,
+        };
+      }
+    }
+
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
@@ -446,15 +484,64 @@ export const transferLocation = mutation({
     if (location.isArchived) {
       throw itamError("BAD_REQUEST", "That location is archived.");
     }
+    const expectedFrom = args.expectedFromLocationId
+      ? await requireActiveLocation(ctx, access.company._id, args.expectedFromLocationId)
+      : null;
+    const actualFrom = args.actualFromLocationId
+      ? await requireActiveLocation(ctx, access.company._id, args.actualFromLocationId)
+      : null;
+    const systemFrom = asset.locationId ?? null;
+    const fromLocation = systemFrom ? await ctx.db.get(systemFrom) : null;
+    const discrepancy =
+      (expectedFrom !== null && expectedFrom._id !== systemFrom) ||
+      (actualFrom !== null && actualFrom._id !== systemFrom);
+    const moving = location._id !== systemFrom;
+    if (!moving && !discrepancy) {
+      throw itamError("BAD_REQUEST", "The asset is already at that location.");
+    }
+
+    const expected = {
+      locationId: expectedFrom?._id ?? systemFrom,
+      path: expectedFrom?.path ?? fromLocation?.path ?? null,
+    };
+    const actual = {
+      locationId: actualFrom?._id ?? systemFrom,
+      path: actualFrom?.path ?? fromLocation?.path ?? null,
+      toLocationId: location._id,
+      toPath: location.path,
+      assigneeId: asset.assigneeId ?? null,
+    };
+    const note = args.note?.trim().slice(0, 200);
+
+    if (!moving) {
+      const discrepancyId = await recordDiscrepancy(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        source: "asset_transfer",
+        assetId: asset._id,
+        locationId: location._id,
+        ...(key ? { idempotencyKey: key } : {}),
+        ...(note ? { note } : {}),
+        expected,
+        actual: { ...actual, moved: false },
+      });
+      return { transferId: null, discrepancyId, replayed: false as const, moved: false as const };
+    }
+
     const now = Date.now();
     const transferId = await ctx.db.insert("assetTransfers", {
       tenantId: access.company._id,
       assetId: asset._id,
-      ...(asset.locationId ? { fromLocationId: asset.locationId } : {}),
       toLocationId: location._id,
       actorUserId: access.user._id,
-      ...(args.note?.trim() ? { note: args.note.trim() } : {}),
+      discrepancy,
       createdAt: now,
+      ...(systemFrom ? { fromLocationId: systemFrom } : {}),
+      ...(expectedFrom ? { expectedFromLocationId: expectedFrom._id } : {}),
+      ...(actualFrom ? { actualFromLocationId: actualFrom._id } : {}),
+      ...(asset.assigneeId ? { assigneeId: asset.assigneeId } : {}),
+      ...(note ? { note } : {}),
+      ...(key ? { idempotencyKey: key } : {}),
     });
     await ctx.db.patch(asset._id, { locationId: location._id, updatedAt: now });
     await writeAudit(ctx, {
@@ -463,10 +550,34 @@ export const transferLocation = mutation({
       action: "catalog.asset_transferred",
       entityTable: "assetTransfers",
       entityId: transferId,
-      beforeJson: JSON.stringify({ locationId: asset.locationId ?? null }),
-      afterJson: JSON.stringify({ locationId: location._id, assetId: asset._id }),
+      beforeJson: JSON.stringify({
+        locationId: systemFrom,
+        assigneeId: asset.assigneeId ?? null,
+        fromPath: fromLocation?.path ?? null,
+      }),
+      afterJson: JSON.stringify({
+        locationId: location._id,
+        toPath: location.path,
+        assetId: asset._id,
+        assigneeId: asset.assigneeId ?? null,
+        discrepancy,
+      }),
     });
-    return { transferId };
+    const discrepancyId = discrepancy
+      ? await recordDiscrepancy(ctx, {
+          tenantId: access.company._id,
+          actorUserId: access.user._id,
+          source: "asset_transfer",
+          assetId: asset._id,
+          assetTransferId: transferId,
+          locationId: location._id,
+          ...(key ? { idempotencyKey: key } : {}),
+          ...(note ? { note } : {}),
+          expected,
+          actual: { ...actual, moved: true },
+        })
+      : null;
+    return { transferId, discrepancyId, replayed: false as const, moved: true as const };
   },
 });
 
@@ -483,6 +594,7 @@ async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     conditionLabel: ASSET_CONDITION_LABELS[asset.condition],
     categoryName: category && category.tenantId === asset.tenantId ? category.name : "Uncategorized",
     locationName: location && location.tenantId === asset.tenantId ? location.name : null,
+    locationId: asset.locationId ?? null,
     assigneeId: asset.assigneeId ?? null,
     isArchived: asset.isArchived,
   };
@@ -525,6 +637,29 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
       createdAt: event.createdAt,
     })),
   };
+}
+
+async function requireActiveLocation(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  locationId: Id<"locations">,
+) {
+  const location = await requireCompanyDoc(await ctx.db.get(locationId), tenantId, "Location was not found.");
+  if (location.isArchived) {
+    throw itamError("BAD_REQUEST", "That location is archived.");
+  }
+  return location;
+}
+
+function cleanTransferKey(raw: string | undefined) {
+  const key = raw?.trim() ?? "";
+  if (!key) {
+    return null;
+  }
+  if (key.length > 80) {
+    throw itamError("BAD_REQUEST", "Idempotency key must be 80 characters or fewer.");
+  }
+  return key;
 }
 
 function requireTag(raw: string) {

@@ -33,6 +33,11 @@ export {
   PERSON_LIFECYCLES,
   RELIABILITY_STATUSES,
   SERIAL_SOURCES,
+  COUNT_LINE_KINDS,
+  DISCREPANCY_SOURCE_LABELS,
+  DISCREPANCY_SOURCES,
+  DISCREPANCY_STATUS_LABELS,
+  DISCREPANCY_STATUSES,
   STOCK_MOVEMENT_LABELS,
   STOCK_MOVEMENT_TYPES,
   SYNC_STATUSES,
@@ -44,7 +49,10 @@ export {
   type AssetStatus,
   type AttachmentKind,
   type CategoryKind,
+  type CountLineKind,
   type CustodyStatus,
+  type DiscrepancySource,
+  type DiscrepancyStatus,
   type DiscoveryDecision,
   type DiscoveryStatus,
   type ExternalSource,
@@ -81,6 +89,16 @@ export {
   isHexColor,
   normalizeCompanySlug,
 } from "./company";
+export { assetLabelPayload, locationLabelPayload, stockLabelPayload } from "./labels";
+export {
+  applyScanToDraft,
+  createOfflineCountDraft,
+  parseOfflineCountDraft,
+  removeCountLine,
+  setLineQuantity,
+  type OfflineCountDraft,
+  type OfflineCountLine,
+} from "./offlineCount";
 export {
   buildSearchText,
   canonicalAssetTag,

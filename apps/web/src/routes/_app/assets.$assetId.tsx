@@ -2,6 +2,7 @@ import { api } from "@itam/convex/api";
 import {
   ASSET_CONDITIONS,
   ASSET_CONDITION_LABELS,
+  assetLabelPayload,
   type EmailDeliveryStatus,
   readConvexError,
 } from "@itam/shared";
@@ -10,6 +11,8 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
+import { AssetTransferForm } from "~/components/asset-transfer-form";
+import { ScanLabel } from "~/components/scan-label";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
@@ -45,6 +48,7 @@ function AssetDetailPage() {
   const [touchedAssignee, setTouchedAssignee] = useState(false);
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
+  const canTransfer = access?.permissions.includes("assets.write") ?? false;
 
   useEffect(() => {
     if (!touchedAssignee && suggestion?.suggestion?.userId) {
@@ -90,6 +94,7 @@ function AssetDetailPage() {
           <CardContent className="flex flex-col gap-2 text-sm">
             <p>Category: {asset.categoryName}</p>
             <p>Location: {asset.locationName ?? "—"}</p>
+            <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />
             <p>Serials: {asset.serials.length === 0 ? "None" : asset.serials.map((serial) => serial.serialRaw).join(", ")}</p>
             <p className="text-muted-foreground">
               The permanent id is the database id. The tag can change. A serial is optional.
@@ -194,6 +199,16 @@ function AssetDetailPage() {
             )}
           </CardContent>
         </Card>
+        {canTransfer ? (
+          <AssetTransferForm
+            key={asset.locationId ?? "unassigned"}
+            assetId={asset.id}
+            locationId={asset.locationId}
+            locationName={asset.locationName}
+            assigned={asset.status === "assigned"}
+            archived={asset.isArchived}
+          />
+        ) : null}
       </div>
       <Card>
         <CardHeader>

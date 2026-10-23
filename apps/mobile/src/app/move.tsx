@@ -19,14 +19,17 @@ export default function MoveScreen() {
 
 function StockMove() {
   const move = useMutation(api.stock.move);
+  const confirm = useMutation(api.stock.confirmTransfer);
   const stock = useQuery(api.stock.list, {});
   const locations = useQuery(api.locations.list, {});
   const [sku, setSku] = useState("");
   const [quantity, setQuantity] = useState("1");
+  const [expectedQuantity, setExpectedQuantity] = useState("1");
   const [fromCode, setFromCode] = useState("");
   const [toCode, setToCode] = useState("");
   const [kind, setKind] = useState<"receipt" | "transfer">("receipt");
   const [message, setMessage] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState(newKey);
 
   return (
     <View style={styles.card}>
@@ -35,7 +38,22 @@ function StockMove() {
         <Text style={styles.link}>Switch to {kind === "receipt" ? "transfer" : "receipt"}</Text>
       </Pressable>
       <TextInput value={sku} placeholder="SKU" style={styles.input} autoCapitalize="characters" onChangeText={setSku} />
-      <TextInput value={quantity} placeholder="Quantity" style={styles.input} keyboardType="number-pad" onChangeText={setQuantity} />
+      {kind === "transfer" ? (
+        <TextInput
+          value={expectedQuantity}
+          placeholder="Expected quantity"
+          style={styles.input}
+          keyboardType="number-pad"
+          onChangeText={setExpectedQuantity}
+        />
+      ) : null}
+      <TextInput
+        value={quantity}
+        placeholder={kind === "transfer" ? "Confirmed quantity" : "Quantity"}
+        style={styles.input}
+        keyboardType="number-pad"
+        onChangeText={setQuantity}
+      />
       {kind === "transfer" ? (
         <TextInput value={fromCode} placeholder="From location code" style={styles.input} autoCapitalize="characters" onChangeText={setFromCode} />
       ) : null}
@@ -51,15 +69,40 @@ function StockMove() {
             setMessage("SKU and location codes must already exist in this company.");
             return;
           }
-          void move({
+          if (kind === "receipt") {
+            void move({
+              stockItemId: item.id,
+              movementType: "receipt",
+              quantity: Number(quantity),
+              toLocationId: to.id,
+              idempotencyKey,
+            })
+              .then(() => {
+                setIdempotencyKey(newKey());
+                setMessage("Receipt confirmed.");
+              })
+              .catch((error: unknown) => setMessage(readConvexError(error, "Movement failed.")));
+            return;
+          }
+          void confirm({
             stockItemId: item.id,
-            movementType: kind,
-            quantity: Number(quantity),
+            fromLocationId: from!.id,
             toLocationId: to.id,
-            ...(from && kind === "transfer" ? { fromLocationId: from.id } : {}),
+            expectedQuantity: Number(expectedQuantity),
+            actualQuantity: Number(quantity),
+            idempotencyKey,
           })
-            .then(() => setMessage("Movement confirmed."))
-            .catch((error: unknown) => setMessage(readConvexError(error, "Movement failed.")));
+            .then((result) => {
+              setIdempotencyKey(newKey());
+              setMessage(
+                result.applied
+                  ? result.discrepancyId
+                    ? "Transfer confirmed. The quantity difference was saved for review."
+                    : "Transfer confirmed."
+                  : "On-hand was not changed. The shortfall was saved for review.",
+              );
+            })
+            .catch((error: unknown) => setMessage(readConvexError(error, "Transfer failed. Nothing was dropped from this screen.")));
         }}
       >
         <Text style={styles.buttonText}>Confirm</Text>
@@ -73,13 +116,17 @@ function AssetMove() {
   const assets = useQuery(api.assets.list, {});
   const locations = useQuery(api.locations.list, {});
   const [tag, setTag] = useState("");
+  const [foundCode, setFoundCode] = useState("");
   const [code, setCode] = useState("");
   const [message, setMessage] = useState<string | null>(null);
+  const [idempotencyKey, setIdempotencyKey] = useState(newKey);
   return (
     <View style={styles.card}>
       <Text style={styles.heading}>Move a tagged asset</Text>
+      <Text style={styles.meta}>An assigned asset stays assigned. Only the location changes.</Text>
       <TextInput value={tag} placeholder="Asset tag" style={styles.input} autoCapitalize="characters" onChangeText={setTag} />
-      <TextInput value={code} placeholder="Location code" style={styles.input} autoCapitalize="characters" onChangeText={setCode} />
+      <TextInput value={foundCode} placeholder="Found at location code" style={styles.input} autoCapitalize="characters" onChangeText={setFoundCode} />
+      <TextInput value={code} placeholder="Move to location code" style={styles.input} autoCapitalize="characters" onChangeText={setCode} />
       {message ? <Text style={styles.meta}>{message}</Text> : null}
       <Pressable
         style={styles.button}
@@ -87,12 +134,26 @@ function AssetMove() {
           const wanted = tag.trim().toUpperCase().replace(/\s+/g, "-");
           const asset = assets?.assets.find((row) => row.assetTag === wanted);
           const location = locations?.locations.find((row) => row.code === code.trim().toUpperCase());
+          const found = locations?.locations.find((row) => row.code === foundCode.trim().toUpperCase());
           if (!asset || !location) {
             setMessage("Tag and location must already exist.");
             return;
           }
-          void transfer({ assetId: asset.id, toLocationId: location.id })
-            .then(() => setMessage("Asset location confirmed."))
+          void transfer({
+            assetId: asset.id,
+            toLocationId: location.id,
+            ...(asset.locationId ? { expectedFromLocationId: asset.locationId } : {}),
+            ...(found && found.id !== asset.locationId ? { actualFromLocationId: found.id } : {}),
+            idempotencyKey,
+          })
+            .then((result) => {
+              setIdempotencyKey(newKey());
+              setMessage(
+                result.discrepancyId
+                  ? "Location confirmed. Where it was found was saved for review."
+                  : "Asset location confirmed.",
+              );
+            })
             .catch((error: unknown) => setMessage(readConvexError(error, "Transfer failed.")));
         }}
       >
@@ -100,6 +161,10 @@ function AssetMove() {
       </Pressable>
     </View>
   );
+}
+
+function newKey() {
+  return `mobile-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
 const styles = StyleSheet.create({

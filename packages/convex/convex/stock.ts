@@ -6,6 +6,7 @@ import { mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
+import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
 import { stockMovementType } from "./validators";
 
@@ -149,6 +150,144 @@ export const archive = mutation({
       entityId: item._id,
     });
     return { stockItemId: item._id };
+  },
+});
+
+export const confirmTransfer = mutation({
+  args: {
+    stockItemId: v.id("stockItems"),
+    fromLocationId: v.id("locations"),
+    toLocationId: v.id("locations"),
+    expectedQuantity: v.number(),
+    actualQuantity: v.number(),
+    idempotencyKey: v.optional(v.string()),
+    reason: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.write");
+    const key = cleanKey(args.idempotencyKey);
+    const expectedQuantity = requireWhole(args.expectedQuantity, "Expected quantity");
+    const actualQuantity = requireWhole(args.actualQuantity, "Confirmed quantity");
+    if (expectedQuantity === 0 && actualQuantity === 0) {
+      throw itamError("BAD_REQUEST", "Enter the quantity you expected and the quantity you confirmed.");
+    }
+
+    if (key) {
+      const existingMovement = await ctx.db
+        .query("stockMovements")
+        .withIndex("by_company_and_idempotency", (q) =>
+          q.eq("tenantId", access.company._id).eq("idempotencyKey", key),
+        )
+        .unique();
+      if (existingMovement) {
+        if (
+          existingMovement.stockItemId !== args.stockItemId ||
+          existingMovement.movementType !== "transfer" ||
+          existingMovement.quantity !== actualQuantity ||
+          existingMovement.fromLocationId !== args.fromLocationId ||
+          existingMovement.toLocationId !== args.toLocationId
+        ) {
+          throw itamError("BAD_REQUEST", "That idempotency key was already used for another transfer.");
+        }
+        const discrepancy = await findDiscrepancyByKey(ctx, access.company._id, key);
+        return {
+          applied: true as const,
+          replayed: true as const,
+          movementId: existingMovement._id,
+          discrepancyId: discrepancy?._id ?? null,
+        };
+      }
+      const existingDiscrepancy = await findDiscrepancyByKey(ctx, access.company._id, key);
+      if (existingDiscrepancy) {
+        if (existingDiscrepancy.stockItemId !== args.stockItemId || existingDiscrepancy.source !== "stock_transfer") {
+          throw itamError("BAD_REQUEST", "That idempotency key was already used for another transfer.");
+        }
+        return {
+          applied: false as const,
+          replayed: true as const,
+          movementId: null,
+          discrepancyId: existingDiscrepancy._id,
+        };
+      }
+    }
+
+    const item = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Stock item was not found.",
+    );
+    if (item.isArchived) {
+      throw itamError("BAD_REQUEST", "Archived stock items cannot move.");
+    }
+    const from = await requireLocation(ctx, access.company._id, args.fromLocationId, "A source location is required.");
+    const to = await requireLocation(ctx, access.company._id, args.toLocationId, "A destination location is required.");
+    if (from._id === to._id) {
+      throw itamError("BAD_REQUEST", "Transfer locations must be different.");
+    }
+    const onHand = await readQuantity(ctx, access.company._id, item._id, from._id);
+    const applied = actualQuantity > 0 && onHand >= actualQuantity;
+    const variance = expectedQuantity !== actualQuantity;
+    let movementId: Id<"stockMovements"> | null = null;
+    if (applied) {
+      const movement = await applyStockMovement(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        stockItemId: item._id,
+        movementType: "transfer",
+        quantity: actualQuantity,
+        fromLocationId: from._id,
+        toLocationId: to._id,
+        ...(args.reason?.trim() ? { reason: args.reason.trim().slice(0, 200) } : {}),
+        ...(key ? { idempotencyKey: key } : {}),
+      });
+      movementId = movement.movementId;
+    }
+    let discrepancyId: Id<"discrepancies"> | null = null;
+    if (!applied || variance) {
+      const note = applied
+        ? "Confirmed quantity differed from the expected quantity."
+        : "Transfer was not applied because on-hand is lower than the confirmed quantity.";
+      discrepancyId = await recordDiscrepancy(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        source: "stock_transfer",
+        stockItemId: item._id,
+        locationId: from._id,
+        ...(movementId ? { stockMovementId: movementId } : {}),
+        ...(key ? { idempotencyKey: key } : {}),
+        note,
+        expected: {
+          quantity: expectedQuantity,
+          fromLocationId: from._id,
+          fromPath: from.path,
+          toLocationId: to._id,
+          toPath: to.path,
+        },
+        actual: {
+          quantity: actualQuantity,
+          applied,
+          onHand,
+          fromPath: from.path,
+          toPath: to.path,
+        },
+      });
+    } else if (movementId) {
+      await writeAudit(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        action: "inventory.transfer_confirmed",
+        entityTable: "stockMovements",
+        entityId: movementId,
+        afterJson: JSON.stringify({
+          expectedQuantity,
+          actualQuantity,
+          fromPath: from.path,
+          toPath: to.path,
+          sku: item.sku,
+        }),
+      });
+    }
+    return { applied, replayed: false as const, movementId, discrepancyId };
   },
 });
 
@@ -309,6 +448,15 @@ async function requireLocation(
   return location;
 }
 
+export async function readOnHand(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  stockItemId: Id<"stockItems">,
+  locationId: Id<"locations">,
+) {
+  return await readQuantity(ctx, tenantId, stockItemId, locationId);
+}
+
 async function readQuantity(
   ctx: MutationCtx,
   tenantId: Id<"tenants">,
@@ -366,6 +514,13 @@ function summarizeItem(item: Doc<"stockItems">) {
     categoryId: item.categoryId ?? null,
     isArchived: item.isArchived,
   };
+}
+
+function requireWhole(quantity: number, label: string) {
+  if (!Number.isSafeInteger(quantity) || quantity < 0 || quantity > MAX_QTY) {
+    throw itamError("BAD_REQUEST", `${label} must be a whole number.`);
+  }
+  return quantity;
 }
 
 function requireSku(raw: string) {

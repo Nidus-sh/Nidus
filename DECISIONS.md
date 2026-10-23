@@ -34,7 +34,7 @@ Field choices:
 - **Audit.** `auditEvents` stores action, actor, entity table, entity id, and JSON before/after. Group mapping changes and grant replacement write a row in the same mutation.
 - **Locations.** `parentId` plus a materialized `path` string an editor must maintain. Kind is `office | room | shelf | bin | other`.
 - **Location scope.** `userRoleGrants.locationScope` is `all | assigned_locations`. It is stored and not enforced. §14 still has organization-specific location scopes open.
-- **Stock.** `stockItems` (SKU), `stockBalances` (per location), `stockMovements` (`receipt | issue | return | transfer | adjustment | count`) with an optional idempotency key scoped to the company. `stock.move` writes the movement, the balance, and the audit row in one mutation. Receipt and return add quantity at the destination. Issue stores a negative quantity at the source. Transfer stores the positive amount moved and updates both locations. Count stores the delta. A negative result is rejected and leaves no movement.
+- **Stock.** `stockItems` (SKU), `stockBalances` (per location), `stockMovements` (`receipt | issue | return | transfer | adjustment | count`) with an optional idempotency key scoped to the company. `stock.move` writes the movement, the balance, and the audit row in one mutation. Receipt and return add quantity at the destination. Issue stores a negative quantity at the source. Transfer stores the positive amount moved and updates both locations. Adjustment stores the signed delta. A negative result is rejected and leaves no movement. A physical count does not call `stock.move`. See Operations below.
 - **Lists.** Queries take at most 50 rows (`LIST_CAP`) and return `capped`. No pagination cursor yet.
 
 `system.health` returns `{ ok: true, service: "itam" }`. `system.localDevBypass` is also unauthenticated and returns only `{ enabled }` so the sign-in page can show the localhost preview control. Neither query returns tenant, asset, or directory data.
@@ -139,7 +139,7 @@ The localhost preview admin remains `ITAM_LOCAL_DEV_BYPASS=true` and a localhost
 - Archive is soft. Stock `move` writes `stockMovements`, `stockBalances`, and `auditEvents` in one mutation. Issue quantity is stored negative. Transfer quantity is the amount moved and is not added into on-hand by summing the ledger. A repeated idempotency key returns the original movement. A negative balance rejects the whole mutation.
 - Serials are optional and are not unique identity. The asset tag is unique per company. The same tag may exist in another company. The Convex id is the permanent identity.
 - ITAM-owned fields stay on `assets`. External payloads stay on `assetSourceRecords` and `discoveryCandidates`.
-- Count sync stores unknown codes as `unresolved` and does not create assets or stock. Stock lines apply a count movement whose idempotency key is the client line key. An asset condition noted on a count is a human observation with an audit row.
+- Count sync stores unknown codes as `unresolved` and does not create assets, stock, or locations. It records expected versus counted and does not change on-hand. A repeated client session and line key is skipped. IT approves an adjustment in a separate mutation, which writes an `adjustment` movement, the balance, and an audit row. An asset condition noted on a count is a human observation with an audit row when the actor has `assets.write`.
 - Acknowledgment evidence is `typed_name_v1` or `drawn_stroke_v1`. Both store the signer name and timestamp. Drawn strokes are optional. §14 still has the legal signature format open.
 - Push send uses `EXPO_ACCESS_TOKEN`. Without it, the in-app notification still exists. The field app skips token registration when `EXPO_PUBLIC_EAS_PROJECT_ID` is unset.
 - Acknowledgment email uses `ITAM_EMAIL_API_KEY`, `ITAM_EMAIL_FROM`, and optional `ITAM_EMAIL_API_URL` (default `https://api.resend.com/emails`, JSON `{ from, to, subject, text }` and response `{ id }`). Without a key and a from address, delivery stays `not_configured` and `emailMessageId` stays empty. The in-app and mobile sign path still completes the handoff.
@@ -155,6 +155,20 @@ An individual employee handoff is complete only when that assignee signs. `signA
 Local preview exercises assign, pending acknowledgment, sign, and return with the local admin. No Entra mailbox is required. Email stays `not_configured` until the email env vars are set.
 
 Catalog inferences: asset tags are trimmed, uppercased, and spaces become hyphens (`^[A-Z0-9][A-Z0-9._/-]{0,39}$`). Status `assigned` is only written by custody. Catalog edit is rejected while an asset is assigned. Archived custom-field values are dropped on the next edit. Location scope on grants is still stored and not enforced.
+
+## Operations (M5)
+
+Transfers and counts extend the M2 ledger. They do not add a second balance.
+
+`stock.confirmTransfer` is the stock confirmation. It requires `inventory.write`. The confirmed quantity is the amount moved, through `stock.move`'s transfer path, so the movement, both balances, and `stock.moved` still commit together. Expected versus confirmed is a `discrepancies` row in that same mutation when they differ. If the confirmed quantity would make on-hand negative, the mutation writes the discrepancy and the audit row and does not write a movement. A repeated idempotency key returns the original result. `stock.move` itself still rejects a negative balance and leaves no movement and no audit.
+
+`assets.transferLocation` requires `assets.write`. One mutation writes `assetTransfers`, updates `assets.locationId`, and writes `catalog.asset_transferred`. The assignee and status stay as they are, including an active custody assignment. `expectedFromLocationId` is the system location the person was shown. `actualFromLocationId` is where they found it. A mismatch is a discrepancy in the same mutation. The destination still updates unless the asset is already there, in which case only the discrepancy is stored.
+
+`counts.sync` requires `inventory.write` or `assets.write`. Lines stay in browser `localStorage` or on-device storage until sync. A typed code is enough; the camera is optional. `LOC:` sets the count location. `SKU:` counts stock. An asset tag counts that asset. Unknown codes stay `unresolved`. Nothing in sync creates an asset, stock item, or location, and nothing in sync changes `stockBalances`. Variances, unknown codes, and ambiguous codes become `discrepancies` rows with the actor and timestamp.
+
+`discrepancies.resolve` with `dismiss` changes only the discrepancy status. `adjust` requires `inventory.write`, only accepts a stock count line, and calls `stock.move` as an `adjustment` for the counted-minus-expected delta. If on-hand changed after the count, the adjustment is rejected and the balance stays. A repeated adjust returns the original movement. Stock discrepancies are dismissed only with `inventory.write`. Asset discrepancies can be dismissed with `assets.write`. Tech can capture counts and confirm asset locations. Inventory can confirm stock transfers and approve adjustments. Viewer can read.
+
+Labels are the scan payload: the asset tag, `SKU:{sku}`, and `LOC:{code}`. Queries `operations.list`, `counts.list`, `counts.get`, and `discrepancies.list` are company-scoped. A document from another company is not found.
 
 ## What this milestone does not do
 

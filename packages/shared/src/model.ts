@@ -104,6 +104,27 @@ export const STOCK_MOVEMENT_LABELS: Record<StockMovementType, string> = {
   count: "Count",
 };
 
+export const COUNT_LINE_KINDS = ["asset", "stock", "location", "unresolved"] as const;
+export type CountLineKind = (typeof COUNT_LINE_KINDS)[number];
+
+export const DISCREPANCY_SOURCES = ["count", "stock_transfer", "asset_transfer"] as const;
+export type DiscrepancySource = (typeof DISCREPANCY_SOURCES)[number];
+
+export const DISCREPANCY_SOURCE_LABELS: Record<DiscrepancySource, string> = {
+  count: "Count",
+  stock_transfer: "Stock transfer",
+  asset_transfer: "Asset transfer",
+};
+
+export const DISCREPANCY_STATUSES = ["open", "dismissed", "adjusted"] as const;
+export type DiscrepancyStatus = (typeof DISCREPANCY_STATUSES)[number];
+
+export const DISCREPANCY_STATUS_LABELS: Record<DiscrepancyStatus, string> = {
+  open: "Open",
+  dismissed: "Dismissed",
+  adjusted: "Adjusted",
+};
+
 export const CUSTODY_STATUSES = ["active", "returned", "cancelled"] as const;
 export type CustodyStatus = (typeof CUSTODY_STATUSES)[number];
 

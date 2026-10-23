@@ -173,7 +173,9 @@ pnpm --filter @itam/web deploy
 pnpm dev:mobile
 ```
 
-The Expo app signs in with the same Entra app, stores the session in `expo-secure-store`, and queries `assets.list` when the signed-in user has `assets.read`. The camera screen uses `expo-camera` and only displays a scanned code. It does not look up or write an asset.
+The Expo app signs in with the same Entra app and stores the session in `expo-secure-store`. Scan looks up an asset tag, serial, `SKU:` code, or `LOC:` code in the signed-in company and does not create a record. Counts keep lines on the device until sync. A typed code works when the camera is unavailable. Transfer confirmation compares expected and actual quantities. Sync and a shortfall do not change on-hand by themselves; an approved adjustment does.
+
+`/inventory` on the web is the same flow without a phone: type a code into the offline count, sync it, and review the discrepancy list. Stock and location labels show the payload a scanner reads.
 
 ## Checks
 
@@ -183,7 +185,7 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, and custody: no auto-assign from Intune, handoff complete only after signature, return history kept).
+`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, and operations: transfer and audit commit together, a rejected movement writes nothing, offline count sync is idempotent, and a discrepancy does not change on-hand until an adjustment is approved).
 
 Acknowledgment email is optional. Set `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` on the Convex deployment to send. Without them, the assignment still requests an in-app acknowledgment and does not record a sent message. See [DECISIONS.md](DECISIONS.md).
 
