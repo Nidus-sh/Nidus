@@ -12,14 +12,30 @@ import {
   Scripts,
   useRouteContext,
 } from "@tanstack/react-router";
+import type { HostResolution } from "@itam/shared";
 import { createServerFn } from "@tanstack/react-start";
 import { Toaster } from "~/components/ui/sonner";
 import { authClient } from "~/lib/auth-client";
 import { getToken } from "~/lib/auth-server";
+import { apexFromEnv } from "~/lib/company-host";
 import appCss from "~/styles/app.css?url";
 
 const getAuth = createServerFn({ method: "GET" }).handler(async () => {
   return await getToken();
+});
+
+const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<HostResolution> => {
+  const { getRequestHost, getRequestUrl, setCookie } = await import("@tanstack/react-start/server");
+  const { resolveHostWithPreview } = await import("@itam/shared");
+  const host = getRequestHost();
+  const url = getRequestUrl();
+  const resolved = resolveHostWithPreview(host, url.search, apexFromEnv());
+  if (resolved.kind === "company") {
+    setCookie("itam_company", resolved.slug, { path: "/", sameSite: "lax", httpOnly: false });
+  } else if (resolved.kind === "apex" || resolved.kind === "platform") {
+    setCookie("itam_company", "", { path: "/", maxAge: 0, sameSite: "lax", httpOnly: false });
+  }
+  return resolved;
 });
 
 export const Route = createRootRouteWithContext<{
@@ -51,9 +67,11 @@ export const Route = createRootRouteWithContext<{
     if (token) {
       context.convexQueryClient.serverHttpClient?.setAuth(token);
     }
+    const hostResolution = await readHost();
     return {
       isAuthenticated: !!token,
       token,
+      hostResolution,
     };
   },
   component: RootComponent,

@@ -20,6 +20,8 @@ import {
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
+import { loadTenets } from "./lib/tenets";
+import { applyIntuneSuggestionsIfEnabled } from "./custody";
 import { fetchDattoDevices, fetchIntuneDevices } from "./lib/discoveryFetch";
 import {
   ingestSourceDevices,
@@ -437,7 +439,9 @@ export const loadSample = mutation({
       devices: sampleDevices("datto"),
       seenAt,
     });
-    return { intune, datto, assetsCreated: 0 as const };
+    const assetsCreated = await autoApprovePending(ctx, access.company._id);
+    await applyIntuneSuggestionsIfEnabled(ctx, access.company._id);
+    return { intune, datto, assetsCreated };
   },
 });
 
@@ -472,18 +476,20 @@ export const applySyncBatch = internalMutation({
       devices: args.devices,
       seenAt: args.seenAt,
     });
+    const result = { ...stats, assetsCreated: stats.assetsCreated + (await autoApprovePending(ctx, args.tenantId)) };
+    await applyIntuneSuggestionsIfEnabled(ctx, args.tenantId);
     if (args.runId) {
       const run = await ctx.db.get(args.runId);
       if (run && run.tenantId === args.tenantId) {
         await ctx.db.patch(run._id, {
           status: "succeeded",
           finishedAt: Date.now(),
-          statsJson: JSON.stringify(stats),
+          statsJson: JSON.stringify(result),
           error: undefined,
         });
       }
     }
-    return stats;
+    return result;
   },
 });
 
@@ -830,11 +836,75 @@ async function presentCandidate(ctx: Reader, row: Doc<"discoveryCandidates">) {
   };
 }
 
+async function autoApprovePending(ctx: MutationCtx, tenantId: Id<"tenants">) {
+  const tenets = await loadTenets(ctx, tenantId);
+  if (tenets.discovery.requireHumanApproval) {
+    return 0;
+  }
+  const categories = await ctx.db
+    .query("categories")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+    .take(20);
+  const category = categories.find((row) => row.tenantId === tenantId && row.kind !== "stock");
+  if (!category) {
+    return 0;
+  }
+  const pending = await ctx.db
+    .query("discoveryCandidates")
+    .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "pending"))
+    .take(30);
+  let created = 0;
+  const now = Date.now();
+  for (const candidate of pending) {
+    if (candidate.tenantId !== tenantId || candidate.conflictFlags.length > 0) {
+      continue;
+    }
+    const sourceRecord = await sourceRecordForCandidate(ctx, candidate);
+    if (sourceRecord?.assetId) {
+      continue;
+    }
+    try {
+      const assetId = await createFromCandidate(ctx, {
+        companyId: tenantId,
+        candidate,
+        categoryId: category._id,
+        now,
+      });
+      await linkSource(ctx, tenantId, candidate, sourceRecord, assetId, now);
+      await ctx.db.patch(candidate._id, { status: "approved", proposedAssetId: assetId });
+      await ctx.db.insert("discoveryApprovals", {
+        tenantId,
+        candidateId: candidate._id,
+        decision: "approve_create",
+        decidedAt: now,
+        resultingAssetId: assetId,
+        notes: "Created because human approval is turned off for this company.",
+      });
+      await refreshAssetAbsence(ctx, tenantId, assetId);
+      await writeAudit(ctx, {
+        tenantId,
+        action: "discovery.auto_approved",
+        entityTable: "assets",
+        entityId: assetId,
+        afterJson: JSON.stringify({
+          candidateId: candidate._id,
+          source: candidate.source,
+          externalId: candidate.externalId,
+        }),
+      });
+      created += 1;
+    } catch {
+      continue;
+    }
+  }
+  return created;
+}
+
 async function createFromCandidate(
   ctx: MutationCtx,
   args: {
     companyId: Id<"tenants">;
-    actorId: Id<"users">;
+    actorId?: Id<"users">;
     candidate: Doc<"discoveryCandidates">;
     categoryId: Id<"categories">;
     assetTag?: string;
@@ -913,6 +983,10 @@ async function createFromCandidate(
   if (!assetTag) {
     throw itamError("BAD_REQUEST", "A unique asset tag could not be reserved.");
   }
+  const tenets = await loadTenets(ctx, args.companyId);
+  if (!tenets.catalog.serialOptional && !device.serialNormalized) {
+    throw itamError("BAD_REQUEST", "A serial number is required for this company.");
+  }
   const assetId = await ctx.db.insert("assets", {
     tenantId: args.companyId,
     assetTag,
@@ -923,7 +997,7 @@ async function createFromCandidate(
     customFields: custom.values,
     searchText: buildSearchText([assetTag, device.name, device.manufacturer, device.model, device.serialRaw]),
     isArchived: false,
-    createdByUserId: args.actorId,
+    ...(args.actorId ? { createdByUserId: args.actorId } : {}),
     createdAt: args.now,
     updatedAt: args.now,
     ...(device.manufacturer ? { make: device.manufacturer } : {}),

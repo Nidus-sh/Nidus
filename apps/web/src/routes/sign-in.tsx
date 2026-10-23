@@ -12,6 +12,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { authClient } from "~/lib/auth-client";
+import { companySlugFromBrowser } from "~/lib/company-host";
 import { setCompanySlug } from "~/lib/company-session";
 import { convexIsPlaceholder } from "~/lib/utils";
 
@@ -69,6 +70,15 @@ function SignInPage() {
     placeholder || company.trim().length < 2 ? "skip" : { slug: company },
   );
   const localPreview = localDev?.enabled === true;
+
+  useEffect(() => {
+    if (!search.company) {
+      const fromHost = companySlugFromBrowser();
+      if (fromHost) {
+        setCompany(fromHost);
+      }
+    }
+  }, [search.company]);
 
   useEffect(() => {
     setCompanySlug(company);
@@ -198,7 +208,7 @@ function SignInPage() {
           {signup?.enabled ? (
             <>
               {" "}
-              <Link to="/signup" className="underline">
+              <Link to="/start" className="underline">
                 Create a company
               </Link>
             </>

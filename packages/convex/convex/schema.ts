@@ -63,6 +63,8 @@ export default defineSchema({
     primaryColor: v.string(),
     accentColor: v.string(),
     logoStorageId: v.optional(v.id("_storage")),
+    primaryContactName: v.optional(v.string()),
+    primaryContactEmail: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -236,7 +238,10 @@ export default defineSchema({
     customFields: v.array(customFieldValue),
     notes: v.optional(v.string()),
     searchText: v.string(),
-    /** Set when every linked source record is missing. Never a retire. */
+    /**
+     * Set when every linked source record is missing.
+     * The default tenet flags this and does not retire or archive.
+     */
     sourceAbsentSince: v.optional(v.number()),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
@@ -421,7 +426,8 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     candidateId: v.id("discoveryCandidates"),
     decision: discoveryDecision,
-    decidedByUserId: v.id("users"),
+    /** Omitted when a platform tenet created the asset without a person. */
+    decidedByUserId: v.optional(v.id("users")),
     decidedAt: v.number(),
     notes: v.optional(v.string()),
     resultingAssetId: v.optional(v.id("assets")),
@@ -571,9 +577,42 @@ export default defineSchema({
     .index("by_company_and_user", ["tenantId", "userId"])
     .index("by_token", ["expoPushToken"]),
 
+  /**
+   * Platform operators are not tenant users and do not receive company grants.
+   * The TOTP secret is write-only. Queries must not return it.
+   */
+  platformOperators: defineTable({
+    email: v.string(),
+    displayName: v.string(),
+    betterAuthUserId: v.optional(v.string()),
+    totpSecret: v.optional(v.string()),
+    totpEnrolled: v.boolean(),
+    totpVerifiedAt: v.optional(v.number()),
+    disabledAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_email", ["email"])
+    .index("by_better_auth_user", ["betterAuthUserId"]),
+
+  /** Singleton `global` row. Absent means every tenet uses the safe default. */
+  platformSettings: defineTable({
+    key: v.literal("global"),
+    settingsJson: v.string(),
+    updatedAt: v.number(),
+  }).index("by_key", ["key"]),
+
+  /** Partial override. Signup stays global. */
+  platformTenetOverrides: defineTable({
+    tenantId: v.id("tenants"),
+    settingsJson: v.string(),
+    updatedAt: v.number(),
+  }).index("by_company", ["tenantId"]),
+
   auditEvents: defineTable({
     tenantId: v.optional(v.id("tenants")),
     actorUserId: v.optional(v.id("users")),
+    actorOperatorId: v.optional(v.id("platformOperators")),
     action: v.string(),
     entityTable: v.string(),
     entityId: v.string(),

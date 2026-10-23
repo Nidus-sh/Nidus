@@ -115,13 +115,23 @@ export type ReliabilitySnapshot = {
   reviewRequired: boolean;
 };
 
-/** Confirmed rule: five qualifying tickets in the rolling 90-day window. */
+export type ReliabilityPolicy = {
+  windowMs?: number;
+  qualifyingThreshold?: number;
+  recurringThreshold?: number;
+};
+
+/** Confirmed default: five qualifying tickets in the rolling 90-day window. */
 export function reliabilitySnapshot(
   tickets: ReliabilityTicket[],
   now: number,
+  policy?: ReliabilityPolicy,
 ): ReliabilitySnapshot {
   const windowEnd = now;
-  const windowStart = now - RELIABILITY_WINDOW_MS;
+  const windowMs = policy?.windowMs ?? RELIABILITY_WINDOW_MS;
+  const qualifyingThreshold = policy?.qualifyingThreshold ?? RELIABILITY_QUALIFYING_THRESHOLD;
+  const recurringThreshold = policy?.recurringThreshold ?? RELIABILITY_RECURRING_THRESHOLD;
+  const windowStart = now - windowMs;
   const qualifying = tickets.filter(
     (ticket) =>
       ticket.openedAt >= windowStart &&
@@ -138,7 +148,7 @@ export function reliabilitySnapshot(
   let recurringIncidentCount = 0;
   let recurringClassification: TicketClassification | null = null;
   for (const [classification, count] of buckets) {
-    if (count >= RELIABILITY_RECURRING_THRESHOLD && count > recurringIncidentCount) {
+    if (recurringThreshold > 0 && count >= recurringThreshold && count > recurringIncidentCount) {
       recurringIncidentCount = count;
       recurringClassification = classification;
     }
@@ -149,6 +159,6 @@ export function reliabilitySnapshot(
     qualifyingTicketCount: qualifying.length,
     recurringIncidentCount,
     recurringClassification,
-    reviewRequired: qualifying.length >= RELIABILITY_QUALIFYING_THRESHOLD,
+    reviewRequired: qualifying.length >= qualifyingThreshold,
   };
 }

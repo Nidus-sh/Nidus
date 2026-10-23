@@ -1,4 +1,4 @@
-import { canonicalAssetTag, isCompanySlug, normalizeCompanySlug } from "@itam/shared";
+import { canonicalAssetTag, isCompanySlug, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
@@ -13,6 +13,14 @@ const path = "/api/auth";
 const authRequestHandler = httpAction(async (ctx, request) => {
   const url = new URL(request.url);
   let slug = readCompanySlug(request);
+  if (!slug) {
+    const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || "";
+    const apex = await ctx.runQuery(internal.platform.apexDomain, {});
+    const resolved = resolveRequestHost(host, apex.apexDomain);
+    if (resolved.kind === "company") {
+      slug = resolved.slug;
+    }
+  }
   if (!slug && url.pathname.includes("/callback/")) {
     const state = url.searchParams.get("state");
     if (state) {

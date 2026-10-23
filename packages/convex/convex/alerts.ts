@@ -1,4 +1,4 @@
-import { ALERT_RULE_DEFAULTS, alertRuleDefault } from "@itam/shared";
+import { ALERT_RULE_DEFAULTS, alertRuleDefault, isDigestDue } from "@itam/shared";
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
@@ -8,6 +8,7 @@ import { assertSecretOmitted, auditSecret } from "./lib/discoverySettings";
 import { itamError } from "./lib/errors";
 import { notifyUsers } from "./lib/notifyFanout";
 import { notifyDryRun } from "./lib/notifyMode";
+import { loadTenets } from "./lib/tenets";
 import { canonicalTeamsWebhook, publicTeams, teamsWebhookForSend } from "./lib/teamsSettings";
 import { alertRuleKey, deliveryStatus, notificationSeverity } from "./validators";
 
@@ -229,13 +230,17 @@ export const digestCompany = internalMutation({
 });
 
 export const digestAll = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { now: v.optional(v.number()) },
+  handler: async (ctx, args) => {
     const companies = await ctx.db.query("tenants").take(50);
-    const now = Date.now();
+    const now = args.now ?? Date.now();
     let created = 0;
     for (const company of companies) {
       if (company.status !== "active") {
+        continue;
+      }
+      const tenets = await loadTenets(ctx, company._id);
+      if (!isDigestDue(now, tenets.notifications.digestHourUtc, tenets.notifications.digestMinuteUtc)) {
         continue;
       }
       created += (await runDigest(ctx, company._id, now)).created;

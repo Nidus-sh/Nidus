@@ -172,9 +172,23 @@ export function channelsForRule(rule: { email: boolean; teams: boolean; push: bo
   return channels;
 }
 
-export function isQuietHours(nowMs: number) {
+/**
+ * Default window is 20:00 inclusive through 06:59 UTC. 07:00 is outside it.
+ * Equal start and end means quiet hours are off.
+ */
+export function isQuietHours(
+  nowMs: number,
+  startUtc = QUIET_HOUR_START_UTC,
+  endUtc = QUIET_HOUR_END_UTC,
+) {
+  if (startUtc === endUtc) {
+    return false;
+  }
   const hour = new Date(nowMs).getUTCHours();
-  return hour >= QUIET_HOUR_START_UTC || hour < QUIET_HOUR_END_UTC;
+  if (startUtc < endUtc) {
+    return hour >= startUtc && hour < endUtc;
+  }
+  return hour >= startUtc || hour < endUtc;
 }
 
 export function utcDateKey(nowMs: number) {

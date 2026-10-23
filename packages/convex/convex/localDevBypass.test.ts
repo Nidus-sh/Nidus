@@ -22,7 +22,13 @@ const modules = import.meta.glob([
   "!./entra.ts",
 ]);
 
-const ENV_KEYS = ["ITAM_LOCAL_DEV_BYPASS", "SITE_URL", "BETTER_AUTH_SECRET", "MICROSOFT_TENANT_ID"] as const;
+const ENV_KEYS = [
+  "ITAM_LOCAL_DEV_BYPASS",
+  "ITAM_PLATFORM_ADMIN_EMAIL",
+  "SITE_URL",
+  "BETTER_AUTH_SECRET",
+  "MICROSOFT_TENANT_ID",
+] as const;
 
 function restoreEnv() {
   const saved = new Map<string, string | undefined>();
@@ -96,11 +102,13 @@ describe("local preview bypass", () => {
   test("keeps email and password disabled until the gate is open", async () => {
     await withEnv(async () => {
     delete process.env.ITAM_LOCAL_DEV_BYPASS;
+    delete process.env.ITAM_PLATFORM_ADMIN_EMAIL;
     process.env.SITE_URL = "http://127.0.0.1:43123";
     const off = createAuth({});
     void off.$context.catch(() => undefined);
     expect(off.options.emailAndPassword?.enabled).toBe(false);
 
+    delete process.env.ITAM_PLATFORM_ADMIN_EMAIL;
     process.env.ITAM_LOCAL_DEV_BYPASS = "true";
     process.env.SITE_URL = "https://itam.example.com";
     const remote = createAuth({});

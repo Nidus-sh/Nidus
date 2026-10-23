@@ -1,5 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { writeAudit } from "./audit";
+import { loadTenets } from "./tenets";
 import {
   DISCOVERY_DEVICE_CAP,
   assetFieldFlags,
@@ -18,7 +20,7 @@ export type IngestStats = {
   flaggedAbsent: number;
   conflicts: number;
   proposed: number;
-  assetsCreated: 0;
+  assetsCreated: number;
   truncated: boolean;
 };
 
@@ -259,6 +261,27 @@ export async function refreshAssetAbsence(
   const mine = records.filter((record) => record.tenantId === tenantId);
   const previousStatus = asset.status;
   const previousArchived = asset.isArchived;
+  const allAbsent = mine.length > 0 && mine.every((record) => record.absentSince !== undefined);
+  const tenets = await loadTenets(ctx, tenantId);
+  if (allAbsent && !tenets.discovery.neverAutoRetireOnAbsence && !asset.assigneeId && asset.status !== "assigned") {
+    const since = Math.max(...mine.map((record) => record.absentSince ?? 0));
+    await ctx.db.patch(asset._id, {
+      sourceAbsentSince: since,
+      status: "retired",
+      isArchived: true,
+      archivedAt: asset.archivedAt ?? since,
+      updatedAt: since,
+    });
+    await writeAudit(ctx, {
+      tenantId,
+      action: "discovery.absence_retired",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({ status: previousStatus, isArchived: previousArchived }),
+      afterJson: JSON.stringify({ status: "retired", isArchived: true, sourceAbsentSince: since }),
+    });
+    return;
+  }
   if (mine.length === 0 || mine.some((record) => record.absentSince === undefined)) {
     if (asset.sourceAbsentSince !== undefined) {
       await ctx.db.patch(asset._id, { sourceAbsentSince: undefined });

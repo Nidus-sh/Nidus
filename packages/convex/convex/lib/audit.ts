@@ -6,6 +6,7 @@ export async function writeAudit(
   event: {
     tenantId?: Id<"tenants">;
     actorUserId?: Id<"users">;
+    actorOperatorId?: Id<"platformOperators">;
     action: string;
     entityTable: string;
     entityId: string;
@@ -21,6 +22,7 @@ export async function writeAudit(
     createdAt: Date.now(),
     ...(event.tenantId ? { tenantId: event.tenantId } : {}),
     ...(event.actorUserId ? { actorUserId: event.actorUserId } : {}),
+    ...(event.actorOperatorId ? { actorOperatorId: event.actorOperatorId } : {}),
     ...(event.beforeJson ? { beforeJson: event.beforeJson } : {}),
     ...(event.afterJson ? { afterJson: event.afterJson } : {}),
     ...(event.metadataJson ? { metadataJson: event.metadataJson } : {}),

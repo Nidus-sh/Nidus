@@ -50,6 +50,7 @@ import type * as notifications from "../notifications.js";
 import type * as notificationsPush from "../notificationsPush.js";
 import type * as operations from "../operations.js";
 import type * as people from "../people.js";
+import type * as platform from "../platform.js";
 import type * as reporting from "../reporting.js";
 import type * as scan from "../scan.js";
 import type * as stock from "../stock.js";
@@ -107,6 +108,7 @@ declare const fullApi: ApiFromModules<{
   notificationsPush: typeof notificationsPush;
   operations: typeof operations;
   people: typeof people;
+  platform: typeof platform;
   reporting: typeof reporting;
   scan: typeof scan;
   stock: typeof stock;

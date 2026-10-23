@@ -3,6 +3,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { notifyDryRun } from "./notifyMode";
+import { loadTenets } from "./tenets";
 
 export async function notifyUsers(
   ctx: MutationCtx,
@@ -55,7 +56,11 @@ export async function notifyUsers(
       ruleKey: args.ruleKey,
       createdAt: args.now,
     });
-    const hold = !args.forceOutbound && args.severity !== "urgent" && isQuietHours(args.now);
+    const tenets = await loadTenets(ctx, args.tenantId);
+    const hold =
+      !args.forceOutbound &&
+      args.severity !== "urgent" &&
+      isQuietHours(args.now, tenets.notifications.quietHourStartUtc, tenets.notifications.quietHourEndUtc);
     const mode = notifyDryRun();
     let queued = false;
     for (const channel of args.channels) {

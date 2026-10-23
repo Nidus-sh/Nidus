@@ -18,7 +18,13 @@ import {
   readSiteUrl,
 } from "./lib/entraSettings";
 import { currentCompanySlug } from "./lib/companyRequest";
-import { localDevBypassEnabled, localEmailAuthRejection } from "./lib/localDevBypass";
+import { localDevBypassEnabled } from "./lib/localDevBypass";
+import {
+  clearPlatformTotp,
+  emailCredentialRejection,
+  isEmailSignInPath,
+  platformEmailAuthConfigured,
+} from "./lib/platformAuth";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
@@ -175,21 +181,25 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     trustedOrigins: trustedOrigins(url),
     database: authComponent.adapter(ctx),
     emailAndPassword: {
-      enabled: localDevBypassEnabled(),
+      enabled: localDevBypassEnabled() || platformEmailAuthConfigured(),
       requireEmailVerification: false,
     },
     hooks: {
-      before: createAuthMiddleware(async (ctx) => {
+      before: createAuthMiddleware(async (authCtx) => {
+        const path = authCtx.path ?? "";
         const email =
-          ctx.body && typeof ctx.body === "object" && "email" in ctx.body
-            ? ctx.body.email
+          authCtx.body && typeof authCtx.body === "object" && "email" in authCtx.body
+            ? authCtx.body.email
             : undefined;
-        const rejection = localEmailAuthRejection(ctx.path ?? "", email);
+        const rejection = await emailCredentialRejection(ctx, path, email);
         if (rejection) {
           throw APIError.from("BAD_REQUEST", {
-            code: "LOCAL_DEV_ACCOUNT_ONLY",
+            code: "EMAIL_SIGN_IN_NOT_ALLOWED",
             message: rejection,
           });
+        }
+        if (isEmailSignInPath(path)) {
+          await clearPlatformTotp(ctx, email);
         }
       }),
     },
