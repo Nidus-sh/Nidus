@@ -20,6 +20,7 @@ import {
 import { currentCompanySlug } from "./lib/companyRequest";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
+import { ownerRecoveryPlugin } from "./lib/ownerRecoveryPlugin";
 import {
   clearPlatformTotp,
   emailCredentialRejection,
@@ -225,6 +226,12 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     socialProviders: {
       microsoft: () => loadMicrosoftProviderOptions(ctx, allowPlaceholder),
     },
-    plugins: [expo(), convex({ authConfig }), operatorPasskeyPlugin(ctx)],
+    plugins: [
+      expo(),
+      convex({ authConfig }),
+      operatorPasskeyPlugin(ctx),
+      // Owner break-glass. Does not enable emailAndPassword for company users.
+      ownerRecoveryPlugin(ctx),
+    ],
   } satisfies BetterAuthOptions);
 };

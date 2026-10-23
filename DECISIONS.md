@@ -85,7 +85,7 @@ The supported integration is the published component: `app.use(betterAuth)` from
 
 `registerRoutes` calls `createAuth({})` synchronously while the module is analyzed, before a request exists. `@convex-dev/better-auth` 0.12 does not await `createAuth`, so the Microsoft provider is an async factory that Better Auth resolves when it builds the request context. That static call may use placeholders so a fresh `convex dev` can push. A real request still requires `SITE_URL` and `BETTER_AUTH_SECRET` on the deployment.
 
-Email and password stay disabled unless `ITAM_LOCAL_DEV_BYPASS` is `true` and `SITE_URL` has hostname `localhost` or `127.0.0.1`. That gate shows **Continue as local admin** on `/sign-in` and creates a Better Auth session for `local-admin@itam.localhost` only. `refreshMyAccess` then writes the ITAM user and an Admin grant with source `local_dev`, and does not call Microsoft Graph or read an Entra token. Other emails are rejected on the email routes. Microsoft sign-in stays available. Any other host, or the flag unset, keeps email/password disabled. The preview password is not a production secret. `BETTER_AUTH_SECRET` stays env-only. Better Auth still constructs the Microsoft provider during email sign-in, so a missing or invalid Entra row uses the static placeholder client while this gate is open. It does not fall back to env credentials, and the placeholder is not used once the gate is closed.
+Email and password on Better Auth stay disabled unless `ITAM_LOCAL_DEV_BYPASS` is `true` and `SITE_URL` has hostname `localhost` or `127.0.0.1`, or `ITAM_PLATFORM_ADMIN_EMAIL` is set for the platform operator. That local gate shows **Continue as local admin** on `/sign-in` and creates a Better Auth session for `local-admin@itam.localhost` only. `refreshMyAccess` then writes the ITAM user and an Admin grant with source `local_dev`, and does not call Microsoft Graph or read an Entra token. Other emails are rejected on the email routes. Microsoft sign-in stays available. Any other host, or the flag unset, keeps email/password disabled. The preview password is not a production secret. `BETTER_AUTH_SECRET` stays env-only. Better Auth still constructs the Microsoft provider during email sign-in, so a missing or invalid Entra row uses the static placeholder client while this gate is open. It does not fall back to env credentials, and the placeholder is not used once the gate is closed. Company owner recovery does not turn this flag on. It is a separate exchange, described under Owner recovery.
 
 The Microsoft provider options in 1.6.33 are `clientId`, `clientSecret`, `tenantId`, `authority`, `prompt`, `scope` (string array), and `mapProfileToUser`. PKCE is not a separate flag: `createAuthorizationURL` always sends `code_verifier`. Scopes requested: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`. `prompt` is `select_account`. The provider is built with `disableDefaultScope` so the saved scope list is the request, not that list plus Better Auth's defaults.
 
@@ -190,7 +190,7 @@ Recovery checks at `/admin/audit` are an in-app posture snapshot for that compan
 
 ## Platform operator and public signup
 
-The product rules above stay the behavior when no platform settings row exists. A platform operator can change them. Customer companies still sign in only with Microsoft Entra. The localhost preview admin is unchanged and is not a platform operator.
+The product rules above stay the behavior when no platform settings row exists. A platform operator can change them. Customer users still sign in with Microsoft Entra. The company owner may also enroll the recovery path below. The localhost preview admin is unchanged and is not a platform operator.
 
 Provisional choices:
 
@@ -206,6 +206,28 @@ Provisional choices:
 - The digest cron checks every 15 minutes and sends once the UTC digest slot has passed. `digestCompany` itself stays immediate so a manual run is not held for the slot.
 - A tenet or company-status change writes `auditEvents` with `actorOperatorId`. The client secret and the TOTP secret are not copied into that JSON.
 - `/` on the apex is the public landing page. `/start` provisions a company through `tenants.provision` and shows `https://{slug}.{apex}`. `/signup` redirects there. The first Entra user on that company still receives `signup_bootstrap`.
+
+## Owner recovery
+
+Each customer company has one owner. Microsoft Entra stays the sign-in for everyone else, including the owner on an ordinary day. Owner recovery is the break-glass path when Entra is misconfigured, unavailable, or the owner is locked out of the directory.
+
+Ownership:
+
+- `tenants.ownerUserId` points at one user in that company. Email and the primary contact on signup are not the owner.
+- The first directory user who receives `signup_bootstrap` becomes the owner in that same sync. A company created before this field existed picks up that user on their next directory sync. `replaceEntraAccess` still keeps the `signup_bootstrap` grant.
+- A company whose first admin came from `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` has no signup grant, so it has no owner until an Admin claims it. Claim is allowed only while no active owner exists, including when the stored owner is archived or gone.
+- The current owner can transfer ownership to another active Admin in the same company. Transfer clears the previous recovery secret and password hash. The new owner enrolls their own. A non-owner cannot enroll, and ownership is not a second role that grants recovery to every Admin.
+- The localhost preview company and platform operators are not company owners. Platform email, TOTP, and passkeys are unchanged.
+
+Credentials live on `ownerRecovery`, one row per company, not on `platformOperators` and not in the Better Auth credential account. Better Auth 1.6.33 can do email and password, and it has a two-factor plugin, but this repo does not use that plugin. `@convex-dev/better-auth@0.12.5` does not ship the two-factor tables, which is why platform TOTP is already a column on `platformOperators`. A global Better Auth email is also one account for the whole deployment, so the same address could not be a recovery login for two companies. The password hash is PBKDF2-SHA256 (100,000 iterations) on the company row. The TOTP secret uses the same helper as the platform operator. Both are write-only. `beginTotpEnrollment` returns the secret once. Later queries return flags only. Audit JSON is refused if it still contains the password, the hash, or the TOTP secret.
+
+Sign-in is `POST /api/auth/owner-recovery/sign-in`. The company comes from `x-itam-company`, the `itam_company` cookie, or the company host, the same routing Microsoft sign-in already uses. The body does not choose the company. The password and the current TOTP code are checked before a session exists. The session is then a Better Auth session for that owner's existing Entra-linked user (`users.betterAuthUserId`). A matching email on another company's host does not open that session. `/sign-in/email` stays limited to the platform operator and the localhost preview admin. Microsoft callback routes are not email routes.
+
+The owner enrolls from **Administration → Owner recovery** while signed in (Entra, or a later recovery session). The company sign-in page keeps **Continue with Microsoft** as the primary control. **Owner recovery** is a disclosure under it, and the password form is shown when that company has recovery enrolled. Disabling recovery deletes the hash and the TOTP secret and leaves Entra grants in place. `refreshMyAccess` still tries Microsoft after a recovery session. A token or Graph failure does not revoke grants, which is the existing availability rule, so the owner keeps the roles they already had. Convex function logs can still contain the password and the one-time code, because those values are arguments. They are not written to `auditEvents`, and queries do not return them after enrollment.
+
+Audits, each with `tenantId` and `actorUserId`: `owner.assigned`, `owner.transferred`, `owner.recovery_password_set`, `owner.recovery_totp_verified`, `owner.recovery_enrolled`, `owner.recovery_disabled`, and `owner.recovery_signed_in`.
+
+This path does not cover a company that has never completed a directory sync. Provision still does not create a user. The owner enrolls recovery while Entra works. The field app has no recovery screen. Failed attempts are not rate-limited here.
 
 ## What this milestone does not do
 

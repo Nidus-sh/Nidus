@@ -10,7 +10,7 @@ import {
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { loadAccess, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
@@ -409,6 +409,10 @@ export const applyDirectorySync = internalMutation({
       lastMembershipSyncAt: Date.now(),
       updatedAt: Date.now(),
     });
+    const currentCompany = await ctx.db.get(company._id);
+    if (currentCompany) {
+      await assignSignupOwner(ctx, currentCompany, user._id);
+    }
     return { userId: user._id, roleCount: result.roleCount };
   },
 });
@@ -453,6 +457,37 @@ export const recordDirectoryFailure = internalMutation({
     return { recorded: true };
   },
 });
+
+/**
+ * The first signer who receives signup_bootstrap is the company owner.
+ * A later sync assigns that same user when the company was created before
+ * `ownerUserId` existed. Group-mapped admins are not assigned here.
+ */
+async function assignSignupOwner(ctx: MutationCtx, company: Doc<"tenants">, userId: Id<"users">) {
+  if (company.slug === LOCAL_PREVIEW_SLUG || company.ownerUserId) {
+    return;
+  }
+  const user = await ctx.db.get(userId);
+  if (!user || user.tenantId !== company._id || user.isArchived) {
+    return;
+  }
+  const grants = await ctx.db
+    .query("userRoleGrants")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .take(20);
+  if (!grants.some((grant) => grant.source === "signup_bootstrap")) {
+    return;
+  }
+  await ctx.db.patch(company._id, { ownerUserId: userId, updatedAt: Date.now() });
+  await writeAudit(ctx, {
+    tenantId: company._id,
+    actorUserId: userId,
+    action: "owner.assigned",
+    entityTable: "tenants",
+    entityId: company._id,
+    afterJson: JSON.stringify({ source: "signup_bootstrap" }),
+  });
+}
 
 async function grantSignupAdmin(
   ctx: Parameters<typeof seedSystemRoles>[0],
