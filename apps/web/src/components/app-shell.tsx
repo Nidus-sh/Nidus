@@ -5,7 +5,7 @@ import { LogOut } from "lucide-react";
 import { useEffect } from "react";
 import { Button } from "~/components/ui/button";
 import { authClient } from "~/lib/auth-client";
-import { NAV_ITEMS } from "~/lib/navigation";
+import { NAV_ITEMS, type NavItem } from "~/lib/navigation";
 import { cn } from "~/lib/utils";
 
 export function AppShell({
@@ -68,26 +68,14 @@ export function AppShell({
             </span>
           </Link>
         </div>
-        <nav className="flex gap-1 overflow-x-auto px-2 pb-3 md:flex-col md:overflow-visible md:px-2">
-          {visible.map((item) => {
-            const active = pathname === item.to || pathname.startsWith(`${item.to}/`);
-            const Icon = item.icon;
-            return (
-              <Link
-                key={item.to}
-                to={item.to}
-                className={cn(
-                  "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm",
-                  active
-                    ? "bg-sidebar-accent text-sidebar-accent-foreground"
-                    : "text-sidebar-foreground/80 hover:bg-sidebar-accent/70",
-                )}
-              >
-                <Icon className="size-4" />
-                {item.label}
-              </Link>
-            );
-          })}
+        <nav aria-label="Primary" className="flex gap-1 overflow-x-auto px-2 pb-3 md:flex-col md:overflow-visible md:px-2">
+          {visible.map((item) =>
+            item.children && item.children.length > 0 ? (
+              <AdminNavGroup key={item.to} item={item} pathname={pathname} />
+            ) : (
+              <SidebarLink key={item.to} item={item} pathname={pathname} />
+            ),
+          )}
         </nav>
         <div className="mt-auto hidden border-t border-sidebar-border p-4 md:block">
           <p className="truncate text-sm font-medium">{displayName}</p>
@@ -124,6 +112,66 @@ export function AppShell({
           </Button>
         </header>
         <div className="flex-1 px-4 py-6 md:px-6">{children}</div>
+      </div>
+    </div>
+  );
+}
+
+function pathIsActive(pathname: string, to: string) {
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
+
+function SidebarLink({
+  item,
+  pathname,
+  nested = false,
+}: {
+  item: NavItem;
+  pathname: string;
+  nested?: boolean;
+}) {
+  const active = pathIsActive(pathname, item.to);
+  const Icon = item.icon;
+  return (
+    <Link
+      to={item.to}
+      aria-current={active ? "page" : undefined}
+      className={cn(
+        "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm",
+        nested && "md:py-1.5",
+        active
+          ? "bg-sidebar-accent text-sidebar-accent-foreground"
+          : "text-sidebar-foreground/80 hover:bg-sidebar-accent/70",
+      )}
+    >
+      <Icon className={nested ? "size-3.5" : "size-4"} />
+      {item.label}
+    </Link>
+  );
+}
+
+function AdminNavGroup({ item, pathname }: { item: NavItem; pathname: string }) {
+  const children = item.children ?? [];
+  const sectionActive = children.some((child) => pathIsActive(pathname, child.to));
+  const Icon = item.icon;
+  return (
+    <div className="flex shrink-0 items-stretch gap-1 md:flex-col">
+      <Link
+        to={item.to}
+        className={cn(
+          "flex shrink-0 items-center gap-2 rounded-md px-3 py-2 text-sm",
+          sectionActive
+            ? "font-medium text-sidebar-foreground"
+            : "text-sidebar-foreground/80 hover:bg-sidebar-accent/70",
+        )}
+      >
+        <Icon className="size-4" />
+        {item.label}
+      </Link>
+      <div className="flex gap-1 border-l border-sidebar-border pl-1 md:ml-3 md:flex-col md:pl-1.5">
+        {children.map((child) => (
+          <SidebarLink key={child.to} item={child} pathname={pathname} nested />
+        ))}
       </div>
     </div>
   );

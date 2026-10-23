@@ -4,7 +4,6 @@ import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { AdminSectionNav } from "~/components/admin-section-nav";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -72,16 +71,13 @@ function EntraSettingsForm({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <AdminSectionNav current="entra" />
-        <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Entra sign-in</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Organization tenant, application id, and client secret used for new Microsoft
-            sign-ins. Saving here takes effect without a Worker redeploy. The Better Auth
-            session secret stays on the Convex deployment.
-          </p>
-        </div>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">Entra sign-in</h1>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Organization tenant, application id, and client secret used for new Microsoft
+          sign-ins. Saving here takes effect without a Worker redeploy. The Better Auth
+          session secret stays on the Convex deployment.
+        </p>
       </div>
       {settings.problem ? (
         <Alert variant="destructive">

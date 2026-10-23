@@ -4,7 +4,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { AdminSectionNav } from "~/components/admin-section-nav";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -35,15 +34,12 @@ function IntegrationsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <AdminSectionNav current="integrations" />
-        <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Discovery integrations</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Each company stores its own Intune and Datto connection. Secrets are write-only.
-            Hourly sync writes source devices only. A person still approves every official asset.
-          </p>
-        </div>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">Discovery integrations</h1>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Each company stores its own Intune and Datto connection. Secrets are write-only.
+          Hourly sync writes source devices only. A person still approves every official asset.
+        </p>
       </div>
       <IntuneForm
         key={`intune:${settings.intune.updatedAt ?? "none"}:${settings.intune.clientSecretLast4 ?? "none"}`}
