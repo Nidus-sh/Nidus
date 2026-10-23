@@ -3,7 +3,6 @@ import {
   freshdeskTicketUrl,
   reliabilitySnapshot,
   ticketQualifies,
-  RELIABILITY_WINDOW_MS,
   type TicketClassification,
   type TicketLinkSource,
 } from "@itam/shared";
@@ -11,6 +10,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
 import { itamError } from "./errors";
+import { loadTenets } from "./tenets";
 import {
   FRESHDESK_INGEST_CAP,
   type IngestChannel,
@@ -84,7 +84,9 @@ export async function liveReliability(
   assetId: Id<"assets">,
   now: number,
 ) {
-  const windowStart = now - RELIABILITY_WINDOW_MS;
+  const tenets = await loadTenets(ctx, tenantId);
+  const windowMs = tenets.freshdesk.windowDays * 86_400_000;
+  const windowStart = now - windowMs;
   const links = await ctx.db
     .query("ticketAssetLinks")
     .withIndex("by_company_asset_opened", (q) =>
@@ -103,13 +105,55 @@ export async function liveReliability(
     .query("reliabilityReviews")
     .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", assetId))
     .take(10);
-  return { snapshot: reliabilitySnapshot(tickets, now), reviews };
+  return {
+    snapshot: reliabilitySnapshot(tickets, now, {
+      windowMs,
+      qualifyingThreshold: tenets.freshdesk.qualifyingCount,
+      recurringThreshold: tenets.freshdesk.recurringThreshold,
+    }),
+    reviews,
+  };
 }
 
 /**
- * Opens a replacement review at five qualifying tickets. An existing decision
- * stays as recorded. Asset status and archive are left untouched.
+ * Opens a replacement review at the configured qualifying count. An existing
+ * decision stays as recorded. The default tenet leaves asset status and
+ * archive untouched. Turning that tenet off retires the asset and does not archive it.
  */
+async function retireForReview(
+  ctx: MutationCtx,
+  args: {
+    tenantId: Id<"tenants">;
+    assetId: Id<"assets">;
+    now: number;
+    actorUserId?: Id<"users">;
+    reviewRequired: boolean;
+    hasOpenReview: boolean;
+  },
+) {
+  if (!args.reviewRequired && !args.hasOpenReview) {
+    return;
+  }
+  const tenets = await loadTenets(ctx, args.tenantId);
+  if (tenets.freshdesk.reviewsNeverAutoRetire) {
+    return;
+  }
+  const asset = await ctx.db.get(args.assetId);
+  if (!asset || asset.tenantId !== args.tenantId || asset.isArchived || asset.status === "retired") {
+    return;
+  }
+  await ctx.db.patch(asset._id, { status: "retired", updatedAt: args.now });
+  await writeAudit(ctx, {
+    tenantId: args.tenantId,
+    ...(args.actorUserId ? { actorUserId: args.actorUserId } : {}),
+    action: "support.review_retired_asset",
+    entityTable: "assets",
+    entityId: asset._id,
+    beforeJson: JSON.stringify({ status: asset.status, isArchived: asset.isArchived }),
+    afterJson: JSON.stringify({ status: "retired", isArchived: false }),
+  });
+}
+
 export async function evaluateAssetReliability(
   ctx: MutationCtx,
   args: {
@@ -145,6 +189,14 @@ export async function evaluateAssetReliability(
         status: "open",
       }),
     });
+    await retireForReview(ctx, {
+      tenantId: args.tenantId,
+      assetId: args.assetId,
+      now: args.now,
+      ...(args.actorUserId ? { actorUserId: args.actorUserId } : {}),
+      reviewRequired: true,
+      hasOpenReview: true,
+    });
     return { opened: true as const, snapshot };
   }
   if (open) {
@@ -155,6 +207,14 @@ export async function evaluateAssetReliability(
       recurringIncidentCount: snapshot.recurringIncidentCount,
     });
   }
+  await retireForReview(ctx, {
+    tenantId: args.tenantId,
+    assetId: args.assetId,
+    now: args.now,
+    ...(args.actorUserId ? { actorUserId: args.actorUserId } : {}),
+    reviewRequired: snapshot.reviewRequired,
+    hasOpenReview: Boolean(open),
+  });
   return { opened: false as const, snapshot };
 }
 

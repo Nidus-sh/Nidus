@@ -15,6 +15,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { loadTenets } from "./lib/tenets";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
@@ -207,10 +208,14 @@ export const create = mutation({
         q.eq("tenantId", access.company._id).eq("assetTag", assetTag),
       )
       .unique();
-    if (duplicate) {
+    const tenets = await loadTenets(ctx, access.company._id);
+    if (duplicate && tenets.catalog.tagUniquePerCompany) {
       throw itamError("BAD_REQUEST", "That asset tag is already used in this company.");
     }
     const serials = normalizeSerialInputs(args.serials);
+    if (!tenets.catalog.serialOptional && serials.length === 0) {
+      throw itamError("BAD_REQUEST", "A serial number is required for this company.");
+    }
     const fields = await loadFields(ctx, category);
     const custom = validateCustomFields(fields, args.customFields);
     if (!custom.ok) {
@@ -325,6 +330,10 @@ export const update = mutation({
       }
     }
     const serials = normalizeSerialInputs(args.serials);
+    const tenets = await loadTenets(ctx, access.company._id);
+    if (!tenets.catalog.serialOptional && serials.length === 0) {
+      throw itamError("BAD_REQUEST", "A serial number is required for this company.");
+    }
     const fields = await loadFields(ctx, category);
     const custom = validateCustomFields(fields, args.customFields);
     if (!custom.ok) {
@@ -393,6 +402,44 @@ export const archive = mutation({
       entityId: asset._id,
       beforeJson: JSON.stringify({ assetTag: asset.assetTag, isArchived: false }),
       afterJson: JSON.stringify({ assetTag: asset.assetTag, isArchived: true }),
+    });
+    return { assetId: asset._id };
+  },
+});
+
+export const purge = mutation({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.archive");
+    const tenets = await loadTenets(ctx, access.company._id);
+    if (tenets.catalog.softArchiveOnly) {
+      throw itamError("BAD_REQUEST", "Soft archive is the only removal. Hard delete is disabled.");
+    }
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    if (asset.assigneeId || asset.status === "assigned") {
+      throw itamError("BAD_REQUEST", "Return the asset before deleting it.");
+    }
+    const serials = await ctx.db
+      .query("assetSerials")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .take(8);
+    for (const serial of serials) {
+      if (serial.tenantId === access.company._id) {
+        await ctx.db.delete(serial._id);
+      }
+    }
+    await ctx.db.delete(asset._id);
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.asset_purged",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({ assetTag: asset.assetTag, isArchived: asset.isArchived }),
     });
     return { assetId: asset._id };
   },

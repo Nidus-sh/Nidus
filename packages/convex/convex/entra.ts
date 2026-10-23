@@ -30,6 +30,18 @@ export const refreshMyAccess = action({
       };
     }
 
+    const operator = await ctx.runQuery(internal.platform.isOperatorSubject, {
+      betterAuthUserId: identity.subject,
+      email: identity.email ?? undefined,
+    });
+    if (operator.operator) {
+      return {
+        status: "denied" as const,
+        roleCount: 0,
+        message: "Platform operators are not company users. Use the operator console.",
+      };
+    }
+
     if (localAdminRefreshPlan(identity) === "local") {
       try {
         const synced: { roleCount: number } = await ctx.runMutation(internal.authz.ensureLocalAdmin, {

@@ -3,7 +3,10 @@ import {
   DEFAULT_PRIMARY_COLOR,
   LOCAL_PREVIEW_SLUG,
   OAUTH_STATE_TTL_MS,
+  isCompanySlug,
   isOrganizationTenantId,
+  isReservedCompanySlug,
+  normalizeCompanySlug,
 } from "@itam/shared";
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
@@ -12,6 +15,7 @@ import { writeAudit } from "./lib/audit";
 import { brandingFor, companyByDirectory, companyBySlug, requireColor, requireSlug } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { normalizeEntraWrite } from "./lib/entraSettings";
+import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
 
 const brandingValidator = v.object({
   id: v.id("tenants"),
@@ -102,6 +106,61 @@ export const setLogo = mutation({
   },
 });
 
+function contactFields(name: string | undefined, email: string | undefined) {
+  const primaryContactName = name?.trim() ?? "";
+  const primaryContactEmail = email?.trim().toLowerCase() ?? "";
+  if (primaryContactName && (primaryContactName.length < 2 || primaryContactName.length > 80)) {
+    throw itamError("BAD_REQUEST", "Primary contact name must be 2–80 characters.");
+  }
+  if (primaryContactEmail && (!primaryContactEmail.includes("@") || primaryContactEmail.length > 120 || /\s/.test(primaryContactEmail))) {
+    throw itamError("BAD_REQUEST", "Primary contact email is not valid.");
+  }
+  return {
+    ...(primaryContactName ? { primaryContactName } : {}),
+    ...(primaryContactEmail ? { primaryContactEmail } : {}),
+  };
+}
+
+export const previewSignup = query({
+  args: { name: v.string(), slug: v.string() },
+  handler: async (ctx, args) => {
+    const policy = await signupPolicy(ctx);
+    const slug = normalizeCompanySlug(args.slug);
+    if (isReservedCompanySlug(slug)) {
+      return {
+        ok: false as const,
+        message: "That subdomain is reserved.",
+        url: null,
+        signupEnabled: policy.enabled,
+      };
+    }
+    if (!isCompanySlug(slug)) {
+      return {
+        ok: false as const,
+        message: "Company slug must be lowercase letters, numbers, and hyphens.",
+        url: null,
+        signupEnabled: policy.enabled,
+      };
+    }
+    if (await companyBySlug(ctx, slug)) {
+      return {
+        ok: false as const,
+        message: "That company slug is already in use.",
+        url: null,
+        signupEnabled: policy.enabled,
+      };
+    }
+    return {
+      ok: true as const,
+      message: policy.enabled
+        ? "This subdomain is available."
+        : "Signup is closed. This is the address that would be reserved.",
+      url: publicCompanyUrl(slug, policy.apexDomain),
+      signupEnabled: policy.enabled,
+    };
+  },
+});
+
 export const provision = mutation({
   args: {
     name: v.string(),
@@ -111,12 +170,12 @@ export const provision = mutation({
     clientSecret: v.string(),
     primaryColor: v.optional(v.string()),
     accentColor: v.optional(v.string()),
+    primaryContactName: v.optional(v.string()),
+    primaryContactEmail: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const companies = await ctx.db.query("tenants").take(8);
-    const customers = companies.filter((company) => company.slug !== LOCAL_PREVIEW_SLUG);
-    const signupOpen = process.env.ITAM_SIGNUP_ENABLED?.trim() === "true" || customers.length === 0;
-    if (!signupOpen) {
+    const policy = await signupPolicy(ctx);
+    if (!policy.enabled) {
       throw itamError("FORBIDDEN", "Company signup is not enabled on this deployment.");
     }
     const name = args.name.trim();
@@ -146,6 +205,7 @@ export const provision = mutation({
       null,
       now,
     );
+    const contact = contactFields(args.primaryContactName, args.primaryContactEmail);
     const companyId = await ctx.db.insert("tenants", {
       slug,
       name,
@@ -154,6 +214,7 @@ export const provision = mutation({
       entraDirectoryId: entra.tenantId,
       primaryColor: requireColor(args.primaryColor, DEFAULT_PRIMARY_COLOR),
       accentColor: requireColor(args.accentColor, DEFAULT_ACCENT_COLOR),
+      ...contact,
       createdAt: now,
       updatedAt: now,
     });
@@ -176,9 +237,10 @@ export const provision = mutation({
         name,
         entraDirectoryId: entra.tenantId,
         clientId: entra.clientId,
+        ...contact,
       }),
     });
-    return { slug };
+    return { slug, url: publicCompanyUrl(slug, policy.apexDomain) };
   },
 });
 

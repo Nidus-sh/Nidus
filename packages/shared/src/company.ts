@@ -10,18 +10,33 @@ export const OAUTH_STATE_TTL_MS = 15 * 60 * 1000;
 const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
-const RESERVED = new Set([
+/**
+ * Labels that cannot become a customer company. `www` and `app` stay on the
+ * marketing apex. `platform` and `admin` are the operator console.
+ */
+export const RESERVED_COMPANY_SLUGS = [
   LOCAL_PREVIEW_SLUG,
   "admin",
   "api",
-  "signup",
-  "sign-in",
+  "app",
   "assets",
+  "mail",
+  "platform",
+  "sign-in",
+  "signup",
+  "start",
+  "static",
   "www",
-]);
+] as const;
+
+const RESERVED = new Set<string>(RESERVED_COMPANY_SLUGS);
 
 export function normalizeCompanySlug(value: string) {
   return value.trim().toLowerCase();
+}
+
+export function isReservedCompanySlug(value: string) {
+  return RESERVED.has(normalizeCompanySlug(value));
 }
 
 export function isCompanySlug(value: string) {

@@ -1,6 +1,5 @@
 import type { AlertRuleKey, NotificationSeverity, Permission } from "@itam/shared";
 import {
-  ACK_REMINDER_HOURS,
   ALERT_LIST_CAP,
   ALERT_RULE_DEFAULTS,
   WARRANTY_ALERT_DAYS,
@@ -12,6 +11,7 @@ import {
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { notifyUsers } from "./notifyFanout";
+import { loadTenets } from "./tenets";
 
 const RECIPIENT_CAP = 50;
 
@@ -299,7 +299,8 @@ async function remindAcknowledgments(
     if (!assignee || assignee.tenantId !== tenantId || assignee.isArchived) {
       continue;
     }
-    for (const hours of ACK_REMINDER_HOURS) {
+    const reminderHours = (await loadTenets(ctx, tenantId)).notifications.ackReminderHours;
+    for (const hours of reminderHours) {
       if (now - ack.requestedAt < hours * 60 * 60 * 1000) {
         continue;
       }

@@ -1,4 +1,13 @@
-import { LIST_CAP, type AssetCondition, type CountLineKind } from "@itam/shared";
+import {
+  LIST_CAP,
+  buildSearchText,
+  canonicalAssetTag,
+  canonicalSku,
+  validateCustomFields,
+  type AssetCondition,
+  type CountLineKind,
+  type FieldSpec,
+} from "@itam/shared";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
@@ -9,7 +18,8 @@ import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
 import { identifyInCompany, type ScanHit } from "./lib/identify";
-import { readOnHand } from "./stock";
+import { loadTenets } from "./lib/tenets";
+import { applyStockMovement, readOnHand } from "./stock";
 import { assetCondition } from "./validators";
 
 const lineInput = v.object({
@@ -259,7 +269,14 @@ async function applyLine(
     now: number;
   },
 ) {
-  const hits = await identifyInCompany(ctx, args.tenantId, args.scannedCode);
+  const tenets = await loadTenets(ctx, args.tenantId);
+  let hits = await identifyInCompany(ctx, args.tenantId, args.scannedCode);
+  if (hits.length === 0 && !tenets.operations.countSyncNeverAutoCreates) {
+    const created = await materializeUnknownCode(ctx, args);
+    if (created) {
+      hits = [created];
+    }
+  }
   const assets = hits.filter((hit) => hit.kind === "asset");
   const stock = hits.filter((hit) => hit.kind === "stock");
   const locations = hits.filter((hit) => hit.kind === "location");
@@ -315,7 +332,27 @@ async function applyLine(
     } else {
       expectedQuantity = await readOnHand(ctx, args.tenantId, hit.stockItemId, args.locationId);
       discrepancy = args.countedQuantity !== expectedQuantity;
-      if (discrepancy) {
+      if (discrepancy && !tenets.operations.adjustmentsNeedApproval) {
+        const delta = args.countedQuantity - expectedQuantity;
+        if (delta !== 0) {
+          try {
+            await applyStockMovement(ctx, {
+              tenantId: args.tenantId,
+              actorUserId: args.actorUserId,
+              stockItemId: hit.stockItemId,
+              movementType: "adjustment",
+              quantity: delta,
+              toLocationId: args.locationId,
+              reason: "Count sync applied the variance because adjustment approval is off.",
+              idempotencyKey: `count-adjust:${args.sessionId}:${args.clientLineKey}`,
+            });
+            discrepancy = false;
+            note = note ?? "On-hand was updated from this count.";
+          } catch {
+            note = note ?? "The variance could not be applied. On-hand was not changed.";
+          }
+        }
+      } else if (discrepancy) {
         note = note ?? "On-hand was not changed. Approve an adjustment to update it.";
       }
     }
@@ -368,6 +405,123 @@ async function applyLine(
     });
   }
   return { kind, discrepancy };
+}
+
+async function materializeUnknownCode(
+  ctx: MutationCtx,
+  args: {
+    tenantId: Id<"tenants">;
+    actorUserId: Id<"users">;
+    scannedCode: string;
+    now: number;
+  },
+): Promise<ScanHit | null> {
+  const upper = args.scannedCode.trim().toUpperCase();
+  if (upper.startsWith("LOC:")) {
+    const code = upper.slice(4).trim();
+    if (!/^[A-Z0-9][A-Z0-9_-]{0,31}$/.test(code)) {
+      return null;
+    }
+    const locationId = await ctx.db.insert("locations", {
+      tenantId: args.tenantId,
+      name: code,
+      code,
+      kind: "other",
+      path: code,
+      isArchived: false,
+      createdAt: args.now,
+      updatedAt: args.now,
+    });
+    await writeAudit(ctx, {
+      tenantId: args.tenantId,
+      actorUserId: args.actorUserId,
+      action: "catalog.location_created",
+      entityTable: "locations",
+      entityId: locationId,
+      afterJson: JSON.stringify({ code, source: "count_sync" }),
+    });
+    return { kind: "location", locationId, code, name: code };
+  }
+  if (upper.startsWith("SKU:")) {
+    const sku = canonicalSku(upper.slice(4).trim());
+    if (!sku) {
+      return null;
+    }
+    const stockItemId = await ctx.db.insert("stockItems", {
+      tenantId: args.tenantId,
+      sku,
+      name: sku,
+      unit: "each",
+      searchText: buildSearchText([sku]),
+      isArchived: false,
+      createdAt: args.now,
+      updatedAt: args.now,
+    });
+    await writeAudit(ctx, {
+      tenantId: args.tenantId,
+      actorUserId: args.actorUserId,
+      action: "stock.item_created",
+      entityTable: "stockItems",
+      entityId: stockItemId,
+      afterJson: JSON.stringify({ sku, source: "count_sync" }),
+    });
+    return { kind: "stock", stockItemId, sku, name: sku };
+  }
+  const tag = canonicalAssetTag(args.scannedCode);
+  if (!tag) {
+    return null;
+  }
+  const categories = await ctx.db
+    .query("categories")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", args.tenantId).eq("isArchived", false))
+    .take(20);
+  const category = categories.find((row) => row.tenantId === args.tenantId && row.kind !== "stock");
+  if (!category) {
+    return null;
+  }
+  const fields = await ctx.db
+    .query("categoryFields")
+    .withIndex("by_category", (q) => q.eq("categoryId", category._id))
+    .take(40);
+  const specs: FieldSpec[] = fields
+    .filter((field) => field.tenantId === args.tenantId)
+    .map((field) => ({
+      key: field.key,
+      label: field.label,
+      fieldType: field.fieldType,
+      required: field.required,
+      allowedValues: field.allowedValues,
+      defaultJson: field.defaultJson,
+      validationJson: field.validationJson,
+      isArchived: field.isArchived,
+    }));
+  const custom = validateCustomFields(specs, []);
+  if (!custom.ok) {
+    return null;
+  }
+  const assetId = await ctx.db.insert("assets", {
+    tenantId: args.tenantId,
+    assetTag: tag,
+    categoryId: category._id,
+    name: tag,
+    condition: "unknown",
+    status: "in_stock",
+    customFields: custom.values,
+    searchText: buildSearchText([tag]),
+    isArchived: false,
+    createdByUserId: args.actorUserId,
+    createdAt: args.now,
+    updatedAt: args.now,
+  });
+  await writeAudit(ctx, {
+    tenantId: args.tenantId,
+    actorUserId: args.actorUserId,
+    action: "catalog.asset_created",
+    entityTable: "assets",
+    entityId: assetId,
+    afterJson: JSON.stringify({ assetTag: tag, source: "count_sync" }),
+  });
+  return { kind: "asset", assetId, assetTag: tag, name: tag };
 }
 
 function onlyLocation(hits: ScanHit[]) {

@@ -4,6 +4,7 @@ import {
   LOCAL_PREVIEW_SLUG,
   isCompanySlug,
   isHexColor,
+  isReservedCompanySlug,
   normalizeCompanySlug,
 } from "@itam/shared";
 import type { Doc, Id } from "../_generated/dataModel";
@@ -45,7 +46,10 @@ export async function brandingFor(ctx: Reader, company: Doc<"tenants">) {
 
 export function requireSlug(value: string) {
   const slug = normalizeCompanySlug(value);
-  if (slug === LOCAL_PREVIEW_SLUG || !isCompanySlug(slug)) {
+  if (isReservedCompanySlug(slug)) {
+    throw itamError("BAD_REQUEST", "That subdomain is reserved.");
+  }
+  if (!isCompanySlug(slug)) {
     throw itamError(
       "BAD_REQUEST",
       "Company slug must be lowercase letters, numbers, and hyphens.",

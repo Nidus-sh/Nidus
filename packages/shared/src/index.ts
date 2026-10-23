@@ -99,10 +99,30 @@ export {
   DEFAULT_PRIMARY_COLOR,
   LOCAL_PREVIEW_SLUG,
   OAUTH_STATE_TTL_MS,
+  RESERVED_COMPANY_SLUGS,
   isCompanySlug,
   isHexColor,
+  isReservedCompanySlug,
   normalizeCompanySlug,
 } from "./company";
+export {
+  resolveHostWithPreview,
+  resolveRequestHost,
+  type HostResolution,
+} from "./host";
+export {
+  DEFAULT_TENETS,
+  companyUrl,
+  defaultTenets,
+  effectiveApexDomain,
+  isDigestDue,
+  mergeTenets,
+  normalizeCompanyOverride,
+  normalizeTenets,
+  tenetPatchError,
+  type CompanyTenetOverride,
+  type PlatformTenets,
+} from "./tenets";
 export { assetLabelPayload, locationLabelPayload, stockLabelPayload } from "./labels";
 export {
   applyScanToDraft,
@@ -123,6 +143,7 @@ export {
   reliabilitySnapshot,
   ticketCountsAsRecurring,
   ticketQualifies,
+  type ReliabilityPolicy,
   type ReliabilitySnapshot,
   type ReliabilityTicket,
 } from "./freshdesk";

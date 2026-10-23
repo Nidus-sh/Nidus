@@ -5,6 +5,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requireAnyPermission, requirePermission } from "./lib/access";
+import { loadTenets } from "./lib/tenets";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
@@ -185,6 +186,8 @@ export const assign = mutation({
       suggestedFromIntune = true;
     }
     const now = Date.now();
+    const tenets = await loadTenets(ctx, access.company._id);
+    const acknowledgmentRequired = tenets.custody.acknowledgmentRequired;
     const emailDelivery: EmailDeliveryStatus = assignee.email?.includes("@") ? "queued" : "no_address";
     const assignmentId = await ctx.db.insert("custodyAssignments", {
       tenantId: access.company._id,
@@ -194,6 +197,7 @@ export const assign = mutation({
       status: "active",
       assignedAt: now,
       suggestedFromIntune,
+      ...(acknowledgmentRequired ? {} : { acknowledgedAt: now }),
       ...(asset.locationId ? { locationId: asset.locationId } : {}),
       ...(args.notes?.trim() ? { notes: args.notes.trim().slice(0, 400) } : {}),
     });
@@ -201,29 +205,33 @@ export const assign = mutation({
       tenantId: access.company._id,
       custodyAssignmentId: assignmentId,
       userId: assignee._id,
-      status: "pending",
+      status: acknowledgmentRequired ? "pending" : "signed",
       requestedAt: now,
+      ...(acknowledgmentRequired ? {} : { signedAt: now }),
       acknowledgmentTextVersion: ASSIGNMENT_ACK_TEXT_VERSION,
-      emailDelivery,
+      emailDelivery: acknowledgmentRequired ? emailDelivery : "not_configured",
     });
     await ctx.db.patch(asset._id, {
       assigneeId: assignee._id,
       status: "assigned",
       updatedAt: now,
     });
+    const storedDelivery = acknowledgmentRequired ? emailDelivery : ("not_configured" as const);
     const notificationId = await ctx.db.insert("notifications", {
       tenantId: access.company._id,
       userId: assignee._id,
       channel: "in_app",
       severity: "info",
-      title: "Confirm this assignment",
-      body: `${asset.assetTag} ${asset.name} is waiting for your acknowledgment.`,
+      title: acknowledgmentRequired ? "Confirm this assignment" : "Assignment recorded",
+      body: acknowledgmentRequired
+        ? `${asset.assetTag} ${asset.name} is waiting for your acknowledgment.`
+        : `${asset.assetTag} ${asset.name} was assigned without a signature because acknowledgment is not required.`,
       href: `/asset/${asset._id}`,
       isRead: false,
       createdAt: now,
     });
     await ctx.scheduler.runAfter(0, internal.notificationsPush.dispatchPush, { notificationId });
-    if (emailDelivery === "queued") {
+    if (acknowledgmentRequired && emailDelivery === "queued") {
       await ctx.scheduler.runAfter(0, internal.custody.dispatchAcknowledgmentEmail, { acknowledgmentId });
     }
     await writeAudit(ctx, {
@@ -239,11 +247,16 @@ export const assign = mutation({
         assignmentId,
         acknowledgmentId,
         suggestedFromIntune,
-        handoffComplete: false,
-        emailDelivery,
+        handoffComplete: !acknowledgmentRequired,
+        emailDelivery: storedDelivery,
       }),
     });
-    return { assignmentId, acknowledgmentId, handoffComplete: false as const, emailDelivery };
+    return {
+      assignmentId,
+      acknowledgmentId,
+      handoffComplete: !acknowledgmentRequired,
+      emailDelivery: storedDelivery,
+    };
   },
 });
 
@@ -636,4 +649,67 @@ async function findIntuneSuggestion(ctx: Reader, tenantId: Id<"tenants">, assetI
     };
   }
   return null;
+}
+
+/**
+ * Default tenet: Intune primary user is a suggestion and this writes nothing.
+ * When the tenet is off, an unassigned linked asset is assigned to the matched person.
+ */
+export async function applyIntuneSuggestionsIfEnabled(ctx: MutationCtx, tenantId: Id<"tenants">) {
+  const tenets = await loadTenets(ctx, tenantId);
+  if (tenets.custody.intunePrimaryUserSuggestionOnly) {
+    return { assigned: 0 };
+  }
+  const records = await ctx.db
+    .query("assetSourceRecords")
+    .withIndex("by_company_source_external", (q) => q.eq("tenantId", tenantId).eq("source", "intune"))
+    .take(30);
+  let assigned = 0;
+  for (const record of records) {
+    if (!record.assetId || record.tenantId !== tenantId) {
+      continue;
+    }
+    const asset = await ctx.db.get(record.assetId);
+    if (!asset || asset.tenantId !== tenantId || asset.isArchived || asset.assigneeId) {
+      continue;
+    }
+    const suggestion = await findIntuneSuggestion(ctx, tenantId, asset._id);
+    if (!suggestion?.user || suggestion.user.lifecycle !== "active") {
+      continue;
+    }
+    const now = Date.now();
+    const acknowledgmentRequired = tenets.custody.acknowledgmentRequired;
+    const assignmentId = await ctx.db.insert("custodyAssignments", {
+      tenantId,
+      assetId: asset._id,
+      assigneeId: suggestion.user._id,
+      assignedByUserId: suggestion.user._id,
+      status: "active",
+      assignedAt: now,
+      suggestedFromIntune: true,
+      notes: "Applied from the Intune primary user because suggestion-only is off.",
+      ...(acknowledgmentRequired ? {} : { acknowledgedAt: now }),
+      ...(asset.locationId ? { locationId: asset.locationId } : {}),
+    });
+    await ctx.db.insert("acknowledgments", {
+      tenantId,
+      custodyAssignmentId: assignmentId,
+      userId: suggestion.user._id,
+      status: acknowledgmentRequired ? "pending" : "signed",
+      requestedAt: now,
+      ...(acknowledgmentRequired ? {} : { signedAt: now }),
+      acknowledgmentTextVersion: ASSIGNMENT_ACK_TEXT_VERSION,
+      emailDelivery: "not_configured",
+    });
+    await ctx.db.patch(asset._id, { assigneeId: suggestion.user._id, status: "assigned", updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId,
+      action: "custody.intune_auto_assigned",
+      entityTable: "assets",
+      entityId: asset._id,
+      afterJson: JSON.stringify({ assigneeId: suggestion.user._id, suggestedFromIntune: true }),
+    });
+    assigned += 1;
+  }
+  return { assigned };
 }

@@ -22,6 +22,7 @@ import {
 } from "./lib/grants";
 import { readEnvTenantId } from "./lib/entraSettings";
 import { isLocalAdminEmail, localDevBypassEnabled } from "./lib/localDevBypass";
+import { assertNotPlatformOperator } from "./lib/platformAuth";
 import { seedSystemRoles } from "./lib/seed";
 import { membershipSource, roleKey } from "./validators";
 
@@ -251,6 +252,10 @@ export const ensureLocalAdmin = internalMutation({
     email: v.string(),
   },
   handler: async (ctx, args) => {
+    await assertNotPlatformOperator(ctx, {
+      betterAuthUserId: args.betterAuthUserId,
+      email: args.email,
+    });
     if (!localDevBypassEnabled()) {
       throw itamError(
         "FORBIDDEN",
@@ -353,6 +358,10 @@ export const ensureLocalAdmin = internalMutation({
 export const applyDirectorySync = internalMutation({
   args: directoryUserArgs,
   handler: async (ctx, args) => {
+    await assertNotPlatformOperator(ctx, {
+      betterAuthUserId: args.betterAuthUserId,
+      email: args.email,
+    });
     if (!isEntraGuid(args.entraObjectId) || !isOrganizationTenantId(args.entraTenantId)) {
       throw itamError("BAD_REQUEST", "Directory sync requires a tenant GUID and an Entra object ID.");
     }

@@ -14,6 +14,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as StartRouteImport } from './routes/start'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
 import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
@@ -24,11 +25,13 @@ import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
+import { Route as PlatformIndexRouteImport } from './routes/platform/index'
+import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
+import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
+import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
-import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
-import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
 import { Route as AppAdminIntegrationsRouteImport } from './routes/_app/admin/integrations'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
@@ -56,6 +59,11 @@ const SignInRoute = SignInRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const StartRoute = StartRouteImport.update({
+  id: '/start',
+  path: '/start',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
@@ -108,6 +116,26 @@ const AppSupportRoute = AppSupportRouteImport.update({
   path: '/support',
   getParentRoute: () => AppRoute,
 } as any)
+const PlatformIndexRoute = PlatformIndexRouteImport.update({
+  id: '/platform/',
+  path: '/platform/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformSignInRoute = PlatformSignInRouteImport.update({
+  id: '/platform/sign-in',
+  path: '/platform/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AppAdminAlertsRoute = AppAdminAlertsRouteImport.update({
+  id: '/alerts',
+  path: '/alerts',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
+const AppAdminAuditRoute = AppAdminAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminBrandingRoute = AppAdminBrandingRouteImport.update({
   id: '/branding',
   path: '/branding',
@@ -121,16 +149,6 @@ const AppAdminEntraRoute = AppAdminEntraRouteImport.update({
 const AppAdminGroupsRoute = AppAdminGroupsRouteImport.update({
   id: '/groups',
   path: '/groups',
-  getParentRoute: () => AppAdminRouteRoute,
-} as any)
-const AppAdminAlertsRoute = AppAdminAlertsRouteImport.update({
-  id: '/alerts',
-  path: '/alerts',
-  getParentRoute: () => AppAdminRouteRoute,
-} as any)
-const AppAdminAuditRoute = AppAdminAuditRouteImport.update({
-  id: '/audit',
-  path: '/audit',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
 const AppAdminIntegrationsRoute = AppAdminIntegrationsRouteImport.update({
@@ -159,6 +177,7 @@ export interface FileRoutesByFullPath {
   '/access-denied': typeof AccessDeniedRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/start': typeof StartRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
   '/categories': typeof AppCategoriesRoute
@@ -169,11 +188,13 @@ export interface FileRoutesByFullPath {
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/platform/sign-in': typeof PlatformSignInRoute
+  '/platform/': typeof PlatformIndexRoute
+  '/admin/alerts': typeof AppAdminAlertsRoute
+  '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/groups': typeof AppAdminGroupsRoute
-  '/admin/alerts': typeof AppAdminAlertsRoute
-  '/admin/audit': typeof AppAdminAuditRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
@@ -184,6 +205,7 @@ export interface FileRoutesByTo {
   '/access-denied': typeof AccessDeniedRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/start': typeof StartRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
   '/categories': typeof AppCategoriesRoute
@@ -194,11 +216,13 @@ export interface FileRoutesByTo {
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/platform/sign-in': typeof PlatformSignInRoute
+  '/platform': typeof PlatformIndexRoute
+  '/admin/alerts': typeof AppAdminAlertsRoute
+  '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/groups': typeof AppAdminGroupsRoute
-  '/admin/alerts': typeof AppAdminAlertsRoute
-  '/admin/audit': typeof AppAdminAuditRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
@@ -211,6 +235,7 @@ export interface FileRoutesById {
   '/access-denied': typeof AccessDeniedRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/start': typeof StartRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/categories': typeof AppCategoriesRoute
@@ -221,11 +246,13 @@ export interface FileRoutesById {
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/reports': typeof AppReportsRoute
   '/_app/support': typeof AppSupportRoute
+  '/platform/sign-in': typeof PlatformSignInRoute
+  '/platform/': typeof PlatformIndexRoute
+  '/_app/admin/alerts': typeof AppAdminAlertsRoute
+  '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
-  '/_app/admin/alerts': typeof AppAdminAlertsRoute
-  '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
@@ -238,6 +265,7 @@ export interface FileRouteTypes {
     | '/access-denied'
     | '/sign-in'
     | '/signup'
+    | '/start'
     | '/admin'
     | '/assets'
     | '/categories'
@@ -248,11 +276,13 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/platform/sign-in'
+    | '/platform/'
+    | '/admin/alerts'
+    | '/admin/audit'
     | '/admin/branding'
     | '/admin/entra'
     | '/admin/groups'
-    | '/admin/alerts'
-    | '/admin/audit'
     | '/admin/integrations'
     | '/assets/$assetId'
     | '/people/$userId'
@@ -263,6 +293,7 @@ export interface FileRouteTypes {
     | '/access-denied'
     | '/sign-in'
     | '/signup'
+    | '/start'
     | '/admin'
     | '/assets'
     | '/categories'
@@ -273,11 +304,13 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/platform/sign-in'
+    | '/platform'
+    | '/admin/alerts'
+    | '/admin/audit'
     | '/admin/branding'
     | '/admin/entra'
     | '/admin/groups'
-    | '/admin/alerts'
-    | '/admin/audit'
     | '/admin/integrations'
     | '/assets/$assetId'
     | '/people/$userId'
@@ -289,6 +322,7 @@ export interface FileRouteTypes {
     | '/access-denied'
     | '/sign-in'
     | '/signup'
+    | '/start'
     | '/_app/admin'
     | '/_app/assets'
     | '/_app/categories'
@@ -299,11 +333,13 @@ export interface FileRouteTypes {
     | '/_app/people'
     | '/_app/reports'
     | '/_app/support'
+    | '/platform/sign-in'
+    | '/platform/'
+    | '/_app/admin/alerts'
+    | '/_app/admin/audit'
     | '/_app/admin/branding'
     | '/_app/admin/entra'
     | '/_app/admin/groups'
-    | '/_app/admin/alerts'
-    | '/_app/admin/audit'
     | '/_app/admin/integrations'
     | '/_app/assets/$assetId'
     | '/_app/people/$userId'
@@ -316,6 +352,9 @@ export interface RootRouteChildren {
   AccessDeniedRoute: typeof AccessDeniedRoute
   SignInRoute: typeof SignInRoute
   SignupRoute: typeof SignupRoute
+  StartRoute: typeof StartRoute
+  PlatformSignInRoute: typeof PlatformSignInRoute
+  PlatformIndexRoute: typeof PlatformIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -354,6 +393,13 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/start': {
+      id: '/start'
+      path: '/start'
+      fullPath: '/start'
+      preLoaderRoute: typeof StartRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/admin': {
@@ -426,6 +472,34 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSupportRouteImport
       parentRoute: typeof AppRoute
     }
+    '/platform/': {
+      id: '/platform/'
+      path: '/platform'
+      fullPath: '/platform/'
+      preLoaderRoute: typeof PlatformIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/sign-in': {
+      id: '/platform/sign-in'
+      path: '/platform/sign-in'
+      fullPath: '/platform/sign-in'
+      preLoaderRoute: typeof PlatformSignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/_app/admin/alerts': {
+      id: '/_app/admin/alerts'
+      path: '/alerts'
+      fullPath: '/admin/alerts'
+      preLoaderRoute: typeof AppAdminAlertsRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
+    '/_app/admin/audit': {
+      id: '/_app/admin/audit'
+      path: '/audit'
+      fullPath: '/admin/audit'
+      preLoaderRoute: typeof AppAdminAuditRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/branding': {
       id: '/_app/admin/branding'
       path: '/branding'
@@ -445,20 +519,6 @@ declare module '@tanstack/react-router' {
       path: '/groups'
       fullPath: '/admin/groups'
       preLoaderRoute: typeof AppAdminGroupsRouteImport
-      parentRoute: typeof AppAdminRouteRoute
-    }
-    '/_app/admin/alerts': {
-      id: '/_app/admin/alerts'
-      path: '/alerts'
-      fullPath: '/admin/alerts'
-      preLoaderRoute: typeof AppAdminAlertsRouteImport
-      parentRoute: typeof AppAdminRouteRoute
-    }
-    '/_app/admin/audit': {
-      id: '/_app/admin/audit'
-      path: '/audit'
-      fullPath: '/admin/audit'
-      preLoaderRoute: typeof AppAdminAuditRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
     '/_app/admin/integrations': {
@@ -572,6 +632,9 @@ const rootRouteChildren: RootRouteChildren = {
   AccessDeniedRoute: AccessDeniedRoute,
   SignInRoute: SignInRoute,
   SignupRoute: SignupRoute,
+  StartRoute: StartRoute,
+  PlatformSignInRoute: PlatformSignInRoute,
+  PlatformIndexRoute: PlatformIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
@@ -579,10 +642,13 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
+
 import type { createStart } from '@tanstack/react-start'
+
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
+
     router: Awaited<ReturnType<typeof getRouter>>
   }
 }
