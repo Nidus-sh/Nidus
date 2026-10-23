@@ -13,15 +13,20 @@ import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SignupRouteImport } from './routes/signup'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
+import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
 import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
+import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
+import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
+import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
 const IndexRoute = IndexRouteImport.update({
@@ -43,9 +48,19 @@ const SignInRoute = SignInRouteImport.update({
   path: '/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const SignupRoute = SignupRouteImport.update({
+  id: '/signup',
+  path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAssetsRoute = AppAssetsRouteImport.update({
   id: '/assets',
   path: '/assets',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppCategoriesRoute = AppCategoriesRouteImport.update({
+  id: '/categories',
+  path: '/categories',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDashboardRoute = AppDashboardRouteImport.update({
@@ -63,6 +78,11 @@ const AppInventoryRoute = AppInventoryRouteImport.update({
   path: '/inventory',
   getParentRoute: () => AppRoute,
 } as any)
+const AppLocationsRoute = AppLocationsRouteImport.update({
+  id: '/locations',
+  path: '/locations',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppPeopleRoute = AppPeopleRouteImport.update({
   id: '/people',
   path: '/people',
@@ -78,6 +98,11 @@ const AppSupportRoute = AppSupportRouteImport.update({
   path: '/support',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdminBrandingRoute = AppAdminBrandingRouteImport.update({
+  id: '/admin/branding',
+  path: '/admin/branding',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppAdminEntraRoute = AppAdminEntraRouteImport.update({
   id: '/admin/entra',
   path: '/admin/entra',
@@ -87,6 +112,11 @@ const AppAdminGroupsRoute = AppAdminGroupsRouteImport.update({
   id: '/admin/groups',
   path: '/admin/groups',
   getParentRoute: () => AppRoute,
+} as any)
+const AppAssetsAssetIdRoute = AppAssetsAssetIdRouteImport.update({
+  id: '/$assetId',
+  path: '/$assetId',
+  getParentRoute: () => AppAssetsRoute,
 } as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
@@ -98,30 +128,40 @@ export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/access-denied': typeof AccessDeniedRoute
   '/sign-in': typeof SignInRoute
-  '/assets': typeof AppAssetsRoute
+  '/signup': typeof SignupRoute
+  '/assets': typeof AppAssetsRouteWithChildren
+  '/categories': typeof AppCategoriesRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/inventory': typeof AppInventoryRoute
+  '/locations': typeof AppLocationsRoute
   '/people': typeof AppPeopleRoute
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/groups': typeof AppAdminGroupsRoute
+  '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/access-denied': typeof AccessDeniedRoute
   '/sign-in': typeof SignInRoute
-  '/assets': typeof AppAssetsRoute
+  '/signup': typeof SignupRoute
+  '/assets': typeof AppAssetsRouteWithChildren
+  '/categories': typeof AppCategoriesRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/inventory': typeof AppInventoryRoute
+  '/locations': typeof AppLocationsRoute
   '/people': typeof AppPeopleRoute
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/groups': typeof AppAdminGroupsRoute
+  '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
@@ -130,15 +170,20 @@ export interface FileRoutesById {
   '/_app': typeof AppRouteWithChildren
   '/access-denied': typeof AccessDeniedRoute
   '/sign-in': typeof SignInRoute
-  '/_app/assets': typeof AppAssetsRoute
+  '/signup': typeof SignupRoute
+  '/_app/assets': typeof AppAssetsRouteWithChildren
+  '/_app/categories': typeof AppCategoriesRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
   '/_app/inventory': typeof AppInventoryRoute
+  '/_app/locations': typeof AppLocationsRoute
   '/_app/people': typeof AppPeopleRoute
   '/_app/reports': typeof AppReportsRoute
   '/_app/support': typeof AppSupportRoute
+  '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
+  '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
@@ -147,30 +192,40 @@ export interface FileRouteTypes {
     | '/'
     | '/access-denied'
     | '/sign-in'
+    | '/signup'
     | '/assets'
+    | '/categories'
     | '/dashboard'
     | '/discovery'
     | '/inventory'
+    | '/locations'
     | '/people'
     | '/reports'
     | '/support'
+    | '/admin/branding'
     | '/admin/entra'
     | '/admin/groups'
+    | '/assets/$assetId'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
     | '/access-denied'
     | '/sign-in'
+    | '/signup'
     | '/assets'
+    | '/categories'
     | '/dashboard'
     | '/discovery'
     | '/inventory'
+    | '/locations'
     | '/people'
     | '/reports'
     | '/support'
+    | '/admin/branding'
     | '/admin/entra'
     | '/admin/groups'
+    | '/assets/$assetId'
     | '/api/auth/$'
   id:
     | '__root__'
@@ -178,15 +233,20 @@ export interface FileRouteTypes {
     | '/_app'
     | '/access-denied'
     | '/sign-in'
+    | '/signup'
     | '/_app/assets'
+    | '/_app/categories'
     | '/_app/dashboard'
     | '/_app/discovery'
     | '/_app/inventory'
+    | '/_app/locations'
     | '/_app/people'
     | '/_app/reports'
     | '/_app/support'
+    | '/_app/admin/branding'
     | '/_app/admin/entra'
     | '/_app/admin/groups'
+    | '/_app/assets/$assetId'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
@@ -195,6 +255,7 @@ export interface RootRouteChildren {
   AppRoute: typeof AppRouteWithChildren
   AccessDeniedRoute: typeof AccessDeniedRoute
   SignInRoute: typeof SignInRoute
+  SignupRoute: typeof SignupRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -228,11 +289,25 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/signup': {
+      id: '/signup'
+      path: '/signup'
+      fullPath: '/signup'
+      preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/assets': {
       id: '/_app/assets'
       path: '/assets'
       fullPath: '/assets'
       preLoaderRoute: typeof AppAssetsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/categories': {
+      id: '/_app/categories'
+      path: '/categories'
+      fullPath: '/categories'
+      preLoaderRoute: typeof AppCategoriesRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/dashboard': {
@@ -256,6 +331,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppInventoryRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/locations': {
+      id: '/_app/locations'
+      path: '/locations'
+      fullPath: '/locations'
+      preLoaderRoute: typeof AppLocationsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/people': {
       id: '/_app/people'
       path: '/people'
@@ -277,6 +359,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSupportRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin/branding': {
+      id: '/_app/admin/branding'
+      path: '/admin/branding'
+      fullPath: '/admin/branding'
+      preLoaderRoute: typeof AppAdminBrandingRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/admin/entra': {
       id: '/_app/admin/entra'
       path: '/admin/entra'
@@ -291,6 +380,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminGroupsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/assets/$assetId': {
+      id: '/_app/assets/$assetId'
+      path: '/$assetId'
+      fullPath: '/assets/$assetId'
+      preLoaderRoute: typeof AppAssetsAssetIdRouteImport
+      parentRoute: typeof AppAssetsRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -301,26 +397,44 @@ declare module '@tanstack/react-router' {
   }
 }
 
+interface AppAssetsRouteChildren {
+  AppAssetsAssetIdRoute: typeof AppAssetsAssetIdRoute
+}
+
+const AppAssetsRouteChildren: AppAssetsRouteChildren = {
+  AppAssetsAssetIdRoute: AppAssetsAssetIdRoute,
+}
+
+const AppAssetsRouteWithChildren = AppAssetsRoute._addFileChildren(
+  AppAssetsRouteChildren,
+)
+
 interface AppRouteChildren {
-  AppAssetsRoute: typeof AppAssetsRoute
+  AppAssetsRoute: typeof AppAssetsRouteWithChildren
+  AppCategoriesRoute: typeof AppCategoriesRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
   AppInventoryRoute: typeof AppInventoryRoute
+  AppLocationsRoute: typeof AppLocationsRoute
   AppPeopleRoute: typeof AppPeopleRoute
   AppReportsRoute: typeof AppReportsRoute
   AppSupportRoute: typeof AppSupportRoute
+  AppAdminBrandingRoute: typeof AppAdminBrandingRoute
   AppAdminEntraRoute: typeof AppAdminEntraRoute
   AppAdminGroupsRoute: typeof AppAdminGroupsRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
-  AppAssetsRoute: AppAssetsRoute,
+  AppAssetsRoute: AppAssetsRouteWithChildren,
+  AppCategoriesRoute: AppCategoriesRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,
   AppInventoryRoute: AppInventoryRoute,
+  AppLocationsRoute: AppLocationsRoute,
   AppPeopleRoute: AppPeopleRoute,
   AppReportsRoute: AppReportsRoute,
   AppSupportRoute: AppSupportRoute,
+  AppAdminBrandingRoute: AppAdminBrandingRoute,
   AppAdminEntraRoute: AppAdminEntraRoute,
   AppAdminGroupsRoute: AppAdminGroupsRoute,
 }
@@ -332,6 +446,7 @@ const rootRouteChildren: RootRouteChildren = {
   AppRoute: AppRouteWithChildren,
   AccessDeniedRoute: AccessDeniedRoute,
   SignInRoute: SignInRoute,
+  SignupRoute: SignupRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport

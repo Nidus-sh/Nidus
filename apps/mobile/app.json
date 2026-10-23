@@ -36,7 +36,15 @@
       ],
       "expo-web-browser",
       "expo-secure-store",
-      "expo-status-bar"
+      "expo-status-bar",
+      "expo-image-picker",
+      [
+        "expo-notifications",
+        {
+          "icon": "./assets/icon.png",
+          "color": "#143531"
+        }
+      ]
     ],
     "experiments": {
       "typedRoutes": false

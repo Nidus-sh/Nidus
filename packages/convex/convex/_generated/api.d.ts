@@ -9,19 +9,33 @@
  */
 
 import type * as assets from "../assets.js";
+import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
 import type * as authz from "../authz.js";
+import type * as categories from "../categories.js";
+import type * as counts from "../counts.js";
+import type * as custody from "../custody.js";
 import type * as entra from "../entra.js";
 import type * as entraConfig from "../entraConfig.js";
 import type * as http from "../http.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_audit from "../lib/audit.js";
+import type * as lib_company from "../lib/company.js";
+import type * as lib_companyRequest from "../lib/companyRequest.js";
 import type * as lib_entraSettings from "../lib/entraSettings.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_grants from "../lib/grants.js";
+import type * as lib_identify from "../lib/identify.js";
 import type * as lib_localDevBypass from "../lib/localDevBypass.js";
 import type * as lib_seed from "../lib/seed.js";
+import type * as locations from "../locations.js";
+import type * as notifications from "../notifications.js";
+import type * as notificationsPush from "../notificationsPush.js";
+import type * as people from "../people.js";
+import type * as scan from "../scan.js";
+import type * as stock from "../stock.js";
 import type * as system from "../system.js";
+import type * as tenants from "../tenants.js";
 import type * as validators from "../validators.js";
 
 import type {
@@ -32,19 +46,33 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   assets: typeof assets;
+  attachments: typeof attachments;
   auth: typeof auth;
   authz: typeof authz;
+  categories: typeof categories;
+  counts: typeof counts;
+  custody: typeof custody;
   entra: typeof entra;
   entraConfig: typeof entraConfig;
   http: typeof http;
   "lib/access": typeof lib_access;
   "lib/audit": typeof lib_audit;
+  "lib/company": typeof lib_company;
+  "lib/companyRequest": typeof lib_companyRequest;
   "lib/entraSettings": typeof lib_entraSettings;
   "lib/errors": typeof lib_errors;
   "lib/grants": typeof lib_grants;
+  "lib/identify": typeof lib_identify;
   "lib/localDevBypass": typeof lib_localDevBypass;
   "lib/seed": typeof lib_seed;
+  locations: typeof locations;
+  notifications: typeof notifications;
+  notificationsPush: typeof notificationsPush;
+  people: typeof people;
+  scan: typeof scan;
+  stock: typeof stock;
   system: typeof system;
+  tenants: typeof tenants;
   validators: typeof validators;
 }>;
 

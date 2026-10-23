@@ -1,8 +1,8 @@
 # ITAM
 
-Internal IT asset management for tagged devices and quantity-based stock. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to one organization tenant. Permissions are calculated in Convex from Entra security group object IDs.
+Multi-tenant IT asset management for tagged devices and quantity-based stock. One deployment serves many companies. Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
 
-Milestone 1 is the foundation: monorepo, schema skeleton, role checks, web sign-in shell, and an Expo client that can hold a session and query assets. Catalog editing, discovery sync, custody, and scanning lookup come later. Nothing in this milestone creates an asset from Intune, Datto, or a barcode.
+The web app can create, search, and archive assets and record auditable stock movements. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, attaches condition photos, and registers for push alerts. Discovery connectors are not live. Nothing creates an official asset from Intune, Datto, or a barcode.
 
 ## Layout
 
@@ -54,6 +54,7 @@ Vite inlines `VITE_*` at build time. A production Worker build must be produced 
 | `EXPO_PUBLIC_CONVEX_URL` | Same value as `VITE_CONVEX_URL` |
 | `EXPO_PUBLIC_CONVEX_SITE_URL` | Same value as `VITE_CONVEX_SITE_URL` |
 | `EXPO_PUBLIC_AUTH_BASE_URL` | The **web** origin (`VITE_SITE_URL`), not the Convex site URL |
+| `EXPO_PUBLIC_EAS_PROJECT_ID` | Optional. Expo project id for push token registration. Without it, the field app still stores in-app alerts |
 
 A phone cannot reach `127.0.0.1` on your computer. Use a tunnel or the machine's LAN address for `SITE_URL` and `EXPO_PUBLIC_AUTH_BASE_URL` together. The Android emulator reaches the host at `10.0.2.2`.
 
@@ -67,6 +68,8 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `BETTER_AUTH_SECRET` | `openssl rand -base64 32`. Rotating it signs everyone out. This is not edited in the admin UI |
 | `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` | Optional. Object ID of the security group that should become Admin the first time roles are seeded |
 | `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
+| `ITAM_SIGNUP_ENABLED` | Optional. `true` keeps the public company signup form open after the first company exists. While unset, signup stays open only until a customer company exists |
+| `EXPO_ACCESS_TOKEN` | Optional. When set, urgent and assignment alerts are also sent through the Expo push API. The in-app notification is written either way |
 
 `SITE_URL` and `BETTER_AUTH_SECRET` stay deployment env vars. Microsoft app values do not, once an admin has saved them.
 

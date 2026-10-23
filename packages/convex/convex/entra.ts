@@ -47,7 +47,9 @@ export const refreshMyAccess = action({
       }
     }
 
-    const effectiveTenant = await ctx.runQuery(internal.entraConfig.readEffectiveTenant, {});
+    const effectiveTenant = await ctx.runQuery(internal.entraConfig.readEffectiveTenant, {
+      betterAuthUserId: identity.subject,
+    });
     if (effectiveTenant.status === "invalid") {
       await ctx.runMutation(internal.authz.recordDirectoryFailure, {
         betterAuthUserId: identity.subject,

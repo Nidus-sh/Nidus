@@ -13,6 +13,7 @@ export function AppShell({
   email,
   roles,
   permissions,
+  company,
   onRefreshAccess,
   children,
 }: {
@@ -20,13 +21,23 @@ export function AppShell({
   email: string | null;
   roles: string[];
   permissions: Permission[];
+  company: {
+    brandName: string;
+    name: string;
+    primaryColor: string;
+    accentColor: string;
+    logoUrl: string | null;
+  } | null;
   onRefreshAccess: () => void;
   children: ReactNode;
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const visible = NAV_ITEMS.filter(
-    (item) => !item.permission || permissions.includes(item.permission),
-  );
+  const visible = NAV_ITEMS.filter((item) => {
+    if (item.anyPermission) {
+      return item.anyPermission.some((permission) => permissions.includes(permission));
+    }
+    return !item.permission || permissions.includes(item.permission);
+  });
 
   useEffect(() => {
     const timer = window.setInterval(onRefreshAccess, MEMBERSHIP_REFRESH_MS);
@@ -34,14 +45,27 @@ export function AppShell({
   }, [onRefreshAccess]);
 
   return (
-    <div className="min-h-screen bg-background md:grid md:grid-cols-[240px_1fr]">
+    <div
+      className="min-h-screen bg-background md:grid md:grid-cols-[240px_1fr]"
+      style={{
+        ["--primary" as string]: company?.primaryColor,
+        ["--sidebar" as string]: company?.primaryColor,
+        ["--ring" as string]: company?.accentColor,
+        ["--sidebar-primary" as string]: company?.accentColor,
+      }}
+    >
       <aside className="flex flex-col bg-sidebar text-sidebar-foreground md:min-h-screen">
         <div className="flex items-baseline justify-between px-4 py-4 md:block">
-          <Link to="/dashboard" className="block">
-            <p className="font-mono text-[11px] tracking-[0.18em] text-sidebar-primary uppercase">
-              ITAM
-            </p>
-            <p className="text-sm font-medium">Asset operations</p>
+          <Link to="/dashboard" className="flex items-center gap-2">
+            {company?.logoUrl ? (
+              <img src={company.logoUrl} alt="" className="size-8 rounded-md bg-white object-contain" />
+            ) : null}
+            <span>
+              <p className="font-mono text-[11px] tracking-[0.18em] text-sidebar-primary uppercase">
+                {company?.brandName ?? "ITAM"}
+              </p>
+              <p className="text-sm font-medium">{company?.name ?? "Asset operations"}</p>
+            </span>
           </Link>
         </div>
         <nav className="flex gap-1 overflow-x-auto px-2 pb-3 md:flex-col md:overflow-visible md:px-2">
@@ -79,7 +103,7 @@ export function AppShell({
         <header className="flex items-center justify-between gap-3 border-b px-4 py-3 md:px-6">
           <p className="text-sm text-muted-foreground md:hidden">{displayName}</p>
           <p className="hidden text-sm text-muted-foreground md:block">
-            Organization sign-in · roles come from Entra group mappings
+            {company ? `${company.name} · roles come from this company's Entra groups` : "Organization sign-in"}
           </p>
           <Button
             type="button"

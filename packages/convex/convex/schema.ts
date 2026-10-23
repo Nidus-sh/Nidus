@@ -30,18 +30,40 @@ import {
 } from "./validators";
 
 /**
- * Logical model inferred from spec §§1–2 and §10. Section 11 was not in the
- * source PDF. Serial numbers live only on assetSerials. External payloads
- * live only on assetSourceRecords and discoveryCandidates.payloadJson.
+ * One Convex deployment hosts many customer companies. `tenantId` is the
+ * ITAM company. Microsoft's directory GUID stays on `entraDirectoryId` /
+ * `entraTenantId` and is never used as the row scope by itself.
  *
- * Custody, stock, and discovery approval mutations are not implemented in
- * this milestone. When they are, each change must update the durable event
- * row, the current balance or assignment, and an auditEvents row in one
- * Convex mutation. Nothing in this schema is written from Intune, Datto, or
- * Freshdesk without an explicit IT decision.
+ * Asset, stock, and custody writes that change official state update the
+ * durable event, the current row, and auditEvents in one mutation.
+ * Intune and Datto never insert those rows.
  */
 export default defineSchema({
+  tenants: defineTable({
+    slug: v.string(),
+    name: v.string(),
+    brandName: v.string(),
+    status: v.union(v.literal("active"), v.literal("suspended")),
+    entraDirectoryId: v.optional(v.string()),
+    primaryColor: v.string(),
+    accentColor: v.string(),
+    logoStorageId: v.optional(v.id("_storage")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_slug", ["slug"])
+    .index("by_entra_directory", ["entraDirectoryId"])
+    .index("by_status", ["status"]),
+
+  /** Maps a Microsoft OAuth `state` to the company slug for the callback. */
+  signInStates: defineTable({
+    state: v.string(),
+    slug: v.string(),
+    createdAt: v.number(),
+  }).index("by_state", ["state"]),
+
   users: defineTable({
+    tenantId: v.id("tenants"),
     betterAuthUserId: v.string(),
     entraObjectId: v.optional(v.string()),
     entraTenantId: v.optional(v.string()),
@@ -61,6 +83,8 @@ export default defineSchema({
   })
     .index("by_better_auth_user_id", ["betterAuthUserId"])
     .index("by_entra_object_id", ["entraObjectId"])
+    .index("by_tenant", ["tenantId"])
+    .index("by_tenant_and_lifecycle", ["tenantId", "lifecycle"])
     .index("by_lifecycle", ["lifecycle"])
     .index("by_is_archived", ["isArchived"]),
 
@@ -83,6 +107,7 @@ export default defineSchema({
     .index("by_role_and_permission", ["roleId", "permission"]),
 
   entraGroupRoleMappings: defineTable({
+    tenantId: v.id("tenants"),
     entraTenantId: v.string(),
     entraGroupObjectId: v.string(),
     roleId: v.id("roles"),
@@ -93,9 +118,12 @@ export default defineSchema({
   })
     .index("by_group", ["entraGroupObjectId"])
     .index("by_tenant_and_group", ["entraTenantId", "entraGroupObjectId"])
+    .index("by_company", ["tenantId"])
+    .index("by_company_and_group", ["tenantId", "entraGroupObjectId"])
     .index("by_role", ["roleId"]),
 
   userGroupMemberships: defineTable({
+    tenantId: v.id("tenants"),
     userId: v.id("users"),
     entraTenantId: v.string(),
     entraGroupObjectId: v.string(),
@@ -104,12 +132,18 @@ export default defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_group", ["entraGroupObjectId"])
-    .index("by_user_and_group", ["userId", "entraGroupObjectId"]),
+    .index("by_user_and_group", ["userId", "entraGroupObjectId"])
+    .index("by_company_and_group", ["tenantId", "entraGroupObjectId"]),
 
   userRoleGrants: defineTable({
+    tenantId: v.id("tenants"),
     userId: v.id("users"),
     roleId: v.id("roles"),
-    source: v.union(v.literal("entra_group"), v.literal("local_dev")),
+    source: v.union(
+      v.literal("entra_group"),
+      v.literal("local_dev"),
+      v.literal("signup_bootstrap"),
+    ),
     entraGroupObjectId: v.optional(v.string()),
     locationScope,
     grantedAt: v.number(),
@@ -119,6 +153,7 @@ export default defineSchema({
     .index("by_role", ["roleId"]),
 
   categories: defineTable({
+    tenantId: v.id("tenants"),
     name: v.string(),
     slug: v.string(),
     description: v.optional(v.string()),
@@ -129,9 +164,11 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_slug", ["slug"])
-    .index("by_is_archived", ["isArchived"]),
+    .index("by_company_and_slug", ["tenantId", "slug"])
+    .index("by_company_and_archived", ["tenantId", "isArchived"]),
 
   categoryFields: defineTable({
+    tenantId: v.id("tenants"),
     categoryId: v.id("categories"),
     key: v.string(),
     label: v.string(),
@@ -145,9 +182,10 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
   })
     .index("by_category", ["categoryId"])
-    .index("by_category_and_key", ["categoryId", "key"]),
+    .index("by_company_category_key", ["tenantId", "categoryId", "key"]),
 
   locations: defineTable({
+    tenantId: v.id("tenants"),
     name: v.string(),
     code: v.optional(v.string()),
     kind: locationKind,
@@ -159,10 +197,13 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_parent", ["parentId"])
-    .index("by_path", ["path"])
-    .index("by_code", ["code"]),
+    .index("by_company_and_parent", ["tenantId", "parentId"])
+    .index("by_company_and_code", ["tenantId", "code"])
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_path", ["path"]),
 
   assets: defineTable({
+    tenantId: v.id("tenants"),
     assetTag: v.string(),
     categoryId: v.id("categories"),
     name: v.string(),
@@ -179,6 +220,7 @@ export default defineSchema({
     warrantyExpiresAt: v.optional(v.number()),
     customFields: v.array(customFieldValue),
     notes: v.optional(v.string()),
+    searchText: v.string(),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id("users")),
@@ -186,13 +228,19 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_asset_tag", ["assetTag"])
-    .index("by_category", ["categoryId"])
-    .index("by_status", ["status"])
-    .index("by_location", ["locationId"])
-    .index("by_assignee", ["assigneeId"])
-    .index("by_is_archived", ["isArchived"]),
+    .index("by_company_and_tag", ["tenantId", "assetTag"])
+    .index("by_company_and_category", ["tenantId", "categoryId"])
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_company_and_location", ["tenantId", "locationId"])
+    .index("by_company_and_assignee", ["tenantId", "assigneeId"])
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .searchIndex("search_text", {
+      searchField: "searchText",
+      filterFields: ["tenantId", "isArchived"],
+    }),
 
   assetSerials: defineTable({
+    tenantId: v.id("tenants"),
     assetId: v.id("assets"),
     serialRaw: v.string(),
     serialNormalized: v.string(),
@@ -201,9 +249,11 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_serial_normalized", ["serialNormalized"])
+    .index("by_company_and_serial", ["tenantId", "serialNormalized"])
     .index("by_asset", ["assetId"]),
 
   assetSourceRecords: defineTable({
+    tenantId: v.id("tenants"),
     assetId: v.optional(v.id("assets")),
     source: externalSource,
     externalId: v.string(),
@@ -211,35 +261,56 @@ export default defineSchema({
     lastSeenAt: v.number(),
     absentSince: v.optional(v.number()),
   })
-    .index("by_source_and_external_id", ["source", "externalId"])
+    .index("by_company_source_external", ["tenantId", "source", "externalId"])
+    .index("by_asset", ["assetId"]),
+
+  assetTransfers: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    fromLocationId: v.optional(v.id("locations")),
+    toLocationId: v.id("locations"),
+    actorUserId: v.id("users"),
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_company_and_asset", ["tenantId", "assetId"])
     .index("by_asset", ["assetId"]),
 
   stockItems: defineTable({
+    tenantId: v.id("tenants"),
     sku: v.string(),
     name: v.string(),
     categoryId: v.optional(v.id("categories")),
     unit: v.string(),
     description: v.optional(v.string()),
+    searchText: v.string(),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_sku", ["sku"])
-    .index("by_category", ["categoryId"])
-    .index("by_is_archived", ["isArchived"]),
+    .index("by_company_and_sku", ["tenantId", "sku"])
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .searchIndex("search_text", {
+      searchField: "searchText",
+      filterFields: ["tenantId", "isArchived"],
+    }),
 
   stockBalances: defineTable({
+    tenantId: v.id("tenants"),
     stockItemId: v.id("stockItems"),
     locationId: v.id("locations"),
     quantity: v.number(),
     updatedAt: v.number(),
   })
     .index("by_item_and_location", ["stockItemId", "locationId"])
+    .index("by_company_item_location", ["tenantId", "stockItemId", "locationId"])
     .index("by_item", ["stockItemId"])
     .index("by_location", ["locationId"]),
 
   stockMovements: defineTable({
+    tenantId: v.id("tenants"),
     stockItemId: v.id("stockItems"),
     movementType: stockMovementType,
     quantity: v.number(),
@@ -251,11 +322,13 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_item", ["stockItemId"])
+    .index("by_company_and_item", ["tenantId", "stockItemId"])
     .index("by_actor", ["actorUserId"])
-    .index("by_idempotency", ["idempotencyKey"])
+    .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_created", ["createdAt"]),
 
   custodyAssignments: defineTable({
+    tenantId: v.id("tenants"),
     assetId: v.id("assets"),
     assigneeId: v.id("users"),
     assignedByUserId: v.id("users"),
@@ -269,10 +342,12 @@ export default defineSchema({
   })
     .index("by_asset", ["assetId"])
     .index("by_assignee", ["assigneeId"])
-    .index("by_asset_and_status", ["assetId", "status"])
+    .index("by_company_asset_status", ["tenantId", "assetId", "status"])
+    .index("by_company_and_assignee", ["tenantId", "assigneeId"])
     .index("by_status", ["status"]),
 
   acknowledgments: defineTable({
+    tenantId: v.id("tenants"),
     custodyAssignmentId: v.id("custodyAssignments"),
     userId: v.id("users"),
     status: acknowledgmentStatus,
@@ -285,9 +360,11 @@ export default defineSchema({
   })
     .index("by_assignment", ["custodyAssignmentId"])
     .index("by_user", ["userId"])
+    .index("by_company_user_status", ["tenantId", "userId", "status"])
     .index("by_status", ["status"]),
 
   discoveryCandidates: defineTable({
+    tenantId: v.id("tenants"),
     source: externalSource,
     externalId: v.string(),
     serialNormalized: v.optional(v.string()),
@@ -299,12 +376,12 @@ export default defineSchema({
     lastSeenAt: v.number(),
     absentSince: v.optional(v.number()),
   })
-    .index("by_source_and_external_id", ["source", "externalId"])
-    .index("by_status", ["status"])
-    .index("by_serial", ["serialNormalized"])
-    .index("by_proposed_asset", ["proposedAssetId"]),
+    .index("by_company_source_external", ["tenantId", "source", "externalId"])
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_company_and_serial", ["tenantId", "serialNormalized"]),
 
   discoveryApprovals: defineTable({
+    tenantId: v.id("tenants"),
     candidateId: v.id("discoveryCandidates"),
     decision: discoveryDecision,
     decidedByUserId: v.id("users"),
@@ -313,9 +390,10 @@ export default defineSchema({
     resultingAssetId: v.optional(v.id("assets")),
   })
     .index("by_candidate", ["candidateId"])
-    .index("by_decided_by", ["decidedByUserId"]),
+    .index("by_company", ["tenantId"]),
 
   tickets: defineTable({
+    tenantId: v.id("tenants"),
     freshdeskTicketId: v.string(),
     subject: v.string(),
     status: v.string(),
@@ -325,10 +403,11 @@ export default defineSchema({
     origin: ticketOrigin,
     rawJson: v.optional(v.string()),
   })
-    .index("by_freshdesk_id", ["freshdeskTicketId"])
+    .index("by_company_and_freshdesk", ["tenantId", "freshdeskTicketId"])
     .index("by_opened_at", ["openedAt"]),
 
   ticketAssetLinks: defineTable({
+    tenantId: v.id("tenants"),
     ticketId: v.id("tickets"),
     assetId: v.id("assets"),
     linkSource: ticketLinkSource,
@@ -337,9 +416,10 @@ export default defineSchema({
   })
     .index("by_ticket", ["ticketId"])
     .index("by_asset", ["assetId"])
-    .index("by_ticket_and_asset", ["ticketId", "assetId"]),
+    .index("by_company_ticket_asset", ["tenantId", "ticketId", "assetId"]),
 
   reliabilityReviews: defineTable({
+    tenantId: v.id("tenants"),
     assetId: v.id("assets"),
     windowStart: v.number(),
     windowEnd: v.number(),
@@ -350,9 +430,10 @@ export default defineSchema({
     resolvedAt: v.optional(v.number()),
   })
     .index("by_asset", ["assetId"])
-    .index("by_status", ["status"]),
+    .index("by_company_and_status", ["tenantId", "status"]),
 
   notifications: defineTable({
+    tenantId: v.id("tenants"),
     userId: v.id("users"),
     channel: notificationChannel,
     severity: notificationSeverity,
@@ -365,10 +446,22 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_user", ["userId"])
-    .index("by_user_and_is_read", ["userId", "isRead"])
+    .index("by_company_user_read", ["tenantId", "userId", "isRead"])
     .index("by_created", ["createdAt"]),
 
+  pushTokens: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    expoPushToken: v.string(),
+    platform: v.union(v.literal("ios"), v.literal("android"), v.literal("unknown")),
+    updatedAt: v.number(),
+    disabledAt: v.optional(v.number()),
+  })
+    .index("by_company_and_user", ["tenantId", "userId"])
+    .index("by_token", ["expoPushToken"]),
+
   auditEvents: defineTable({
+    tenantId: v.optional(v.id("tenants")),
     actorUserId: v.optional(v.id("users")),
     action: v.string(),
     entityTable: v.string(),
@@ -379,18 +472,17 @@ export default defineSchema({
     createdAt: v.number(),
   })
     .index("by_entity", ["entityTable", "entityId"])
+    .index("by_company_and_entity", ["tenantId", "entityTable", "entityId"])
     .index("by_actor", ["actorUserId"])
     .index("by_action", ["action"])
     .index("by_created", ["createdAt"]),
 
   /**
-   * Non-secret integration settings live in `settingsJson`. `secretEnvName`
-   * is the bootstrap env var name for providers that still keep a secret
-   * outside the database. Entra OIDC is the exception: `secretValue` holds
-   * the client secret so an admin can rotate it without a redeploy. Queries
-   * that serve the admin UI must not return `secretValue`.
+   * Non-secret integration settings live in `settingsJson`. Entra OIDC stores
+   * the client secret in `secretValue` for the owning company only.
    */
   integrationConfigs: defineTable({
+    tenantId: v.id("tenants"),
     provider: integrationProvider,
     enabled: v.boolean(),
     settingsJson: v.string(),
@@ -398,9 +490,12 @@ export default defineSchema({
     secretValue: v.optional(v.string()),
     updatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),
-  }).index("by_provider", ["provider"]),
+  })
+    .index("by_provider", ["provider"])
+    .index("by_company_and_provider", ["tenantId", "provider"]),
 
   integrationSyncRuns: defineTable({
+    tenantId: v.id("tenants"),
     provider: integrationProvider,
     startedAt: v.number(),
     finishedAt: v.optional(v.number()),
@@ -408,10 +503,11 @@ export default defineSchema({
     error: v.optional(v.string()),
     statsJson: v.optional(v.string()),
   })
-    .index("by_provider_and_started", ["provider", "startedAt"])
+    .index("by_company_provider_started", ["tenantId", "provider", "startedAt"])
     .index("by_status", ["status"]),
 
   attachments: defineTable({
+    tenantId: v.id("tenants"),
     ownerTable: v.string(),
     ownerId: v.string(),
     storageId: v.optional(v.id("_storage")),
@@ -420,5 +516,36 @@ export default defineSchema({
     contentType: v.string(),
     createdByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
-  }).index("by_owner", ["ownerTable", "ownerId"]),
+  }).index("by_company_and_owner", ["tenantId", "ownerTable", "ownerId"]),
+
+  countSessions: defineTable({
+    tenantId: v.id("tenants"),
+    locationId: v.optional(v.id("locations")),
+    clientSessionKey: v.string(),
+    status: v.union(v.literal("open"), v.literal("synced")),
+    note: v.optional(v.string()),
+    startedByUserId: v.id("users"),
+    openedAt: v.number(),
+    syncedAt: v.optional(v.number()),
+  })
+    .index("by_company_and_client_key", ["tenantId", "clientSessionKey"])
+    .index("by_company_and_status", ["tenantId", "status"]),
+
+  countLines: defineTable({
+    tenantId: v.id("tenants"),
+    sessionId: v.id("countSessions"),
+    clientLineKey: v.string(),
+    scannedCode: v.string(),
+    kind: v.union(v.literal("asset"), v.literal("stock"), v.literal("unresolved")),
+    assetId: v.optional(v.id("assets")),
+    stockItemId: v.optional(v.id("stockItems")),
+    countedQuantity: v.number(),
+    expectedQuantity: v.optional(v.number()),
+    discrepancy: v.boolean(),
+    condition: v.optional(assetCondition),
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_session", ["sessionId"])
+    .index("by_company_session_line", ["tenantId", "sessionId", "clientLineKey"]),
 });

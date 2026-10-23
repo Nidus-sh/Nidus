@@ -61,13 +61,30 @@ export async function loadAccess(ctx: AccessCtx): Promise<AccessSnapshot | null>
   return { user, roles, permissions: [...permissions] };
 }
 
-export async function requirePermission(ctx: AccessCtx, permission: Permission) {
+export async function requireActor(ctx: AccessCtx) {
   const access = await loadAccess(ctx);
   if (!access?.user) {
     throw itamError("UNAUTHENTICATED", "Sign in required.");
   }
-  if (!access.permissions.includes(permission)) {
+  const company = await ctx.db.get(access.user.tenantId);
+  if (!company || company.status !== "active") {
+    throw itamError("FORBIDDEN", "This company is suspended.");
+  }
+  return { ...access, user: access.user, company };
+}
+
+export async function requirePermission(ctx: AccessCtx, permission: Permission) {
+  const actor = await requireActor(ctx);
+  if (!actor.permissions.includes(permission)) {
     throw itamError("FORBIDDEN", `Missing permission ${permission}.`);
   }
-  return { ...access, user: access.user };
+  return actor;
+}
+
+export async function requireAnyPermission(ctx: AccessCtx, permissions: Permission[]) {
+  const actor = await requireActor(ctx);
+  if (!permissions.some((permission) => actor.permissions.includes(permission))) {
+    throw itamError("FORBIDDEN", `Missing permission ${permissions.join(" or ")}.`);
+  }
+  return actor;
 }

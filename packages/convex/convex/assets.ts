@@ -2,15 +2,475 @@ import {
   ASSET_CONDITION_LABELS,
   ASSET_STATUS_LABELS,
   LIST_CAP,
+  buildSearchText,
+  canonicalAssetTag,
   normalizeSerial,
+  validateCustomFields,
+  validateMoney,
+  type AssetStatus,
+  type FieldSpec,
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { QueryCtx } from "./_generated/server";
-import { query } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { writeAudit } from "./lib/audit";
+import { requireCompanyDoc } from "./lib/company";
+import { itamError } from "./lib/errors";
+import { assetCondition, assetStatus, customFieldValue } from "./validators";
 
-async function toListItem(ctx: QueryCtx, asset: Doc<"assets">) {
+const EDITABLE_STATUSES = ["in_stock", "in_repair", "retired", "lost", "pending"] as const;
+
+const serialInput = v.object({
+  serialRaw: v.string(),
+  isPrimary: v.boolean(),
+});
+
+export const list = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const rows = await ctx.db
+      .query("assets")
+      .withIndex("by_company_and_archived", (q) =>
+        q.eq("tenantId", access.company._id).eq("isArchived", false),
+      )
+      .take(LIST_CAP + 1);
+    const assets = [];
+    for (const asset of rows.slice(0, LIST_CAP)) {
+      assets.push(await toListItem(ctx, asset));
+    }
+    return { assets, capped: rows.length > LIST_CAP };
+  },
+});
+
+export const search = query({
+  args: {
+    query: v.string(),
+    includeArchived: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const term = args.query.trim();
+    if (!term) {
+      const rows = await ctx.db
+        .query("assets")
+        .withIndex("by_company_and_archived", (q) =>
+          q.eq("tenantId", access.company._id).eq("isArchived", args.includeArchived === true),
+        )
+        .take(LIST_CAP + 1);
+      const assets = [];
+      for (const asset of rows.slice(0, LIST_CAP)) {
+        assets.push(await toListItem(ctx, asset));
+      }
+      return { assets, capped: rows.length > LIST_CAP };
+    }
+    const found = new Map<string, Doc<"assets">>();
+    const tag = canonicalAssetTag(term);
+    if (tag) {
+      const exact = await ctx.db
+        .query("assets")
+        .withIndex("by_company_and_tag", (q) =>
+          q.eq("tenantId", access.company._id).eq("assetTag", tag),
+        )
+        .unique();
+      if (exact && (args.includeArchived || !exact.isArchived)) {
+        found.set(exact._id, exact);
+      }
+    }
+    const serial = normalizeSerial(term);
+    if (serial) {
+      const serials = await ctx.db
+        .query("assetSerials")
+        .withIndex("by_company_and_serial", (q) =>
+          q.eq("tenantId", access.company._id).eq("serialNormalized", serial),
+        )
+        .take(10);
+      for (const row of serials) {
+        const asset = await ctx.db.get(row.assetId);
+        if (asset && asset.tenantId === access.company._id && (args.includeArchived || !asset.isArchived)) {
+          found.set(asset._id, asset);
+        }
+      }
+    }
+    const searched = await ctx.db
+      .query("assets")
+      .withSearchIndex("search_text", (q) => {
+        const searchedQuery = q.search("searchText", term).eq("tenantId", access.company._id);
+        return args.includeArchived ? searchedQuery : searchedQuery.eq("isArchived", false);
+      })
+      .take(LIST_CAP);
+    for (const asset of searched) {
+      found.set(asset._id, asset);
+    }
+    const assets = [];
+    for (const asset of [...found.values()].slice(0, LIST_CAP)) {
+      assets.push(await toListItem(ctx, asset));
+    }
+    return { assets, capped: found.size > LIST_CAP };
+  },
+});
+
+export const get = query({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    return await detail(ctx, asset);
+  },
+});
+
+export const getByTag = query({
+  args: { assetTag: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const assetTag = canonicalAssetTag(args.assetTag);
+    if (!assetTag) {
+      return null;
+    }
+    const asset = await ctx.db
+      .query("assets")
+      .withIndex("by_company_and_tag", (q) =>
+        q.eq("tenantId", access.company._id).eq("assetTag", assetTag),
+      )
+      .unique();
+    if (!asset || asset.isArchived) {
+      return null;
+    }
+    return await detail(ctx, asset);
+  },
+});
+
+export const findBySerial = query({
+  args: { serial: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const serialNormalized = normalizeSerial(args.serial);
+    if (!serialNormalized) {
+      return [];
+    }
+    const serials = await ctx.db
+      .query("assetSerials")
+      .withIndex("by_company_and_serial", (q) =>
+        q.eq("tenantId", access.company._id).eq("serialNormalized", serialNormalized),
+      )
+      .take(10);
+    const assets = [];
+    for (const serial of serials) {
+      const asset = await ctx.db.get(serial.assetId);
+      if (asset && asset.tenantId === access.company._id && !asset.isArchived) {
+        assets.push(await toListItem(ctx, asset));
+      }
+    }
+    return assets;
+  },
+});
+
+export const create = mutation({
+  args: {
+    assetTag: v.string(),
+    categoryId: v.id("categories"),
+    name: v.string(),
+    make: v.optional(v.string()),
+    model: v.optional(v.string()),
+    condition: assetCondition,
+    status: assetStatus,
+    locationId: v.optional(v.id("locations")),
+    purchaseDate: v.optional(v.number()),
+    purchaseCostMinor: v.optional(v.number()),
+    purchaseCurrency: v.optional(v.string()),
+    vendor: v.optional(v.string()),
+    warrantyExpiresAt: v.optional(v.number()),
+    notes: v.optional(v.string()),
+    serials: v.array(serialInput),
+    customFields: v.array(customFieldValue),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.write");
+    const assetTag = requireTag(args.assetTag);
+    assertEditableStatus(args.status);
+    const category = await requireAssetCategory(ctx, access.company._id, args.categoryId);
+    const location = await optionalLocation(ctx, access.company._id, args.locationId);
+    const moneyError = validateMoney(args.purchaseCostMinor, args.purchaseCurrency);
+    if (moneyError) {
+      throw itamError("BAD_REQUEST", moneyError);
+    }
+    const duplicate = await ctx.db
+      .query("assets")
+      .withIndex("by_company_and_tag", (q) =>
+        q.eq("tenantId", access.company._id).eq("assetTag", assetTag),
+      )
+      .unique();
+    if (duplicate) {
+      throw itamError("BAD_REQUEST", "That asset tag is already used in this company.");
+    }
+    const serials = normalizeSerialInputs(args.serials);
+    const fields = await loadFields(ctx, category);
+    const custom = validateCustomFields(fields, args.customFields);
+    if (!custom.ok) {
+      throw itamError("BAD_REQUEST", custom.error);
+    }
+    const name = requireName(args.name);
+    const now = Date.now();
+    const assetId = await ctx.db.insert("assets", {
+      tenantId: access.company._id,
+      assetTag,
+      categoryId: category._id,
+      name,
+      condition: args.condition,
+      status: args.status,
+      customFields: custom.values,
+      searchText: buildSearchText([
+        assetTag,
+        name,
+        args.make,
+        args.model,
+        ...serials.map((serial) => serial.serialRaw),
+      ]),
+      isArchived: false,
+      createdByUserId: access.user._id,
+      createdAt: now,
+      updatedAt: now,
+      ...(args.make?.trim() ? { make: args.make.trim() } : {}),
+      ...(args.model?.trim() ? { model: args.model.trim() } : {}),
+      ...(location ? { locationId: location._id } : {}),
+      ...(args.purchaseDate !== undefined ? { purchaseDate: args.purchaseDate } : {}),
+      ...(args.purchaseCostMinor !== undefined
+        ? {
+            purchaseCostMinor: args.purchaseCostMinor,
+            purchaseCurrency: args.purchaseCurrency?.trim().toUpperCase(),
+          }
+        : {}),
+      ...(args.vendor?.trim() ? { vendor: args.vendor.trim() } : {}),
+      ...(args.warrantyExpiresAt !== undefined ? { warrantyExpiresAt: args.warrantyExpiresAt } : {}),
+      ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}),
+    });
+    for (const serial of serials) {
+      await ctx.db.insert("assetSerials", {
+        tenantId: access.company._id,
+        assetId,
+        ...serial,
+        source: "itam",
+        createdAt: now,
+      });
+    }
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.asset_created",
+      entityTable: "assets",
+      entityId: assetId,
+      afterJson: JSON.stringify({ assetTag, name, status: args.status }),
+    });
+    return { assetId };
+  },
+});
+
+export const update = mutation({
+  args: {
+    assetId: v.id("assets"),
+    assetTag: v.string(),
+    categoryId: v.id("categories"),
+    name: v.string(),
+    make: v.optional(v.string()),
+    model: v.optional(v.string()),
+    condition: assetCondition,
+    status: assetStatus,
+    locationId: v.optional(v.id("locations")),
+    purchaseDate: v.optional(v.number()),
+    purchaseCostMinor: v.optional(v.number()),
+    purchaseCurrency: v.optional(v.string()),
+    vendor: v.optional(v.string()),
+    warrantyExpiresAt: v.optional(v.number()),
+    notes: v.optional(v.string()),
+    serials: v.array(serialInput),
+    customFields: v.array(customFieldValue),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.write");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    if (asset.isArchived) {
+      throw itamError("BAD_REQUEST", "Restore the asset before editing it.");
+    }
+    if (asset.status === "assigned" || asset.assigneeId) {
+      throw itamError("BAD_REQUEST", "Return the asset before editing catalog fields.");
+    }
+    assertEditableStatus(args.status);
+    const assetTag = requireTag(args.assetTag);
+    const category = await requireAssetCategory(ctx, access.company._id, args.categoryId);
+    const location = await optionalLocation(ctx, access.company._id, args.locationId);
+    const moneyError = validateMoney(args.purchaseCostMinor, args.purchaseCurrency);
+    if (moneyError) {
+      throw itamError("BAD_REQUEST", moneyError);
+    }
+    if (assetTag !== asset.assetTag) {
+      const duplicate = await ctx.db
+        .query("assets")
+        .withIndex("by_company_and_tag", (q) =>
+          q.eq("tenantId", access.company._id).eq("assetTag", assetTag),
+        )
+        .unique();
+      if (duplicate) {
+        throw itamError("BAD_REQUEST", "That asset tag is already used in this company.");
+      }
+    }
+    const serials = normalizeSerialInputs(args.serials);
+    const fields = await loadFields(ctx, category);
+    const custom = validateCustomFields(fields, args.customFields);
+    if (!custom.ok) {
+      throw itamError("BAD_REQUEST", custom.error);
+    }
+    const name = requireName(args.name);
+    const now = Date.now();
+    await ctx.db.patch(asset._id, {
+      assetTag,
+      categoryId: category._id,
+      name,
+      condition: args.condition,
+      status: args.status,
+      customFields: custom.values,
+      searchText: buildSearchText([
+        assetTag,
+        name,
+        args.make,
+        args.model,
+        ...serials.map((serial) => serial.serialRaw),
+      ]),
+      make: args.make?.trim() || undefined,
+      model: args.model?.trim() || undefined,
+      locationId: location?._id,
+      purchaseDate: args.purchaseDate,
+      purchaseCostMinor: args.purchaseCostMinor,
+      purchaseCurrency: args.purchaseCurrency?.trim().toUpperCase(),
+      vendor: args.vendor?.trim() || undefined,
+      warrantyExpiresAt: args.warrantyExpiresAt,
+      notes: args.notes?.trim() || undefined,
+      updatedAt: now,
+    });
+    await replaceSerials(ctx, asset, serials, now);
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.asset_updated",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({ assetTag: asset.assetTag, name: asset.name, status: asset.status }),
+      afterJson: JSON.stringify({ assetTag, name, status: args.status }),
+    });
+    return { assetId: asset._id };
+  },
+});
+
+export const archive = mutation({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.archive");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    if (asset.assigneeId || asset.status === "assigned") {
+      throw itamError("BAD_REQUEST", "Return the asset before archiving it.");
+    }
+    const now = Date.now();
+    await ctx.db.patch(asset._id, { isArchived: true, archivedAt: now, updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.asset_archived",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({ assetTag: asset.assetTag, isArchived: false }),
+      afterJson: JSON.stringify({ assetTag: asset.assetTag, isArchived: true }),
+    });
+    return { assetId: asset._id };
+  },
+});
+
+export const restore = mutation({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.archive");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    await ctx.db.patch(asset._id, {
+      isArchived: false,
+      archivedAt: undefined,
+      updatedAt: Date.now(),
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.asset_restored",
+      entityTable: "assets",
+      entityId: asset._id,
+    });
+    return { assetId: asset._id };
+  },
+});
+
+export const transferLocation = mutation({
+  args: {
+    assetId: v.id("assets"),
+    toLocationId: v.id("locations"),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.write");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    if (asset.isArchived) {
+      throw itamError("BAD_REQUEST", "Archived assets are not moved.");
+    }
+    const location = await requireCompanyDoc(
+      await ctx.db.get(args.toLocationId),
+      access.company._id,
+      "Location was not found.",
+    );
+    if (location.isArchived) {
+      throw itamError("BAD_REQUEST", "That location is archived.");
+    }
+    const now = Date.now();
+    const transferId = await ctx.db.insert("assetTransfers", {
+      tenantId: access.company._id,
+      assetId: asset._id,
+      ...(asset.locationId ? { fromLocationId: asset.locationId } : {}),
+      toLocationId: location._id,
+      actorUserId: access.user._id,
+      ...(args.note?.trim() ? { note: args.note.trim() } : {}),
+      createdAt: now,
+    });
+    await ctx.db.patch(asset._id, { locationId: location._id, updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.asset_transferred",
+      entityTable: "assetTransfers",
+      entityId: transferId,
+      beforeJson: JSON.stringify({ locationId: asset.locationId ?? null }),
+      afterJson: JSON.stringify({ locationId: location._id, assetId: asset._id }),
+    });
+    return { transferId };
+  },
+});
+
+async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
   const category = await ctx.db.get(asset.categoryId);
   const location = asset.locationId ? await ctx.db.get(asset.locationId) : null;
   return {
@@ -21,86 +481,173 @@ async function toListItem(ctx: QueryCtx, asset: Doc<"assets">) {
     statusLabel: ASSET_STATUS_LABELS[asset.status],
     condition: asset.condition,
     conditionLabel: ASSET_CONDITION_LABELS[asset.condition],
-    categoryName: category?.name ?? "Uncategorized",
-    locationName: location?.name ?? null,
+    categoryName: category && category.tenantId === asset.tenantId ? category.name : "Uncategorized",
+    locationName: location && location.tenantId === asset.tenantId ? location.name : null,
     assigneeId: asset.assigneeId ?? null,
+    isArchived: asset.isArchived,
   };
 }
 
-async function loadAssets(ctx: QueryCtx, ids: Id<"assets">[]) {
-  const items = [];
-  for (const id of ids) {
-    const asset = await ctx.db.get(id);
-    if (asset && !asset.isArchived) {
-      items.push(await toListItem(ctx, asset));
-    }
-  }
-  return items;
-}
-
-export const list = query({
-  args: {},
-  handler: async (ctx) => {
-    await requirePermission(ctx, "assets.read");
-    const rows = await ctx.db
-      .query("assets")
-      .withIndex("by_is_archived", (q) => q.eq("isArchived", false))
-      .take(LIST_CAP + 1);
-    const capped = rows.length > LIST_CAP;
-    const assets = [];
-    for (const asset of rows.slice(0, LIST_CAP)) {
-      assets.push(await toListItem(ctx, asset));
-    }
-    return { assets, capped };
-  },
-});
-
-export const getByTag = query({
-  args: { assetTag: v.string() },
-  handler: async (ctx, args) => {
-    await requirePermission(ctx, "assets.read");
-    const assetTag = args.assetTag.trim();
-    if (!assetTag) {
-      return null;
-    }
-    const asset = await ctx.db
-      .query("assets")
-      .withIndex("by_asset_tag", (q) => q.eq("assetTag", assetTag))
-      .unique();
-    if (!asset || asset.isArchived) {
-      return null;
-    }
-    const serials = await ctx.db
-      .query("assetSerials")
-      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
-      .take(10);
-    return {
-      ...(await toListItem(ctx, asset)),
-      serials: serials.map((serial) => ({
+async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
+  const serials = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(10);
+  const audits = await ctx.db
+    .query("auditEvents")
+    .withIndex("by_company_and_entity", (q) =>
+      q.eq("tenantId", asset.tenantId).eq("entityTable", "assets").eq("entityId", asset._id),
+    )
+    .order("desc")
+    .take(15);
+  return {
+    ...(await toListItem(ctx, asset)),
+    categoryId: asset.categoryId,
+    locationId: asset.locationId ?? null,
+    make: asset.make ?? null,
+    model: asset.model ?? null,
+    notes: asset.notes ?? null,
+    purchaseDate: asset.purchaseDate ?? null,
+    purchaseCostMinor: asset.purchaseCostMinor ?? null,
+    purchaseCurrency: asset.purchaseCurrency ?? null,
+    vendor: asset.vendor ?? null,
+    warrantyExpiresAt: asset.warrantyExpiresAt ?? null,
+    customFields: asset.customFields,
+    serials: serials
+      .filter((serial) => serial.tenantId === asset.tenantId)
+      .map((serial) => ({
         serialRaw: serial.serialRaw,
         isPrimary: serial.isPrimary,
       })),
-    };
-  },
-});
+    history: audits.map((event) => ({
+      action: event.action,
+      createdAt: event.createdAt,
+    })),
+  };
+}
 
-export const findBySerial = query({
-  args: { serial: v.string() },
-  handler: async (ctx, args) => {
-    await requirePermission(ctx, "assets.read");
-    const serialNormalized = normalizeSerial(args.serial);
+function requireTag(raw: string) {
+  const tag = canonicalAssetTag(raw);
+  if (!tag) {
+    throw itamError("BAD_REQUEST", "Asset tags use letters, numbers, and . _ / -.");
+  }
+  return tag;
+}
+
+function requireName(name: string) {
+  const trimmed = name.trim();
+  if (trimmed.length < 1 || trimmed.length > 120) {
+    throw itamError("BAD_REQUEST", "Asset name must be 1–120 characters.");
+  }
+  return trimmed;
+}
+
+function assertEditableStatus(status: AssetStatus) {
+  if (!(EDITABLE_STATUSES as readonly string[]).includes(status)) {
+    throw itamError("BAD_REQUEST", "Assigned status is set only by a custody handoff.");
+  }
+}
+
+async function requireAssetCategory(ctx: MutationCtx, tenantId: Id<"tenants">, categoryId: Id<"categories">) {
+  const category = await requireCompanyDoc(
+    await ctx.db.get(categoryId),
+    tenantId,
+    "Category was not found.",
+  );
+  if (category.isArchived || category.kind === "stock") {
+    throw itamError("BAD_REQUEST", "Choose an active asset category.");
+  }
+  return category;
+}
+
+async function optionalLocation(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  locationId: Id<"locations"> | undefined,
+) {
+  if (!locationId) {
+    return null;
+  }
+  const location = await requireCompanyDoc(
+    await ctx.db.get(locationId),
+    tenantId,
+    "Location was not found.",
+  );
+  if (location.isArchived) {
+    throw itamError("BAD_REQUEST", "That location is archived.");
+  }
+  return location;
+}
+
+function normalizeSerialInputs(serials: Array<{ serialRaw: string; isPrimary: boolean }>) {
+  if (serials.length > 8) {
+    throw itamError("BAD_REQUEST", "An asset can store at most 8 serials.");
+  }
+  const normalized = [];
+  const seen = new Set<string>();
+  for (const serial of serials) {
+    const serialRaw = serial.serialRaw.trim();
+    const serialNormalized = normalizeSerial(serialRaw);
     if (!serialNormalized) {
-      return [];
+      continue;
     }
-    const serials = await ctx.db
-      .query("assetSerials")
-      .withIndex("by_serial_normalized", (q) =>
-        q.eq("serialNormalized", serialNormalized),
-      )
-      .take(10);
-    return await loadAssets(
-      ctx,
-      serials.map((serial) => serial.assetId),
-    );
-  },
-});
+    if (seen.has(serialNormalized)) {
+      throw itamError("BAD_REQUEST", "The same serial was entered twice.");
+    }
+    seen.add(serialNormalized);
+    normalized.push({ serialRaw, serialNormalized, isPrimary: serial.isPrimary });
+  }
+  if (normalized.length > 0 && !normalized.some((serial) => serial.isPrimary)) {
+    normalized[0] = { ...normalized[0], isPrimary: true };
+  }
+  const primary = normalized.filter((serial) => serial.isPrimary);
+  if (primary.length > 1) {
+    throw itamError("BAD_REQUEST", "Only one serial can be primary.");
+  }
+  return normalized;
+}
+
+async function loadFields(ctx: MutationCtx, category: Doc<"categories">): Promise<FieldSpec[]> {
+  const fields = await ctx.db
+    .query("categoryFields")
+    .withIndex("by_category", (q) => q.eq("categoryId", category._id))
+    .take(40);
+  return fields
+    .filter((field) => field.tenantId === category.tenantId)
+    .map((field) => ({
+      key: field.key,
+      label: field.label,
+      fieldType: field.fieldType,
+      required: field.required,
+      allowedValues: field.allowedValues,
+      defaultJson: field.defaultJson,
+      validationJson: field.validationJson,
+      isArchived: field.isArchived,
+    }));
+}
+
+async function replaceSerials(
+  ctx: MutationCtx,
+  asset: Doc<"assets">,
+  serials: Array<{ serialRaw: string; serialNormalized: string; isPrimary: boolean }>,
+  now: number,
+) {
+  const existing = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(12);
+  for (const serial of existing) {
+    if (serial.tenantId === asset.tenantId) {
+      await ctx.db.delete(serial._id);
+    }
+  }
+  for (const serial of serials) {
+    await ctx.db.insert("assetSerials", {
+      tenantId: asset.tenantId,
+      assetId: asset._id,
+      ...serial,
+      source: "itam",
+      createdAt: now,
+    });
+  }
+}

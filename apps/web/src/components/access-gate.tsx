@@ -43,7 +43,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
   }
 
   if (access.status === "signed_out") {
-    return <Navigate to="/sign-in" />;
+    return <Navigate to="/sign-in" search={{ company: "" }} />;
   }
 
   if (access.status !== "allowed" || !access.user) {
@@ -60,6 +60,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       email={access.user.email}
       roles={access.roles.map((role) => role.name)}
       permissions={access.permissions}
+      company={access.company}
       onRefreshAccess={() => {
         void refresh({}).catch((error: unknown) => {
           setRefreshError(error instanceof Error ? error.message : "Access check failed.");

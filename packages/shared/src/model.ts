@@ -39,6 +39,12 @@ export const ASSET_CONDITION_LABELS: Record<AssetCondition, string> = {
 export const CATEGORY_KINDS = ["asset", "stock", "both"] as const;
 export type CategoryKind = (typeof CATEGORY_KINDS)[number];
 
+export const CATEGORY_KIND_LABELS: Record<CategoryKind, string> = {
+  asset: "Tagged assets",
+  stock: "Quantity stock",
+  both: "Assets and stock",
+};
+
 export const FIELD_TYPES = [
   "text",
   "number",
@@ -48,6 +54,14 @@ export const FIELD_TYPES = [
 ] as const;
 export type FieldType = (typeof FIELD_TYPES)[number];
 
+export const FIELD_TYPE_LABELS: Record<FieldType, string> = {
+  text: "Text",
+  number: "Number",
+  date: "Date",
+  select: "Select",
+  boolean: "Yes / no",
+};
+
 export const LOCATION_KINDS = [
   "office",
   "room",
@@ -56,6 +70,14 @@ export const LOCATION_KINDS = [
   "other",
 ] as const;
 export type LocationKind = (typeof LOCATION_KINDS)[number];
+
+export const LOCATION_KIND_LABELS: Record<LocationKind, string> = {
+  office: "Office",
+  room: "Room",
+  shelf: "Shelf",
+  bin: "Bin",
+  other: "Other",
+};
 
 export const SERIAL_SOURCES = ["itam", "intune", "datto", "import"] as const;
 export type SerialSource = (typeof SERIAL_SOURCES)[number];
@@ -72,6 +94,15 @@ export const STOCK_MOVEMENT_TYPES = [
   "count",
 ] as const;
 export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
+
+export const STOCK_MOVEMENT_LABELS: Record<StockMovementType, string> = {
+  receipt: "Receipt",
+  issue: "Issue",
+  return: "Return",
+  transfer: "Transfer",
+  adjustment: "Adjustment",
+  count: "Count",
+};
 
 export const CUSTODY_STATUSES = ["active", "returned", "cancelled"] as const;
 export type CustodyStatus = (typeof CUSTODY_STATUSES)[number];

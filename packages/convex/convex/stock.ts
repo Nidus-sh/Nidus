@@ -1,0 +1,404 @@
+import { LIST_CAP, buildSearchText, canonicalSku, type StockMovementType } from "@itam/shared";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
+import { requirePermission } from "./lib/access";
+import { writeAudit } from "./lib/audit";
+import { requireCompanyDoc } from "./lib/company";
+import { itamError } from "./lib/errors";
+import { stockMovementType } from "./validators";
+
+const MAX_QTY = 1_000_000;
+
+export const list = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "inventory.read");
+    const rows = await ctx.db
+      .query("stockItems")
+      .withIndex("by_company_and_archived", (q) =>
+        q.eq("tenantId", access.company._id).eq("isArchived", false),
+      )
+      .take(LIST_CAP + 1);
+    return {
+      items: rows.slice(0, LIST_CAP).map(summarizeItem),
+      capped: rows.length > LIST_CAP,
+    };
+  },
+});
+
+export const get = query({
+  args: { stockItemId: v.id("stockItems") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.read");
+    const item = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Stock item was not found.",
+    );
+    const balances = await ctx.db
+      .query("stockBalances")
+      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
+      .take(40);
+    const movements = await ctx.db
+      .query("stockMovements")
+      .withIndex("by_company_and_item", (q) =>
+        q.eq("tenantId", access.company._id).eq("stockItemId", item._id),
+      )
+      .order("desc")
+      .take(20);
+    return {
+      ...summarizeItem(item),
+      balances: balances
+        .filter((row) => row.tenantId === access.company._id)
+        .map((row) => ({
+          locationId: row.locationId,
+          quantity: row.quantity,
+        })),
+      movements: movements.map((row) => ({
+        id: row._id,
+        movementType: row.movementType,
+        quantity: row.quantity,
+        fromLocationId: row.fromLocationId ?? null,
+        toLocationId: row.toLocationId ?? null,
+        reason: row.reason ?? null,
+        createdAt: row.createdAt,
+      })),
+    };
+  },
+});
+
+export const create = mutation({
+  args: {
+    sku: v.string(),
+    name: v.string(),
+    unit: v.optional(v.string()),
+    description: v.optional(v.string()),
+    categoryId: v.optional(v.id("categories")),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.write");
+    const sku = requireSku(args.sku);
+    const name = requireName(args.name);
+    const duplicate = await ctx.db
+      .query("stockItems")
+      .withIndex("by_company_and_sku", (q) => q.eq("tenantId", access.company._id).eq("sku", sku))
+      .unique();
+    if (duplicate) {
+      throw itamError("BAD_REQUEST", "That SKU is already used in this company.");
+    }
+    if (args.categoryId) {
+      const category = await requireCompanyDoc(
+        await ctx.db.get(args.categoryId),
+        access.company._id,
+        "Category was not found.",
+      );
+      if (category.isArchived || (category.kind !== "stock" && category.kind !== "both")) {
+        throw itamError("BAD_REQUEST", "Stock items use a stock category.");
+      }
+    }
+    const now = Date.now();
+    const stockItemId = await ctx.db.insert("stockItems", {
+      tenantId: access.company._id,
+      sku,
+      name,
+      unit: cleanUnit(args.unit),
+      searchText: buildSearchText([sku, name, args.description]),
+      isArchived: false,
+      createdAt: now,
+      updatedAt: now,
+      ...(args.description?.trim() ? { description: args.description.trim().slice(0, 400) } : {}),
+      ...(args.categoryId ? { categoryId: args.categoryId } : {}),
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "stock.item_created",
+      entityTable: "stockItems",
+      entityId: stockItemId,
+      afterJson: JSON.stringify({ sku, name }),
+    });
+    return { stockItemId };
+  },
+});
+
+export const archive = mutation({
+  args: { stockItemId: v.id("stockItems") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.write");
+    const item = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Stock item was not found.",
+    );
+    const balances = await ctx.db
+      .query("stockBalances")
+      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
+      .take(40);
+    if (balances.some((row) => row.tenantId === item.tenantId && row.quantity > 0)) {
+      throw itamError("BAD_REQUEST", "Move the remaining quantity before archiving this item.");
+    }
+    const now = Date.now();
+    await ctx.db.patch(item._id, { isArchived: true, archivedAt: now, updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId: item.tenantId,
+      actorUserId: access.user._id,
+      action: "stock.item_archived",
+      entityTable: "stockItems",
+      entityId: item._id,
+    });
+    return { stockItemId: item._id };
+  },
+});
+
+export const move = mutation({
+  args: {
+    stockItemId: v.id("stockItems"),
+    movementType: stockMovementType,
+    quantity: v.number(),
+    fromLocationId: v.optional(v.id("locations")),
+    toLocationId: v.optional(v.id("locations")),
+    reason: v.optional(v.string()),
+    idempotencyKey: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.write");
+    return await applyStockMovement(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      ...args,
+    });
+  },
+});
+
+export async function applyStockMovement(
+  ctx: MutationCtx,
+  args: {
+    tenantId: Id<"tenants">;
+    actorUserId: Id<"users">;
+    stockItemId: Id<"stockItems">;
+    movementType: StockMovementType;
+    quantity: number;
+    fromLocationId?: Id<"locations">;
+    toLocationId?: Id<"locations">;
+    reason?: string;
+    idempotencyKey?: string;
+  },
+) {
+  const key = cleanKey(args.idempotencyKey);
+  if (key) {
+    const existing = await ctx.db
+      .query("stockMovements")
+      .withIndex("by_company_and_idempotency", (q) =>
+        q.eq("tenantId", args.tenantId).eq("idempotencyKey", key),
+      )
+      .unique();
+    if (existing) {
+      if (existing.stockItemId !== args.stockItemId) {
+        throw itamError("BAD_REQUEST", "That idempotency key was already used for another stock item.");
+      }
+      return { movementId: existing._id, replayed: true as const };
+    }
+  }
+
+  const item = await requireCompanyDoc(
+    await ctx.db.get(args.stockItemId),
+    args.tenantId,
+    "Stock item was not found.",
+  );
+  if (item.isArchived) {
+    throw itamError("BAD_REQUEST", "Archived stock items cannot move.");
+  }
+  const plan = planMovement(args.movementType, args.quantity);
+  const from = plan.from
+    ? await requireLocation(ctx, args.tenantId, args.fromLocationId, "A source location is required.")
+    : null;
+  const to = plan.to
+    ? await requireLocation(ctx, args.tenantId, args.toLocationId, "A destination location is required.")
+    : null;
+  if (from && to && from._id === to._id) {
+    throw itamError("BAD_REQUEST", "Transfer locations must be different.");
+  }
+  if (plan.from && args.toLocationId && args.movementType === "issue") {
+    throw itamError("BAD_REQUEST", "An issue records only the source location.");
+  }
+
+  const now = Date.now();
+  const movementId = await ctx.db.insert("stockMovements", {
+    tenantId: args.tenantId,
+    stockItemId: item._id,
+    movementType: args.movementType,
+    quantity: plan.storedQuantity,
+    actorUserId: args.actorUserId,
+    createdAt: now,
+    ...(from ? { fromLocationId: from._id } : {}),
+    ...(to ? { toLocationId: to._id } : {}),
+    ...(args.reason?.trim() ? { reason: args.reason.trim().slice(0, 200) } : {}),
+    ...(key ? { idempotencyKey: key } : {}),
+  });
+
+  const balances: { from?: number; to?: number } = {};
+  if (from && plan.fromDelta !== 0) {
+    balances.from = await adjustBalance(ctx, args.tenantId, item._id, from._id, plan.fromDelta, now);
+  }
+  if (to && plan.toDelta !== 0) {
+    balances.to = await adjustBalance(ctx, args.tenantId, item._id, to._id, plan.toDelta, now);
+  }
+  if (args.movementType === "count" && to && plan.toDelta === 0) {
+    balances.to = await readQuantity(ctx, args.tenantId, item._id, to._id);
+  }
+
+  await writeAudit(ctx, {
+    tenantId: args.tenantId,
+    actorUserId: args.actorUserId,
+    action: "stock.moved",
+    entityTable: "stockMovements",
+    entityId: movementId,
+    afterJson: JSON.stringify({
+      sku: item.sku,
+      movementType: args.movementType,
+      quantity: plan.storedQuantity,
+      balances,
+    }),
+  });
+  return { movementId, replayed: false as const };
+}
+
+function planMovement(movementType: StockMovementType, quantity: number) {
+  if (movementType === "adjustment" || movementType === "count") {
+    if (!Number.isSafeInteger(quantity) || Math.abs(quantity) > MAX_QTY) {
+      throw itamError("BAD_REQUEST", "Quantity must be a whole number.");
+    }
+    if (movementType === "adjustment" && quantity === 0) {
+      throw itamError("BAD_REQUEST", "An adjustment needs a non-zero quantity.");
+    }
+    return {
+      storedQuantity: quantity,
+      from: false,
+      to: true,
+      fromDelta: 0,
+      toDelta: quantity,
+    };
+  }
+  if (!Number.isSafeInteger(quantity) || quantity < 1 || quantity > MAX_QTY) {
+    throw itamError("BAD_REQUEST", "Quantity must be a positive whole number.");
+  }
+  if (movementType === "issue") {
+    return { storedQuantity: -quantity, from: true, to: false, fromDelta: -quantity, toDelta: 0 };
+  }
+  if (movementType === "transfer") {
+    return { storedQuantity: quantity, from: true, to: true, fromDelta: -quantity, toDelta: quantity };
+  }
+  return { storedQuantity: quantity, from: false, to: true, fromDelta: 0, toDelta: quantity };
+}
+
+async function requireLocation(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  locationId: Id<"locations"> | undefined,
+  missing: string,
+) {
+  if (!locationId) {
+    throw itamError("BAD_REQUEST", missing);
+  }
+  const location = await requireCompanyDoc(await ctx.db.get(locationId), tenantId, "Location was not found.");
+  if (location.isArchived) {
+    throw itamError("BAD_REQUEST", "That location is archived.");
+  }
+  return location;
+}
+
+async function readQuantity(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  stockItemId: Id<"stockItems">,
+  locationId: Id<"locations">,
+) {
+  const row = await ctx.db
+    .query("stockBalances")
+    .withIndex("by_company_item_location", (q) =>
+      q.eq("tenantId", tenantId).eq("stockItemId", stockItemId).eq("locationId", locationId),
+    )
+    .unique();
+  return row?.quantity ?? 0;
+}
+
+async function adjustBalance(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  stockItemId: Id<"stockItems">,
+  locationId: Id<"locations">,
+  delta: number,
+  now: number,
+) {
+  const row = await ctx.db
+    .query("stockBalances")
+    .withIndex("by_company_item_location", (q) =>
+      q.eq("tenantId", tenantId).eq("stockItemId", stockItemId).eq("locationId", locationId),
+    )
+    .unique();
+  const next = (row?.quantity ?? 0) + delta;
+  if (!Number.isSafeInteger(next) || next < 0) {
+    throw itamError("BAD_REQUEST", "That movement would make the on-hand quantity negative.");
+  }
+  if (row) {
+    await ctx.db.patch(row._id, { quantity: next, updatedAt: now });
+  } else {
+    await ctx.db.insert("stockBalances", {
+      tenantId,
+      stockItemId,
+      locationId,
+      quantity: next,
+      updatedAt: now,
+    });
+  }
+  return next;
+}
+
+function summarizeItem(item: Doc<"stockItems">) {
+  return {
+    id: item._id,
+    sku: item.sku,
+    name: item.name,
+    unit: item.unit,
+    description: item.description ?? null,
+    categoryId: item.categoryId ?? null,
+    isArchived: item.isArchived,
+  };
+}
+
+function requireSku(raw: string) {
+  const sku = canonicalSku(raw);
+  if (!sku) {
+    throw itamError("BAD_REQUEST", "SKU must start with a letter or number and stay within 40 characters.");
+  }
+  return sku;
+}
+
+function requireName(raw: string) {
+  const name = raw.trim();
+  if (name.length < 1 || name.length > 80) {
+    throw itamError("BAD_REQUEST", "Stock name must be 1–80 characters.");
+  }
+  return name;
+}
+
+function cleanUnit(raw: string | undefined) {
+  const unit = raw?.trim() || "each";
+  if (unit.length > 20) {
+    throw itamError("BAD_REQUEST", "Unit must be 20 characters or fewer.");
+  }
+  return unit;
+}
+
+function cleanKey(raw: string | undefined) {
+  const key = raw?.trim() ?? "";
+  if (!key) {
+    return null;
+  }
+  if (key.length > 80) {
+    throw itamError("BAD_REQUEST", "Idempotency key must be 80 characters or fewer.");
+  }
+  return key;
+}
