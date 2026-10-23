@@ -1,0 +1,96 @@
+import { api } from "@itam/convex/api";
+import type { ReactNode } from "react";
+import { useAction, useQuery } from "convex/react";
+import { useEffect, useState } from "react";
+import { Navigate } from "@tanstack/react-router";
+import { AppShell } from "~/components/app-shell";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import { Skeleton } from "~/components/ui/skeleton";
+
+export function AccessGate({ children }: { children: ReactNode }) {
+  const access = useQuery(api.authz.getMyAccess, {});
+  const refresh = useAction(api.entra.refreshMyAccess);
+  const [refreshError, setRefreshError] = useState<string | null>(null);
+  const [attempted, setAttempted] = useState(false);
+
+  useEffect(() => {
+    if (access === undefined || access.status === "signed_out" || attempted) {
+      return;
+    }
+    setAttempted(true);
+    void refresh({})
+      .then((result) => {
+        if (result.status === "error") {
+          setRefreshError(result.message);
+        }
+      })
+      .catch((error: unknown) => {
+        setRefreshError(error instanceof Error ? error.message : "Access check failed.");
+      });
+  }, [access, attempted, refresh]);
+
+  if (access === undefined || (access.status === "pending" && !refreshError)) {
+    return (
+      <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-3 p-6">
+        <Skeleton className="h-4 w-32" />
+        <Skeleton className="h-8 w-64" />
+        <p className="text-sm text-muted-foreground">
+          Checking your Entra security groups against ITAM role mappings.
+        </p>
+      </main>
+    );
+  }
+
+  if (access.status === "signed_out") {
+    return <Navigate to="/sign-in" />;
+  }
+
+  if (access.status !== "allowed" || !access.user) {
+    const reason =
+      refreshError ??
+      access.user?.membershipSyncError ??
+      "No mapped Entra security group grants an ITAM role.";
+    return <Navigate to="/access-denied" search={{ reason }} />;
+  }
+
+  return (
+    <AppShell
+      displayName={access.user.displayName}
+      email={access.user.email}
+      roles={access.roles.map((role) => role.name)}
+      permissions={access.permissions}
+      onRefreshAccess={() => {
+        void refresh({}).catch((error: unknown) => {
+          setRefreshError(error instanceof Error ? error.message : "Access check failed.");
+        });
+      }}
+    >
+      {refreshError ? (
+        <Alert className="mb-4">
+          <AlertTitle>The last group refresh did not finish</AlertTitle>
+          <AlertDescription className="flex flex-col gap-3">
+            <span>{refreshError}</span>
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              className="w-fit"
+              onClick={() => {
+                setRefreshError(null);
+                void refresh({}).then((result) => {
+                  if (result.status === "error") {
+                    setRefreshError(result.message);
+                  }
+                });
+              }}
+            >
+              Check again
+            </Button>
+          </AlertDescription>
+        </Alert>
+      ) : null}
+      {children}
+    </AppShell>
+  );
+}

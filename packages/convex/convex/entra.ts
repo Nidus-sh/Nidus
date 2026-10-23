@@ -1,0 +1,264 @@
+import { isEntraGuid, isOrganizationTenantId } from "@itam/shared";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { action } from "./_generated/server";
+import { authComponent, createAuth } from "./auth";
+
+const GRAPH_MEMBER_OBJECTS = "https://graph.microsoft.com/v1.0/me/getMemberObjects";
+const GRAPH_ME = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail";
+
+export const refreshMyAccess = action({
+  args: {},
+  returns: v.object({
+    status: v.union(v.literal("synced"), v.literal("denied"), v.literal("error")),
+    roleCount: v.number(),
+    message: v.string(),
+  }),
+  handler: async (ctx): Promise<{
+    status: "synced" | "denied" | "error";
+    roleCount: number;
+    message: string;
+  }> => {
+    const identity = await ctx.auth.getUserIdentity();
+    if (!identity) {
+      return {
+        status: "error" as const,
+        roleCount: 0,
+        message: "Sign in required.",
+      };
+    }
+
+    const tenantId = process.env.MICROSOFT_TENANT_ID?.trim() ?? "";
+    if (!isOrganizationTenantId(tenantId)) {
+      await ctx.runMutation(internal.authz.recordDirectoryFailure, {
+        betterAuthUserId: identity.subject,
+        displayName: identity.name,
+        email: identity.email,
+        message: "This deployment has no organization tenant id configured.",
+        revoke: false,
+      });
+      return {
+        status: "error" as const,
+        roleCount: 0,
+        message: "This deployment has no organization tenant id configured.",
+      };
+    }
+
+    try {
+      const { auth, headers } = await authComponent.getAuth(createAuth, ctx);
+      const tokenResult = await auth.api.getAccessToken({
+        body: { providerId: "microsoft" },
+        headers,
+      });
+      const accessToken = readToken(tokenResult);
+      if (!accessToken) {
+        throw new Error("Microsoft access token is missing.");
+      }
+      const idToken = readIdToken(tokenResult);
+      const accessClaims = decodeJwtPayload(accessToken);
+      const profileClaims = idToken ? decodeJwtPayload(idToken) : accessClaims;
+      const rejection = rejectToken(accessClaims, tenantId);
+      if (rejection) {
+        await ctx.runMutation(internal.authz.recordDirectoryFailure, {
+          betterAuthUserId: identity.subject,
+          displayName: readString(profileClaims.name) ?? identity.name,
+          email: readString(profileClaims.email) ?? identity.email,
+          message: rejection,
+          revoke: true,
+        });
+        return { status: "denied" as const, roleCount: 0, message: rejection };
+      }
+
+      const tokenGroups = readGroups(accessClaims);
+      const overage = tokenIndicatesGroupOverage(accessClaims) || !tokenGroups;
+      let groupIds = tokenGroups ?? [];
+      let source: "graph" | "token" = "token";
+      let graphProfile: GraphProfile | null = null;
+
+      if (overage) {
+        groupIds = await fetchMemberObjectIds(accessToken);
+        source = "graph";
+      }
+
+      let entraObjectId = readString(profileClaims.oid) ?? readString(accessClaims.oid);
+      if (!entraObjectId || !isEntraGuid(entraObjectId)) {
+        graphProfile = await fetchMe(accessToken);
+        entraObjectId = graphProfile.id;
+      }
+      if (!isEntraGuid(entraObjectId)) {
+        throw new Error("Microsoft did not return an Entra object ID.");
+      }
+
+      const displayName =
+        graphProfile?.displayName ??
+        readString(profileClaims.name) ??
+        identity.name ??
+        "Entra user";
+      const email =
+        graphProfile?.mail ??
+        readString(profileClaims.email) ??
+        identity.email ??
+        undefined;
+      const userPrincipalName =
+        graphProfile?.userPrincipalName ??
+        readString(profileClaims.preferred_username) ??
+        undefined;
+
+      const synced = await ctx.runMutation(internal.authz.applyDirectorySync, {
+        betterAuthUserId: identity.subject,
+        entraObjectId,
+        entraTenantId: tenantId,
+        displayName,
+        email,
+        userPrincipalName,
+        groupIds,
+        source,
+      });
+      const message =
+        synced.roleCount > 0
+          ? "Entra group membership was refreshed."
+          : "Signed in, but no mapped Entra group grants an ITAM role.";
+      return {
+        status: synced.roleCount > 0 ? ("synced" as const) : ("denied" as const),
+        roleCount: synced.roleCount,
+        message,
+      };
+    } catch (error) {
+      const message = error instanceof Error ? error.message : "Directory sync failed.";
+      await ctx.runMutation(internal.authz.recordDirectoryFailure, {
+        betterAuthUserId: identity.subject,
+        displayName: identity.name,
+        email: identity.email,
+        message: message.slice(0, 300),
+        revoke: false,
+      });
+      return { status: "error" as const, roleCount: 0, message: message.slice(0, 300) };
+    }
+  },
+});
+
+type GraphProfile = {
+  id: string;
+  displayName?: string;
+  userPrincipalName?: string;
+  mail?: string;
+};
+
+function readToken(result: unknown) {
+  if (!result || typeof result !== "object") {
+    return null;
+  }
+  if ("accessToken" in result && typeof result.accessToken === "string") {
+    return result.accessToken;
+  }
+  return null;
+}
+
+function readIdToken(result: unknown) {
+  if (!result || typeof result !== "object" || !("idToken" in result)) {
+    return null;
+  }
+  return typeof result.idToken === "string" ? result.idToken : null;
+}
+
+function decodeJwtPayload(token: string) {
+  const segment = token.split(".")[1];
+  if (!segment) {
+    throw new Error("Microsoft token is missing a payload.");
+  }
+  const normalized = segment.replace(/-/g, "+").replace(/_/g, "/");
+  const padded = normalized.padEnd(Math.ceil(normalized.length / 4) * 4, "=");
+  let parsed: unknown;
+  try {
+    parsed = JSON.parse(atob(padded));
+  } catch {
+    throw new Error("Microsoft token payload could not be parsed.");
+  }
+  if (!parsed || typeof parsed !== "object") {
+    throw new Error("Microsoft token payload is not an object.");
+  }
+  return parsed as Record<string, unknown>;
+}
+
+function readString(value: unknown) {
+  return typeof value === "string" && value.trim() ? value.trim() : null;
+}
+
+function rejectToken(payload: Record<string, unknown>, tenantId: string) {
+  const tid = readString(payload.tid);
+  if (!tid || tid.toLowerCase() !== tenantId.toLowerCase()) {
+    return "The Microsoft account is outside this organization tenant.";
+  }
+  const issuer = readString(payload.iss)?.toLowerCase() ?? "";
+  const tenant = tenantId.toLowerCase();
+  const allowed = new Set([
+    `https://login.microsoftonline.com/${tenant}/v2.0`,
+    `https://login.microsoftonline.com/${tenant}`,
+    `https://sts.windows.net/${tenant}/`,
+  ]);
+  if (!allowed.has(issuer)) {
+    return "The Microsoft token issuer does not match this organization tenant.";
+  }
+  return null;
+}
+
+function tokenIndicatesGroupOverage(payload: Record<string, unknown>) {
+  const claimNames = payload._claim_names;
+  if (claimNames && typeof claimNames === "object" && "groups" in claimNames) {
+    return true;
+  }
+  return payload.hasgroups === true;
+}
+
+function readGroups(payload: Record<string, unknown>) {
+  if (!Array.isArray(payload.groups)) {
+    return null;
+  }
+  return payload.groups.filter((group): group is string => typeof group === "string" && isEntraGuid(group));
+}
+
+async function fetchMemberObjectIds(accessToken: string) {
+  const response = await fetch(GRAPH_MEMBER_OBJECTS, {
+    method: "POST",
+    headers: {
+      Authorization: `Bearer ${accessToken}`,
+      "Content-Type": "application/json",
+    },
+    body: JSON.stringify({ securityEnabledOnly: true }),
+  });
+  if (!response.ok) {
+    throw new Error(`Microsoft Graph group lookup failed (${response.status}).`);
+  }
+  const body: unknown = await response.json();
+  const values =
+    body && typeof body === "object" && "value" in body && Array.isArray(body.value)
+      ? body.value
+      : [];
+  const groupIds = values.filter((value): value is string => typeof value === "string" && isEntraGuid(value));
+  if (groupIds.length > 500) {
+    throw new Error("Entra returned more than 500 groups, so access was left unchanged.");
+  }
+  return groupIds;
+}
+
+async function fetchMe(accessToken: string): Promise<GraphProfile> {
+  const response = await fetch(GRAPH_ME, {
+    headers: { Authorization: `Bearer ${accessToken}` },
+  });
+  if (!response.ok) {
+    throw new Error(`Microsoft Graph profile lookup failed (${response.status}).`);
+  }
+  const body: unknown = await response.json();
+  if (!body || typeof body !== "object" || !("id" in body) || typeof body.id !== "string") {
+    throw new Error("Microsoft Graph profile did not include an object ID.");
+  }
+  return {
+    id: body.id,
+    displayName: "displayName" in body && typeof body.displayName === "string" ? body.displayName : undefined,
+    userPrincipalName:
+      "userPrincipalName" in body && typeof body.userPrincipalName === "string"
+        ? body.userPrincipalName
+        : undefined,
+    mail: "mail" in body && typeof body.mail === "string" ? body.mail : undefined,
+  };
+}

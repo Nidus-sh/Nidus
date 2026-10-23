@@ -1,0 +1,32 @@
+import {
+  ConvexBetterAuthProvider,
+  type AuthClient,
+} from "@convex-dev/better-auth/react";
+import { Stack } from "expo-router";
+import { StatusBar } from "expo-status-bar";
+import { authClient } from "../lib/auth-client";
+import { convex } from "../lib/convex";
+
+export default function RootLayout() {
+  return (
+    <ConvexBetterAuthProvider
+      client={convex}
+      authClient={authClient as unknown as AuthClient}
+    >
+      <StatusBar style="dark" />
+      <Stack
+        screenOptions={{
+          headerStyle: { backgroundColor: "#f3f7f5" },
+          headerTintColor: "#143531",
+          headerTitleStyle: { fontWeight: "600" },
+          contentStyle: { backgroundColor: "#f3f7f5" },
+        }}
+      >
+        <Stack.Screen name="index" options={{ title: "ITAM Field" }} />
+        <Stack.Screen name="assets" options={{ title: "Assets" }} />
+        <Stack.Screen name="scan" options={{ title: "Scan" }} />
+        <Stack.Screen name="denied" options={{ title: "Access denied" }} />
+      </Stack>
+    </ConvexBetterAuthProvider>
+  );
+}

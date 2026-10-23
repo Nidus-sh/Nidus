@@ -1,0 +1,154 @@
+export const ASSET_STATUSES = [
+  "in_stock",
+  "assigned",
+  "in_repair",
+  "retired",
+  "lost",
+  "pending",
+] as const;
+export type AssetStatus = (typeof ASSET_STATUSES)[number];
+
+export const ASSET_STATUS_LABELS: Record<AssetStatus, string> = {
+  in_stock: "In stock",
+  assigned: "Assigned",
+  in_repair: "In repair",
+  retired: "Retired",
+  lost: "Lost",
+  pending: "Pending",
+};
+
+export const ASSET_CONDITIONS = [
+  "new",
+  "good",
+  "fair",
+  "poor",
+  "damaged",
+  "unknown",
+] as const;
+export type AssetCondition = (typeof ASSET_CONDITIONS)[number];
+
+export const ASSET_CONDITION_LABELS: Record<AssetCondition, string> = {
+  new: "New",
+  good: "Good",
+  fair: "Fair",
+  poor: "Poor",
+  damaged: "Damaged",
+  unknown: "Unknown",
+};
+
+export const CATEGORY_KINDS = ["asset", "stock", "both"] as const;
+export type CategoryKind = (typeof CATEGORY_KINDS)[number];
+
+export const FIELD_TYPES = [
+  "text",
+  "number",
+  "date",
+  "select",
+  "boolean",
+] as const;
+export type FieldType = (typeof FIELD_TYPES)[number];
+
+export const LOCATION_KINDS = [
+  "office",
+  "room",
+  "shelf",
+  "bin",
+  "other",
+] as const;
+export type LocationKind = (typeof LOCATION_KINDS)[number];
+
+export const SERIAL_SOURCES = ["itam", "intune", "datto", "import"] as const;
+export type SerialSource = (typeof SERIAL_SOURCES)[number];
+
+export const EXTERNAL_SOURCES = ["intune", "datto"] as const;
+export type ExternalSource = (typeof EXTERNAL_SOURCES)[number];
+
+export const STOCK_MOVEMENT_TYPES = [
+  "receipt",
+  "issue",
+  "return",
+  "transfer",
+  "adjustment",
+  "count",
+] as const;
+export type StockMovementType = (typeof STOCK_MOVEMENT_TYPES)[number];
+
+export const CUSTODY_STATUSES = ["active", "returned", "cancelled"] as const;
+export type CustodyStatus = (typeof CUSTODY_STATUSES)[number];
+
+export const ACKNOWLEDGMENT_STATUSES = [
+  "pending",
+  "signed",
+  "declined",
+  "expired",
+] as const;
+export type AcknowledgmentStatus = (typeof ACKNOWLEDGMENT_STATUSES)[number];
+
+export const DISCOVERY_STATUSES = [
+  "pending",
+  "approved",
+  "ignored",
+  "conflict",
+] as const;
+export type DiscoveryStatus = (typeof DISCOVERY_STATUSES)[number];
+
+export const DISCOVERY_DECISIONS = [
+  "approve_create",
+  "approve_link",
+  "ignore",
+  "reject",
+] as const;
+export type DiscoveryDecision = (typeof DISCOVERY_DECISIONS)[number];
+
+export const PERSON_LIFECYCLES = [
+  "active",
+  "offboarding",
+  "offboarded",
+] as const;
+export type PersonLifecycle = (typeof PERSON_LIFECYCLES)[number];
+
+export const NOTIFICATION_CHANNELS = [
+  "in_app",
+  "email",
+  "teams",
+  "push",
+] as const;
+export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
+
+export const NOTIFICATION_SEVERITIES = ["info", "urgent"] as const;
+export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number];
+
+export const INTEGRATION_PROVIDERS = [
+  "entra",
+  "intune",
+  "datto",
+  "freshdesk",
+  "teams",
+  "email",
+] as const;
+export type IntegrationProvider = (typeof INTEGRATION_PROVIDERS)[number];
+
+export const SYNC_STATUSES = ["running", "succeeded", "failed"] as const;
+export type SyncStatus = (typeof SYNC_STATUSES)[number];
+
+export const TICKET_ORIGINS = ["webhook_new", "manual"] as const;
+export type TicketOrigin = (typeof TICKET_ORIGINS)[number];
+
+export const TICKET_LINK_SOURCES = ["asset_tag", "manual", "sidebar"] as const;
+export type TicketLinkSource = (typeof TICKET_LINK_SOURCES)[number];
+
+export const RELIABILITY_STATUSES = [
+  "open",
+  "dismissed",
+  "replacement_recommended",
+] as const;
+export type ReliabilityStatus = (typeof RELIABILITY_STATUSES)[number];
+
+export const ATTACHMENT_KINDS = ["photo", "document", "other"] as const;
+export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
+
+export const LOCATION_SCOPES = ["all", "assigned_locations"] as const;
+export type LocationScope = (typeof LOCATION_SCOPES)[number];
+
+export const MEMBERSHIP_SOURCES = ["graph", "token"] as const;
+export type MembershipSource = (typeof MEMBERSHIP_SOURCES)[number];

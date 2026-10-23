@@ -1,0 +1,160 @@
+# ITAM
+
+Internal IT asset management for tagged devices and quantity-based stock. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to one organization tenant. Permissions are calculated in Convex from Entra security group object IDs.
+
+Milestone 1 is the foundation: monorepo, schema skeleton, role checks, web sign-in shell, and an Expo client that can hold a session and query assets. Catalog editing, discovery sync, custody, and scanning lookup come later. Nothing in this milestone creates an asset from Intune, Datto, or a barcode.
+
+## Layout
+
+```
+apps/web            TanStack Start client
+apps/mobile         Expo field client
+packages/convex     Convex schema, functions, and Better Auth HTTP routes
+packages/shared     Roles, permission names, and shared unions
+```
+
+Convex functions live in `packages/convex/convex`. The package exports `@itam/convex/api` and `@itam/convex/dataModel`.
+
+## Prerequisites
+
+- Node.js 22 or newer
+- pnpm 10.33.4 (`corepack enable && corepack prepare pnpm@10.33.4 --activate`)
+- A Convex account for a cloud dev deployment, or the local anonymous backend described below
+- An Entra app registration in the organization tenant (placeholders are enough to boot the UI)
+
+## Install
+
+```bash
+pnpm install
+```
+
+## Environment
+
+Copy the committed examples if you want a fresh file. The examples already contain placeholder Convex URLs so the UI can boot before a deployment exists.
+
+```bash
+cp apps/web/.env.example apps/web/.env
+cp apps/mobile/.env.example apps/mobile/.env
+```
+
+### Web (`apps/web/.env`)
+
+| Variable | Purpose |
+| --- | --- |
+| `VITE_CONVEX_URL` | Convex client URL (`https://….convex.cloud`, or `http://127.0.0.1:3210` for the local backend) |
+| `VITE_CONVEX_SITE_URL` | Convex HTTP actions URL (`https://….convex.site`, or `http://127.0.0.1:3211`) |
+| `VITE_SITE_URL` | Public origin of this web app. Locally `http://127.0.0.1:43123` |
+
+Vite inlines `VITE_*` at build time. A production Worker build must be produced with the real Convex URLs. Do not expect to swap them only in the Worker dashboard after the bundle is built.
+
+### Mobile (`apps/mobile/.env`)
+
+| Variable | Purpose |
+| --- | --- |
+| `EXPO_PUBLIC_CONVEX_URL` | Same value as `VITE_CONVEX_URL` |
+| `EXPO_PUBLIC_CONVEX_SITE_URL` | Same value as `VITE_CONVEX_SITE_URL` |
+| `EXPO_PUBLIC_AUTH_BASE_URL` | The **web** origin (`VITE_SITE_URL`), not the Convex site URL |
+
+A phone cannot reach `127.0.0.1` on your computer. Use a tunnel or the machine's LAN address for `SITE_URL` and `EXPO_PUBLIC_AUTH_BASE_URL` together. The Android emulator reaches the host at `10.0.2.2`.
+
+### Convex deployment
+
+Set these on the deployment (`pnpm exec convex env set …` from `packages/convex`). They are not Worker variables.
+
+| Variable | Purpose |
+| --- | --- |
+| `SITE_URL` | Same origin as `VITE_SITE_URL`, without a trailing slash |
+| `BETTER_AUTH_SECRET` | `openssl rand -base64 32`. Rotating it signs everyone out |
+| `MICROSOFT_TENANT_ID` | Directory (tenant) GUID. `common`, `organizations`, and `consumers` are rejected |
+| `MICROSOFT_CLIENT_ID` | Entra application (client) ID |
+| `MICROSOFT_CLIENT_SECRET` | Entra client secret. Rotate in Entra, then update this value |
+| `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` | Optional. Object ID of the security group that should become Admin the first time roles are seeded |
+| `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
+
+The first push can succeed before these are set. Microsoft sign-in fails closed until they are present.
+
+## Entra app registration
+
+Create an app registration in the organization tenant only (supported account types: this organization).
+
+- Redirect URI, platform **Web**: `{SITE_URL}/api/auth/callback/microsoft`
+- There is one redirect URI. The Expo app starts OAuth on that web origin, then returns through the `itam://` scheme.
+- Delegated Microsoft Graph permissions: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`. Grant admin consent. `GroupMember.Read.All` is what the group-overage lookup uses.
+- Optional claim: `groups` as **Group ID** (object IDs, not names), emitted on the access token. If the claim is missing or overage is flagged, ITAM calls Graph instead.
+- Optional claim: `email`, if you want an address stored on the person row. Email is never used to authorize.
+- Create a client secret and store it only as `MICROSOFT_CLIENT_SECRET`.
+
+Map group **object IDs** on Administration after an Admin can sign in. If nobody can reach that screen, set `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` and call the role seed (the web app seeds on the first admin mapping save; you can also run `npx convex run authz:ensureSystemRoles` once while the roles table is empty).
+
+## Convex
+
+From `packages/convex`:
+
+```bash
+pnpm exec convex dev
+```
+
+That writes `CONVEX_DEPLOYMENT`, `CONVEX_URL`, and `CONVEX_SITE_URL` into `packages/convex/.env.local` (gitignored). Copy the two URLs into the web and mobile env files, set the deployment variables above, and leave `convex dev` running.
+
+`convex dev` also regenerates `packages/convex/convex/_generated`. Those files are committed so the packages typecheck before a deployment is linked. After schema changes, run `pnpm exec convex dev --once` (or leave `convex dev` running) so the deployment matches the code.
+
+This environment had no Convex login (`npx convex whoami` is not a command in Convex 1.48). The schema was pushed with:
+
+```bash
+cd packages/convex
+CONVEX_AGENT_MODE=anonymous npx convex dev --once
+```
+
+That starts a local backend at `http://127.0.0.1:3210` (HTTP actions at port 3211). Use those URLs in `.env.local` when you are on that backend. A normal `npx convex dev` after `npx convex login` creates a cloud deployment instead. Do not force anonymous mode once you are logged in; it would rebind `.env.local`.
+
+Check the public health query after the backend is up:
+
+```bash
+npx convex run system:health
+```
+
+## Web
+
+```bash
+pnpm dev:web
+```
+
+The app listens on [http://127.0.0.1:43123](http://127.0.0.1:43123).
+
+- `/sign-in` starts the Microsoft authorization-code flow with PKCE.
+- A signed-in user with no mapped group lands on `/access-denied`.
+- `/dashboard` and the other shells require a session. Navigation items appear only for permissions the Convex access query returns.
+- `/admin/groups` maps an Entra group object ID to Admin, Manager, Tech, Inventory, or Viewer.
+
+Production build and Worker deploy:
+
+```bash
+pnpm build:web
+pnpm --filter @itam/web deploy
+```
+
+`apps/web/wrangler.jsonc` uses compatibility date `2026-10-23`, `nodejs_compat`, and Workers traces. `wrangler@4.152.0` ships an older `workerd` that stops at `2026-10-19`, so the workspace overrides `workerd` to `1.20261023.1`. Auth itself runs on Convex HTTP actions. The Worker only proxies `/api/auth`.
+
+## Mobile
+
+```bash
+pnpm dev:mobile
+```
+
+The Expo app signs in with the same Entra app, stores the session in `expo-secure-store`, and queries `assets.list` when the signed-in user has `assets.read`. The camera screen uses `expo-camera` and only displays a scanned code. It does not look up or write an asset.
+
+## Checks
+
+```bash
+pnpm typecheck
+pnpm test
+pnpm build:web
+```
+
+`pnpm test` runs the Convex authorization tests (deny by default, bootstrap admin group, viewer cannot map groups, serial normalization, public health).
+
+## Staging
+
+Use a separate Convex deployment, a separate Worker, and a separate Entra redirect URI. Do not share `BETTER_AUTH_SECRET` or the client secret between staging and production.
+
+Open choices and the inferred schema are in [DECISIONS.md](DECISIONS.md).

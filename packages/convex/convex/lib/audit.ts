@@ -1,0 +1,26 @@
+import type { Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
+
+export async function writeAudit(
+  ctx: MutationCtx,
+  event: {
+    actorUserId?: Id<"users">;
+    action: string;
+    entityTable: string;
+    entityId: string;
+    beforeJson?: string;
+    afterJson?: string;
+    metadataJson?: string;
+  },
+) {
+  await ctx.db.insert("auditEvents", {
+    action: event.action,
+    entityTable: event.entityTable,
+    entityId: event.entityId,
+    createdAt: Date.now(),
+    ...(event.actorUserId ? { actorUserId: event.actorUserId } : {}),
+    ...(event.beforeJson ? { beforeJson: event.beforeJson } : {}),
+    ...(event.afterJson ? { afterJson: event.afterJson } : {}),
+    ...(event.metadataJson ? { metadataJson: event.metadataJson } : {}),
+  });
+}

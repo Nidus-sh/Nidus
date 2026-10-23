@@ -1,0 +1,123 @@
+import {
+  ACKNOWLEDGMENT_STATUSES,
+  ASSET_CONDITIONS,
+  ASSET_STATUSES,
+  ATTACHMENT_KINDS,
+  CATEGORY_KINDS,
+  CUSTODY_STATUSES,
+  DISCOVERY_DECISIONS,
+  DISCOVERY_STATUSES,
+  EXTERNAL_SOURCES,
+  FIELD_TYPES,
+  INTEGRATION_PROVIDERS,
+  LOCATION_KINDS,
+  LOCATION_SCOPES,
+  MEMBERSHIP_SOURCES,
+  NOTIFICATION_CHANNELS,
+  NOTIFICATION_SEVERITIES,
+  PERSON_LIFECYCLES,
+  RELIABILITY_STATUSES,
+  SERIAL_SOURCES,
+  STOCK_MOVEMENT_TYPES,
+  SYNC_STATUSES,
+  TICKET_LINK_SOURCES,
+  TICKET_ORIGINS,
+  type AcknowledgmentStatus,
+  type AssetCondition,
+  type AssetStatus,
+  type AttachmentKind,
+  type CategoryKind,
+  type CustodyStatus,
+  type DiscoveryDecision,
+  type DiscoveryStatus,
+  type ExternalSource,
+  type FieldType,
+  type IntegrationProvider,
+  type LocationKind,
+  type LocationScope,
+  type MembershipSource,
+  type NotificationChannel,
+  type NotificationSeverity,
+  type PersonLifecycle,
+  type ReliabilityStatus,
+  type SerialSource,
+  type StockMovementType,
+  type SyncStatus,
+  type TicketLinkSource,
+  type TicketOrigin,
+} from "@itam/shared";
+import { PERMISSIONS, ROLE_KEYS, type Permission, type RoleKey } from "@itam/shared";
+import { v, type Infer, type Validator } from "convex/values";
+
+type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
+type Expect<T extends true> = T;
+
+function literals<const T extends readonly [string, string, ...string[]]>(
+  values: T,
+): Validator<T[number]> {
+  const [first, second, ...rest] = values;
+  return v.union(
+    v.literal(first),
+    v.literal(second),
+    ...rest.map((value) => v.literal(value)),
+  ) as Validator<T[number]>;
+}
+
+export const roleKey = literals(ROLE_KEYS);
+export const permission = literals(PERMISSIONS);
+export const assetStatus = literals(ASSET_STATUSES);
+export const assetCondition = literals(ASSET_CONDITIONS);
+export const categoryKind = literals(CATEGORY_KINDS);
+export const fieldType = literals(FIELD_TYPES);
+export const locationKind = literals(LOCATION_KINDS);
+export const serialSource = literals(SERIAL_SOURCES);
+export const externalSource = literals(EXTERNAL_SOURCES);
+export const stockMovementType = literals(STOCK_MOVEMENT_TYPES);
+export const custodyStatus = literals(CUSTODY_STATUSES);
+export const acknowledgmentStatus = literals(ACKNOWLEDGMENT_STATUSES);
+export const discoveryStatus = literals(DISCOVERY_STATUSES);
+export const discoveryDecision = literals(DISCOVERY_DECISIONS);
+export const personLifecycle = literals(PERSON_LIFECYCLES);
+export const notificationChannel = literals(NOTIFICATION_CHANNELS);
+export const notificationSeverity = literals(NOTIFICATION_SEVERITIES);
+export const integrationProvider = literals(INTEGRATION_PROVIDERS);
+export const syncStatus = literals(SYNC_STATUSES);
+export const ticketOrigin = literals(TICKET_ORIGINS);
+export const ticketLinkSource = literals(TICKET_LINK_SOURCES);
+export const reliabilityStatus = literals(RELIABILITY_STATUSES);
+export const attachmentKind = literals(ATTACHMENT_KINDS);
+export const locationScope = literals(LOCATION_SCOPES);
+export const membershipSource = literals(MEMBERSHIP_SOURCES);
+
+export const customFieldValue = v.object({
+  key: v.string(),
+  valueJson: v.string(),
+});
+
+export type SchemaValidatorChecks = [
+  Expect<Equal<Infer<typeof roleKey>, RoleKey>>,
+  Expect<Equal<Infer<typeof permission>, Permission>>,
+  Expect<Equal<Infer<typeof assetStatus>, AssetStatus>>,
+  Expect<Equal<Infer<typeof assetCondition>, AssetCondition>>,
+  Expect<Equal<Infer<typeof categoryKind>, CategoryKind>>,
+  Expect<Equal<Infer<typeof fieldType>, FieldType>>,
+  Expect<Equal<Infer<typeof locationKind>, LocationKind>>,
+  Expect<Equal<Infer<typeof serialSource>, SerialSource>>,
+  Expect<Equal<Infer<typeof externalSource>, ExternalSource>>,
+  Expect<Equal<Infer<typeof stockMovementType>, StockMovementType>>,
+  Expect<Equal<Infer<typeof custodyStatus>, CustodyStatus>>,
+  Expect<Equal<Infer<typeof acknowledgmentStatus>, AcknowledgmentStatus>>,
+  Expect<Equal<Infer<typeof discoveryStatus>, DiscoveryStatus>>,
+  Expect<Equal<Infer<typeof discoveryDecision>, DiscoveryDecision>>,
+  Expect<Equal<Infer<typeof personLifecycle>, PersonLifecycle>>,
+  Expect<Equal<Infer<typeof notificationChannel>, NotificationChannel>>,
+  Expect<Equal<Infer<typeof notificationSeverity>, NotificationSeverity>>,
+  Expect<Equal<Infer<typeof integrationProvider>, IntegrationProvider>>,
+  Expect<Equal<Infer<typeof syncStatus>, SyncStatus>>,
+  Expect<Equal<Infer<typeof ticketOrigin>, TicketOrigin>>,
+  Expect<Equal<Infer<typeof ticketLinkSource>, TicketLinkSource>>,
+  Expect<Equal<Infer<typeof reliabilityStatus>, ReliabilityStatus>>,
+  Expect<Equal<Infer<typeof attachmentKind>, AttachmentKind>>,
+  Expect<Equal<Infer<typeof locationScope>, LocationScope>>,
+  Expect<Equal<Infer<typeof membershipSource>, MembershipSource>>,
+];
