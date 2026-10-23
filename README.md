@@ -73,6 +73,8 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `INTUNE_DIRECTORY_ID`, `INTUNE_CLIENT_ID`, `INTUNE_CLIENT_SECRET` | Optional bootstrap for Intune, only for the company whose Entra directory matches `INTUNE_DIRECTORY_ID` (or `MICROSOFT_TENANT_ID` when the directory var is unset). A saved Intune row replaces them |
 | `DATTO_API_URL`, `DATTO_API_KEY`, `DATTO_API_SECRET`, `DATTO_USERNAME`, `DATTO_PASSWORD`, `DATTO_COMPANY_SLUG` | Optional Datto bootstrap for the one company slug in `DATTO_COMPANY_SLUG`. Ignored when that slug is unset |
 | `ITAM_DISCOVERY_DRY_RUN` | Optional. `fixtures` syncs sample devices. `fail` records a failed sync. Unset calls Graph and Datto. Localhost preview (`ITAM_LOCAL_DEV_BYPASS`) also uses sample devices |
+| `FRESHDESK_DOMAIN`, `FRESHDESK_API_KEY`, `FRESHDESK_WEBHOOK_SECRET`, `FRESHDESK_COMPANY_SLUG`, `FRESHDESK_ASSET_TAG_FIELD` | Optional Freshdesk bootstrap for the one company slug in `FRESHDESK_COMPANY_SLUG`. Ignored when that slug is unset. A saved Freshdesk row replaces them |
+| `ITAM_FRESHDESK_DRY_RUN` | Optional. `fixtures` imports sample tickets and does not call Freshdesk. `fail` records a failed sync. Unset calls the Freshdesk API for new tickets only. Localhost preview (`ITAM_LOCAL_DEV_BYPASS`) also uses sample tickets |
 
 `SITE_URL` and `BETTER_AUTH_SECRET` stay deployment env vars. Microsoft app values do not, once an admin has saved them.
 
@@ -155,7 +157,8 @@ The app listens on [http://127.0.0.1:43123](http://127.0.0.1:43123).
 - `/dashboard` and the other shells require a session. Navigation items appear only for permissions the Convex access query returns.
 - `/admin/groups` maps an Entra group object ID to Admin, Manager, Tech, Inventory, or Viewer.
 - `/admin/entra` saves the Entra tenant, application id, client secret, authority, and scopes. Admins only.
-- `/admin/integrations` saves Intune and Datto for this company. Secrets are write-only.
+- `/admin/integrations` saves Intune, Datto, and Freshdesk for this company. Secrets are write-only.
+- `/support` lists linked Freshdesk tickets, issue classification, and replacement reviews. Five qualifying tickets in 90 days open a review. The asset stays in its current status.
 - `/discovery` is the approval queue: new devices, proposed links, conflicts, ignored candidates, approvals, and devices missing from a source. Approving creates or links an asset. Sync does not.
 
 Production build and Worker deploy:
@@ -185,7 +188,7 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, and operations: transfer and audit commit together, a rejected movement writes nothing, offline count sync is idempotent, and a discrepancy does not change on-hand until an adjustment is approved).
+`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, operations, and support: tag links, no asset from a ticket, five-in-90 reviews, and a reliability flag leaves the asset in place).
 
 Acknowledgment email is optional. Set `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` on the Convex deployment to send. Without them, the assignment still requests an in-app acknowledgment and does not record a sent message. See [DECISIONS.md](DECISIONS.md).
 

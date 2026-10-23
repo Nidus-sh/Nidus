@@ -61,7 +61,7 @@ export const ADMIN_SECTIONS = [
     to: "/admin/integrations",
     label: "Integrations",
     sectionLabel: "Integrations",
-    description: "Intune and Datto sync health",
+    description: "Intune, Datto, and Freshdesk",
     icon: Plug,
   },
   {
@@ -138,7 +138,7 @@ export const NAV_ITEMS: NavItem[] = [
   {
     to: "/support",
     label: "Support",
-    description: "Freshdesk links and reliability",
+    description: "Freshdesk tickets and replacement reviews",
     icon: LifeBuoy,
     permission: "support.read",
   },

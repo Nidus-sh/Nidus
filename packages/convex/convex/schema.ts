@@ -30,6 +30,7 @@ import {
   serialSource,
   stockMovementType,
   syncStatus,
+  ticketClassification,
   ticketLinkSource,
   ticketOrigin,
 } from "./validators";
@@ -45,6 +46,8 @@ import {
  * An approved adjustment is a separate stock movement.
  * Intune and Datto write discovery candidates and source records only.
  * They do not insert, assign, retire, or delete assets.
+ * Freshdesk writes tickets and asset links only. A reliability review is a
+ * flag. It does not retire, archive, or delete the asset.
  */
 export default defineSchema({
   tenants: defineTable({
@@ -429,9 +432,16 @@ export default defineSchema({
     url: v.optional(v.string()),
     requesterEmail: v.optional(v.string()),
     origin: ticketOrigin,
+    classification: ticketClassification,
+    classifiedAt: v.optional(v.number()),
+    classifiedByUserId: v.optional(v.id("users")),
+    /** Tags read from the ticket. Unmatched tags never create an asset. */
+    assetTagsSeen: v.array(v.string()),
+    descriptionExcerpt: v.optional(v.string()),
     rawJson: v.optional(v.string()),
   })
     .index("by_company_and_freshdesk", ["tenantId", "freshdeskTicketId"])
+    .index("by_company_and_opened", ["tenantId", "openedAt"])
     .index("by_opened_at", ["openedAt"]),
 
   ticketAssetLinks: defineTable({
@@ -439,12 +449,16 @@ export default defineSchema({
     ticketId: v.id("tickets"),
     assetId: v.id("assets"),
     linkSource: ticketLinkSource,
+    /** Copied from the ticket so the 90-day window can use this index. */
+    openedAt: v.number(),
+    qualifying: v.boolean(),
     linkedAt: v.number(),
     linkedByUserId: v.optional(v.id("users")),
   })
     .index("by_ticket", ["ticketId"])
     .index("by_asset", ["assetId"])
-    .index("by_company_ticket_asset", ["tenantId", "ticketId", "assetId"]),
+    .index("by_company_ticket_asset", ["tenantId", "ticketId", "assetId"])
+    .index("by_company_asset_opened", ["tenantId", "assetId", "openedAt"]),
 
   reliabilityReviews: defineTable({
     tenantId: v.id("tenants"),
@@ -458,6 +472,7 @@ export default defineSchema({
     resolvedAt: v.optional(v.number()),
   })
     .index("by_asset", ["assetId"])
+    .index("by_company_and_asset", ["tenantId", "assetId"])
     .index("by_company_and_status", ["tenantId", "status"]),
 
   notifications: defineTable({

@@ -200,12 +200,53 @@ export type TicketOrigin = (typeof TICKET_ORIGINS)[number];
 export const TICKET_LINK_SOURCES = ["asset_tag", "manual", "sidebar"] as const;
 export type TicketLinkSource = (typeof TICKET_LINK_SOURCES)[number];
 
+export const TICKET_CLASSIFICATIONS = [
+  "unclassified",
+  "hardware",
+  "software",
+  "access",
+  "request",
+  "duplicate",
+  "not_asset",
+] as const;
+export type TicketClassification = (typeof TICKET_CLASSIFICATIONS)[number];
+
+export const TICKET_CLASSIFICATION_LABELS: Record<TicketClassification, string> = {
+  unclassified: "Unclassified",
+  hardware: "Hardware",
+  software: "Software",
+  access: "Access",
+  request: "Request",
+  duplicate: "Duplicate",
+  not_asset: "Not an asset",
+};
+
+/** Human classifications that stay out of the five-in-90 count. */
+export const NONQUALIFYING_TICKET_CLASSIFICATIONS = ["duplicate", "not_asset"] as const;
+
+/**
+ * Provisional recurring-issue classes. Unclassified tickets never form a subtype.
+ * Confirmed replacement reviews still use the five-in-90 count.
+ */
+export const RECURRING_TICKET_CLASSIFICATIONS = ["hardware", "software", "access"] as const;
+
+export const RELIABILITY_WINDOW_DAYS = 90;
+export const RELIABILITY_WINDOW_MS = 90 * 24 * 60 * 60 * 1000;
+export const RELIABILITY_QUALIFYING_THRESHOLD = 5;
+export const RELIABILITY_RECURRING_THRESHOLD = 3;
+
 export const RELIABILITY_STATUSES = [
   "open",
   "dismissed",
   "replacement_recommended",
 ] as const;
 export type ReliabilityStatus = (typeof RELIABILITY_STATUSES)[number];
+
+export const RELIABILITY_STATUS_LABELS: Record<ReliabilityStatus, string> = {
+  open: "Open review",
+  dismissed: "Dismissed",
+  replacement_recommended: "Replacement recommended",
+};
 
 export const ATTACHMENT_KINDS = ["photo", "document", "other"] as const;
 export type AttachmentKind = (typeof ATTACHMENT_KINDS)[number];
