@@ -10,33 +10,81 @@ import {
   Plug,
   Radar,
   Settings,
+  Shield,
   Tags,
   Users,
   Warehouse,
   type LucideIcon,
 } from "lucide-react";
 
+export type NavPath =
+  | "/dashboard"
+  | "/assets"
+  | "/categories"
+  | "/locations"
+  | "/inventory"
+  | "/discovery"
+  | "/people"
+  | "/support"
+  | "/reports"
+  | "/admin/groups"
+  | "/admin/entra"
+  | "/admin/integrations"
+  | "/admin/branding";
+
 export type NavItem = {
-  to:
-    | "/dashboard"
-    | "/assets"
-    | "/categories"
-    | "/locations"
-    | "/inventory"
-    | "/discovery"
-    | "/people"
-    | "/support"
-    | "/reports"
-    | "/admin/groups"
-    | "/admin/entra"
-    | "/admin/integrations"
-    | "/admin/branding";
+  to: NavPath;
   label: string;
   description: string;
   icon: LucideIcon;
   permission?: Permission;
   anyPermission?: Permission[];
+  children?: NavItem[];
 };
+
+export const ADMIN_SECTIONS = [
+  {
+    to: "/admin/groups",
+    label: "Groups",
+    sectionLabel: "Group mappings",
+    description: "Entra group to role mappings",
+    icon: Shield,
+  },
+  {
+    to: "/admin/entra",
+    label: "Entra",
+    sectionLabel: "Entra sign-in",
+    description: "Microsoft tenant and app credentials",
+    icon: KeyRound,
+  },
+  {
+    to: "/admin/integrations",
+    label: "Integrations",
+    sectionLabel: "Integrations",
+    description: "Intune and Datto sync health",
+    icon: Plug,
+  },
+  {
+    to: "/admin/branding",
+    label: "Branding",
+    sectionLabel: "Branding",
+    description: "Name, logo, and colors for this company",
+    icon: Palette,
+  },
+] as const satisfies ReadonlyArray<{
+  to: NavPath;
+  label: string;
+  sectionLabel: string;
+  description: string;
+  icon: LucideIcon;
+}>;
+
+const adminChildren: NavItem[] = ADMIN_SECTIONS.map((section) => ({
+  to: section.to,
+  label: section.label,
+  description: section.description,
+  icon: section.icon,
+}));
 
 export const NAV_ITEMS: NavItem[] = [
   {
@@ -104,29 +152,9 @@ export const NAV_ITEMS: NavItem[] = [
   {
     to: "/admin/groups",
     label: "Administration",
-    description: "Entra group to role mappings",
+    description: "Sign-in, groups, integrations, and branding",
     icon: Settings,
     permission: "admin.access",
-  },
-  {
-    to: "/admin/entra",
-    label: "Entra",
-    description: "Microsoft tenant and app credentials",
-    icon: KeyRound,
-    permission: "admin.access",
-  },
-  {
-    to: "/admin/integrations",
-    label: "Integrations",
-    description: "Intune and Datto sync health",
-    icon: Plug,
-    permission: "admin.access",
-  },
-  {
-    to: "/admin/branding",
-    label: "Branding",
-    description: "Name, logo, and colors for this company",
-    icon: Palette,
-    permission: "admin.access",
+    children: adminChildren,
   },
 ];

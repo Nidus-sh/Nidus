@@ -4,7 +4,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { AdminSectionNav } from "~/components/admin-section-nav";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -63,15 +62,12 @@ function GroupMappingsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <AdminSectionNav current="groups" />
-        <div className="flex flex-col gap-2">
-          <h1 className="text-2xl font-semibold tracking-tight">Entra group mappings</h1>
-          <p className="max-w-2xl text-sm text-muted-foreground">
-            Match the security group object ID from Entra, not the group name.
-            People with no matching group stay signed in and blocked.
-          </p>
-        </div>
+      <div className="flex flex-col gap-2">
+        <h1 className="text-2xl font-semibold tracking-tight">Entra group mappings</h1>
+        <p className="max-w-2xl text-sm text-muted-foreground">
+          Match the security group object ID from Entra, not the group name.
+          People with no matching group stay signed in and blocked.
+        </p>
       </div>
       <Card>
         <CardHeader>

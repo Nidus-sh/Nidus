@@ -4,7 +4,6 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { AdminSectionNav } from "~/components/admin-section-nav";
 import { Button } from "~/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -20,7 +19,6 @@ function BrandingPage() {
   }
   return (
     <div className="flex flex-col gap-6">
-      <AdminSectionNav current="branding" />
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Branding</h1>
         <p className="text-sm text-muted-foreground">
