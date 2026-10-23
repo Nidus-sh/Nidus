@@ -19,6 +19,7 @@ import type * as lib_audit from "../lib/audit.js";
 import type * as lib_entraSettings from "../lib/entraSettings.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_grants from "../lib/grants.js";
+import type * as lib_localDevBypass from "../lib/localDevBypass.js";
 import type * as lib_seed from "../lib/seed.js";
 import type * as system from "../system.js";
 import type * as validators from "../validators.js";
@@ -41,6 +42,7 @@ declare const fullApi: ApiFromModules<{
   "lib/entraSettings": typeof lib_entraSettings;
   "lib/errors": typeof lib_errors;
   "lib/grants": typeof lib_grants;
+  "lib/localDevBypass": typeof lib_localDevBypass;
   "lib/seed": typeof lib_seed;
   system: typeof system;
   validators: typeof validators;

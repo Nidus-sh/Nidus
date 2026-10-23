@@ -99,13 +99,18 @@ function optionsFromMaterial(
   material: Awaited<ReturnType<typeof loadEntraAuthMaterial>>,
   allowPlaceholder: boolean,
 ) {
+  if (material.status === "ready") {
+    return microsoftOptions(material.config);
+  }
+  // Better Auth initializes every social provider while handling email
+  // sign-in. The localhost preview must still start when Microsoft is unset.
+  if (localDevBypassEnabled()) {
+    return placeholderMicrosoftOptions();
+  }
   if (material.status === "invalid") {
     throw new Error(INVALID_ENTRA_SETTINGS_MESSAGE);
   }
-  if (material.status === "missing") {
-    return missingMicrosoftOptions(allowPlaceholder);
-  }
-  return microsoftOptions(material.config);
+  return missingMicrosoftOptions(allowPlaceholder);
 }
 
 export async function loadMicrosoftProviderOptions(
@@ -119,11 +124,20 @@ export async function loadMicrosoftProviderOptions(
     );
   }
   if (ctx != null && typeof ctx === "object" && "runQuery" in ctx) {
-    const stored = await ctx.runQuery(internal.entraConfig.readRuntime, {});
-    if (!stored) {
-      return missingMicrosoftOptions(allowPlaceholder);
+    try {
+      const stored = await ctx.runQuery(internal.entraConfig.readRuntime, {});
+      if (!stored) {
+        return localDevBypassEnabled()
+          ? placeholderMicrosoftOptions()
+          : missingMicrosoftOptions(allowPlaceholder);
+      }
+      return microsoftOptions(stored);
+    } catch (error) {
+      if (localDevBypassEnabled()) {
+        return placeholderMicrosoftOptions();
+      }
+      throw error;
     }
-    return microsoftOptions(stored);
   }
   const env = readEnvMicrosoftConfig();
   if (env) {

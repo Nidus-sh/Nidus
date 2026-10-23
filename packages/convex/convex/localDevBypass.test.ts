@@ -3,7 +3,7 @@ import { LOCAL_DEV_ADMIN_EMAIL } from "@itam/shared";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
-import { createAuth } from "./auth";
+import { createAuth, loadMicrosoftProviderOptions } from "./auth";
 import {
   isLocalSiteUrl,
   localAdminRefreshPlan,
@@ -111,6 +111,13 @@ describe("local preview bypass", () => {
     const local = createAuth({});
     void local.$context.catch(() => undefined);
     expect(local.options.emailAndPassword?.enabled).toBe(true);
+    const placeholder = await loadMicrosoftProviderOptions(
+      {
+        runQuery: async () => null,
+      } as never,
+      false,
+    );
+    expect(placeholder.clientId).toBe("unconfigured");
     });
   });
 
