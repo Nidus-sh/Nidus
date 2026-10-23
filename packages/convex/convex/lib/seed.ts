@@ -1,12 +1,12 @@
 import {
   isEntraGuid,
-  isOrganizationTenantId,
   ROLE_DETAILS,
   ROLE_KEYS,
   ROLE_PERMISSIONS,
 } from "@itam/shared";
 import type { MutationCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
+import { resolveOrganizationTenant } from "./entraSettings";
 
 export async function seedSystemRoles(ctx: MutationCtx) {
   const now = Date.now();
@@ -74,13 +74,14 @@ export async function seedSystemRoles(ctx: MutationCtx) {
 
 async function ensureBootstrapAdminMapping(ctx: MutationCtx) {
   const groupId = process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID?.trim();
-  const tenantId = process.env.MICROSOFT_TENANT_ID?.trim();
-  if (!groupId || !tenantId) {
+  if (!groupId || !isEntraGuid(groupId)) {
     return false;
   }
-  if (!isEntraGuid(groupId) || !isOrganizationTenantId(tenantId)) {
+  const tenant = await resolveOrganizationTenant(ctx);
+  if (tenant.status !== "ready") {
     return false;
   }
+  const tenantId = tenant.tenantId;
 
   const admin = await ctx.db
     .query("roles")

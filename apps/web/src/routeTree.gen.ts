@@ -20,6 +20,7 @@ import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
+import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 
@@ -77,6 +78,11 @@ const AppSupportRoute = AppSupportRouteImport.update({
   path: '/support',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdminEntraRoute = AppAdminEntraRouteImport.update({
+  id: '/admin/entra',
+  path: '/admin/entra',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppAdminGroupsRoute = AppAdminGroupsRouteImport.update({
   id: '/admin/groups',
   path: '/admin/groups',
@@ -99,6 +105,7 @@ export interface FileRoutesByFullPath {
   '/people': typeof AppPeopleRoute
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/admin/entra': typeof AppAdminEntraRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
@@ -113,6 +120,7 @@ export interface FileRoutesByTo {
   '/people': typeof AppPeopleRoute
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/admin/entra': typeof AppAdminEntraRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
@@ -129,6 +137,7 @@ export interface FileRoutesById {
   '/_app/people': typeof AppPeopleRoute
   '/_app/reports': typeof AppReportsRoute
   '/_app/support': typeof AppSupportRoute
+  '/_app/admin/entra': typeof AppAdminEntraRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
@@ -145,6 +154,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/admin/entra'
     | '/admin/groups'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
@@ -159,6 +169,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/admin/entra'
     | '/admin/groups'
     | '/api/auth/$'
   id:
@@ -174,6 +185,7 @@ export interface FileRouteTypes {
     | '/_app/people'
     | '/_app/reports'
     | '/_app/support'
+    | '/_app/admin/entra'
     | '/_app/admin/groups'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
@@ -265,6 +277,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSupportRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin/entra': {
+      id: '/_app/admin/entra'
+      path: '/admin/entra'
+      fullPath: '/admin/entra'
+      preLoaderRoute: typeof AppAdminEntraRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/admin/groups': {
       id: '/_app/admin/groups'
       path: '/admin/groups'
@@ -290,6 +309,7 @@ interface AppRouteChildren {
   AppPeopleRoute: typeof AppPeopleRoute
   AppReportsRoute: typeof AppReportsRoute
   AppSupportRoute: typeof AppSupportRoute
+  AppAdminEntraRoute: typeof AppAdminEntraRoute
   AppAdminGroupsRoute: typeof AppAdminGroupsRoute
 }
 
@@ -301,6 +321,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppPeopleRoute: AppPeopleRoute,
   AppReportsRoute: AppReportsRoute,
   AppSupportRoute: AppSupportRoute,
+  AppAdminEntraRoute: AppAdminEntraRoute,
   AppAdminGroupsRoute: AppAdminGroupsRoute,
 }
 

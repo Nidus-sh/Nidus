@@ -2,6 +2,7 @@ import type { Permission } from "@itam/shared";
 import {
   Boxes,
   ChartColumn,
+  KeyRound,
   LayoutDashboard,
   LifeBuoy,
   Radar,
@@ -20,7 +21,8 @@ export type NavItem = {
     | "/people"
     | "/support"
     | "/reports"
-    | "/admin/groups";
+    | "/admin/groups"
+    | "/admin/entra";
   label: string;
   description: string;
   icon: LucideIcon;
@@ -81,6 +83,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Administration",
     description: "Entra group to role mappings",
     icon: Settings,
+    permission: "admin.access",
+  },
+  {
+    to: "/admin/entra",
+    label: "Entra",
+    description: "Microsoft tenant and app credentials",
+    icon: KeyRound,
     permission: "admin.access",
   },
 ];

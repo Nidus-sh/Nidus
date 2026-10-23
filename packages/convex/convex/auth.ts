@@ -3,57 +3,131 @@ import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex } from "@convex-dev/better-auth/plugins";
 import { MOBILE_SCHEME } from "@itam/shared";
 import { betterAuth, type BetterAuthOptions } from "better-auth/minimal";
-import { components } from "./_generated/api";
-import authConfig from "./auth.config";
+import { components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import authConfig from "./auth.config";
+import {
+  DEFAULT_ENTRA_AUTHORITY,
+  DEFAULT_ENTRA_SCOPES,
+  INVALID_ENTRA_SETTINGS_MESSAGE,
+  loadEntraAuthMaterial,
+  readEnvMicrosoftConfig,
+  readSiteUrl,
+} from "./lib/entraSettings";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
 
-const TENANT_GUID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+const PLACEHOLDER_TENANT = "00000000-0000-0000-0000-000000000000";
+const PLACEHOLDER_CLIENT = "unconfigured";
+const PLACEHOLDER_SECRET = "itam-static-registration-placeholder-secret";
 
 /**
- * `@convex-dev/better-auth` calls `createAuth({})` while registering HTTP
- * routes, before any request exists. That static call only needs a base path.
- * Real requests still fail closed when the deployment env is missing.
+ * `@convex-dev/better-auth` 0.12 calls `createAuth` synchronously, including
+ * `createAuth({})` while registering HTTP routes. Microsoft credentials are
+ * loaded inside the provider factory, which Better Auth awaits per request.
+ * A saved `integrationConfigs` entra row wins. Environment Microsoft
+ * variables are only the bootstrap path when that row does not exist.
  */
 function isStaticRegistration(ctx: GenericCtx<DataModel>) {
-  return ctx == null || typeof ctx !== "object" || !("runQuery" in ctx);
+  return ctx == null || typeof ctx !== "object" || (!("db" in ctx) && !("runQuery" in ctx));
 }
 
-function normalizeSiteUrl(value: string) {
-  return value.endsWith("/") ? value.slice(0, -1) : value;
-}
-
-function readAuthConfig(allowPlaceholder: boolean) {
-  const siteUrl = process.env.SITE_URL?.trim() ?? "";
-  const tenantId = process.env.MICROSOFT_TENANT_ID?.trim() ?? "";
-  const clientId = process.env.MICROSOFT_CLIENT_ID?.trim() ?? "";
-  const clientSecret = process.env.MICROSOFT_CLIENT_SECRET?.trim() ?? "";
+function readDeploymentConfig(allowPlaceholder: boolean) {
+  const siteUrl = readSiteUrl();
   const secret = process.env.BETTER_AUTH_SECRET?.trim() ?? "";
-  const blocked = new Set(["", "common", "organizations", "consumers"]);
-  const tenantOk = !blocked.has(tenantId.toLowerCase()) && TENANT_GUID.test(tenantId);
-  const siteOk = siteUrl.startsWith("http://") || siteUrl.startsWith("https://");
-  if (siteOk && tenantOk && clientId && clientSecret && secret) {
-    return {
-      siteUrl: normalizeSiteUrl(siteUrl),
-      tenantId,
-      clientId,
-      clientSecret,
-      secret,
-    };
+  if (siteUrl && secret) {
+    return { siteUrl, secret };
   }
   if (!allowPlaceholder) {
     throw new Error(
-      "SITE_URL, BETTER_AUTH_SECRET, MICROSOFT_TENANT_ID (organization GUID only), MICROSOFT_CLIENT_ID, and MICROSOFT_CLIENT_SECRET must be set on the Convex deployment.",
+      "SITE_URL and BETTER_AUTH_SECRET must be set on the Convex deployment.",
     );
   }
   return {
-    siteUrl: siteOk ? normalizeSiteUrl(siteUrl) : "http://127.0.0.1:43123",
-    tenantId: tenantOk ? tenantId : "00000000-0000-0000-0000-000000000000",
-    clientId: clientId || "unconfigured",
-    clientSecret: clientSecret || "unconfigured",
-    secret: secret || "itam-static-registration-placeholder-secret",
+    siteUrl: siteUrl ?? "http://127.0.0.1:43123",
+    secret: secret || PLACEHOLDER_SECRET,
   };
+}
+
+function microsoftOptions(config: {
+  clientId: string;
+  clientSecret: string;
+  tenantId: string;
+  authority: string;
+  scopes: string[];
+}) {
+  return {
+    clientId: config.clientId,
+    clientSecret: config.clientSecret,
+    tenantId: config.tenantId,
+    authority: config.authority,
+    disableDefaultScope: true as const,
+    prompt: "select_account" as const,
+    scope: config.scopes,
+    mapProfileToUser: (profile: { name?: unknown }) => ({
+      name:
+        typeof profile.name === "string" && profile.name.trim()
+          ? profile.name.trim()
+          : "Entra user",
+    }),
+  };
+}
+
+function placeholderMicrosoftOptions() {
+  return microsoftOptions({
+    clientId: PLACEHOLDER_CLIENT,
+    clientSecret: PLACEHOLDER_CLIENT,
+    tenantId: PLACEHOLDER_TENANT,
+    authority: DEFAULT_ENTRA_AUTHORITY,
+    scopes: [...DEFAULT_ENTRA_SCOPES],
+  });
+}
+
+function missingMicrosoftOptions(allowPlaceholder: boolean) {
+  if (allowPlaceholder) {
+    return placeholderMicrosoftOptions();
+  }
+  throw new Error(
+    "Microsoft Entra tenant, client id, and client secret must be saved in Administration → Entra. MICROSOFT_TENANT_ID, MICROSOFT_CLIENT_ID, and MICROSOFT_CLIENT_SECRET are only used until an admin saves those settings.",
+  );
+}
+
+function optionsFromMaterial(
+  material: Awaited<ReturnType<typeof loadEntraAuthMaterial>>,
+  allowPlaceholder: boolean,
+) {
+  if (material.status === "invalid") {
+    throw new Error(INVALID_ENTRA_SETTINGS_MESSAGE);
+  }
+  if (material.status === "missing") {
+    return missingMicrosoftOptions(allowPlaceholder);
+  }
+  return microsoftOptions(material.config);
+}
+
+export async function loadMicrosoftProviderOptions(
+  ctx: GenericCtx<DataModel>,
+  allowPlaceholder = isStaticRegistration(ctx),
+) {
+  if (ctx != null && typeof ctx === "object" && "db" in ctx) {
+    return optionsFromMaterial(
+      await loadEntraAuthMaterial(ctx as QueryCtx | MutationCtx),
+      allowPlaceholder,
+    );
+  }
+  if (ctx != null && typeof ctx === "object" && "runQuery" in ctx) {
+    const stored = await ctx.runQuery(internal.entraConfig.readRuntime, {});
+    if (!stored) {
+      return missingMicrosoftOptions(allowPlaceholder);
+    }
+    return microsoftOptions(stored);
+  }
+  const env = readEnvMicrosoftConfig();
+  if (env) {
+    return microsoftOptions(env);
+  }
+  return missingMicrosoftOptions(allowPlaceholder);
 }
 
 function trustedOrigins(url: string) {
@@ -69,9 +143,8 @@ function trustedOrigins(url: string) {
 }
 
 export const createAuth = (ctx: GenericCtx<DataModel>) => {
-  const { siteUrl: url, tenantId, clientId, clientSecret, secret } = readAuthConfig(
-    isStaticRegistration(ctx),
-  );
+  const allowPlaceholder = isStaticRegistration(ctx);
+  const { siteUrl: url, secret } = readDeploymentConfig(allowPlaceholder);
 
   return betterAuth({
     appName: "ITAM",
@@ -83,27 +156,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       enabled: false,
     },
     socialProviders: {
-      microsoft: {
-        clientId,
-        clientSecret,
-        tenantId,
-        authority: "https://login.microsoftonline.com",
-        prompt: "select_account",
-        scope: [
-          "openid",
-          "profile",
-          "email",
-          "offline_access",
-          "User.Read",
-          "GroupMember.Read.All",
-        ],
-        mapProfileToUser: (profile) => ({
-          name:
-            typeof profile.name === "string" && profile.name.trim()
-              ? profile.name.trim()
-              : "Entra user",
-        }),
-      },
+      microsoft: () => loadMicrosoftProviderOptions(ctx, allowPlaceholder),
     },
     plugins: [expo(), convex({ authConfig })],
   } satisfies BetterAuthOptions);

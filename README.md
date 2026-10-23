@@ -63,15 +63,28 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 
 | Variable | Purpose |
 | --- | --- |
-| `SITE_URL` | Same origin as `VITE_SITE_URL`, without a trailing slash |
-| `BETTER_AUTH_SECRET` | `openssl rand -base64 32`. Rotating it signs everyone out |
-| `MICROSOFT_TENANT_ID` | Directory (tenant) GUID. `common`, `organizations`, and `consumers` are rejected |
-| `MICROSOFT_CLIENT_ID` | Entra application (client) ID |
-| `MICROSOFT_CLIENT_SECRET` | Entra client secret. Rotate in Entra, then update this value |
+| `SITE_URL` | Same origin as `VITE_SITE_URL`, without a trailing slash. The Entra redirect URI is `{SITE_URL}/api/auth/callback/microsoft` |
+| `BETTER_AUTH_SECRET` | `openssl rand -base64 32`. Rotating it signs everyone out. This is not edited in the admin UI |
 | `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` | Optional. Object ID of the security group that should become Admin the first time roles are seeded |
 | `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
 
-The first push can succeed before these are set. Microsoft sign-in fails closed until they are present.
+`SITE_URL` and `BETTER_AUTH_SECRET` stay deployment env vars. Microsoft app values do not, once an admin has saved them.
+
+### Bootstrap Microsoft env (first sign-in only)
+
+Set these only so the first admin can sign in. `common`, `organizations`, and `consumers` are rejected. The tenant value must be the organization directory GUID.
+
+| Variable | Purpose |
+| --- | --- |
+| `MICROSOFT_TENANT_ID` | Directory (tenant) GUID |
+| `MICROSOFT_CLIENT_ID` | Entra application (client) ID |
+| `MICROSOFT_CLIENT_SECRET` | Entra client secret |
+
+After an admin with `admin.access` saves **Entra sign-in** (`/admin/entra`), those three are ignored. New sign-ins read the Convex `integrationConfigs` row for provider `entra`. You can remove the three variables from the deployment. Rotate the client secret in Entra, then paste the new value into the admin screen. Leave the secret field blank to keep the saved secret. The UI never shows the full secret.
+
+Until that row exists, sign-in keeps using the env values. A saved row that is missing a valid tenant, client id, or client secret does not fall back to those env vars for sign-in. Fix it in the admin screen.
+
+The first push can succeed before any of this is set. Microsoft sign-in fails closed until either the bootstrap env vars or saved Entra settings are present.
 
 ## Entra app registration
 
@@ -82,9 +95,9 @@ Create an app registration in the organization tenant only (supported account ty
 - Delegated Microsoft Graph permissions: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`. Grant admin consent. `GroupMember.Read.All` is what the group-overage lookup uses.
 - Optional claim: `groups` as **Group ID** (object IDs, not names), emitted on the access token. If the claim is missing or overage is flagged, ITAM calls Graph instead.
 - Optional claim: `email`, if you want an address stored on the person row. Email is never used to authorize.
-- Create a client secret and store it only as `MICROSOFT_CLIENT_SECRET`.
+- Create a client secret. For the first sign-in, store it as `MICROSOFT_CLIENT_SECRET`. After an admin can open `/admin/entra`, paste it there and remove the env var. Do not put `BETTER_AUTH_SECRET` in that screen.
 
-Map group **object IDs** on Administration after an Admin can sign in. If nobody can reach that screen, set `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` and call the role seed (the web app seeds on the first admin mapping save; you can also run `npx convex run authz:ensureSystemRoles` once while the roles table is empty).
+Map group **object IDs** on Administration after an Admin can sign in. If nobody can reach that screen, set `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` and call the role seed (the web app seeds on the first admin mapping save; you can also run `npx convex run authz:ensureSystemRoles` once while the roles table is empty). The bootstrap group uses the saved organization tenant when Entra settings exist, otherwise `MICROSOFT_TENANT_ID`.
 
 ## Convex
 
@@ -125,6 +138,7 @@ The app listens on [http://127.0.0.1:43123](http://127.0.0.1:43123).
 - A signed-in user with no mapped group lands on `/access-denied`.
 - `/dashboard` and the other shells require a session. Navigation items appear only for permissions the Convex access query returns.
 - `/admin/groups` maps an Entra group object ID to Admin, Manager, Tech, Inventory, or Viewer.
+- `/admin/entra` saves the Entra tenant, application id, client secret, authority, and scopes. Admins only.
 
 Production build and Worker deploy:
 
@@ -151,10 +165,10 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex authorization tests (deny by default, bootstrap admin group, viewer cannot map groups, serial normalization, public health).
+`pnpm test` runs the Convex authorization tests (deny by default, bootstrap admin group, viewer cannot map groups, Entra settings admin gate, secret redaction, serial normalization, public health).
 
 ## Staging
 
-Use a separate Convex deployment, a separate Worker, and a separate Entra redirect URI. Do not share `BETTER_AUTH_SECRET` or the client secret between staging and production.
+Use a separate Convex deployment, a separate Worker, and a separate Entra redirect URI. Do not share `BETTER_AUTH_SECRET` or the Entra client secret between staging and production. The client secret lives in that deployment's Entra settings after migration, not only in env vars.
 
 Open choices and the inferred schema are in [DECISIONS.md](DECISIONS.md).

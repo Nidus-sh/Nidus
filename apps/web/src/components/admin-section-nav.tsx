@@ -1,0 +1,15 @@
+import { Link } from "@tanstack/react-router";
+import { Button } from "~/components/ui/button";
+
+export function AdminSectionNav({ current }: { current: "groups" | "entra" }) {
+  return (
+    <div className="flex flex-wrap gap-2">
+      <Button asChild variant={current === "groups" ? "secondary" : "outline"} size="sm">
+        <Link to="/admin/groups">Group mappings</Link>
+      </Button>
+      <Button asChild variant={current === "entra" ? "secondary" : "outline"} size="sm">
+        <Link to="/admin/entra">Entra sign-in</Link>
+      </Button>
+    </div>
+  );
+}

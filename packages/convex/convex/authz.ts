@@ -138,7 +138,7 @@ export const upsertGroupMapping = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
-    const tenantId = requireConfiguredTenant();
+    const tenantId = await requireConfiguredTenant(ctx);
     const groupId = args.entraGroupObjectId.trim();
     if (!isEntraGuid(groupId)) {
       throw itamError(
@@ -237,7 +237,7 @@ export const applyDirectorySync = internalMutation({
     if (!isEntraGuid(args.entraObjectId) || !isOrganizationTenantId(args.entraTenantId)) {
       throw itamError("BAD_REQUEST", "Directory sync requires a tenant GUID and an Entra object ID.");
     }
-    const configuredTenant = requireConfiguredTenant();
+    const configuredTenant = await requireConfiguredTenant(ctx);
     if (args.entraTenantId.toLowerCase() !== configuredTenant.toLowerCase()) {
       throw itamError("FORBIDDEN", "Directory sync tenant does not match this deployment.");
     }

@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
+import { INVALID_ENTRA_SETTINGS_MESSAGE } from "./lib/entraSettings";
 
 const GRAPH_MEMBER_OBJECTS = "https://graph.microsoft.com/v1.0/me/getMemberObjects";
 const GRAPH_ME = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail";
@@ -28,8 +29,23 @@ export const refreshMyAccess = action({
       };
     }
 
-    const tenantId = process.env.MICROSOFT_TENANT_ID?.trim() ?? "";
-    if (!isOrganizationTenantId(tenantId)) {
+    const effectiveTenant = await ctx.runQuery(internal.entraConfig.readEffectiveTenant, {});
+    if (effectiveTenant.status === "invalid") {
+      await ctx.runMutation(internal.authz.recordDirectoryFailure, {
+        betterAuthUserId: identity.subject,
+        displayName: identity.name,
+        email: identity.email,
+        message: INVALID_ENTRA_SETTINGS_MESSAGE,
+        revoke: false,
+      });
+      return {
+        status: "error" as const,
+        roleCount: 0,
+        message: INVALID_ENTRA_SETTINGS_MESSAGE,
+      };
+    }
+    const tenantId = effectiveTenant.tenantId ?? "";
+    if (effectiveTenant.status !== "ready" || !isOrganizationTenantId(tenantId)) {
       await ctx.runMutation(internal.authz.recordDirectoryFailure, {
         betterAuthUserId: identity.subject,
         displayName: identity.name,

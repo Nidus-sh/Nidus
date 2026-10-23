@@ -383,11 +383,20 @@ export default defineSchema({
     .index("by_action", ["action"])
     .index("by_created", ["createdAt"]),
 
+  /**
+   * Non-secret integration settings live in `settingsJson`. `secretEnvName`
+   * is the bootstrap env var name for providers that still keep a secret
+   * outside the database. Entra OIDC is the exception: `secretValue` holds
+   * the client secret so an admin can rotate it without a redeploy. Queries
+   * that serve the admin UI must not return `secretValue`.
+   */
   integrationConfigs: defineTable({
     provider: integrationProvider,
     enabled: v.boolean(),
     settingsJson: v.string(),
     secretEnvName: v.optional(v.string()),
+    secretValue: v.optional(v.string()),
+    updatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),
   }).index("by_provider", ["provider"]),
 
