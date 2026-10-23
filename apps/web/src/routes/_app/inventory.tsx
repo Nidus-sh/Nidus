@@ -1,13 +1,224 @@
+import { api } from "@itam/convex/api";
+import { STOCK_MOVEMENT_TYPES, STOCK_MOVEMENT_LABELS, readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { Warehouse } from "lucide-react";
-import { SectionPlaceholder } from "~/components/section-placeholder";
+import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { Button } from "~/components/ui/button";
+import { Field, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
+import {
+  Table,
+  TableBody,
+  TableCell,
+  TableHead,
+  TableHeader,
+  TableRow,
+} from "~/components/ui/table";
 
 export const Route = createFileRoute("/_app/inventory")({
-  component: () => (
-    <SectionPlaceholder
-      icon={Warehouse}
-      title="Stock movements are not open yet"
-      body="Receipts, issues, returns, transfers, adjustments, and counts will each write a movement, a balance change, and an audit event in one transaction."
-    />
-  ),
+  component: InventoryPage,
 });
+
+function InventoryPage() {
+  const access = useQuery(api.authz.getMyAccess, {});
+  const items = useQuery(api.stock.list, {});
+  const locations = useQuery(api.locations.list, {});
+  const sessions = useQuery(api.counts.list, {});
+  const canWrite = access?.permissions.includes("inventory.write") ?? false;
+  const [selected, setSelected] = useState("");
+  const detail = useQuery(api.stock.get, selected ? { stockItemId: selected as never } : "skip");
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div>
+        <h1 className="text-2xl font-semibold tracking-tight">Inventory</h1>
+        <p className="text-sm text-muted-foreground">
+          Each movement writes the ledger row, the current balance, and an audit event together.
+        </p>
+      </div>
+      {canWrite ? <CreateStockForm /> : null}
+      {items === undefined ? (
+        <p className="text-sm text-muted-foreground">Loading stock…</p>
+      ) : (
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>SKU</TableHead>
+              <TableHead>Name</TableHead>
+              <TableHead>Unit</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {items.items.map((item) => (
+              <TableRow key={item.id}>
+                <TableCell className="font-mono text-xs">{item.sku}</TableCell>
+                <TableCell>{item.name}</TableCell>
+                <TableCell>{item.unit}</TableCell>
+                <TableCell>
+                  <Button type="button" size="sm" variant="outline" onClick={() => setSelected(item.id)}>
+                    Movements
+                  </Button>
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      )}
+      {selected && detail ? (
+        <div className="flex flex-col gap-3">
+          <h2 className="font-medium">{detail.sku}</h2>
+          <p className="text-sm">
+            On hand:{" "}
+            {detail.balances.length === 0
+              ? "0"
+              : detail.balances.map((row) => row.quantity).reduce((sum, qty) => sum + qty, 0)}
+          </p>
+          {canWrite && locations ? (
+            <MoveForm stockItemId={detail.id} locations={locations.locations} />
+          ) : null}
+          <ul className="text-sm text-muted-foreground">
+            {detail.movements.map((movement) => (
+              <li key={movement.id}>
+                {STOCK_MOVEMENT_LABELS[movement.movementType]} {movement.quantity}
+              </li>
+            ))}
+          </ul>
+        </div>
+      ) : null}
+      <div>
+        <h2 className="font-medium">Count sessions</h2>
+        <ul className="mt-2 text-sm text-muted-foreground">
+          {(sessions?.sessions ?? []).map((session) => (
+            <li key={session.id}>
+              {session.clientSessionKey} · {session.status}
+            </li>
+          ))}
+          {sessions && sessions.sessions.length === 0 ? <li>No synced counts yet.</li> : null}
+        </ul>
+      </div>
+    </div>
+  );
+}
+
+function CreateStockForm() {
+  const create = useMutation(api.stock.create);
+  const [sku, setSku] = useState("");
+  const [name, setName] = useState("");
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void create({ sku, name })
+          .then(() => {
+            setSku("");
+            setName("");
+            toast.success("Stock item created");
+          })
+          .catch((error: unknown) => toast.error(readConvexError(error, "Could not create the item.")));
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor="sku">SKU</FieldLabel>
+        <Input id="sku" value={sku} onChange={(event) => setSku(event.target.value)} required />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="stock-name">Name</FieldLabel>
+        <Input id="stock-name" value={name} onChange={(event) => setName(event.target.value)} required />
+      </Field>
+      <Button type="submit">Add stock item</Button>
+    </form>
+  );
+}
+
+function MoveForm({
+  stockItemId,
+  locations,
+}: {
+  stockItemId: string;
+  locations: Array<{ id: string; name: string }>;
+}) {
+  const move = useMutation(api.stock.move);
+  const [movementType, setMovementType] = useState<(typeof STOCK_MOVEMENT_TYPES)[number]>("receipt");
+  const [quantity, setQuantity] = useState("1");
+  const [fromLocationId, setFromLocationId] = useState("");
+  const [toLocationId, setToLocationId] = useState("");
+  const needsFrom = movementType === "issue" || movementType === "transfer";
+  const needsTo = movementType !== "issue";
+  return (
+    <form
+      className="flex flex-wrap items-end gap-3"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void move({
+          stockItemId: stockItemId as never,
+          movementType,
+          quantity: Number(quantity),
+          ...(needsFrom && fromLocationId ? { fromLocationId: fromLocationId as never } : {}),
+          ...(needsTo && toLocationId ? { toLocationId: toLocationId as never } : {}),
+        })
+          .then(() => toast.success("Movement recorded"))
+          .catch((error: unknown) => toast.error(readConvexError(error, "Movement failed.")));
+      }}
+    >
+      <Field>
+        <FieldLabel htmlFor="move-type">Type</FieldLabel>
+        <select
+          id="move-type"
+          className="h-9 rounded-md border bg-transparent px-3 text-sm"
+          value={movementType}
+          onChange={(event) => setMovementType(event.target.value as typeof movementType)}
+        >
+          {STOCK_MOVEMENT_TYPES.map((value) => (
+            <option key={value} value={value}>
+              {STOCK_MOVEMENT_LABELS[value]}
+            </option>
+          ))}
+        </select>
+      </Field>
+      <Field>
+        <FieldLabel htmlFor="qty">Quantity</FieldLabel>
+        <Input id="qty" value={quantity} onChange={(event) => setQuantity(event.target.value)} />
+      </Field>
+      {needsFrom ? (
+        <LocationSelect label="From" value={fromLocationId} onChange={setFromLocationId} locations={locations} />
+      ) : null}
+      {needsTo ? (
+        <LocationSelect label="To" value={toLocationId} onChange={setToLocationId} locations={locations} />
+      ) : null}
+      <Button type="submit">Record movement</Button>
+    </form>
+  );
+}
+
+function LocationSelect({
+  label,
+  value,
+  onChange,
+  locations,
+}: {
+  label: string;
+  value: string;
+  onChange: (value: string) => void;
+  locations: Array<{ id: string; name: string }>;
+}) {
+  return (
+    <Field>
+      <FieldLabel>{label}</FieldLabel>
+      <select
+        className="h-9 rounded-md border bg-transparent px-3 text-sm"
+        value={value}
+        onChange={(event) => onChange(event.target.value)}
+      >
+        <option value="">Select</option>
+        {locations.map((location) => (
+          <option key={location.id} value={location.id}>
+            {location.name}
+          </option>
+        ))}
+      </select>
+    </Field>
+  );
+}

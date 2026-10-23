@@ -11,20 +11,20 @@ export const Route = createFileRoute("/_app/dashboard")({
 
 const LATER = [
   {
-    title: "Asset KPIs",
-    body: "Counts stay empty until the catalog milestone. Discovery will not invent assets to fill this card.",
+    title: "Catalog",
+    body: "Create, search, and archive tagged assets. Stock movements keep a durable ledger in the same write as the balance.",
   },
   {
-    title: "Custody tasks",
-    body: "Assignments, returns, and signature requests appear here after an IT user confirms them.",
+    title: "Custody",
+    body: "Assignments request an acknowledgment. Intune can suggest a match later. It does not assign equipment.",
   },
   {
     title: "Reliability",
-    body: "Five qualifying Freshdesk tickets in 90 days is the review rule. No tickets are linked yet.",
+    body: "Five qualifying Freshdesk tickets in 90 days is the review rule. Ticket sync is not connected yet.",
   },
   {
-    title: "Integrations",
-    body: "Intune, Datto RMM, and Freshdesk sync runs are not connected. Failures will show here when they are.",
+    title: "Discovery",
+    body: "Intune and Datto stay out of the official catalog until a person approves a candidate. Absence is flagged, never deleted.",
   },
 ];
 
@@ -44,12 +44,11 @@ function DashboardPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">
-          {access.user.displayName}
+          {access.company?.brandName ?? "ITAM"} · {access.user.displayName}
         </h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          This shell is the foundation milestone. Catalog editing, discovery
-          approval, and custody signatures are later milestones. Your roles are
-          calculated from Entra group object IDs.
+          {access.company?.name ?? "This company"} keeps its own catalog, stock, and Entra group
+          mappings. Discovery connectors are not live. Nothing here creates an asset from a scan.
         </p>
         <div className="flex flex-wrap gap-2">
           {access.roles.map((role) => (
@@ -67,7 +66,7 @@ function DashboardPage() {
               <CardDescription>{item.body}</CardDescription>
             </CardHeader>
             <CardContent>
-              <p className="font-mono text-xs text-muted-foreground">Not in this milestone</p>
+              <p className="font-mono text-xs text-muted-foreground">Inside this company</p>
             </CardContent>
           </Card>
         ))}

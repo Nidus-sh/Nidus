@@ -1,12 +1,14 @@
 import {
   isEntraGuid,
+  LOCAL_PREVIEW_SLUG,
   ROLE_DETAILS,
   ROLE_KEYS,
   ROLE_PERMISSIONS,
 } from "@itam/shared";
 import type { MutationCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
-import { resolveOrganizationTenant } from "./entraSettings";
+import { companyByDirectory, ensureDirectoryCompany } from "./company";
+import { readEnvTenantId } from "./entraSettings";
 
 export async function seedSystemRoles(ctx: MutationCtx) {
   const now = Date.now();
@@ -74,15 +76,19 @@ export async function seedSystemRoles(ctx: MutationCtx) {
 
 async function ensureBootstrapAdminMapping(ctx: MutationCtx) {
   const groupId = process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID?.trim();
-  if (!groupId || !isEntraGuid(groupId)) {
+  const directoryId = readEnvTenantId();
+  if (!groupId || !isEntraGuid(groupId) || !directoryId) {
     return false;
   }
-  const tenant = await resolveOrganizationTenant(ctx);
-  if (tenant.status !== "ready") {
-    return false;
-  }
-  const tenantId = tenant.tenantId;
 
+  let company = await companyByDirectory(ctx, directoryId);
+  if (!company) {
+    const rows = await ctx.db.query("tenants").take(16);
+    if (rows.some((row) => row.slug !== LOCAL_PREVIEW_SLUG)) {
+      return false;
+    }
+    company = await ensureDirectoryCompany(ctx, directoryId, "Organization");
+  }
   const admin = await ctx.db
     .query("roles")
     .withIndex("by_key", (q) => q.eq("key", "admin"))
@@ -93,8 +99,8 @@ async function ensureBootstrapAdminMapping(ctx: MutationCtx) {
 
   const existing = await ctx.db
     .query("entraGroupRoleMappings")
-    .withIndex("by_tenant_and_group", (q) =>
-      q.eq("entraTenantId", tenantId).eq("entraGroupObjectId", groupId),
+    .withIndex("by_company_and_group", (q) =>
+      q.eq("tenantId", company._id).eq("entraGroupObjectId", groupId),
     )
     .take(10);
   if (existing.some((mapping) => mapping.roleId === admin._id)) {
@@ -103,7 +109,8 @@ async function ensureBootstrapAdminMapping(ctx: MutationCtx) {
 
   const now = Date.now();
   const mappingId = await ctx.db.insert("entraGroupRoleMappings", {
-    entraTenantId: tenantId,
+    tenantId: company._id,
+    entraTenantId: directoryId,
     entraGroupObjectId: groupId,
     roleId: admin._id,
     displayLabel: "Bootstrap admin group",
@@ -111,11 +118,12 @@ async function ensureBootstrapAdminMapping(ctx: MutationCtx) {
     updatedAt: now,
   });
   await writeAudit(ctx, {
+    tenantId: company._id,
     action: "rbac.bootstrap_admin_group",
     entityTable: "entraGroupRoleMappings",
     entityId: mappingId,
     afterJson: JSON.stringify({
-      entraTenantId: tenantId,
+      entraTenantId: directoryId,
       entraGroupObjectId: groupId,
       roleId: admin._id,
     }),

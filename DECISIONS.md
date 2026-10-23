@@ -11,7 +11,7 @@ Suggested tables were all created. These extra tables were added:
 | Table | Why |
 | --- | --- |
 | `userGroupMemberships` | Last resolved Entra group object IDs, so a mapping change can recompute grants without another Graph call |
-| `userRoleGrants` | The calculated role set. Source is `entra_group`, plus `local_dev` for the localhost preview admin |
+| `userRoleGrants` | The calculated role set. Source is `entra_group`, `local_dev` for the localhost preview admin, or `signup_bootstrap` for the first signer of a new company |
 | `assetSourceRecords` | Intune/Datto payload and stable external id, kept off the ITAM-owned asset |
 | `reliabilityReviews` | The five-in-90 review from §1, plus an optional recurring-incident count |
 | `attachments` | Condition photos and documents. Bytes go to Convex `_storage` later |
@@ -24,8 +24,8 @@ Field choices:
 - **External payloads.** Only `assetSourceRecords.payloadJson` and `discoveryCandidates.payloadJson`. `assetSourceRecords.assetId` is optional so a future sync can store a sighting without creating an asset.
 - **Discovery.** Status `pending | approved | ignored | conflict`. A decision is `approve_create | approve_link | ignore | reject` and is a separate `discoveryApprovals` row. No mutation writes that row yet.
 - **Absence.** `absentSince` on source records and candidates. Missing devices are flagged, never deleted, by a later sync.
-- **Custody.** `custodyAssignments` keeps history (`active | returned | cancelled`) and `suggestedFromIntune`. `assets.assigneeId` is the current pointer a later transactional mutation must update together with the assignment and an audit row.
-- **Acknowledgments.** Status `pending | signed | declined | expired`. `signaturePayload` and `signatureFormat` are opaque until §14 confirms a signature format. The legal text is a version string, not a copy of the policy.
+- **Custody.** `custodyAssignments` keeps history (`active | returned | cancelled`) and `suggestedFromIntune`. `assets.assigneeId` is updated in the same mutation as the assignment, the pending acknowledgment, and the audit row. Manual assignment always stores `suggestedFromIntune: false`.
+- **Acknowledgments.** Status `pending | signed | declined | expired`. A signature is `typed_name_v1` (typed name plus timestamp) until §14 confirms another format. The legal text is a version string, not a copy of the policy. `acknowledgments.respond` is required, and the signer must be the assignee.
 - **People.** Created only when directory sync succeeds (sign-in), or by the localhost preview bypass, never from a device record. `lifecycle` is `active | offboarding | offboarded`. Email and UPN are stored and are not authorization keys. The Better Auth user id is the session subject. The Entra object id (`oid`) is stored separately because Better Auth 1.6.33 still uses the pairwise `sub` as the account id.
 - **Tickets.** `tickets` plus `ticketAssetLinks`. Origin `webhook_new | manual` matches “new tickets only” plus a manual link. Link source `asset_tag | manual | sidebar`.
 - **Reliability.** Confirmed rule is five qualifying tickets in a rolling 90 days (`qualifyingTicketCount` on `reliabilityReviews`). The recurring-issue subtype (three incidents in 90 days) is the §14 proposal: stored as optional `recurringIncidentCount`, not computed.
@@ -34,7 +34,7 @@ Field choices:
 - **Audit.** `auditEvents` stores action, actor, entity table, entity id, and JSON before/after. Group mapping changes and grant replacement write a row in the same mutation.
 - **Locations.** `parentId` plus a materialized `path` string an editor must maintain. Kind is `office | room | shelf | bin | other`.
 - **Location scope.** `userRoleGrants.locationScope` is `all | assigned_locations`. It is stored and not enforced. §14 still has organization-specific location scopes open.
-- **Stock.** `stockItems` (SKU), `stockBalances` (per location), `stockMovements` (`receipt | issue | return | transfer | adjustment | count`) with an optional idempotency key. Movement mutations are not implemented. When they are, one mutation must write the movement, update the balance, and write the audit row.
+- **Stock.** `stockItems` (SKU), `stockBalances` (per location), `stockMovements` (`receipt | issue | return | transfer | adjustment | count`) with an optional idempotency key scoped to the company. `stock.move` writes the movement, the balance, and the audit row in one mutation. Receipt and return add quantity at the destination. Issue stores a negative quantity at the source. Transfer stores the positive amount moved and updates both locations. Count stores the delta. A negative result is rejected and leaves no movement.
 - **Lists.** Queries take at most 50 rows (`LIST_CAP`) and return `capped`. No pagination cursor yet.
 
 `system.health` returns `{ ok: true, service: "itam" }`. `system.localDevBypass` is also unauthenticated and returns only `{ enabled }` so the sign-in page can show the localhost preview control. Neither query returns tenant, asset, or directory data.
@@ -107,16 +107,48 @@ Every save writes `admin.entra_settings_updated`. `beforeJson` and `afterJson` s
 
 Better Auth's Expo guide sets `baseURL` to the Expo dev server. That would require a second Entra redirect URI and a second Better Auth origin. Here `SITE_URL` is the only Better Auth `baseURL`. The Expo client's `baseURL` is that same web origin (`EXPO_PUBLIC_AUTH_BASE_URL`). OAuth finishes at `{SITE_URL}/api/auth/callback/microsoft`, and the Expo plugin returns through `itam://`. Trusted origins are the site, `itam://`, `itam://*`, and `exp://` when the site is local or `ITAM_TRUST_EXPO_DEV=true`.
 
-Session storage is `expo-secure-store` with prefix `itam`. The camera screen is a scaffold (`expo-camera`, barcodes `qr`, `code128`, `ean13`). A scan is shown and discarded.
+Session storage is `expo-secure-store` with prefix `itam`. The field app scans `qr`, `code128`, and `ean13`, looks the code up in the signed-in company, keeps count lines in on-device storage until sync, and can attach a condition photo. Push registration is skipped until `EXPO_PUBLIC_EAS_PROJECT_ID` is set. Sending a push still requires `EXPO_ACCESS_TOKEN` on Convex.
 
 ## Cloudflare Workers
 
 `apps/web/wrangler.jsonc`: compatibility date `2026-10-23`, `nodejs_compat`, observability logs, and traces. `wrangler@4.152.0` pins `workerd@1.20261019.1`, and that binary rejects `2026-10-23`. The workspace overrides `workerd` to `1.20261023.1`, which accepts today's date. Worker entry is `@tanstack/react-start/server-entry`. Auth URLs are read from `import.meta.env.VITE_*` because module-scope Worker bindings are not reliable for these Vite-inlined values. Better Auth stays on Convex so its Node-oriented code is not executed inside `workerd`. The Worker only proxies `/api/auth`.
 
+## Tenancy
+
+One Convex deployment hosts many customer companies. `tenants` is the company. Every customer row carries `tenantId`, and every query and mutation loads the company from the signed-in user. Clients do not pass a tenant id. A document id from another company returns the same not-found error as a missing row.
+
+Microsoft's directory GUID stays on `tenants.entraDirectoryId` and on `entraTenantId` for users and group mappings. The Entra admin API argument is still named `tenantId` and still means that directory GUID.
+
+Signup is `tenants.provision`. It is public while `ITAM_SIGNUP_ENABLED=true`, and also while no customer company exists yet. The localhost preview company (`slug` `local-preview`) does not count. Provision writes the company and its Entra `integrationConfigs` row. It does not create a user and it does not return the client secret. The first successful directory sync for that directory, when the company still has zero users and zero group mappings, receives an admin grant with source `signup_bootstrap`. Later Entra group replacement does not delete that grant. Map groups and archive the bootstrap user when you want group-only admin.
+
+`MICROSOFT_TENANT_ID` still bootstraps one directory company and, with `ITAM_BOOTSTRAP_ADMIN_GROUP_ID`, one admin group mapping. After that company exists, a directory sync for any other GUID is rejected unless that GUID already belongs to a company created by signup. Changing the saved directory id does not open a second company for the old env GUID.
+
+A person belongs to one company. There is no organization switcher.
+
+White-label fields live on `tenants`: `name`, `brandName`, `primaryColor`, `accentColor`, and optional `logoStorageId`. Defaults are `#143531` and `#1f8a7b`. `tenants.previewBySlug` returns branding for an active customer company so the sign-in screen can theme itself. `local-preview` is not public. Admins edit branding at `/admin/branding`. The same web and mobile binaries serve every company.
+
+Sign-in selects the company with the `x-itam-company` header or the `itam_company` cookie. The Microsoft OAuth `state` is stored in `signInStates` so the callback, including the Expo proxy, loads that company's app registration. More than one Entra row and no slug fails closed.
+
+The localhost preview admin remains `ITAM_LOCAL_DEV_BYPASS=true` and a localhost `SITE_URL`. That user is attached to `local-preview` and is not a customer tenant.
+
+## Product tenets inside each company
+
+- Intune and Datto may later suggest a match. They do not create or assign an official asset. `custody.assign` sets `suggestedFromIntune` to false.
+- Source absence is a flag. No mutation retires or deletes an asset because a source disappeared.
+- Roles are deny-by-default. Email and display name never authorize. Group object ids map to the shared role matrix, and grants are stored per company. `acknowledgments.respond` lets a person sign only their own pending acknowledgment.
+- Archive is soft. Stock `move` writes `stockMovements`, `stockBalances`, and `auditEvents` in one mutation. Issue quantity is stored negative. Transfer quantity is the amount moved and is not added into on-hand by summing the ledger. A repeated idempotency key returns the original movement. A negative balance rejects the whole mutation.
+- Serials are optional and are not unique identity. The asset tag is unique per company. The same tag may exist in another company. The Convex id is the permanent identity.
+- ITAM-owned fields stay on `assets`. External payloads stay on `assetSourceRecords` and `discoveryCandidates`.
+- Count sync stores unknown codes as `unresolved` and does not create assets or stock. Stock lines apply a count movement whose idempotency key is the client line key. An asset condition noted on a count is a human observation with an audit row.
+- Acknowledgment signature format is `typed_name_v1`: the signer types their name and the server stores that name with the timestamp. This is the inference while §14 leaves the legal signature format open.
+- Push send uses `EXPO_ACCESS_TOKEN`. Without it, the in-app notification still exists. The field app skips token registration when `EXPO_PUBLIC_EAS_PROJECT_ID` is unset.
+
+Catalog inferences: asset tags are trimmed, uppercased, and spaces become hyphens (`^[A-Z0-9][A-Z0-9._/-]{0,39}$`). Status `assigned` is only written by custody. Catalog edit is rejected while an asset is assigned. Archived custom-field values are dropped on the next edit. Location scope on grants is still stored and not enforced.
+
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.
-- No asset, stock, custody, discovery-approval, or ticket mutations. The schema comments require those writes to be one Convex mutation (event, current state, audit) when they are added.
-- No Intune, Datto, Freshdesk, Teams, or email calls.
+- No live Intune, Datto, Freshdesk, Teams, or email calls. Discovery approval stays a later milestone.
 - No automatic asset create, retire, or custody assignment.
-- No pagination, location-scope enforcement, offline counting, or signature verification.
+- No pagination cursors and no location-scope enforcement.
+- No drawn legal signature. Acknowledgments use `typed_name_v1`.

@@ -4,6 +4,7 @@ import type { MutationCtx } from "../_generated/server";
 export async function writeAudit(
   ctx: MutationCtx,
   event: {
+    tenantId?: Id<"tenants">;
     actorUserId?: Id<"users">;
     action: string;
     entityTable: string;
@@ -18,6 +19,7 @@ export async function writeAudit(
     entityTable: event.entityTable,
     entityId: event.entityId,
     createdAt: Date.now(),
+    ...(event.tenantId ? { tenantId: event.tenantId } : {}),
     ...(event.actorUserId ? { actorUserId: event.actorUserId } : {}),
     ...(event.beforeJson ? { beforeJson: event.beforeJson } : {}),
     ...(event.afterJson ? { afterJson: event.afterJson } : {}),

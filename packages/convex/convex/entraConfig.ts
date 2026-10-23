@@ -1,12 +1,15 @@
+import { isOrganizationTenantId } from "@itam/shared";
 import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
+import { itamError } from "./lib/errors";
 import {
   auditEntraSnapshot,
   describeEntraSettings,
   INVALID_ENTRA_SETTINGS_MESSAGE,
   loadEntraAuthMaterial,
+  loadEntraAuthMaterialForCompany,
   normalizeEntraWrite,
   resolveOrganizationTenant,
   parseEntraRow,
@@ -42,8 +45,8 @@ export const getSettings = query({
   args: {},
   returns: publicSettingsValidator,
   handler: async (ctx): Promise<PublicEntraSettings> => {
-    await requirePermission(ctx, "admin.access");
-    return await describeEntraSettings(ctx);
+    const access = await requirePermission(ctx, "admin.access");
+    return await describeEntraSettings(ctx, access.company);
   },
 });
 
@@ -63,11 +66,7 @@ export const updateSettings = mutation({
   }),
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
-    const rows = await ctx.db
-      .query("integrationConfigs")
-      .withIndex("by_provider", (q) => q.eq("provider", "entra"))
-      .take(5);
-    rows.sort((left, right) => right.updatedAt - left.updatedAt);
+    const rows = await entraRowsForCompany(ctx, access.company._id);
     const current = rows[0] ?? null;
     const existing = current ? parseEntraRow(current) : null;
     const now = Date.now();
@@ -91,7 +90,15 @@ export const updateSettings = mutation({
       clientSecret: next.clientSecret,
     });
 
+    const owner = await ctx.db
+      .query("tenants")
+      .withIndex("by_entra_directory", (q) => q.eq("entraDirectoryId", next.tenantId))
+      .unique();
+    if (owner && owner._id !== access.company._id) {
+      throw itamError("BAD_REQUEST", "That Entra directory is already used by another company.");
+    }
     const document = {
+      tenantId: access.company._id,
       provider: "entra" as const,
       enabled: true,
       settingsJson: next.settingsJson,
@@ -109,8 +116,13 @@ export const updateSettings = mutation({
     for (const extra of rows.slice(1)) {
       await ctx.db.delete(extra._id);
     }
+    await ctx.db.patch(access.company._id, {
+      entraDirectoryId: next.tenantId,
+      updatedAt: now,
+    });
 
     await writeAudit(ctx, {
+      tenantId: access.company._id,
       actorUserId: access.user._id,
       action: "admin.entra_settings_updated",
       entityTable: "integrationConfigs",
@@ -131,10 +143,12 @@ export const updateSettings = mutation({
 
 /** Live credentials for Better Auth. Internal only: includes the client secret. */
 export const readRuntime = internalQuery({
-  args: {},
+  args: { slug: v.optional(v.string()) },
   returns: runtimeValidator,
-  handler: async (ctx) => {
-    const material = await loadEntraAuthMaterial(ctx);
+  handler: async (ctx, args) => {
+    const material = args.slug
+      ? await loadEntraAuthMaterialForCompany(ctx, args.slug)
+      : await loadEntraAuthMaterial(ctx);
     if (material.status === "invalid") {
       throw new Error(INVALID_ENTRA_SETTINGS_MESSAGE);
     }
@@ -153,12 +167,26 @@ export const readRuntime = internalQuery({
 
 /** Tenant used to accept or reject Microsoft tokens. Does not return secrets. */
 export const readEffectiveTenant = internalQuery({
-  args: {},
+  args: { betterAuthUserId: v.optional(v.string()) },
   returns: v.object({
     status: v.union(v.literal("ready"), v.literal("missing"), v.literal("invalid")),
     tenantId: v.union(v.string(), v.null()),
   }),
-  handler: async (ctx) => {
+  handler: async (ctx, args) => {
+    if (args.betterAuthUserId) {
+      const user = await ctx.db
+        .query("users")
+        .withIndex("by_better_auth_user_id", (q) =>
+          q.eq("betterAuthUserId", args.betterAuthUserId ?? ""),
+        )
+        .unique();
+      const company = user ? await ctx.db.get(user.tenantId) : null;
+      const directoryId = company?.entraDirectoryId;
+      if (directoryId && isOrganizationTenantId(directoryId)) {
+        return { status: "ready" as const, tenantId: directoryId };
+      }
+      return { status: "missing" as const, tenantId: null };
+    }
     const tenant = await resolveOrganizationTenant(ctx);
     if (tenant.status !== "ready") {
       return { status: tenant.status, tenantId: null };
@@ -166,3 +194,17 @@ export const readEffectiveTenant = internalQuery({
     return { status: "ready" as const, tenantId: tenant.tenantId };
   },
 });
+
+async function entraRowsForCompany(
+  ctx: import("./_generated/server").QueryCtx | import("./_generated/server").MutationCtx,
+  companyId: import("./_generated/dataModel").Id<"tenants">,
+) {
+  const rows = await ctx.db
+    .query("integrationConfigs")
+    .withIndex("by_company_and_provider", (q) =>
+      q.eq("tenantId", companyId).eq("provider", "entra"),
+    )
+    .take(5);
+  rows.sort((left, right) => right.updatedAt - left.updatedAt);
+  return rows;
+}

@@ -5,8 +5,11 @@ import {
   KeyRound,
   LayoutDashboard,
   LifeBuoy,
+  MapPin,
+  Palette,
   Radar,
   Settings,
+  Tags,
   Users,
   Warehouse,
   type LucideIcon,
@@ -16,17 +19,21 @@ export type NavItem = {
   to:
     | "/dashboard"
     | "/assets"
+    | "/categories"
+    | "/locations"
     | "/inventory"
     | "/discovery"
     | "/people"
     | "/support"
     | "/reports"
     | "/admin/groups"
-    | "/admin/entra";
+    | "/admin/entra"
+    | "/admin/branding";
   label: string;
   description: string;
   icon: LucideIcon;
   permission?: Permission;
+  anyPermission?: Permission[];
 };
 
 export const NAV_ITEMS: NavItem[] = [
@@ -42,6 +49,20 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Tagged devices and assignment history",
     icon: Boxes,
     permission: "assets.read",
+  },
+  {
+    to: "/categories",
+    label: "Categories",
+    description: "Asset and stock categories and custom fields",
+    icon: Tags,
+    anyPermission: ["assets.read", "inventory.read"],
+  },
+  {
+    to: "/locations",
+    label: "Locations",
+    description: "Offices, rooms, shelves, and bins",
+    icon: MapPin,
+    anyPermission: ["assets.read", "inventory.read"],
   },
   {
     to: "/inventory",
@@ -90,6 +111,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Entra",
     description: "Microsoft tenant and app credentials",
     icon: KeyRound,
+    permission: "admin.access",
+  },
+  {
+    to: "/admin/branding",
+    label: "Branding",
+    description: "Name, logo, and colors for this company",
+    icon: Palette,
     permission: "admin.access",
   },
 ];

@@ -134,6 +134,13 @@ export async function resolveOrganizationTenant(ctx: Reader): Promise<
 }
 
 export async function loadEntraAuthMaterial(ctx: Reader): Promise<EntraAuthMaterial> {
+  const rows = await ctx.db
+    .query("integrationConfigs")
+    .withIndex("by_provider", (q) => q.eq("provider", "entra"))
+    .take(8);
+  if (rows.length > 1) {
+    return { status: "invalid" };
+  }
   const row = await newestEntraRow(ctx);
   if (row) {
     const parsed = parseEntraRow(row);
@@ -149,12 +156,20 @@ export async function loadEntraAuthMaterial(ctx: Reader): Promise<EntraAuthMater
   return { status: "ready", source: "environment", config: env };
 }
 
-export async function describeEntraSettings(ctx: Reader): Promise<PublicEntraSettings> {
+export async function describeEntraSettings(
+  ctx: Reader,
+  company?: Doc<"tenants"> | null,
+): Promise<PublicEntraSettings> {
   const redirectUri = redirectUriForSite(readSiteUrl());
-  const row = await newestEntraRow(ctx);
+  const row = company ? await entraRowForCompany(ctx, company._id) : await newestEntraRow(ctx);
   if (!row) {
     const env = readEnvMicrosoftConfig();
-    if (env) {
+    const directoryMatches =
+      !company ||
+      (company.entraDirectoryId !== undefined &&
+        env !== null &&
+        company.entraDirectoryId.toLowerCase() === env.tenantId.toLowerCase());
+    if (env && directoryMatches) {
       return publicSettings({
         source: "environment",
         tenantId: env.tenantId,
@@ -170,7 +185,7 @@ export async function describeEntraSettings(ctx: Reader): Promise<PublicEntraSet
     }
     const tenantId = readEnvTenantId();
     const clientId = readEnvClientId();
-    if (tenantId || clientId) {
+    if ((tenantId || clientId) && directoryMatches) {
       return publicSettings({
         source: "environment",
         tenantId,
@@ -226,6 +241,47 @@ export async function describeEntraSettings(ctx: Reader): Promise<PublicEntraSet
     redirectUri,
     problem: parsed.problem,
   });
+}
+
+export async function entraRowForCompany(ctx: Reader, companyId: Doc<"tenants">["_id"]) {
+  const rows = await ctx.db
+    .query("integrationConfigs")
+    .withIndex("by_company_and_provider", (q) =>
+      q.eq("tenantId", companyId).eq("provider", "entra"),
+    )
+    .take(5);
+  rows.sort((left, right) => right.updatedAt - left.updatedAt);
+  return rows[0] ?? null;
+}
+
+export async function loadEntraAuthMaterialForCompany(
+  ctx: Reader,
+  slug: string,
+): Promise<EntraAuthMaterial> {
+  const company = await ctx.db
+    .query("tenants")
+    .withIndex("by_slug", (q) => q.eq("slug", slug.trim().toLowerCase()))
+    .unique();
+  if (!company || company.status !== "active") {
+    return { status: "missing" };
+  }
+  const row = await entraRowForCompany(ctx, company._id);
+  if (row) {
+    const parsed = parseEntraRow(row);
+    if (parsed.status !== "ready") {
+      return { status: "invalid" };
+    }
+    return { status: "ready", source: "database", config: parsed.config };
+  }
+  const env = readEnvMicrosoftConfig();
+  if (
+    env &&
+    company.entraDirectoryId &&
+    company.entraDirectoryId.toLowerCase() === env.tenantId.toLowerCase()
+  ) {
+    return { status: "ready", source: "environment", config: env };
+  }
+  return { status: "missing" };
 }
 
 export async function newestEntraRow(ctx: Reader) {

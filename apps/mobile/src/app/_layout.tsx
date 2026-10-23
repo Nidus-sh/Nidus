@@ -23,8 +23,13 @@ export default function RootLayout() {
         }}
       >
         <Stack.Screen name="index" options={{ title: "ITAM Field" }} />
+        <Stack.Screen name="home" options={{ title: "Home" }} />
         <Stack.Screen name="assets" options={{ title: "Assets" }} />
         <Stack.Screen name="scan" options={{ title: "Scan" }} />
+        <Stack.Screen name="counts" options={{ title: "Counts" }} />
+        <Stack.Screen name="move" options={{ title: "Move" }} />
+        <Stack.Screen name="inbox" options={{ title: "Inbox" }} />
+        <Stack.Screen name="asset/[id]" options={{ title: "Asset" }} />
         <Stack.Screen name="denied" options={{ title: "Access denied" }} />
       </Stack>
     </ConvexBetterAuthProvider>

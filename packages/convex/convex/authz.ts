@@ -4,6 +4,7 @@ import {
   LIST_CAP,
   LOCAL_DEV_ADMIN_EMAIL,
   LOCAL_DEV_ADMIN_NAME,
+  LOCAL_PREVIEW_SLUG,
   ROLE_DETAILS,
   type Permission,
 } from "@itam/shared";
@@ -13,11 +14,13 @@ import { internalMutation, mutation, query } from "./_generated/server";
 import { loadAccess, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
+import { companyByDirectory, ensureDirectoryCompany, ensurePreviewCompany, brandingFor } from "./lib/company";
 import {
   recomputeUsersInGroup,
   replaceEntraAccess,
-  requireConfiguredTenant,
+  requireCompanyDirectory,
 } from "./lib/grants";
+import { readEnvTenantId } from "./lib/entraSettings";
 import { isLocalAdminEmail, localDevBypassEnabled } from "./lib/localDevBypass";
 import { seedSystemRoles } from "./lib/seed";
 import { membershipSource, roleKey } from "./validators";
@@ -70,6 +73,7 @@ export const getMyAccess = query({
       status = "allowed";
     }
 
+    const company = user ? await ctx.db.get(user.tenantId) : null;
     return {
       status,
       user: user
@@ -82,6 +86,7 @@ export const getMyAccess = query({
             lastMembershipSyncAt: user.lastMembershipSyncAt ?? null,
           }
         : null,
+      company: company ? await brandingFor(ctx, company) : null,
       roles,
       permissions,
     };
@@ -114,8 +119,11 @@ export const listRoleCatalog = query({
 export const listGroupMappings = query({
   args: {},
   handler: async (ctx) => {
-    await requirePermission(ctx, "admin.access");
-    const rows = await ctx.db.query("entraGroupRoleMappings").take(LIST_CAP + 1);
+    const access = await requirePermission(ctx, "admin.access");
+    const rows = await ctx.db
+      .query("entraGroupRoleMappings")
+      .withIndex("by_company", (q) => q.eq("tenantId", access.user.tenantId))
+      .take(LIST_CAP + 1);
     const capped = rows.length > LIST_CAP;
     const mappings = [];
     for (const row of rows.slice(0, LIST_CAP)) {
@@ -141,7 +149,7 @@ export const upsertGroupMapping = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
-    const tenantId = await requireConfiguredTenant(ctx);
+    const directoryId = requireCompanyDirectory(access.company);
     const groupId = args.entraGroupObjectId.trim();
     if (!isEntraGuid(groupId)) {
       throw itamError(
@@ -165,8 +173,8 @@ export const upsertGroupMapping = mutation({
 
     const existing = await ctx.db
       .query("entraGroupRoleMappings")
-      .withIndex("by_tenant_and_group", (q) =>
-        q.eq("entraTenantId", tenantId).eq("entraGroupObjectId", groupId),
+      .withIndex("by_company_and_group", (q) =>
+        q.eq("tenantId", access.user.tenantId).eq("entraGroupObjectId", groupId),
       )
       .take(10);
     const match = existing.find((row) => row.roleId === role._id);
@@ -180,7 +188,8 @@ export const upsertGroupMapping = mutation({
       mappingId = match._id;
     } else {
       mappingId = await ctx.db.insert("entraGroupRoleMappings", {
-        entraTenantId: tenantId,
+        tenantId: access.user.tenantId,
+        entraTenantId: directoryId,
         entraGroupObjectId: groupId,
         roleId: role._id,
         ...(label ? { displayLabel: label } : {}),
@@ -190,14 +199,15 @@ export const upsertGroupMapping = mutation({
       });
     }
 
-    const recomputed = await recomputeUsersInGroup(ctx, groupId);
+    const recomputed = await recomputeUsersInGroup(ctx, access.user.tenantId, groupId);
     await writeAudit(ctx, {
+      tenantId: access.user.tenantId,
       actorUserId: access.user._id,
       action: "admin.group_mapping_upserted",
       entityTable: "entraGroupRoleMappings",
       entityId: mappingId,
       afterJson: JSON.stringify({
-        entraTenantId: tenantId,
+        entraTenantId: directoryId,
         entraGroupObjectId: groupId,
         roleKey: role.key,
         displayLabel: label ?? null,
@@ -213,13 +223,14 @@ export const removeGroupMapping = mutation({
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
     const mapping = await ctx.db.get(args.mappingId);
-    if (!mapping) {
-      throw itamError("BAD_REQUEST", "That group mapping no longer exists.");
+    if (!mapping || mapping.tenantId !== access.user.tenantId) {
+      throw itamError("NOT_FOUND", "That group mapping no longer exists.");
     }
     const role = await ctx.db.get(mapping.roleId);
     await ctx.db.delete(mapping._id);
-    const recomputed = await recomputeUsersInGroup(ctx, mapping.entraGroupObjectId);
+    const recomputed = await recomputeUsersInGroup(ctx, access.user.tenantId, mapping.entraGroupObjectId);
     await writeAudit(ctx, {
+      tenantId: access.user.tenantId,
       actorUserId: access.user._id,
       action: "admin.group_mapping_removed",
       entityTable: "entraGroupRoleMappings",
@@ -255,6 +266,7 @@ export const ensureLocalAdmin = internalMutation({
     }
 
     await seedSystemRoles(ctx);
+    const company = await ensurePreviewCompany(ctx);
     const admin = await ctx.db
       .query("roles")
       .withIndex("by_key", (q) => q.eq("key", "admin"))
@@ -271,6 +283,7 @@ export const ensureLocalAdmin = internalMutation({
     const created = !user;
     if (!user) {
       const userId = await ctx.db.insert("users", {
+        tenantId: company._id,
         betterAuthUserId,
         email: LOCAL_DEV_ADMIN_EMAIL,
         displayName: LOCAL_DEV_ADMIN_NAME,
@@ -283,6 +296,9 @@ export const ensureLocalAdmin = internalMutation({
       });
       user = await ctx.db.get(userId);
     } else {
+      if (user.tenantId !== company._id) {
+        throw itamError("FORBIDDEN", "This sign-in already belongs to another company.");
+      }
       await ctx.db.patch(user._id, {
         email: LOCAL_DEV_ADMIN_EMAIL,
         displayName: LOCAL_DEV_ADMIN_NAME,
@@ -306,6 +322,7 @@ export const ensureLocalAdmin = internalMutation({
     const hasLocalGrant = grants.some((grant) => grant.source === "local_dev");
     if (!hasLocalGrant) {
       await ctx.db.insert("userRoleGrants", {
+        tenantId: company._id,
         userId: savedUser._id,
         roleId: admin._id,
         source: "local_dev",
@@ -316,6 +333,7 @@ export const ensureLocalAdmin = internalMutation({
 
     if (created || !hasLocalGrant) {
       await writeAudit(ctx, {
+        tenantId: company._id,
         actorUserId: savedUser._id,
         action: "auth.local_dev_admin_ensured",
         entityTable: "users",
@@ -338,17 +356,46 @@ export const applyDirectorySync = internalMutation({
     if (!isEntraGuid(args.entraObjectId) || !isOrganizationTenantId(args.entraTenantId)) {
       throw itamError("BAD_REQUEST", "Directory sync requires a tenant GUID and an Entra object ID.");
     }
-    const configuredTenant = await requireConfiguredTenant(ctx);
-    if (args.entraTenantId.toLowerCase() !== configuredTenant.toLowerCase()) {
-      throw itamError("FORBIDDEN", "Directory sync tenant does not match this deployment.");
-    }
     if (args.groupIds.length > 500) {
       throw itamError("BAD_REQUEST", "Directory sync received too many groups.");
     }
+    const directoryId = args.entraTenantId.trim();
+    let company = await companyByDirectory(ctx, directoryId);
+    if (company && company.entraDirectoryId?.toLowerCase() !== directoryId.toLowerCase()) {
+      company = null;
+    }
+    if (!company) {
+      const envDirectory = readEnvTenantId();
+      const rows = await ctx.db.query("tenants").take(16);
+      const hasCustomer = rows.some((row) => row.slug !== LOCAL_PREVIEW_SLUG);
+      if (
+        !hasCustomer &&
+        envDirectory &&
+        envDirectory.toLowerCase() === directoryId.toLowerCase()
+      ) {
+        company = await ensureDirectoryCompany(ctx, directoryId);
+      } else {
+        throw itamError("FORBIDDEN", "Directory sync tenant does not match this deployment.");
+      }
+    }
+    if (company.status !== "active") {
+      throw itamError("FORBIDDEN", "This company is suspended.");
+    }
     const groupIds = args.groupIds.filter((groupId) => isEntraGuid(groupId));
     await seedSystemRoles(ctx);
-    const user = await upsertDirectoryUser(ctx, args);
-    const result = await replaceEntraAccess(ctx, user._id, groupIds, args.source);
+    const priorUsers = await ctx.db
+      .query("users")
+      .withIndex("by_tenant", (q) => q.eq("tenantId", company._id))
+      .take(1);
+    const priorMappings = await ctx.db
+      .query("entraGroupRoleMappings")
+      .withIndex("by_company", (q) => q.eq("tenantId", company._id))
+      .take(1);
+    const user = await upsertDirectoryUser(ctx, company._id, args);
+    if (priorUsers.length === 0 && priorMappings.length === 0) {
+      await grantSignupAdmin(ctx, company._id, user._id);
+    }
+    const result = await replaceEntraAccess(ctx, user, groupIds, args.source);
     await ctx.db.patch(user._id, {
       lastMembershipSyncAt: Date.now(),
       updatedAt: Date.now(),
@@ -373,21 +420,7 @@ export const recordDirectoryFailure = internalMutation({
         q.eq("betterAuthUserId", args.betterAuthUserId),
       )
       .unique();
-    if (!user) {
-      const userId = await ctx.db.insert("users", {
-        betterAuthUserId: args.betterAuthUserId,
-        displayName: args.displayName?.trim() || "Entra user",
-        ...(args.email ? { email: args.email } : {}),
-        lifecycle: "active",
-        accountEnabled: true,
-        isArchived: false,
-        membershipSyncError: args.message,
-        lastMembershipSyncAt: now,
-        createdAt: now,
-        updatedAt: now,
-      });
-      user = await ctx.db.get(userId);
-    } else {
+    if (user) {
       await ctx.db.patch(user._id, {
         displayName: args.displayName?.trim() || user.displayName,
         membershipSyncError: args.message,
@@ -396,10 +429,11 @@ export const recordDirectoryFailure = internalMutation({
       });
     }
     if (user && args.revoke) {
-      await replaceEntraAccess(ctx, user._id, [], "graph");
+      await replaceEntraAccess(ctx, user, [], "graph");
     }
     if (user) {
       await writeAudit(ctx, {
+        tenantId: user.tenantId,
         actorUserId: user._id,
         action: args.revoke ? "auth.tenant_rejected" : "auth.membership_refresh_failed",
         entityTable: "users",
@@ -411,8 +445,39 @@ export const recordDirectoryFailure = internalMutation({
   },
 });
 
+async function grantSignupAdmin(
+  ctx: Parameters<typeof seedSystemRoles>[0],
+  tenantId: Id<"tenants">,
+  userId: Id<"users">,
+) {
+  const admin = await ctx.db
+    .query("roles")
+    .withIndex("by_key", (q) => q.eq("key", "admin"))
+    .unique();
+  if (!admin) {
+    return;
+  }
+  await ctx.db.insert("userRoleGrants", {
+    tenantId,
+    userId,
+    roleId: admin._id,
+    source: "signup_bootstrap",
+    locationScope: "all",
+    grantedAt: Date.now(),
+  });
+  await writeAudit(ctx, {
+    tenantId,
+    actorUserId: userId,
+    action: "auth.signup_admin_granted",
+    entityTable: "users",
+    entityId: userId,
+    metadataJson: JSON.stringify({ source: "signup_bootstrap" }),
+  });
+}
+
 async function upsertDirectoryUser(
   ctx: Parameters<typeof seedSystemRoles>[0],
+  tenantId: Id<"tenants">,
   args: {
     betterAuthUserId: string;
     entraObjectId: string;
@@ -440,8 +505,13 @@ async function upsertDirectoryUser(
       "This Entra object ID is already linked to a different sign-in.",
     );
   }
+  const existing = byObject ?? byAuth;
+  if (existing && existing.tenantId !== tenantId) {
+    throw itamError("FORBIDDEN", "This sign-in already belongs to another company.");
+  }
 
   const profile = {
+    tenantId,
     betterAuthUserId: args.betterAuthUserId,
     entraObjectId: args.entraObjectId,
     entraTenantId: args.entraTenantId,
@@ -452,7 +522,6 @@ async function upsertDirectoryUser(
     updatedAt: now,
   };
 
-  const existing = byObject ?? byAuth;
   if (existing) {
     await ctx.db.patch(existing._id, profile);
     const updated = await ctx.db.get(existing._id);

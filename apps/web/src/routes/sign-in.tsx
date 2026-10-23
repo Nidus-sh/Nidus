@@ -4,15 +4,21 @@ import {
   LOCAL_DEV_ADMIN_NAME,
   LOCAL_DEV_ADMIN_PASSWORD,
 } from "@itam/shared";
-import { createFileRoute, redirect } from "@tanstack/react-router";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
+import { Field, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
 import { authClient } from "~/lib/auth-client";
+import { setCompanySlug } from "~/lib/company-session";
 import { convexIsPlaceholder } from "~/lib/utils";
 
 export const Route = createFileRoute("/sign-in")({
+  validateSearch: (search: Record<string, unknown>) => ({
+    company: typeof search.company === "string" ? search.company : "",
+  }),
   beforeLoad: ({ context }) => {
     if (context.isAuthenticated) {
       throw redirect({ to: "/dashboard" });
@@ -49,23 +55,34 @@ async function continueAsLocalAdmin() {
 }
 
 function SignInPage() {
+  const search = Route.useSearch();
+  const [company, setCompany] = useState(search.company);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [pending, setPending] = useState<"microsoft" | "local" | null>(null);
   const placeholder = convexIsPlaceholder();
   const connection = useConvexConnectionState();
   const health = useQuery(api.system.health, placeholder ? "skip" : {});
   const localDev = useQuery(api.system.localDevBypass, placeholder ? "skip" : {});
+  const signup = useQuery(api.system.signupAvailable, placeholder ? "skip" : {});
+  const branding = useQuery(
+    api.tenants.previewBySlug,
+    placeholder || company.trim().length < 2 ? "skip" : { slug: company },
+  );
   const localPreview = localDev?.enabled === true;
+
+  useEffect(() => {
+    setCompanySlug(company);
+  }, [company]);
 
   return (
     <main className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]">
       <section className="flex flex-col justify-between bg-sidebar px-6 py-8 text-sidebar-foreground md:px-10">
         <div>
           <p className="font-mono text-xs tracking-[0.2em] text-sidebar-primary uppercase">
-            IT asset management
+            {branding?.brandName ?? "IT asset management"}
           </p>
           <h1 className="mt-6 max-w-md text-4xl font-semibold tracking-tight">
-            Tagged devices and stock, with a human on every custody change.
+            {branding ? branding.name : "Tagged devices and stock, with a human on every custody change."}
           </h1>
           <p className="mt-4 max-w-md text-sm leading-6 text-sidebar-foreground/75">
             Intune and Datto can suggest a match. They never create an asset or
@@ -81,10 +98,19 @@ function SignInPage() {
         <div className="flex flex-col gap-2">
           <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
           <p className="text-sm text-muted-foreground">
-            Use the Microsoft account in your organization directory. Conditional
-            Access and MFA stay with Entra.
+            Enter your company slug, then use the Microsoft account in that company's directory.
           </p>
         </div>
+        <Field>
+          <FieldLabel htmlFor="company-slug">Company slug</FieldLabel>
+          <Input
+            id="company-slug"
+            value={company}
+            autoComplete="organization"
+            placeholder="northwind"
+            onChange={(event) => setCompany(event.target.value)}
+          />
+        </Field>
         {placeholder ? (
           <Alert>
             <AlertTitle>Convex is still a placeholder</AlertTitle>
@@ -169,6 +195,14 @@ function SignInPage() {
         <p className="text-xs leading-5 text-muted-foreground">
           Redirect URI for the Entra app registration: {import.meta.env.VITE_SITE_URL}
           /api/auth/callback/microsoft. The flow uses the authorization code with PKCE.
+          {signup?.enabled ? (
+            <>
+              {" "}
+              <Link to="/signup" className="underline">
+                Create a company
+              </Link>
+            </>
+          ) : null}
         </p>
       </section>
     </main>

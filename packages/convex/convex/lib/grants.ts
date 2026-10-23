@@ -1,25 +1,18 @@
 import { DIRECTORY_GROUP_CAP } from "@itam/shared";
-import type { Id } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
-import { resolveOrganizationTenant } from "./entraSettings";
 import { itamError } from "./errors";
 
-export async function requireConfiguredTenant(ctx: MutationCtx) {
-  const tenant = await resolveOrganizationTenant(ctx);
-  if (tenant.status === "ready") {
-    return tenant.tenantId;
-  }
-  if (tenant.status === "invalid") {
+export function requireCompanyDirectory(company: Doc<"tenants">) {
+  const directoryId = company.entraDirectoryId?.trim() ?? "";
+  if (!directoryId) {
     throw itamError(
       "MISCONFIGURED",
-      "Saved Entra settings are invalid. Correct them in Entra sign-in settings.",
+      "Save this company's Entra directory id before mapping groups.",
     );
   }
-  throw itamError(
-    "MISCONFIGURED",
-    "Set the organization tenant in Entra sign-in settings. MICROSOFT_TENANT_ID is only used until an admin saves settings.",
-  );
+  return directoryId;
 }
 
 export async function groupIdsForUser(ctx: MutationCtx, userId: Id<"users">) {
@@ -32,22 +25,25 @@ export async function groupIdsForUser(ctx: MutationCtx, userId: Id<"users">) {
 
 export async function replaceEntraAccess(
   ctx: MutationCtx,
-  userId: Id<"users">,
+  user: Doc<"users">,
   groupIds: string[],
   source: "graph" | "token",
 ) {
-  const tenantId = await requireConfiguredTenant(ctx);
+  const userId = user._id;
   const now = Date.now();
   const desired = new Map<Id<"roles">, string>();
 
   for (const groupId of groupIds) {
     const mappings = await ctx.db
       .query("entraGroupRoleMappings")
-      .withIndex("by_tenant_and_group", (q) =>
-        q.eq("entraTenantId", tenantId).eq("entraGroupObjectId", groupId),
+      .withIndex("by_company_and_group", (q) =>
+        q.eq("tenantId", user.tenantId).eq("entraGroupObjectId", groupId),
       )
       .take(10);
     for (const mapping of mappings) {
+      if (mapping.entraTenantId.toLowerCase() !== (user.entraTenantId ?? "").toLowerCase()) {
+        continue;
+      }
       if (!desired.has(mapping.roleId)) {
         desired.set(mapping.roleId, groupId);
       }
@@ -82,8 +78,9 @@ export async function replaceEntraAccess(
     }
     for (const groupId of groupIds) {
       await ctx.db.insert("userGroupMemberships", {
+        tenantId: user.tenantId,
         userId,
-        entraTenantId: tenantId,
+        entraTenantId: user.entraTenantId ?? "",
         entraGroupObjectId: groupId,
         source,
         observedAt: now,
@@ -99,6 +96,7 @@ export async function replaceEntraAccess(
     }
     for (const [roleId, groupId] of desired) {
       await ctx.db.insert("userRoleGrants", {
+        tenantId: user.tenantId,
         userId,
         roleId,
         source: "entra_group",
@@ -108,6 +106,7 @@ export async function replaceEntraAccess(
       });
     }
     await writeAudit(ctx, {
+      tenantId: user.tenantId,
       actorUserId: userId,
       action: "auth.grants_replaced",
       entityTable: "users",
@@ -125,22 +124,24 @@ export async function replaceEntraAccess(
 
 export async function recomputeUsersInGroup(
   ctx: MutationCtx,
+  tenantId: Id<"tenants">,
   groupId: string,
 ) {
   const memberships = await ctx.db
     .query("userGroupMemberships")
-    .withIndex("by_group", (q) => q.eq("entraGroupObjectId", groupId))
+    .withIndex("by_company_and_group", (q) =>
+      q.eq("tenantId", tenantId).eq("entraGroupObjectId", groupId),
+    )
     .take(DIRECTORY_GROUP_CAP);
   const userIds = [...new Set(memberships.map((membership) => membership.userId))];
   for (const userId of userIds) {
+    const user = await ctx.db.get(userId);
+    if (!user || user.tenantId !== tenantId) {
+      continue;
+    }
     const groupIds = await groupIdsForUser(ctx, userId);
     const membership = memberships.find((row) => row.userId === userId);
-    await replaceEntraAccess(
-      ctx,
-      userId,
-      groupIds,
-      membership?.source ?? "graph",
-    );
+    await replaceEntraAccess(ctx, user, groupIds, membership?.source ?? "graph");
   }
   return userIds.length;
 }

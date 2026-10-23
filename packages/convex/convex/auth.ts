@@ -13,9 +13,11 @@ import {
   DEFAULT_ENTRA_SCOPES,
   INVALID_ENTRA_SETTINGS_MESSAGE,
   loadEntraAuthMaterial,
+  loadEntraAuthMaterialForCompany,
   readEnvMicrosoftConfig,
   readSiteUrl,
 } from "./lib/entraSettings";
+import { currentCompanySlug } from "./lib/companyRequest";
 import { localDevBypassEnabled, localEmailAuthRejection } from "./lib/localDevBypass";
 
 export const authComponent = createClient<DataModel>(components.betterAuth);
@@ -116,16 +118,20 @@ function optionsFromMaterial(
 export async function loadMicrosoftProviderOptions(
   ctx: GenericCtx<DataModel>,
   allowPlaceholder = isStaticRegistration(ctx),
+  slug = currentCompanySlug(),
 ) {
   if (ctx != null && typeof ctx === "object" && "db" in ctx) {
-    return optionsFromMaterial(
-      await loadEntraAuthMaterial(ctx as QueryCtx | MutationCtx),
-      allowPlaceholder,
-    );
+    const material = slug
+      ? await loadEntraAuthMaterialForCompany(ctx as QueryCtx | MutationCtx, slug)
+      : await loadEntraAuthMaterial(ctx as QueryCtx | MutationCtx);
+    return optionsFromMaterial(material, allowPlaceholder);
   }
   if (ctx != null && typeof ctx === "object" && "runQuery" in ctx) {
     try {
-      const stored = await ctx.runQuery(internal.entraConfig.readRuntime, {});
+      const stored = await ctx.runQuery(
+        internal.entraConfig.readRuntime,
+        slug ? { slug } : {},
+      );
       if (!stored) {
         return localDevBypassEnabled()
           ? placeholderMicrosoftOptions()

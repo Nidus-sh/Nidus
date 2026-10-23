@@ -1,0 +1,135 @@
+import {
+  DEFAULT_ACCENT_COLOR,
+  DEFAULT_PRIMARY_COLOR,
+  LOCAL_PREVIEW_SLUG,
+  isCompanySlug,
+  isHexColor,
+  normalizeCompanySlug,
+} from "@itam/shared";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { itamError } from "./errors";
+
+type Reader = QueryCtx | MutationCtx;
+
+export async function companyBySlug(ctx: Reader, slug: string) {
+  const normalized = normalizeCompanySlug(slug);
+  if (!normalized) {
+    return null;
+  }
+  return await ctx.db
+    .query("tenants")
+    .withIndex("by_slug", (q) => q.eq("slug", normalized))
+    .unique();
+}
+
+export async function companyByDirectory(ctx: Reader, directoryId: string) {
+  return await ctx.db
+    .query("tenants")
+    .withIndex("by_entra_directory", (q) => q.eq("entraDirectoryId", directoryId))
+    .unique();
+}
+
+export async function brandingFor(ctx: Reader, company: Doc<"tenants">) {
+  const logoUrl = company.logoStorageId ? await ctx.storage.getUrl(company.logoStorageId) : null;
+  return {
+    id: company._id,
+    slug: company.slug,
+    name: company.name,
+    brandName: company.brandName,
+    primaryColor: company.primaryColor,
+    accentColor: company.accentColor,
+    logoUrl,
+  };
+}
+
+export function requireSlug(value: string) {
+  const slug = normalizeCompanySlug(value);
+  if (slug === LOCAL_PREVIEW_SLUG || !isCompanySlug(slug)) {
+    throw itamError(
+      "BAD_REQUEST",
+      "Company slug must be lowercase letters, numbers, and hyphens.",
+    );
+  }
+  return slug;
+}
+
+export function requireColor(value: string | undefined, fallback: string) {
+  const color = value?.trim() || fallback;
+  if (!isHexColor(color)) {
+    throw itamError("BAD_REQUEST", "Brand colors must be hex values like #143531.");
+  }
+  return color;
+}
+
+export async function ensureDirectoryCompany(
+  ctx: MutationCtx,
+  directoryId: string,
+  name?: string,
+) {
+  const existing = await companyByDirectory(ctx, directoryId);
+  if (existing) {
+    return existing;
+  }
+  const now = Date.now();
+  const base = `co-${directoryId.replace(/-/g, "").slice(0, 12).toLowerCase()}`;
+  let slug = base;
+  let suffix = 2;
+  while (await companyBySlug(ctx, slug)) {
+    slug = `${base}-${suffix}`;
+    suffix += 1;
+    if (suffix > 20) {
+      throw itamError("BAD_REQUEST", "A company slug could not be reserved.");
+    }
+  }
+  const companyId = await ctx.db.insert("tenants", {
+    slug,
+    name: name?.trim() || "Organization",
+    brandName: name?.trim() || "ITAM",
+    status: "active",
+    entraDirectoryId: directoryId,
+    primaryColor: DEFAULT_PRIMARY_COLOR,
+    accentColor: DEFAULT_ACCENT_COLOR,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const company = await ctx.db.get(companyId);
+  if (!company) {
+    throw itamError("BAD_REQUEST", "The company could not be saved.");
+  }
+  return company;
+}
+
+export async function ensurePreviewCompany(ctx: MutationCtx) {
+  const existing = await companyBySlug(ctx, LOCAL_PREVIEW_SLUG);
+  if (existing) {
+    return existing;
+  }
+  const now = Date.now();
+  const companyId = await ctx.db.insert("tenants", {
+    slug: LOCAL_PREVIEW_SLUG,
+    name: "Local preview",
+    brandName: "ITAM",
+    status: "active",
+    primaryColor: DEFAULT_PRIMARY_COLOR,
+    accentColor: DEFAULT_ACCENT_COLOR,
+    createdAt: now,
+    updatedAt: now,
+  });
+  const company = await ctx.db.get(companyId);
+  if (!company) {
+    throw itamError("BAD_REQUEST", "The local preview company could not be saved.");
+  }
+  return company;
+}
+
+export async function requireCompanyDoc<T extends { tenantId: Id<"tenants"> }>(
+  doc: T | null,
+  tenantId: Id<"tenants">,
+  message: string,
+) {
+  if (!doc || doc.tenantId !== tenantId) {
+    throw itamError("NOT_FOUND", message);
+  }
+  return doc;
+}

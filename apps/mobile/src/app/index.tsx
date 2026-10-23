@@ -1,30 +1,52 @@
 import { api } from "@itam/convex/api";
 import { useConvexConnectionState, useQuery } from "convex/react";
-import { Link, Redirect } from "expo-router";
-import { useState } from "react";
-import { Pressable, StyleSheet, Text, View } from "react-native";
+import { Redirect, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import { Pressable, StyleSheet, Text, TextInput, View } from "react-native";
 import { authClient } from "../lib/auth-client";
+import { loadCompanySlug, saveCompanySlug } from "../lib/company";
 import { convexIsPlaceholder } from "../lib/convex";
 
 export default function SignInScreen() {
   const { data: session, isPending } = authClient.useSession();
   const connection = useConvexConnectionState();
   const health = useQuery(api.system.health, convexIsPlaceholder ? "skip" : {});
+  const [company, setCompany] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+  const router = useRouter();
+  const branding = useQuery(
+    api.tenants.previewBySlug,
+    convexIsPlaceholder || company.trim().length < 2 ? "skip" : { slug: company },
+  );
+
+  useEffect(() => {
+    void loadCompanySlug().then(setCompany);
+  }, []);
 
   if (!isPending && session) {
-    return <Redirect href="/assets" />;
+    return <Redirect href="/home" />;
   }
 
   return (
     <View style={styles.page}>
-      <Text style={styles.kicker}>FIELD</Text>
-      <Text style={styles.title}>Sign in with your organization account.</Text>
-      <Text style={styles.body}>
-        The Microsoft redirect returns through the itam:// deep link. The session
-        cookie is stored in the device secure store.
+      <Text style={styles.kicker}>{branding?.brandName ?? "FIELD"}</Text>
+      <Text style={styles.title}>
+        {branding ? branding.name : "Sign in with your company account."}
       </Text>
+      <Text style={styles.body}>
+        The Microsoft redirect returns through the itam:// deep link. This device only sees the signed-in company.
+      </Text>
+      <TextInput
+        value={company}
+        autoCapitalize="none"
+        placeholder="Company slug"
+        style={styles.input}
+        onChangeText={(value) => {
+          setCompany(value);
+          void saveCompanySlug(value);
+        }}
+      />
       <Text style={styles.meta}>
         {convexIsPlaceholder
           ? "Convex URL is still the placeholder in .env."
@@ -39,11 +61,13 @@ export default function SignInScreen() {
         onPress={() => {
           setPending(true);
           setError(null);
-          void authClient
-            .signIn.social({
-              provider: "microsoft",
-              callbackURL: "/assets",
-            })
+          void saveCompanySlug(company)
+            .then(() =>
+              authClient.signIn.social({
+                provider: "microsoft",
+                callbackURL: "/home",
+              }),
+            )
             .then((result) => {
               if (result.error) {
                 setError(result.error.message ?? "Microsoft sign-in failed.");
@@ -56,13 +80,11 @@ export default function SignInScreen() {
             });
         }}
       >
-        <Text style={styles.buttonText}>
-          {pending ? "Opening Microsoft…" : "Continue with Microsoft"}
-        </Text>
+        <Text style={styles.buttonText}>{pending ? "Opening Microsoft…" : "Continue with Microsoft"}</Text>
       </Pressable>
-      <Link href="/scan" style={styles.link}>
-        Camera scaffold
-      </Link>
+      <Pressable onPress={() => router.push("/scan")}>
+        <Text style={styles.link}>Open scanner</Text>
+      </Pressable>
     </View>
   );
 }
@@ -72,6 +94,7 @@ const styles = StyleSheet.create({
   kicker: { color: "#0f6e66", fontSize: 12, fontWeight: "700", letterSpacing: 1.4 },
   title: { color: "#14221f", fontSize: 28, fontWeight: "700" },
   body: { color: "#3d4f4c", fontSize: 16, lineHeight: 23 },
+  input: { backgroundColor: "#ffffff", borderRadius: 12, fontSize: 16, paddingHorizontal: 12, paddingVertical: 10 },
   meta: { color: "#5c6f6b", fontSize: 13 },
   error: { color: "#8f2d2d", fontSize: 14, lineHeight: 20 },
   button: { alignSelf: "flex-start", backgroundColor: "#143531", borderRadius: 12, paddingHorizontal: 16, paddingVertical: 12 },
