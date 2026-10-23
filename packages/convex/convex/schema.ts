@@ -2,6 +2,7 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   acknowledgmentStatus,
+  emailDeliveryStatus,
   assetCondition,
   assetStatus,
   attachmentKind,
@@ -341,6 +342,10 @@ export default defineSchema({
     returnCondition: v.optional(assetCondition),
     locationId: v.optional(v.id("locations")),
     suggestedFromIntune: v.boolean(),
+    /** Set when the assignee signs. Custody can be active before this exists. */
+    acknowledgedAt: v.optional(v.number()),
+    /** Set by offboarding. Does not return or archive the asset. */
+    returnRequestedAt: v.optional(v.number()),
     notes: v.optional(v.string()),
   })
     .index("by_asset", ["assetId"])
@@ -359,6 +364,8 @@ export default defineSchema({
     signatureFormat: v.optional(v.string()),
     signaturePayload: v.optional(v.string()),
     acknowledgmentTextVersion: v.optional(v.string()),
+    emailDelivery: v.optional(emailDeliveryStatus),
+    /** Provider id. Present only after a real send succeeds. */
     emailMessageId: v.optional(v.string()),
   })
     .index("by_assignment", ["custodyAssignmentId"])

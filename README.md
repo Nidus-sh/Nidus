@@ -183,7 +183,9 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, and discovery: no asset on sync, duplicate serials, missing-device flags, and source failures).
+`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, and custody: no auto-assign from Intune, handoff complete only after signature, return history kept).
+
+Acknowledgment email is optional. Set `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` on the Convex deployment to send. Without them, the assignment still requests an in-app acknowledgment and does not record a sent message. See [DECISIONS.md](DECISIONS.md).
 
 ## Staging
 

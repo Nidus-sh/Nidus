@@ -21,6 +21,7 @@ import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
 import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
+import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
@@ -124,6 +125,11 @@ const AppAssetsAssetIdRoute = AppAssetsAssetIdRouteImport.update({
   path: '/$assetId',
   getParentRoute: () => AppAssetsRoute,
 } as any)
+const AppPeopleUserIdRoute = AppPeopleUserIdRouteImport.update({
+  id: '/$userId',
+  path: '/$userId',
+  getParentRoute: () => AppPeopleRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -141,7 +147,7 @@ export interface FileRoutesByFullPath {
   '/discovery': typeof AppDiscoveryRoute
   '/inventory': typeof AppInventoryRoute
   '/locations': typeof AppLocationsRoute
-  '/people': typeof AppPeopleRoute
+  '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -149,6 +155,7 @@ export interface FileRoutesByFullPath {
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
+  '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesByTo {
@@ -162,7 +169,7 @@ export interface FileRoutesByTo {
   '/discovery': typeof AppDiscoveryRoute
   '/inventory': typeof AppInventoryRoute
   '/locations': typeof AppLocationsRoute
-  '/people': typeof AppPeopleRoute
+  '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -170,6 +177,7 @@ export interface FileRoutesByTo {
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
+  '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRoutesById {
@@ -185,7 +193,7 @@ export interface FileRoutesById {
   '/_app/discovery': typeof AppDiscoveryRoute
   '/_app/inventory': typeof AppInventoryRoute
   '/_app/locations': typeof AppLocationsRoute
-  '/_app/people': typeof AppPeopleRoute
+  '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/reports': typeof AppReportsRoute
   '/_app/support': typeof AppSupportRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
@@ -193,6 +201,7 @@ export interface FileRoutesById {
   '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
+  '/_app/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
 }
 export interface FileRouteTypes {
@@ -216,6 +225,7 @@ export interface FileRouteTypes {
     | '/admin/integrations'
     | '/admin/groups'
     | '/assets/$assetId'
+    | '/people/$userId'
     | '/api/auth/$'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -237,6 +247,7 @@ export interface FileRouteTypes {
     | '/admin/integrations'
     | '/admin/groups'
     | '/assets/$assetId'
+    | '/people/$userId'
     | '/api/auth/$'
   id:
     | '__root__'
@@ -259,6 +270,7 @@ export interface FileRouteTypes {
     | '/_app/admin/integrations'
     | '/_app/admin/groups'
     | '/_app/assets/$assetId'
+    | '/_app/people/$userId'
     | '/api/auth/$'
   fileRoutesById: FileRoutesById
 }
@@ -406,6 +418,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAssetsAssetIdRouteImport
       parentRoute: typeof AppAssetsRoute
     }
+    '/_app/people/$userId': {
+      id: '/_app/people/$userId'
+      path: '/$userId'
+      fullPath: '/people/$userId'
+      preLoaderRoute: typeof AppPeopleUserIdRouteImport
+      parentRoute: typeof AppPeopleRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -428,6 +447,18 @@ const AppAssetsRouteWithChildren = AppAssetsRoute._addFileChildren(
   AppAssetsRouteChildren,
 )
 
+interface AppPeopleRouteChildren {
+  AppPeopleUserIdRoute: typeof AppPeopleUserIdRoute
+}
+
+const AppPeopleRouteChildren: AppPeopleRouteChildren = {
+  AppPeopleUserIdRoute: AppPeopleUserIdRoute,
+}
+
+const AppPeopleRouteWithChildren = AppPeopleRoute._addFileChildren(
+  AppPeopleRouteChildren,
+)
+
 interface AppRouteChildren {
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
   AppCategoriesRoute: typeof AppCategoriesRoute
@@ -435,7 +466,7 @@ interface AppRouteChildren {
   AppDiscoveryRoute: typeof AppDiscoveryRoute
   AppInventoryRoute: typeof AppInventoryRoute
   AppLocationsRoute: typeof AppLocationsRoute
-  AppPeopleRoute: typeof AppPeopleRoute
+  AppPeopleRoute: typeof AppPeopleRouteWithChildren
   AppReportsRoute: typeof AppReportsRoute
   AppSupportRoute: typeof AppSupportRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
@@ -451,7 +482,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppDiscoveryRoute: AppDiscoveryRoute,
   AppInventoryRoute: AppInventoryRoute,
   AppLocationsRoute: AppLocationsRoute,
-  AppPeopleRoute: AppPeopleRoute,
+  AppPeopleRoute: AppPeopleRouteWithChildren,
   AppReportsRoute: AppReportsRoute,
   AppSupportRoute: AppSupportRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,

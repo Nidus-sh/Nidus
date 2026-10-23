@@ -9,6 +9,7 @@ export {
 } from "./ids";
 export {
   ACKNOWLEDGMENT_STATUSES,
+  EMAIL_DELIVERY_STATUSES,
   ASSET_CONDITION_LABELS,
   ASSET_CONDITIONS,
   ASSET_STATUS_LABELS,
@@ -38,6 +39,7 @@ export {
   TICKET_LINK_SOURCES,
   TICKET_ORIGINS,
   type AcknowledgmentStatus,
+  type EmailDeliveryStatus,
   type AssetCondition,
   type AssetStatus,
   type AttachmentKind,
@@ -61,6 +63,10 @@ export {
   type TicketLinkSource,
   type TicketOrigin,
 } from "./model";
+export {
+  ASSIGNMENT_ACK_TEXT,
+  ASSIGNMENT_ACK_TEXT_VERSION,
+} from "./acknowledgment";
 export {
   LOCAL_DEV_ADMIN_EMAIL,
   LOCAL_DEV_ADMIN_NAME,

@@ -1,16 +1,21 @@
-import { LIST_CAP } from "@itam/shared";
+import { ASSIGNMENT_ACK_TEXT_VERSION, LIST_CAP, type EmailDeliveryStatus } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requireAnyPermission, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { assetCondition } from "./validators";
+import { readIntunePrimaryUser, samePrincipal } from "./lib/intunePrimaryUser";
+import { buildSignature } from "./lib/signatureEvidence";
+import { assetCondition, emailDeliveryStatus } from "./validators";
 
-const ACK_TEXT_VERSION = "assignment-ack-v1";
+const DIRECTORY_MATCH_CAP = 500;
+const DEFAULT_EMAIL_URL = "https://api.resend.com/emails";
+
+type Reader = QueryCtx | MutationCtx;
 
 export const myAssignments = query({
   args: {},
@@ -31,14 +36,16 @@ export const myAssignments = query({
       if (!asset || asset.tenantId !== access.company._id) {
         continue;
       }
-      const ack = await pendingAck(ctx, access.company._id, row._id, access.user._id);
+      const ack = await latestAck(ctx, access.company._id, row._id);
       assignments.push({
         assignmentId: row._id,
         assetId: asset._id,
         assetTag: asset.assetTag,
         name: asset.name,
         condition: asset.condition,
-        acknowledgmentId: ack?._id ?? null,
+        acknowledgmentId: ack?.status === "pending" ? ack._id : null,
+        acknowledgmentStatus: ack?.status ?? null,
+        handoffComplete: row.acknowledgedAt !== undefined,
         assignedAt: row.assignedAt,
       });
     }
@@ -73,7 +80,8 @@ export const pendingAcknowledgments = query({
         assetTag: asset.assetTag,
         name: asset.name,
         requestedAt: row.requestedAt,
-        textVersion: row.acknowledgmentTextVersion ?? ACK_TEXT_VERSION,
+        textVersion: row.acknowledgmentTextVersion ?? ASSIGNMENT_ACK_TEXT_VERSION,
+        emailDelivery: row.emailDelivery ?? null,
       });
     }
     return { acknowledgments };
@@ -94,21 +102,40 @@ export const assignmentsForAsset = query({
       .withIndex("by_company_asset_status", (q) =>
         q.eq("tenantId", access.company._id).eq("assetId", asset._id),
       )
-      .take(20);
+      .take(LIST_CAP + 1);
+    const capped = rows.length > LIST_CAP;
+    const ordered = rows.slice(0, LIST_CAP).sort((left, right) => right.assignedAt - left.assignedAt);
     const assignments = [];
-    for (const row of rows) {
-      const assignee = await ctx.db.get(row.assigneeId);
-      assignments.push({
-        id: row._id,
-        status: row.status,
-        assigneeId: row.assigneeId,
-        assigneeName: assignee && assignee.tenantId === asset.tenantId ? assignee.displayName : "Unknown",
-        assignedAt: row.assignedAt,
-        returnedAt: row.returnedAt ?? null,
-        suggestedFromIntune: row.suggestedFromIntune,
-      });
+    for (const row of ordered) {
+      assignments.push(await presentAssignment(ctx, access.company._id, row));
     }
-    return { assignments };
+    return { assignments, capped };
+  },
+});
+
+/** Suggestion only. Matching a directory person does not write an assignment. */
+export const intuneSuggestion = query({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    const suggestion = await findIntuneSuggestion(ctx, access.company._id, asset._id);
+    if (!suggestion) {
+      return { suggestion: null };
+    }
+    return {
+      suggestion: {
+        userPrincipalName: suggestion.userPrincipalName,
+        userId: suggestion.user?._id ?? null,
+        displayName: suggestion.user?.displayName ?? null,
+        sourceAbsent: suggestion.sourceAbsent,
+        matched: suggestion.user !== null,
+      },
+    };
   },
 });
 
@@ -117,6 +144,7 @@ export const assign = mutation({
     assetId: v.id("assets"),
     assigneeId: v.id("users"),
     notes: v.optional(v.string()),
+    acceptIntuneSuggestion: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.assign");
@@ -145,7 +173,19 @@ export const assign = mutation({
     if (assignee.isArchived || assignee.lifecycle !== "active") {
       throw itamError("BAD_REQUEST", "That person cannot take custody.");
     }
+    const suggestion = await findIntuneSuggestion(ctx, access.company._id, asset._id);
+    let suggestedFromIntune = false;
+    if (args.acceptIntuneSuggestion) {
+      if (!suggestion?.user || suggestion.user._id !== assignee._id) {
+        throw itamError(
+          "BAD_REQUEST",
+          "Intune did not suggest that person. Confirm the primary user, or assign someone else without the Intune flag.",
+        );
+      }
+      suggestedFromIntune = true;
+    }
     const now = Date.now();
+    const emailDelivery: EmailDeliveryStatus = assignee.email?.includes("@") ? "queued" : "no_address";
     const assignmentId = await ctx.db.insert("custodyAssignments", {
       tenantId: access.company._id,
       assetId: asset._id,
@@ -153,7 +193,7 @@ export const assign = mutation({
       assignedByUserId: access.user._id,
       status: "active",
       assignedAt: now,
-      suggestedFromIntune: false,
+      suggestedFromIntune,
       ...(asset.locationId ? { locationId: asset.locationId } : {}),
       ...(args.notes?.trim() ? { notes: args.notes.trim().slice(0, 400) } : {}),
     });
@@ -163,7 +203,8 @@ export const assign = mutation({
       userId: assignee._id,
       status: "pending",
       requestedAt: now,
-      acknowledgmentTextVersion: ACK_TEXT_VERSION,
+      acknowledgmentTextVersion: ASSIGNMENT_ACK_TEXT_VERSION,
+      emailDelivery,
     });
     await ctx.db.patch(asset._id, {
       assigneeId: assignee._id,
@@ -182,6 +223,9 @@ export const assign = mutation({
       createdAt: now,
     });
     await ctx.scheduler.runAfter(0, internal.notificationsPush.dispatchPush, { notificationId });
+    if (emailDelivery === "queued") {
+      await ctx.scheduler.runAfter(0, internal.custody.dispatchAcknowledgmentEmail, { acknowledgmentId });
+    }
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
@@ -194,10 +238,12 @@ export const assign = mutation({
         assigneeId: assignee._id,
         assignmentId,
         acknowledgmentId,
-        suggestedFromIntune: false,
+        suggestedFromIntune,
+        handoffComplete: false,
+        emailDelivery,
       }),
     });
-    return { assignmentId, acknowledgmentId };
+    return { assignmentId, acknowledgmentId, handoffComplete: false as const, emailDelivery };
   },
 });
 
@@ -270,8 +316,18 @@ export const returnToStock = mutation({
       action: "custody.returned",
       entityTable: "assets",
       entityId: asset._id,
-      beforeJson: JSON.stringify({ status: asset.status, assigneeId: asset.assigneeId ?? null }),
-      afterJson: JSON.stringify({ status: "in_stock", assigneeId: null, assignmentId: assignment._id }),
+      beforeJson: JSON.stringify({
+        status: asset.status,
+        assigneeId: asset.assigneeId ?? null,
+        isArchived: asset.isArchived,
+      }),
+      afterJson: JSON.stringify({
+        status: "in_stock",
+        assigneeId: null,
+        assignmentId: assignment._id,
+        isArchived: asset.isArchived,
+        preserved: true,
+      }),
     });
     return { assignmentId: assignment._id };
   },
@@ -281,30 +337,36 @@ export const signAcknowledgment = mutation({
   args: {
     acknowledgmentId: v.id("acknowledgments"),
     signerName: v.string(),
+    strokesJson: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "acknowledgments.respond");
     const ack = await ownPendingAck(ctx, access.company._id, access.user._id, args.acknowledgmentId);
-    const signerName = args.signerName.trim();
-    if (signerName.length < 2 || signerName.length > 80) {
-      throw itamError("BAD_REQUEST", "Type the name you are acknowledging with.");
-    }
     const now = Date.now();
+    const signature = buildSignature(args.signerName, args.strokesJson, now);
     await ctx.db.patch(ack._id, {
       status: "signed",
       signedAt: now,
-      signatureFormat: "typed_name_v1",
-      signaturePayload: JSON.stringify({ signerName, signedAt: now }),
+      signatureFormat: signature.format,
+      signaturePayload: signature.payload,
     });
+    await ctx.db.patch(ack.custodyAssignmentId, { acknowledgedAt: now });
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
       action: "custody.acknowledgment_signed",
       entityTable: "acknowledgments",
       entityId: ack._id,
-      afterJson: JSON.stringify({ signatureFormat: "typed_name_v1", signerName }),
+      beforeJson: JSON.stringify({ status: "pending", handoffComplete: false }),
+      afterJson: JSON.stringify({
+        status: "signed",
+        signatureFormat: signature.format,
+        signerName: signature.signerName,
+        signedAt: now,
+        handoffComplete: true,
+      }),
     });
-    return { acknowledgmentId: ack._id };
+    return { acknowledgmentId: ack._id, handoffComplete: true as const, signedAt: now };
   },
 });
 
@@ -321,25 +383,190 @@ export const declineAcknowledgment = mutation({
       action: "custody.acknowledgment_declined",
       entityTable: "acknowledgments",
       entityId: ack._id,
+      afterJson: JSON.stringify({ handoffComplete: false }),
     });
-    return { acknowledgmentId: ack._id };
+    return { acknowledgmentId: ack._id, handoffComplete: false as const };
   },
 });
 
-async function pendingAck(
-  ctx: QueryCtx | MutationCtx,
-  tenantId: Id<"tenants">,
-  assignmentId: Id<"custodyAssignments">,
-  userId: Id<"users">,
-) {
+export const emailTarget = internalQuery({
+  args: { acknowledgmentId: v.id("acknowledgments") },
+  handler: async (ctx, args) => {
+    const ack = await ctx.db.get(args.acknowledgmentId);
+    if (!ack || ack.emailDelivery !== "queued" || ack.status !== "pending") {
+      return null;
+    }
+    const user = await ctx.db.get(ack.userId);
+    const assignment = await ctx.db.get(ack.custodyAssignmentId);
+    if (!user || !assignment || user.tenantId !== ack.tenantId || assignment.tenantId !== ack.tenantId) {
+      return null;
+    }
+    const asset = await ctx.db.get(assignment.assetId);
+    const company = await ctx.db.get(ack.tenantId);
+    if (!asset || asset.tenantId !== ack.tenantId || !company || !user.email) {
+      return null;
+    }
+    return {
+      email: user.email,
+      assetTag: asset.assetTag,
+      assetName: asset.name,
+      companyName: company.brandName || company.name,
+    };
+  },
+});
+
+export const recordEmailDelivery = internalMutation({
+  args: {
+    acknowledgmentId: v.id("acknowledgments"),
+    emailDelivery: emailDeliveryStatus,
+    emailMessageId: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const ack = await ctx.db.get(args.acknowledgmentId);
+    if (!ack || ack.emailDelivery !== "queued") {
+      return { updated: false as const };
+    }
+    if (args.emailDelivery === "queued" || args.emailDelivery === "no_address") {
+      return { updated: false as const };
+    }
+    if (args.emailDelivery === "sent") {
+      const emailMessageId = args.emailMessageId?.trim() ?? "";
+      if (!emailMessageId) {
+        throw itamError("BAD_REQUEST", "A sent acknowledgment email needs the provider message id.");
+      }
+      await ctx.db.patch(ack._id, { emailDelivery: "sent", emailMessageId });
+      return { updated: true as const };
+    }
+    await ctx.db.patch(ack._id, { emailDelivery: args.emailDelivery });
+    return { updated: true as const };
+  },
+});
+
+/**
+ * Sends only when ITAM_EMAIL_API_KEY and ITAM_EMAIL_FROM are set.
+ * Missing credentials stay `not_configured` and never write emailMessageId.
+ */
+export const dispatchAcknowledgmentEmail = internalAction({
+  args: { acknowledgmentId: v.id("acknowledgments") },
+  handler: async (ctx, args) => {
+    const apiKey = process.env.ITAM_EMAIL_API_KEY?.trim() ?? "";
+    const from = process.env.ITAM_EMAIL_FROM?.trim() ?? "";
+    const url = (process.env.ITAM_EMAIL_API_URL?.trim() || DEFAULT_EMAIL_URL).trim();
+    const configured = apiKey.length > 0 && from.includes("@") && url.startsWith("https://");
+    if (!configured) {
+      await ctx.runMutation(internal.custody.recordEmailDelivery, {
+        acknowledgmentId: args.acknowledgmentId,
+        emailDelivery: "not_configured",
+      });
+      return { sent: false as const, reason: "not_configured" as const };
+    }
+    const target = await ctx.runQuery(internal.custody.emailTarget, {
+      acknowledgmentId: args.acknowledgmentId,
+    });
+    if (!target) {
+      await ctx.runMutation(internal.custody.recordEmailDelivery, {
+        acknowledgmentId: args.acknowledgmentId,
+        emailDelivery: "skipped",
+      });
+      return { sent: false as const, reason: "skipped" as const };
+    }
+    try {
+      const response = await fetch(url, {
+        method: "POST",
+        headers: {
+          authorization: `Bearer ${apiKey}`,
+          "content-type": "application/json",
+        },
+        body: JSON.stringify({
+          from,
+          to: [target.email],
+          subject: `Acknowledge ${target.assetTag}`,
+          text: `${target.companyName} assigned ${target.assetTag} ${target.assetName} to you. Sign in to ITAM and acknowledge it. This email does not complete the handoff.`,
+        }),
+      });
+      const raw = await response.text();
+      if (!response.ok) {
+        await ctx.runMutation(internal.custody.recordEmailDelivery, {
+          acknowledgmentId: args.acknowledgmentId,
+          emailDelivery: "failed",
+        });
+        return { sent: false as const, reason: "failed" as const };
+      }
+      let messageId = "";
+      try {
+        const parsed = JSON.parse(raw) as { id?: unknown };
+        if (typeof parsed.id === "string") {
+          messageId = parsed.id.trim();
+        }
+      } catch {
+        messageId = "";
+      }
+      if (!messageId) {
+        await ctx.runMutation(internal.custody.recordEmailDelivery, {
+          acknowledgmentId: args.acknowledgmentId,
+          emailDelivery: "failed",
+        });
+        return { sent: false as const, reason: "failed" as const };
+      }
+      await ctx.runMutation(internal.custody.recordEmailDelivery, {
+        acknowledgmentId: args.acknowledgmentId,
+        emailDelivery: "sent",
+        emailMessageId: messageId,
+      });
+      return { sent: true as const, reason: "sent" as const };
+    } catch {
+      await ctx.runMutation(internal.custody.recordEmailDelivery, {
+        acknowledgmentId: args.acknowledgmentId,
+        emailDelivery: "failed",
+      });
+      return { sent: false as const, reason: "failed" as const };
+    }
+  },
+});
+
+async function presentAssignment(ctx: Reader, tenantId: Id<"tenants">, row: Doc<"custodyAssignments">) {
+  const assignee = await ctx.db.get(row.assigneeId);
+  const ack = await latestAck(ctx, tenantId, row._id);
+  return {
+    id: row._id,
+    status: row.status,
+    assigneeId: row.assigneeId,
+    assigneeName: assignee && assignee.tenantId === tenantId ? assignee.displayName : "Unknown",
+    assignedAt: row.assignedAt,
+    returnedAt: row.returnedAt ?? null,
+    returnCondition: row.returnCondition ?? null,
+    suggestedFromIntune: row.suggestedFromIntune,
+    notes: row.notes ?? null,
+    acknowledgmentId: ack?._id ?? null,
+    acknowledgmentStatus: ack?.status ?? null,
+    acknowledgedAt: row.acknowledgedAt ?? null,
+    handoffComplete: row.acknowledgedAt !== undefined,
+    returnRequestedAt: row.returnRequestedAt ?? null,
+    emailDelivery: ack?.emailDelivery ?? null,
+    signedAt: ack?.signedAt ?? null,
+    signerName: signerNameFrom(ack?.signaturePayload),
+    signatureFormat: ack?.signatureFormat ?? null,
+  };
+}
+
+function signerNameFrom(payload: string | undefined) {
+  if (!payload) {
+    return null;
+  }
+  try {
+    const parsed = JSON.parse(payload) as { signerName?: unknown };
+    return typeof parsed.signerName === "string" ? parsed.signerName : null;
+  } catch {
+    return null;
+  }
+}
+
+async function latestAck(ctx: Reader, tenantId: Id<"tenants">, assignmentId: Id<"custodyAssignments">) {
   const rows = await ctx.db
     .query("acknowledgments")
     .withIndex("by_assignment", (q) => q.eq("custodyAssignmentId", assignmentId))
     .take(5);
-  return (
-    rows.find((row) => row.tenantId === tenantId && row.userId === userId && row.status === "pending") ??
-    null
-  );
+  return rows.find((row) => row.tenantId === tenantId) ?? null;
 }
 
 async function ownPendingAck(
@@ -376,4 +603,37 @@ async function expirePending(ctx: MutationCtx, tenantId: Id<"tenants">, assignme
       await ctx.db.patch(row._id, { status: "expired" });
     }
   }
+}
+
+async function findIntuneSuggestion(ctx: Reader, tenantId: Id<"tenants">, assetId: Id<"assets">) {
+  const records = await ctx.db
+    .query("assetSourceRecords")
+    .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+    .take(20);
+  const intune = records
+    .filter((record) => record.tenantId === tenantId && record.source === "intune")
+    .sort((left, right) => right.lastSeenAt - left.lastSeenAt);
+  for (const record of intune) {
+    const userPrincipalName = readIntunePrimaryUser(record.payloadJson);
+    if (!userPrincipalName) {
+      continue;
+    }
+    const people = await ctx.db
+      .query("users")
+      .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
+      .take(DIRECTORY_MATCH_CAP);
+    const user =
+      people.find(
+        (person) =>
+          !person.isArchived &&
+          (samePrincipal(person.userPrincipalName, userPrincipalName) ||
+            samePrincipal(person.email, userPrincipalName)),
+      ) ?? null;
+    return {
+      userPrincipalName,
+      user,
+      sourceAbsent: record.absentSince !== undefined,
+    };
+  }
+  return null;
 }
