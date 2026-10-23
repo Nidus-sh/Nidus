@@ -1,5 +1,6 @@
 import type { Permission } from "@itam/shared";
 import {
+  Bell,
   Boxes,
   ChartColumn,
   KeyRound,
@@ -9,6 +10,7 @@ import {
   Palette,
   Plug,
   Radar,
+  ScrollText,
   Settings,
   Shield,
   Tags,
@@ -30,6 +32,8 @@ export type NavPath =
   | "/admin/groups"
   | "/admin/entra"
   | "/admin/integrations"
+  | "/admin/alerts"
+  | "/admin/audit"
   | "/admin/branding";
 
 export type NavItem = {
@@ -63,6 +67,20 @@ export const ADMIN_SECTIONS = [
     sectionLabel: "Integrations",
     description: "Intune, Datto, and Freshdesk",
     icon: Plug,
+  },
+  {
+    to: "/admin/alerts",
+    label: "Alerts",
+    sectionLabel: "Alerts",
+    description: "Alert rules and Teams webhook",
+    icon: Bell,
+  },
+  {
+    to: "/admin/audit",
+    label: "Audit",
+    sectionLabel: "Audit",
+    description: "Audit log and recovery posture",
+    icon: ScrollText,
   },
   {
     to: "/admin/branding",

@@ -27,6 +27,8 @@ import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
+import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
+import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
 import { Route as AppAdminIntegrationsRouteImport } from './routes/_app/admin/integrations'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
@@ -121,6 +123,16 @@ const AppAdminGroupsRoute = AppAdminGroupsRouteImport.update({
   path: '/groups',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
+const AppAdminAlertsRoute = AppAdminAlertsRouteImport.update({
+  id: '/alerts',
+  path: '/alerts',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
+const AppAdminAuditRoute = AppAdminAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminIntegrationsRoute = AppAdminIntegrationsRouteImport.update({
   id: '/integrations',
   path: '/integrations',
@@ -160,6 +172,8 @@ export interface FileRoutesByFullPath {
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/groups': typeof AppAdminGroupsRoute
+  '/admin/alerts': typeof AppAdminAlertsRoute
+  '/admin/audit': typeof AppAdminAuditRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
@@ -183,6 +197,8 @@ export interface FileRoutesByTo {
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/groups': typeof AppAdminGroupsRoute
+  '/admin/alerts': typeof AppAdminAlertsRoute
+  '/admin/audit': typeof AppAdminAuditRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
@@ -208,6 +224,8 @@ export interface FileRoutesById {
   '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
+  '/_app/admin/alerts': typeof AppAdminAlertsRoute
+  '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
@@ -233,6 +251,8 @@ export interface FileRouteTypes {
     | '/admin/branding'
     | '/admin/entra'
     | '/admin/groups'
+    | '/admin/alerts'
+    | '/admin/audit'
     | '/admin/integrations'
     | '/assets/$assetId'
     | '/people/$userId'
@@ -256,6 +276,8 @@ export interface FileRouteTypes {
     | '/admin/branding'
     | '/admin/entra'
     | '/admin/groups'
+    | '/admin/alerts'
+    | '/admin/audit'
     | '/admin/integrations'
     | '/assets/$assetId'
     | '/people/$userId'
@@ -280,6 +302,8 @@ export interface FileRouteTypes {
     | '/_app/admin/branding'
     | '/_app/admin/entra'
     | '/_app/admin/groups'
+    | '/_app/admin/alerts'
+    | '/_app/admin/audit'
     | '/_app/admin/integrations'
     | '/_app/assets/$assetId'
     | '/_app/people/$userId'
@@ -423,6 +447,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminGroupsRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/alerts': {
+      id: '/_app/admin/alerts'
+      path: '/alerts'
+      fullPath: '/admin/alerts'
+      preLoaderRoute: typeof AppAdminAlertsRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
+    '/_app/admin/audit': {
+      id: '/_app/admin/audit'
+      path: '/audit'
+      fullPath: '/admin/audit'
+      preLoaderRoute: typeof AppAdminAuditRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/integrations': {
       id: '/_app/admin/integrations'
       path: '/integrations'
@@ -455,6 +493,8 @@ declare module '@tanstack/react-router' {
 }
 
 interface AppAdminRouteRouteChildren {
+  AppAdminAlertsRoute: typeof AppAdminAlertsRoute
+  AppAdminAuditRoute: typeof AppAdminAuditRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
   AppAdminEntraRoute: typeof AppAdminEntraRoute
   AppAdminGroupsRoute: typeof AppAdminGroupsRoute
@@ -462,6 +502,8 @@ interface AppAdminRouteRouteChildren {
 }
 
 const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
+  AppAdminAlertsRoute: AppAdminAlertsRoute,
+  AppAdminAuditRoute: AppAdminAuditRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
   AppAdminEntraRoute: AppAdminEntraRoute,
   AppAdminGroupsRoute: AppAdminGroupsRoute,

@@ -4,6 +4,7 @@ import { internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
+import { emailOutbound, notifyDryRun, pushConfigured } from "./lib/notifyMode";
 
 export const listMine = query({
   args: {},
@@ -23,6 +24,8 @@ export const listMine = query({
           body: row.body,
           href: row.href ?? null,
           severity: row.severity,
+          channel: row.channel,
+          ruleKey: row.ruleKey ?? null,
           isRead: row.isRead,
           createdAt: row.createdAt,
         })),
@@ -46,6 +49,23 @@ export const markRead = mutation({
       await ctx.db.patch(row._id, { isRead: true, readAt: Date.now() });
     }
     return { notificationId: row._id };
+  },
+});
+
+export const deliveryMode = query({
+  args: {},
+  handler: async (ctx) => {
+    await requirePermission(ctx, "notifications.read");
+    const mode = notifyDryRun() ?? "live";
+    return {
+      mode,
+      push: pushConfigured() ? ("live" as const) : mode === "fixtures" ? ("dry_run" as const) : ("unconfigured" as const),
+      email: emailOutbound().configured
+        ? ("live" as const)
+        : mode === "fixtures"
+          ? ("dry_run" as const)
+          : ("unconfigured" as const),
+    };
   },
 });
 

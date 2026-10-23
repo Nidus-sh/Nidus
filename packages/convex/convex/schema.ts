@@ -23,6 +23,10 @@ import {
   membershipSource,
   notificationChannel,
   notificationSeverity,
+  outboundChannel,
+  deliveryStatus,
+  reportFamily,
+  alertRuleKey,
   permission,
   personLifecycle,
   reliabilityStatus,
@@ -369,6 +373,7 @@ export default defineSchema({
     .index("by_assignee", ["assigneeId"])
     .index("by_company_asset_status", ["tenantId", "assetId", "status"])
     .index("by_company_and_assignee", ["tenantId", "assigneeId"])
+    .index("by_company_and_status", ["tenantId", "status"])
     .index("by_status", ["status"]),
 
   acknowledgments: defineTable({
@@ -388,6 +393,7 @@ export default defineSchema({
     .index("by_assignment", ["custodyAssignmentId"])
     .index("by_user", ["userId"])
     .index("by_company_user_status", ["tenantId", "userId", "status"])
+    .index("by_company_and_status", ["tenantId", "status"])
     .index("by_status", ["status"]),
 
   discoveryCandidates: defineTable({
@@ -486,11 +492,73 @@ export default defineSchema({
     isRead: v.boolean(),
     readAt: v.optional(v.number()),
     digestKey: v.optional(v.string()),
+    ruleKey: v.optional(v.string()),
+    includedInDigestAt: v.optional(v.number()),
     createdAt: v.number(),
   })
     .index("by_user", ["userId"])
     .index("by_company_user_read", ["tenantId", "userId", "isRead"])
+    .index("by_company_user_digest", ["tenantId", "userId", "digestKey"])
     .index("by_created", ["createdAt"]),
+
+  notificationDeliveries: defineTable({
+    tenantId: v.id("tenants"),
+    notificationId: v.id("notifications"),
+    userId: v.id("users"),
+    channel: outboundChannel,
+    status: deliveryStatus,
+    detail: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_notification", ["notificationId"])
+    .index("by_company_and_user", ["tenantId", "userId"]),
+
+  alertRules: defineTable({
+    tenantId: v.id("tenants"),
+    key: alertRuleKey,
+    enabled: v.boolean(),
+    severity: notificationSeverity,
+    email: v.boolean(),
+    teams: v.boolean(),
+    push: v.boolean(),
+    updatedByUserId: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_company_and_key", ["tenantId", "key"]),
+
+  savedReports: defineTable({
+    tenantId: v.id("tenants"),
+    ownerUserId: v.id("users"),
+    name: v.string(),
+    family: reportFamily,
+    filtersJson: v.string(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_owner", ["tenantId", "ownerUserId"]),
+
+  dashboardLayouts: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    hiddenCardKeys: v.array(v.string()),
+    updatedAt: v.number(),
+  }).index("by_company_and_user", ["tenantId", "userId"]),
+
+  recoveryChecks: defineTable({
+    tenantId: v.id("tenants"),
+    checkedAt: v.number(),
+    actorUserId: v.id("users"),
+    rpoHours: v.number(),
+    rtoHours: v.number(),
+    activeAssets: v.number(),
+    archivedAssets: v.number(),
+    attachmentCount: v.number(),
+    attachmentsMissingStorage: v.number(),
+    latestAuditAt: v.optional(v.number()),
+    posture: v.union(v.literal("within_rpo"), v.literal("gap"), v.literal("no_activity")),
+    notes: v.string(),
+  }).index("by_company_and_checked", ["tenantId", "checkedAt"]),
 
   pushTokens: defineTable({
     tenantId: v.id("tenants"),
@@ -518,7 +586,8 @@ export default defineSchema({
     .index("by_company_and_entity", ["tenantId", "entityTable", "entityId"])
     .index("by_actor", ["actorUserId"])
     .index("by_action", ["action"])
-    .index("by_created", ["createdAt"]),
+    .index("by_created", ["createdAt"])
+    .index("by_company_and_created", ["tenantId", "createdAt"]),
 
   /**
    * Non-secret integration settings live in `settingsJson`. Entra OIDC stores
@@ -559,7 +628,9 @@ export default defineSchema({
     contentType: v.string(),
     createdByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
-  }).index("by_company_and_owner", ["tenantId", "ownerTable", "ownerId"]),
+  })
+    .index("by_company_and_owner", ["tenantId", "ownerTable", "ownerId"])
+    .index("by_company", ["tenantId"]),
 
   countSessions: defineTable({
     tenantId: v.id("tenants"),

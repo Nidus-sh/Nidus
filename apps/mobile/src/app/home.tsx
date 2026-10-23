@@ -20,6 +20,10 @@ export default function HomeScreen() {
   );
   const sign = useMutation(api.custody.signAcknowledgment);
   const register = useMutation(api.notifications.registerPushToken);
+  const delivery = useQuery(
+    api.notifications.deliveryMode,
+    access?.permissions.includes("notifications.read") ? {} : "skip",
+  );
   const [attempted, setAttempted] = useState(false);
   const [pushNote, setPushNote] = useState<string | null>(null);
   const [signerName, setSignerName] = useState("");
@@ -36,18 +40,19 @@ export default function HomeScreen() {
       .catch((error: unknown) => setMessage(readConvexError(error, "Access check failed.")));
   }, [attempted, refresh, session]);
 
+  const pushMode = delivery?.push;
   useEffect(() => {
-    if (access?.status !== "allowed" || !access.permissions.includes("notifications.read")) {
+    if (!pushMode) {
       return;
     }
-    void registerFieldPush((args) => register(args))
+    void registerFieldPush((args) => register(args), { dryRun: pushMode === "dry_run" })
       .then((result) => {
-        if (!result.registered) {
+        if ("reason" in result && result.reason) {
           setPushNote(result.reason);
         }
       })
       .catch((error: unknown) => setPushNote(readConvexError(error, "Push registration failed.")));
-  }, [access, register]);
+  }, [pushMode, register]);
 
   if (!isPending && !session) {
     return <Redirect href="/" />;

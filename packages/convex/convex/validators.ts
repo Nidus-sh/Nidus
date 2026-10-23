@@ -16,8 +16,14 @@ import {
   MEMBERSHIP_SOURCES,
   NOTIFICATION_CHANNELS,
   NOTIFICATION_SEVERITIES,
+  OUTBOUND_CHANNELS,
+  DELIVERY_STATUSES,
   PERSON_LIFECYCLES,
   RELIABILITY_STATUSES,
+  REPORT_FAMILIES,
+  ALERT_RULE_KEYS,
+  type ReportFamily,
+  type AlertRuleKey,
   SERIAL_SOURCES,
   COUNT_LINE_KINDS,
   DISCREPANCY_SOURCES,
@@ -47,6 +53,8 @@ import {
   type MembershipSource,
   type NotificationChannel,
   type NotificationSeverity,
+  type OutboundChannel,
+  type DeliveryStatus,
   type PersonLifecycle,
   type ReliabilityStatus,
   type SerialSource,
@@ -100,6 +108,10 @@ export const discoveryDecision = literals(DISCOVERY_DECISIONS);
 export const personLifecycle = literals(PERSON_LIFECYCLES);
 export const notificationChannel = literals(NOTIFICATION_CHANNELS);
 export const notificationSeverity = literals(NOTIFICATION_SEVERITIES);
+export const outboundChannel = literals(OUTBOUND_CHANNELS);
+export const deliveryStatus = literals(DELIVERY_STATUSES);
+export const reportFamily = literals(REPORT_FAMILIES);
+export const alertRuleKey = literals(ALERT_RULE_KEYS);
 export const integrationProvider = literals(INTEGRATION_PROVIDERS);
 export const syncStatus = literals(SYNC_STATUSES);
 export const ticketOrigin = literals(TICKET_ORIGINS);
@@ -137,6 +149,10 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof personLifecycle>, PersonLifecycle>>,
   Expect<Equal<Infer<typeof notificationChannel>, NotificationChannel>>,
   Expect<Equal<Infer<typeof notificationSeverity>, NotificationSeverity>>,
+  Expect<Equal<Infer<typeof outboundChannel>, OutboundChannel>>,
+  Expect<Equal<Infer<typeof deliveryStatus>, DeliveryStatus>>,
+  Expect<Equal<Infer<typeof reportFamily>, ReportFamily>>,
+  Expect<Equal<Infer<typeof alertRuleKey>, AlertRuleKey>>,
   Expect<Equal<Infer<typeof integrationProvider>, IntegrationProvider>>,
   Expect<Equal<Infer<typeof syncStatus>, SyncStatus>>,
   Expect<Equal<Infer<typeof ticketOrigin>, TicketOrigin>>,
