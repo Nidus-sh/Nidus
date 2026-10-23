@@ -10,10 +10,15 @@ export default function InboxScreen() {
   return (
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>Alerts</Text>
-      <Text style={styles.body}>Assignment reminders land here. Push delivery also needs EXPO_ACCESS_TOKEN on the deployment.</Text>
+      <Text style={styles.body}>
+        Urgent alerts and acknowledgment reminders land here. A local dry run stores the push token without calling Expo.
+      </Text>
       {(inbox?.notifications ?? []).map((row) => (
         <View key={row.id} style={styles.card}>
-          <Text style={styles.name}>{row.title}</Text>
+          <Text style={styles.name}>
+            {row.severity === "urgent" ? "Urgent · " : ""}
+            {row.title}
+          </Text>
           <Text style={styles.body}>{row.body}</Text>
           {row.href?.startsWith("/asset/") ? (
             <Link href={row.href as `/asset/${string}`} style={styles.link}>

@@ -1,0 +1,91 @@
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { last4 } from "./discoverySettings";
+
+type Reader = QueryCtx | MutationCtx;
+
+const MIN_URL = 12;
+const MAX_URL = 512;
+
+export function canonicalTeamsWebhook(value: string) {
+  let url: URL;
+  try {
+    url = new URL(value.trim());
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password) {
+    return null;
+  }
+  const normalized = url.toString();
+  if (normalized.length < MIN_URL || normalized.length > MAX_URL) {
+    return null;
+  }
+  return normalized;
+}
+
+export function teamsEnvMatchesCompany(slug: string) {
+  const expected = process.env.ITAM_TEAMS_COMPANY_SLUG?.trim();
+  return Boolean(expected && expected === slug);
+}
+
+export function teamsEnvWebhook() {
+  return canonicalTeamsWebhook(process.env.ITAM_TEAMS_WEBHOOK_URL ?? "");
+}
+
+async function teamsRow(ctx: Reader, tenantId: Id<"tenants">) {
+  const rows = await ctx.db
+    .query("integrationConfigs")
+    .withIndex("by_company_and_provider", (q) => q.eq("tenantId", tenantId).eq("provider", "teams"))
+    .take(1);
+  return rows[0] ?? null;
+}
+
+export async function publicTeams(ctx: Reader, company: Doc<"tenants">) {
+  const row = await teamsRow(ctx, company._id);
+  if (row) {
+    return {
+      enabled: row.enabled,
+      source: "database" as const,
+      configured: Boolean(row.secretValue && row.secretValue.length >= MIN_URL),
+      last4: last4(row.secretValue),
+      updatedAt: row.updatedAt,
+    };
+  }
+  const envWebhook = teamsEnvMatchesCompany(company.slug) ? teamsEnvWebhook() : null;
+  if (envWebhook) {
+    return {
+      enabled: true,
+      source: "environment" as const,
+      configured: true,
+      last4: last4(envWebhook),
+      updatedAt: null,
+    };
+  }
+  return {
+    enabled: false,
+    source: "unconfigured" as const,
+    configured: false,
+    last4: null,
+    updatedAt: null,
+  };
+}
+
+/** Saved row wins. A disabled row does not fall back to env. */
+export async function teamsWebhookForSend(ctx: Reader, tenantId: Id<"tenants">) {
+  const company = await ctx.db.get(tenantId);
+  if (!company || company.status !== "active") {
+    return null;
+  }
+  const row = await teamsRow(ctx, tenantId);
+  if (row) {
+    if (!row.enabled || !row.secretValue) {
+      return null;
+    }
+    return row.secretValue;
+  }
+  if (!teamsEnvMatchesCompany(company.slug)) {
+    return null;
+  }
+  return teamsEnvWebhook();
+}

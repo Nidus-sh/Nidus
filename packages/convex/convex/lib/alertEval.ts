@@ -1,0 +1,384 @@
+import type { AlertRuleKey, NotificationSeverity, Permission } from "@itam/shared";
+import {
+  ACK_REMINDER_HOURS,
+  ALERT_LIST_CAP,
+  ALERT_RULE_DEFAULTS,
+  WARRANTY_ALERT_DAYS,
+  channelsForRule,
+  summarizeLabels,
+  utcDateKey,
+  warrantyIsExpiring,
+} from "@itam/shared";
+import type { Id } from "../_generated/dataModel";
+import type { MutationCtx } from "../_generated/server";
+import { notifyUsers } from "./notifyFanout";
+
+const RECIPIENT_CAP = 50;
+
+type RuleState = {
+  key: AlertRuleKey;
+  enabled: boolean;
+  severity: NotificationSeverity;
+  email: boolean;
+  teams: boolean;
+  push: boolean;
+};
+
+const AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
+  warranty_expiring: "reports.read",
+  reliability_review: "support.read",
+  discovery_backlog: "discovery.read",
+  source_absent: "discovery.read",
+  integration_failed: "admin.access",
+};
+
+async function loadRules(ctx: MutationCtx, tenantId: Id<"tenants">): Promise<RuleState[]> {
+  const stored = await ctx.db
+    .query("alertRules")
+    .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
+    .take(20);
+  return ALERT_RULE_DEFAULTS.map((rule) => {
+    const saved = stored.find((row) => row.tenantId === tenantId && row.key === rule.key);
+    if (!saved) {
+      return {
+        key: rule.key,
+        enabled: true,
+        severity: rule.severity,
+        email: rule.email,
+        teams: rule.teams,
+        push: rule.push,
+      };
+    }
+    return {
+      key: saved.key,
+      enabled: saved.enabled,
+      severity: saved.severity,
+      email: saved.email,
+      teams: saved.teams,
+      push: saved.push,
+    };
+  });
+}
+
+async function usersWithPermission(ctx: MutationCtx, tenantId: Id<"tenants">, permission: Permission) {
+  const users = await ctx.db
+    .query("users")
+    .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
+    .take(RECIPIENT_CAP);
+  const matched = [];
+  for (const user of users) {
+    if (user.tenantId !== tenantId || user.isArchived || user.lifecycle !== "active") {
+      continue;
+    }
+    const grants = await ctx.db
+      .query("userRoleGrants")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .take(20);
+    let allowed = false;
+    for (const grant of grants) {
+      if (grant.tenantId !== tenantId) {
+        continue;
+      }
+      const role = await ctx.db.get(grant.roleId);
+      if (!role || role.isArchived) {
+        continue;
+      }
+      const rows = await ctx.db
+        .query("rolePermissions")
+        .withIndex("by_role_and_permission", (q) =>
+          q.eq("roleId", role._id).eq("permission", permission),
+        )
+        .take(1);
+      if (rows.length > 0) {
+        allowed = true;
+        break;
+      }
+    }
+    if (allowed) {
+      matched.push(user);
+    }
+  }
+  return matched;
+}
+
+async function activeAssets(ctx: MutationCtx, tenantId: Id<"tenants">) {
+  const assets = await ctx.db
+    .query("assets")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+    .take(201);
+  return assets.filter((asset) => asset.tenantId === tenantId).slice(0, 200);
+}
+
+export async function runEvaluation(ctx: MutationCtx, tenantId: Id<"tenants">, now: number) {
+  const company = await ctx.db.get(tenantId);
+  if (!company || company.status !== "active") {
+    return { created: 0 };
+  }
+  const rules = await loadRules(ctx, tenantId);
+  let created = 0;
+  for (const rule of rules) {
+    if (!rule.enabled) {
+      continue;
+    }
+    if (rule.key === "acknowledgment_reminder") {
+      created += await remindAcknowledgments(ctx, tenantId, rule, now);
+      continue;
+    }
+    if (rule.key === "integration_failed") {
+      created += await integrationFailures(ctx, tenantId, rule, now);
+      continue;
+    }
+    const permission = AUDIENCE[rule.key];
+    if (!permission) {
+      continue;
+    }
+    const users = await usersWithPermission(ctx, tenantId, permission);
+    if (users.length === 0) {
+      continue;
+    }
+    const summary = await summaryFor(ctx, tenantId, rule.key, now);
+    if (!summary) {
+      continue;
+    }
+    const result = await notifyUsers(ctx, {
+      tenantId,
+      userIds: users.map((user) => user._id),
+      severity: rule.severity,
+      title: summary.title,
+      body: summary.body,
+      href: summary.href,
+      digestKey: summary.digestKey,
+      ruleKey: rule.key,
+      channels: channelsForRule(rule),
+      now,
+    });
+    created += result.created;
+  }
+  return { created };
+}
+
+async function summaryFor(ctx: MutationCtx, tenantId: Id<"tenants">, key: AlertRuleKey, now: number) {
+  const date = utcDateKey(now);
+  if (key === "warranty_expiring") {
+    const expiring = (await activeAssets(ctx, tenantId)).filter(
+      (asset) =>
+        asset.warrantyExpiresAt !== undefined &&
+        warrantyIsExpiring(asset.warrantyExpiresAt, now, WARRANTY_ALERT_DAYS),
+    );
+    if (expiring.length === 0) {
+      return null;
+    }
+    return {
+      title: "Warranties expiring",
+      body: `${expiring.length} active assets have a warranty ending within ${WARRANTY_ALERT_DAYS} days: ${summarizeLabels(expiring.map((asset) => asset.assetTag))}.`,
+      href: "/reports",
+      digestKey: `warranty:${date}`,
+    };
+  }
+  if (key === "reliability_review") {
+    const reviews = await ctx.db
+      .query("reliabilityReviews")
+      .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "open"))
+      .take(ALERT_LIST_CAP + 1);
+    const tags: string[] = [];
+    for (const review of reviews) {
+      if (review.tenantId !== tenantId) {
+        continue;
+      }
+      const asset = await ctx.db.get(review.assetId);
+      if (!asset || asset.tenantId !== tenantId || asset.isArchived) {
+        continue;
+      }
+      tags.push(asset.assetTag);
+    }
+    if (tags.length === 0) {
+      return null;
+    }
+    return {
+      title: "Open reliability reviews",
+      body: `${tags.length} assets are in an open five-in-90 review: ${summarizeLabels(tags)}.`,
+      href: "/support",
+      digestKey: `reliability:${date}`,
+    };
+  }
+  if (key === "discovery_backlog") {
+    const pending = await ctx.db
+      .query("discoveryCandidates")
+      .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "pending"))
+      .take(201);
+    const conflicts = await ctx.db
+      .query("discoveryCandidates")
+      .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "conflict"))
+      .take(201);
+    const pendingCount = pending.filter((row) => row.tenantId === tenantId).length;
+    const conflictCount = conflicts.filter((row) => row.tenantId === tenantId).length;
+    if (pendingCount + conflictCount === 0) {
+      return null;
+    }
+    return {
+      title: "Discovery needs a person",
+      body: `${pendingCount} devices are pending and ${conflictCount} are conflicts. Sync does not create assets.`,
+      href: "/discovery",
+      digestKey: `discovery:${date}`,
+    };
+  }
+  if (key === "source_absent") {
+    const absent = (await activeAssets(ctx, tenantId)).filter((asset) => asset.sourceAbsentSince !== undefined);
+    if (absent.length === 0) {
+      return null;
+    }
+    return {
+      title: "Sources missing",
+      body: `${absent.length} active assets are missing from a linked source: ${summarizeLabels(absent.map((asset) => asset.assetTag))}. The assets were not retired.`,
+      href: "/discovery",
+      digestKey: `absent:${date}`,
+    };
+  }
+  return null;
+}
+
+async function integrationFailures(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  rule: RuleState,
+  now: number,
+) {
+  const users = await usersWithPermission(ctx, tenantId, "admin.access");
+  if (users.length === 0) {
+    return 0;
+  }
+  let created = 0;
+  for (const provider of ["intune", "datto", "freshdesk"] as const) {
+    const runs = await ctx.db
+      .query("integrationSyncRuns")
+      .withIndex("by_company_provider_started", (q) => q.eq("tenantId", tenantId).eq("provider", provider))
+      .order("desc")
+      .take(1);
+    const run = runs[0];
+    if (!run || run.tenantId !== tenantId || run.status !== "failed") {
+      continue;
+    }
+    const result = await notifyUsers(ctx, {
+      tenantId,
+      userIds: users.map((user) => user._id),
+      severity: rule.severity,
+      title: `${provider} sync failed`,
+      body: (run.error ?? "The last sync failed.").slice(0, 240),
+      href: "/admin/integrations",
+      digestKey: `integration:${provider}:${run._id}`,
+      ruleKey: rule.key,
+      channels: channelsForRule(rule),
+      now,
+    });
+    created += result.created;
+  }
+  return created;
+}
+
+async function remindAcknowledgments(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  rule: RuleState,
+  now: number,
+) {
+  const pending = await ctx.db
+    .query("acknowledgments")
+    .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "pending"))
+    .take(100);
+  let created = 0;
+  for (const ack of pending) {
+    if (ack.tenantId !== tenantId || ack.status !== "pending") {
+      continue;
+    }
+    const assignment = await ctx.db.get(ack.custodyAssignmentId);
+    const asset = assignment ? await ctx.db.get(assignment.assetId) : null;
+    if (!assignment || assignment.tenantId !== tenantId || !asset || asset.tenantId !== tenantId || asset.isArchived) {
+      continue;
+    }
+    const assignee = await ctx.db.get(ack.userId);
+    if (!assignee || assignee.tenantId !== tenantId || assignee.isArchived) {
+      continue;
+    }
+    for (const hours of ACK_REMINDER_HOURS) {
+      if (now - ack.requestedAt < hours * 60 * 60 * 1000) {
+        continue;
+      }
+      const result = await notifyUsers(ctx, {
+        tenantId,
+        userIds: [assignee._id],
+        severity: rule.severity,
+        title: "Acknowledgment reminder",
+        body: `${asset.assetTag} ${asset.name} still needs your acknowledgment (${hours}h).`,
+        href: `/asset/${asset._id}`,
+        digestKey: `ack-reminder:${ack._id}:${hours}`,
+        ruleKey: rule.key,
+        channels: channelsForRule(rule),
+        now,
+      });
+      created += result.created;
+    }
+  }
+  return created;
+}
+
+export async function runDigest(ctx: MutationCtx, tenantId: Id<"tenants">, now: number) {
+  const company = await ctx.db.get(tenantId);
+  if (!company || company.status !== "active") {
+    return { created: 0 };
+  }
+  const users = await ctx.db
+    .query("users")
+    .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
+    .take(RECIPIENT_CAP);
+  const digestKey = `digest:${utcDateKey(now)}`;
+  let created = 0;
+  for (const user of users) {
+    if (user.tenantId !== tenantId || user.isArchived) {
+      continue;
+    }
+    const unread = await ctx.db
+      .query("notifications")
+      .withIndex("by_company_user_read", (q) =>
+        q.eq("tenantId", tenantId).eq("userId", user._id).eq("isRead", false),
+      )
+      .take(50);
+    const info = unread.filter(
+      (row) =>
+        row.tenantId === tenantId &&
+        row.userId === user._id &&
+        row.severity === "info" &&
+        row.includedInDigestAt === undefined &&
+        row.ruleKey !== "daily_digest",
+    );
+    if (info.length === 0) {
+      continue;
+    }
+    const result = await notifyUsers(ctx, {
+      tenantId,
+      userIds: [user._id],
+      severity: "info",
+      title: "Daily ITAM digest",
+      body: summarizeLabels(info.map((row) => row.title), 8),
+      href: "/dashboard",
+      digestKey,
+      ruleKey: "daily_digest",
+      channels: ["email"],
+      now,
+      forceOutbound: true,
+    });
+    created += result.created;
+    for (const row of info) {
+      await ctx.db.patch(row._id, { includedInDigestAt: now });
+      const deliveries = await ctx.db
+        .query("notificationDeliveries")
+        .withIndex("by_notification", (q) => q.eq("notificationId", row._id))
+        .take(10);
+      for (const delivery of deliveries) {
+        if (delivery.tenantId === tenantId && delivery.status === "held") {
+          await ctx.db.patch(delivery._id, { status: "skipped", detail: "digest", updatedAt: now });
+        }
+      }
+    }
+  }
+  return { created };
+}

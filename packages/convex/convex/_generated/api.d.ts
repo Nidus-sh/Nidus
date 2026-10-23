@@ -8,6 +8,8 @@
  * @module
  */
 
+import type * as alerts from "../alerts.js";
+import type * as alertsDispatch from "../alertsDispatch.js";
 import type * as assets from "../assets.js";
 import type * as attachments from "../attachments.js";
 import type * as auth from "../auth.js";
@@ -48,6 +50,7 @@ import type * as notifications from "../notifications.js";
 import type * as notificationsPush from "../notificationsPush.js";
 import type * as operations from "../operations.js";
 import type * as people from "../people.js";
+import type * as reporting from "../reporting.js";
 import type * as scan from "../scan.js";
 import type * as stock from "../stock.js";
 import type * as support from "../support.js";
@@ -62,6 +65,8 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  alerts: typeof alerts;
+  alertsDispatch: typeof alertsDispatch;
   assets: typeof assets;
   attachments: typeof attachments;
   auth: typeof auth;
@@ -102,6 +107,7 @@ declare const fullApi: ApiFromModules<{
   notificationsPush: typeof notificationsPush;
   operations: typeof operations;
   people: typeof people;
+  reporting: typeof reporting;
   scan: typeof scan;
   stock: typeof stock;
   support: typeof support;

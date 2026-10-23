@@ -1,0 +1,142 @@
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import { internalAction } from "./_generated/server";
+import { emailOutbound, pushConfigured } from "./lib/notifyMode";
+
+const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
+
+export const dispatchDeliveries = internalAction({
+  args: { notificationId: v.id("notifications") },
+  handler: async (ctx, args) => {
+    const bundle = await ctx.runQuery(internal.alerts.deliveryBundle, args);
+    if (!bundle) {
+      return { updated: 0 };
+    }
+    let updated = 0;
+    for (const delivery of bundle.deliveries) {
+      if (delivery.status !== "queued") {
+        continue;
+      }
+      const next = await sendChannel(bundle, delivery.channel);
+      await ctx.runMutation(internal.alerts.recordDelivery, {
+        deliveryId: delivery.id,
+        status: next.status,
+        ...(next.detail ? { detail: next.detail } : {}),
+      });
+      updated += 1;
+    }
+    return { updated };
+  },
+});
+
+async function sendChannel(
+  bundle: {
+    title: string;
+    body: string;
+    email: string | null;
+    teamsWebhook: string | null;
+    tokens: string[];
+  },
+  channel: "email" | "teams" | "push",
+) {
+  if (channel === "email") {
+    return await sendEmail(bundle);
+  }
+  if (channel === "teams") {
+    return await sendTeams(bundle);
+  }
+  return await sendPush(bundle);
+}
+
+async function sendEmail(bundle: { title: string; body: string; email: string | null }) {
+  const email = emailOutbound();
+  if (!email.configured) {
+    return { status: "not_configured" as const, detail: "email" };
+  }
+  if (!bundle.email || !bundle.email.includes("@")) {
+    return { status: "skipped" as const, detail: "no_address" };
+  }
+  try {
+    const response = await fetch(email.url, {
+      method: "POST",
+      headers: {
+        authorization: `Bearer ${email.apiKey}`,
+        "content-type": "application/json",
+      },
+      body: JSON.stringify({
+        from: email.from,
+        to: [bundle.email],
+        subject: bundle.title,
+        text: bundle.body,
+      }),
+    });
+    if (!response.ok) {
+      return { status: "failed" as const, detail: "rejected" };
+    }
+    const raw = await response.text();
+    let messageId = "";
+    try {
+      const parsed = JSON.parse(raw) as { id?: unknown };
+      if (typeof parsed.id === "string") {
+        messageId = parsed.id.trim();
+      }
+    } catch {
+      messageId = "";
+    }
+    if (!messageId) {
+      return { status: "failed" as const, detail: "no_id" };
+    }
+    return { status: "sent" as const, detail: "accepted" };
+  } catch {
+    return { status: "failed" as const, detail: "network" };
+  }
+}
+
+async function sendTeams(bundle: { title: string; body: string; teamsWebhook: string | null }) {
+  if (!bundle.teamsWebhook) {
+    return { status: "not_configured" as const, detail: "teams" };
+  }
+  try {
+    const response = await fetch(bundle.teamsWebhook, {
+      method: "POST",
+      headers: { "content-type": "application/json" },
+      body: JSON.stringify({ text: `${bundle.title}\n${bundle.body}` }),
+    });
+    return response.ok
+      ? { status: "sent" as const, detail: "accepted" }
+      : { status: "failed" as const, detail: "rejected" };
+  } catch {
+    return { status: "failed" as const, detail: "network" };
+  }
+}
+
+async function sendPush(bundle: { title: string; body: string; tokens: string[] }) {
+  const token = process.env.EXPO_ACCESS_TOKEN?.trim() ?? "";
+  if (!pushConfigured() || !token) {
+    return { status: "not_configured" as const, detail: "push" };
+  }
+  if (bundle.tokens.length === 0) {
+    return { status: "skipped" as const, detail: "no_tokens" };
+  }
+  try {
+    const response = await fetch(EXPO_PUSH_URL, {
+      method: "POST",
+      headers: {
+        "content-type": "application/json",
+        authorization: `Bearer ${token}`,
+      },
+      body: JSON.stringify(
+        bundle.tokens.map((to) => ({
+          to,
+          title: bundle.title,
+          body: bundle.body,
+        })),
+      ),
+    });
+    return response.ok
+      ? { status: "sent" as const, detail: "accepted" }
+      : { status: "failed" as const, detail: "rejected" };
+  } catch {
+    return { status: "failed" as const, detail: "network" };
+  }
+}

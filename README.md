@@ -75,6 +75,8 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `ITAM_DISCOVERY_DRY_RUN` | Optional. `fixtures` syncs sample devices. `fail` records a failed sync. Unset calls Graph and Datto. Localhost preview (`ITAM_LOCAL_DEV_BYPASS`) also uses sample devices |
 | `FRESHDESK_DOMAIN`, `FRESHDESK_API_KEY`, `FRESHDESK_WEBHOOK_SECRET`, `FRESHDESK_COMPANY_SLUG`, `FRESHDESK_ASSET_TAG_FIELD` | Optional Freshdesk bootstrap for the one company slug in `FRESHDESK_COMPANY_SLUG`. Ignored when that slug is unset. A saved Freshdesk row replaces them |
 | `ITAM_FRESHDESK_DRY_RUN` | Optional. `fixtures` imports sample tickets and does not call Freshdesk. `fail` records a failed sync. Unset calls the Freshdesk API for new tickets only. Localhost preview (`ITAM_LOCAL_DEV_BYPASS`) also uses sample tickets |
+| `ITAM_NOTIFY_DRY_RUN` | Optional. `fixtures` records alert deliveries without calling email, Teams, or Expo. `fail` records a failed delivery. Localhost preview also uses fixtures |
+| `ITAM_TEAMS_COMPANY_SLUG`, `ITAM_TEAMS_WEBHOOK_URL` | Optional Teams webhook bootstrap for one company slug. A saved row on `/admin/alerts` replaces them |
 
 `SITE_URL` and `BETTER_AUTH_SECRET` stay deployment env vars. Microsoft app values do not, once an admin has saved them.
 
@@ -160,6 +162,9 @@ The app listens on [http://127.0.0.1:43123](http://127.0.0.1:43123).
 - `/admin/integrations` saves Intune, Datto, and Freshdesk for this company. Secrets are write-only.
 - `/support` lists linked Freshdesk tickets, issue classification, and replacement reviews. Five qualifying tickets in 90 days open a review. The asset stays in its current status.
 - `/discovery` is the approval queue: new devices, proposed links, conflicts, ignored candidates, approvals, and devices missing from a source. Approving creates or links an asset. Sync does not.
+- `/dashboard` shows tasks, asset KPIs, alerts, reliability, and integration health for the permissions you have. Archived assets stay out of the active counts.
+- `/reports` runs the six report families, saves your own filters, and downloads Excel (SpreadsheetML) or PDF. Financial rows need a purchase date and cost.
+- `/admin/alerts` edits alert rules and the Teams webhook. `/admin/audit` shows this company's audit log and a recovery posture check.
 
 Production build and Worker deploy:
 
@@ -188,7 +193,7 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, operations, and support: tag links, no asset from a ticket, five-in-90 reviews, and a reliability flag leaves the asset in place).
+`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, operations, support, and reporting: export boundaries, alert fan-out inside one company, archived assets left out of KPIs, push token registration, and recovery checks).
 
 Acknowledgment email is optional. Set `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` on the Convex deployment to send. Without them, the assignment still requests an in-app acknowledgment and does not record a sent message. See [DECISIONS.md](DECISIONS.md).
 

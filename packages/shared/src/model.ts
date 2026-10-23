@@ -181,6 +181,20 @@ export type NotificationChannel = (typeof NOTIFICATION_CHANNELS)[number];
 export const NOTIFICATION_SEVERITIES = ["info", "urgent"] as const;
 export type NotificationSeverity = (typeof NOTIFICATION_SEVERITIES)[number];
 
+export const OUTBOUND_CHANNELS = ["email", "teams", "push"] as const;
+export type OutboundChannel = (typeof OUTBOUND_CHANNELS)[number];
+
+export const DELIVERY_STATUSES = [
+  "queued",
+  "sent",
+  "failed",
+  "not_configured",
+  "dry_run",
+  "skipped",
+  "held",
+] as const;
+export type DeliveryStatus = (typeof DELIVERY_STATUSES)[number];
+
 export const INTEGRATION_PROVIDERS = [
   "entra",
   "intune",
