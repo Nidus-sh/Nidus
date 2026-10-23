@@ -46,6 +46,7 @@ function AssetDetailPage() {
         <div className="flex flex-wrap gap-2">
           <Badge variant="outline">{asset.isArchived ? "Archived" : asset.statusLabel}</Badge>
           <Badge variant="secondary">{asset.conditionLabel}</Badge>
+          {asset.sourceAbsentSince ? <Badge variant="outline">Missing from source</Badge> : null}
         </div>
       </div>
       <div className="grid gap-4 md:grid-cols-2">

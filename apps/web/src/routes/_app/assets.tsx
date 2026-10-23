@@ -55,7 +55,7 @@ function AssetsList() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">Assets</h1>
         <p className="text-sm text-muted-foreground">
-          Official assets are created by a person in this company. A scan or a discovery source cannot create one.
+          Official assets are created by a person in this company. Discovery can add one only after someone approves it.
         </p>
       </div>
       <div className="flex flex-wrap items-end gap-3">

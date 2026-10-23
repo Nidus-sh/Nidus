@@ -24,7 +24,7 @@ const LATER = [
   },
   {
     title: "Discovery",
-    body: "Intune and Datto stay out of the official catalog until a person approves a candidate. Absence is flagged, never deleted.",
+    body: "Hourly Intune and Datto sync fills the approval queue. A missing device is flagged and the asset stays in the catalog.",
   },
 ];
 
@@ -48,7 +48,7 @@ function DashboardPage() {
         </h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           {access.company?.name ?? "This company"} keeps its own catalog, stock, and Entra group
-          mappings. Discovery connectors are not live. Nothing here creates an asset from a scan.
+          mappings. Intune and Datto can propose devices. A person approves before an asset exists.
         </p>
         <div className="flex flex-wrap gap-2">
           {access.roles.map((role) => (

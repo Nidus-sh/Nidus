@@ -25,6 +25,7 @@ import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
+import { Route as AppAdminIntegrationsRouteImport } from './routes/_app/admin/integrations'
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -108,6 +109,11 @@ const AppAdminEntraRoute = AppAdminEntraRouteImport.update({
   path: '/admin/entra',
   getParentRoute: () => AppRoute,
 } as any)
+const AppAdminIntegrationsRoute = AppAdminIntegrationsRouteImport.update({
+  id: '/admin/integrations',
+  path: '/admin/integrations',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppAdminGroupsRoute = AppAdminGroupsRouteImport.update({
   id: '/admin/groups',
   path: '/admin/groups',
@@ -140,6 +146,7 @@ export interface FileRoutesByFullPath {
   '/support': typeof AppSupportRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
+  '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -160,6 +167,7 @@ export interface FileRoutesByTo {
   '/support': typeof AppSupportRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
+  '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -182,6 +190,7 @@ export interface FileRoutesById {
   '/_app/support': typeof AppSupportRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
+  '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -204,6 +213,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/admin/branding'
     | '/admin/entra'
+    | '/admin/integrations'
     | '/admin/groups'
     | '/assets/$assetId'
     | '/api/auth/$'
@@ -224,6 +234,7 @@ export interface FileRouteTypes {
     | '/support'
     | '/admin/branding'
     | '/admin/entra'
+    | '/admin/integrations'
     | '/admin/groups'
     | '/assets/$assetId'
     | '/api/auth/$'
@@ -245,6 +256,7 @@ export interface FileRouteTypes {
     | '/_app/support'
     | '/_app/admin/branding'
     | '/_app/admin/entra'
+    | '/_app/admin/integrations'
     | '/_app/admin/groups'
     | '/_app/assets/$assetId'
     | '/api/auth/$'
@@ -373,6 +385,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminEntraRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/admin/integrations': {
+      id: '/_app/admin/integrations'
+      path: '/admin/integrations'
+      fullPath: '/admin/integrations'
+      preLoaderRoute: typeof AppAdminIntegrationsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/admin/groups': {
       id: '/_app/admin/groups'
       path: '/admin/groups'
@@ -421,6 +440,7 @@ interface AppRouteChildren {
   AppSupportRoute: typeof AppSupportRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
   AppAdminEntraRoute: typeof AppAdminEntraRoute
+  AppAdminIntegrationsRoute: typeof AppAdminIntegrationsRoute
   AppAdminGroupsRoute: typeof AppAdminGroupsRoute
 }
 
@@ -436,6 +456,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSupportRoute: AppSupportRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
   AppAdminEntraRoute: AppAdminEntraRoute,
+  AppAdminIntegrationsRoute: AppAdminIntegrationsRoute,
   AppAdminGroupsRoute: AppAdminGroupsRoute,
 }
 

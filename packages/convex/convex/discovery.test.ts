@@ -1,0 +1,444 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import { api, internal } from "./_generated/api";
+import { fetchIntuneDevices, parseDattoPage, parseIntunePage } from "./lib/discoveryFetch";
+import schema from "./schema";
+
+const modules = import.meta.glob([
+  "./**/*.ts",
+  "!./**/*.test.ts",
+  "!./auth.ts",
+  "!./auth.config.ts",
+  "!./convex.config.ts",
+  "!./http.ts",
+  "!./entra.ts",
+]);
+
+const TENANT_A = "11111111-1111-4111-8111-111111111111";
+const TENANT_B = "22222222-2222-4222-8222-222222222222";
+const CLIENT_B = "33333333-3333-4333-8333-333333333333";
+const INTUNE_APP = "44444444-4444-4444-8444-444444444444";
+const ADMIN_GROUP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const TECH_GROUP = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const VIEWER_GROUP = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ADMIN_OID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const TECH_OID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const VIEWER_OID = "12121212-1212-4212-8212-121212121212";
+const OTHER_OID = "56565656-5656-4565-8565-565656565656";
+const INTUNE_SECRET = "intune-secret-value";
+
+async function boot() {
+  process.env.MICROSOFT_TENANT_ID = TENANT_A;
+  process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID = ADMIN_GROUP;
+  process.env.ITAM_SIGNUP_ENABLED = "true";
+  delete process.env.ITAM_DISCOVERY_DRY_RUN;
+  delete process.env.ITAM_LOCAL_DEV_BYPASS;
+  const t = convexTest(schema, modules);
+  await t.mutation(api.authz.ensureSystemRoles, {});
+  await t.mutation(internal.authz.applyDirectorySync, {
+    betterAuthUserId: "ba-admin",
+    entraObjectId: ADMIN_OID,
+    entraTenantId: TENANT_A,
+    displayName: "Ada Admin",
+    groupIds: [ADMIN_GROUP],
+    source: "graph",
+  });
+  await t.mutation(api.tenants.provision, {
+    name: "Northwind",
+    slug: "northwind",
+    entraDirectoryId: TENANT_B,
+    clientId: CLIENT_B,
+    clientSecret: "northwind-secret",
+  });
+  await t.mutation(internal.authz.applyDirectorySync, {
+    betterAuthUserId: "ba-other",
+    entraObjectId: OTHER_OID,
+    entraTenantId: TENANT_B,
+    displayName: "Bea North",
+    groupIds: [],
+    source: "graph",
+  });
+  return {
+    t,
+    admin: t.withIdentity({ subject: "ba-admin" }),
+    other: t.withIdentity({ subject: "ba-other" }),
+  };
+}
+
+async function syncRole(
+  t: Awaited<ReturnType<typeof boot>>["t"],
+  args: {
+    betterAuthUserId: string;
+    entraObjectId: string;
+    groupIds: string[];
+    displayName: string;
+  },
+) {
+  await t.mutation(internal.authz.applyDirectorySync, {
+    ...args,
+    entraTenantId: TENANT_A,
+    source: "graph",
+  });
+  return t.withIdentity({ subject: args.betterAuthUserId });
+}
+
+async function category(admin: Awaited<ReturnType<typeof boot>>["admin"]) {
+  const created = await admin.mutation(api.categories.create, {
+    name: "Laptops",
+    kind: "asset",
+  });
+  return created.categoryId;
+}
+
+describe("discovery parsers", () => {
+  test("reads Intune and Datto pages and ignores off-host next links", () => {
+    const intune = parseIntunePage({
+      value: [{ id: "device-1", deviceName: "Laptop", serialNumber: "sn-1", manufacturer: "Dell", model: "X" }],
+      "@odata.nextLink": "https://evil.example/next",
+    });
+    expect(intune.devices).toEqual([
+      {
+        externalId: "device-1",
+        name: "Laptop",
+        serialRaw: "sn-1",
+        manufacturer: "Dell",
+        model: "X",
+        operatingSystem: undefined,
+        userPrincipalName: undefined,
+      },
+    ]);
+    expect(intune.nextUrl).toBeNull();
+
+    const datto = parseDattoPage(
+      {
+        devices: [{ uid: "d-1", hostname: "Desk", serialNumber: "abc" }],
+        pageDetails: { nextPageUrl: "https://evil.example/devices" },
+      },
+      "https://pinotage-api.centrastage.net",
+    );
+    expect(datto.devices[0]?.externalId).toBe("d-1");
+    expect(datto.nextUrl).toBeNull();
+  });
+
+  test("Intune token failures do not include the client secret", async () => {
+    const secret = "super-secret-intune-value";
+    const fetchImpl: typeof fetch = async () =>
+      new Response(JSON.stringify({ error: secret }), { status: 401 });
+    await expect(
+      fetchIntuneDevices(
+        {
+          directoryId: TENANT_A,
+          clientId: INTUNE_APP,
+          clientSecret: secret,
+        },
+        fetchImpl,
+      ),
+    ).rejects.toThrow(/Intune token request failed \(401\)/);
+  });
+});
+
+describe("discovery sync and approval", () => {
+  test("sync stores source devices and does not create assets", async () => {
+    const { t, admin } = await boot();
+    const access = await admin.query(api.authz.getMyAccess, {});
+    const tenantId = access.company?.id;
+    if (!tenantId) {
+      throw new Error("missing company");
+    }
+    const stats = await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "intune",
+      seenAt: Date.now(),
+      devices: [
+        {
+          externalId: "intune-new",
+          name: "New laptop",
+          serialRaw: "SN-NEW-1",
+          manufacturer: "Dell",
+          model: "Latitude",
+          userPrincipalName: "ada@contoso.example",
+        },
+      ],
+    });
+    expect(stats.assetsCreated).toBe(0);
+    expect((await admin.query(api.assets.list, {})).assets).toEqual([]);
+    const queue = await admin.query(api.discovery.queue, { bucket: "new" });
+    expect(queue.candidates.map((row) => row.displayName)).toEqual(["New laptop"]);
+    expect(queue.candidates[0]?.recordKind).toBe("external_source");
+    expect(queue.candidates[0]?.conflictFlags).not.toContain("serial_ambiguous");
+  });
+
+  test("hides another company's candidates and treats their ids as missing", async () => {
+    const { t, admin, other } = await boot();
+    const access = await admin.query(api.authz.getMyAccess, {});
+    const tenantId = access.company?.id;
+    if (!tenantId) {
+      throw new Error("missing company");
+    }
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "datto",
+      seenAt: Date.now(),
+      devices: [{ externalId: "datto-a", name: "Ada desktop", serialRaw: "SN-A-1" }],
+    });
+    const mine = await admin.query(api.discovery.queue, { bucket: "new" });
+    const candidateId = mine.candidates[0]?.id;
+    if (!candidateId) {
+      throw new Error("missing candidate");
+    }
+    expect((await other.query(api.discovery.queue, { bucket: "new" })).candidates).toEqual([]);
+    await expect(
+      other.mutation(api.discovery.decide, { candidateId, decision: "ignore" }),
+    ).rejects.toThrow(/not found/i);
+    const otherSettings = await other.query(api.discovery.getSettings, {});
+    expect(JSON.stringify(otherSettings)).not.toContain("Ada desktop");
+  });
+
+  test("requires a person to create or link, and blocks a second asset for the same serial or source device", async () => {
+    const { t, admin } = await boot();
+    const categoryId = await category(admin);
+    const access = await admin.query(api.authz.getMyAccess, {});
+    const tenantId = access.company?.id;
+    if (!tenantId) {
+      throw new Error("missing company");
+    }
+    await admin.mutation(api.assets.create, {
+      assetTag: "LAPTOP-1",
+      categoryId,
+      name: "Existing laptop",
+      condition: "good",
+      status: "in_stock",
+      serials: [{ serialRaw: "SN-KEEP-1", isPrimary: true }],
+      customFields: [],
+    });
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "intune",
+      seenAt: Date.now(),
+      devices: [
+        { externalId: "match-1", name: "Existing laptop", serialRaw: "sn keep 1", manufacturer: "Dell", model: "Latitude" },
+        { externalId: "fresh-1", name: "Brand new", serialRaw: "SN-FRESH-1", manufacturer: "HP", model: "Elite" },
+      ],
+    });
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
+    const proposed = await admin.query(api.discovery.queue, { bucket: "proposed" });
+    const match = proposed.candidates.find((row) => row.externalId === "match-1");
+    expect(match?.proposedAssetTag).toBe("LAPTOP-1");
+    if (!match) {
+      throw new Error("missing match");
+    }
+    await expect(
+      admin.mutation(api.discovery.decide, {
+        candidateId: match.id,
+        decision: "approve_create",
+        categoryId,
+      }),
+    ).rejects.toThrow(/already has this serial/i);
+    const linked = await admin.mutation(api.discovery.decide, {
+      candidateId: match.id,
+      decision: "approve_link",
+    });
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
+    expect((await admin.query(api.assets.get, { assetId: linked.assetId! })).status).toBe("in_stock");
+
+    const fresh = (await admin.query(api.discovery.queue, { bucket: "new" })).candidates.find(
+      (row) => row.externalId === "fresh-1",
+    );
+    if (!fresh) {
+      throw new Error("missing fresh candidate");
+    }
+    const created = await admin.mutation(api.discovery.decide, {
+      candidateId: fresh.id,
+      decision: "approve_create",
+      categoryId,
+    });
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(2);
+    await expect(
+      admin.mutation(api.discovery.decide, {
+        candidateId: fresh.id,
+        decision: "approve_create",
+        categoryId,
+      }),
+    ).rejects.toThrow(/already linked/i);
+
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "datto",
+      seenAt: Date.now(),
+      devices: [{ externalId: "datto-fresh", name: "Brand new", serialRaw: "SN-FRESH-1", model: "Other" }],
+    });
+    const conflict = (await admin.query(api.discovery.queue, { bucket: "conflict" })).candidates.find(
+      (row) => row.externalId === "datto-fresh",
+    );
+    expect(conflict?.conflictFlags).toContain("precedence:intune");
+    if (!conflict) {
+      throw new Error("missing conflict");
+    }
+    await expect(
+      admin.mutation(api.discovery.decide, {
+        candidateId: conflict.id,
+        decision: "approve_create",
+        categoryId,
+      }),
+    ).rejects.toThrow(/already has this serial/i);
+    expect((await admin.query(api.assets.get, { assetId: created.assetId! })).assigneeId).toBeNull();
+  });
+
+  test("flags a missing source device and does not retire or archive the asset", async () => {
+    const { t, admin } = await boot();
+    const categoryId = await category(admin);
+    const access = await admin.query(api.authz.getMyAccess, {});
+    const tenantId = access.company?.id;
+    if (!tenantId) {
+      throw new Error("missing company");
+    }
+    const seenAt = Date.now();
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "intune",
+      seenAt,
+      devices: [{ externalId: "gone-soon", name: "Loaner", serialRaw: "SN-GONE-1" }],
+    });
+    const candidate = (await admin.query(api.discovery.queue, { bucket: "new" })).candidates[0];
+    if (!candidate) {
+      throw new Error("missing candidate");
+    }
+    const created = await admin.mutation(api.discovery.decide, {
+      candidateId: candidate.id,
+      decision: "approve_create",
+      categoryId,
+    });
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "intune",
+      seenAt: seenAt + 1000,
+      devices: [],
+    });
+    const asset = await admin.query(api.assets.get, { assetId: created.assetId! });
+    expect(asset.status).toBe("in_stock");
+    expect(asset.isArchived).toBe(false);
+    expect(asset.sourceAbsentSince).toBe(seenAt + 1000);
+    const absent = await admin.query(api.discovery.queue, { bucket: "absent" });
+    expect(absent.candidates.map((row) => row.externalId)).toContain("gone-soon");
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
+  });
+
+  test("keeps secrets off the admin query and shows a failed sync", async () => {
+    const { t, admin } = await boot();
+    await admin.mutation(api.discovery.updateIntune, {
+      enabled: true,
+      credentialSource: "custom",
+      directoryId: TENANT_A,
+      clientId: INTUNE_APP,
+      clientSecret: INTUNE_SECRET,
+    });
+    const settings = await admin.query(api.discovery.getSettings, {});
+    expect(settings.intune.clientSecretConfigured).toBe(true);
+    expect(settings.intune.clientSecretLast4).toBe("alue");
+    expect(JSON.stringify(settings)).not.toContain(INTUNE_SECRET);
+
+    const access = await admin.query(api.authz.getMyAccess, {});
+    const tenantId = access.company?.id;
+    if (!tenantId) {
+      throw new Error("missing company");
+    }
+    process.env.ITAM_DISCOVERY_DRY_RUN = "fail";
+    try {
+      const result = await t.action(internal.discovery.syncProvider, { tenantId, provider: "intune" });
+      expect(result.ok).toBe(false);
+    } finally {
+      delete process.env.ITAM_DISCOVERY_DRY_RUN;
+    }
+    const health = await admin.query(api.discovery.queue, { bucket: "new" });
+    expect(health.health.intune.lastStatus).toBe("failed");
+    expect(health.health.intune.lastError).toMatch(/401/);
+    expect((await admin.query(api.assets.list, {})).assets).toEqual([]);
+  });
+
+  test("fixture sync and localhost sample load never create assets", async () => {
+    const { t, admin } = await boot();
+    await admin.mutation(api.discovery.updateIntune, {
+      enabled: true,
+      credentialSource: "entra",
+    });
+    const access = await admin.query(api.authz.getMyAccess, {});
+    const tenantId = access.company?.id;
+    if (!tenantId) {
+      throw new Error("missing company");
+    }
+    process.env.ITAM_DISCOVERY_DRY_RUN = "fixtures";
+    try {
+      const result = await t.action(internal.discovery.syncProvider, { tenantId, provider: "intune" });
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.stats.assetsCreated).toBe(0);
+      }
+    } finally {
+      delete process.env.ITAM_DISCOVERY_DRY_RUN;
+    }
+    expect((await admin.query(api.assets.list, {})).assets).toEqual([]);
+    expect((await admin.query(api.discovery.queue, { bucket: "new" })).candidates.length).toBeGreaterThan(0);
+
+    await expect(admin.mutation(api.discovery.loadSample, {})).rejects.toThrow(/localhost preview/i);
+    process.env.ITAM_LOCAL_DEV_BYPASS = "true";
+    process.env.SITE_URL = "http://127.0.0.1:43123";
+    try {
+      const sample = await admin.mutation(api.discovery.loadSample, {});
+      expect(sample.assetsCreated).toBe(0);
+    } finally {
+      delete process.env.ITAM_LOCAL_DEV_BYPASS;
+      delete process.env.SITE_URL;
+    }
+    expect((await admin.query(api.assets.list, {})).assets).toEqual([]);
+  });
+
+  test("discovery.approve is required to decide, and admin.access is required to save connectors", async () => {
+    const { t, admin } = await boot();
+    await admin.mutation(api.authz.upsertGroupMapping, {
+      entraGroupObjectId: TECH_GROUP,
+      roleKey: "tech",
+    });
+    await admin.mutation(api.authz.upsertGroupMapping, {
+      entraGroupObjectId: VIEWER_GROUP,
+      roleKey: "viewer",
+    });
+    const tech = await syncRole(t, {
+      betterAuthUserId: "ba-tech",
+      entraObjectId: TECH_OID,
+      groupIds: [TECH_GROUP],
+      displayName: "Tech",
+    });
+    const viewer = await syncRole(t, {
+      betterAuthUserId: "ba-viewer",
+      entraObjectId: VIEWER_OID,
+      groupIds: [VIEWER_GROUP],
+      displayName: "Viewer",
+    });
+    const access = await admin.query(api.authz.getMyAccess, {});
+    const tenantId = access.company?.id;
+    if (!tenantId) {
+      throw new Error("missing company");
+    }
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "intune",
+      seenAt: Date.now(),
+      devices: [{ externalId: "perm-1", name: "Perm laptop", serialRaw: "SN-PERM-1" }],
+    });
+    const candidateId = (await tech.query(api.discovery.queue, { bucket: "new" })).candidates[0]?.id;
+    if (!candidateId) {
+      throw new Error("missing candidate");
+    }
+    await expect(viewer.query(api.discovery.queue, { bucket: "new" })).rejects.toThrow(/Missing permission/);
+    await expect(tech.mutation(api.discovery.decide, { candidateId, decision: "ignore" })).rejects.toThrow(
+      /Missing permission/,
+    );
+    await expect(
+      tech.mutation(api.discovery.updateIntune, { enabled: true, credentialSource: "entra" }),
+    ).rejects.toThrow(/Missing permission/);
+    await admin.mutation(api.discovery.decide, { candidateId, decision: "ignore" });
+    const ignored = await admin.query(api.discovery.queue, { bucket: "ignored" });
+    expect(ignored.candidates.map((row) => row.externalId)).toContain("perm-1");
+  });
+});
