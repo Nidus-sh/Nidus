@@ -1,0 +1,545 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import { api, internal } from "./_generated/api";
+import { tokenMatches } from "./lib/freshdeskAuth";
+import { fetchFreshdeskTickets } from "./lib/freshdeskFetch";
+import { DAY_MS, parseFreshdeskTicket, parseFreshdeskTicketList } from "./lib/freshdeskModel";
+import schema from "./schema";
+
+const modules = import.meta.glob([
+  "./**/*.ts",
+  "!./**/*.test.ts",
+  "!./auth.ts",
+  "!./auth.config.ts",
+  "!./convex.config.ts",
+  "!./http.ts",
+  "!./entra.ts",
+]);
+
+const TENANT_A = "11111111-1111-4111-8111-111111111111";
+const TENANT_B = "22222222-2222-4222-8222-222222222222";
+const CLIENT_B = "33333333-3333-4333-8333-333333333333";
+const ADMIN_GROUP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const TECH_GROUP = "bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb";
+const VIEWER_GROUP = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const INVENTORY_GROUP = "dddddddd-dddd-4ddd-8ddd-dddddddddddd";
+const ADMIN_OID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const TECH_OID = "ffffffff-ffff-4fff-8fff-ffffffffffff";
+const VIEWER_OID = "12121212-1212-4212-8212-121212121212";
+const INVENTORY_OID = "34343434-3434-4343-8343-343434343434";
+const OTHER_OID = "56565656-5656-4565-8565-565656565656";
+const API_KEY = "freshdesk-api-key-value";
+const WEBHOOK_SECRET = "freshdesk-webhook-secret";
+
+async function boot() {
+  process.env.MICROSOFT_TENANT_ID = TENANT_A;
+  process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID = ADMIN_GROUP;
+  process.env.ITAM_SIGNUP_ENABLED = "true";
+  delete process.env.ITAM_FRESHDESK_DRY_RUN;
+  delete process.env.ITAM_LOCAL_DEV_BYPASS;
+  delete process.env.SITE_URL;
+  delete process.env.FRESHDESK_DOMAIN;
+  delete process.env.FRESHDESK_API_KEY;
+  delete process.env.FRESHDESK_WEBHOOK_SECRET;
+  delete process.env.FRESHDESK_COMPANY_SLUG;
+  const t = convexTest(schema, modules);
+  await t.mutation(api.authz.ensureSystemRoles, {});
+  await t.mutation(internal.authz.applyDirectorySync, {
+    betterAuthUserId: "ba-admin",
+    entraObjectId: ADMIN_OID,
+    entraTenantId: TENANT_A,
+    displayName: "Ada Admin",
+    groupIds: [ADMIN_GROUP],
+    source: "graph",
+  });
+  await t.mutation(api.tenants.provision, {
+    name: "Northwind",
+    slug: "northwind",
+    entraDirectoryId: TENANT_B,
+    clientId: CLIENT_B,
+    clientSecret: "northwind-secret",
+  });
+  await t.mutation(internal.authz.applyDirectorySync, {
+    betterAuthUserId: "ba-other",
+    entraObjectId: OTHER_OID,
+    entraTenantId: TENANT_B,
+    displayName: "Bea North",
+    groupIds: [],
+    source: "graph",
+  });
+  return {
+    t,
+    admin: t.withIdentity({ subject: "ba-admin" }),
+    other: t.withIdentity({ subject: "ba-other" }),
+  };
+}
+
+async function syncRole(
+  t: Awaited<ReturnType<typeof boot>>["t"],
+  args: { betterAuthUserId: string; entraObjectId: string; groupIds: string[]; displayName: string },
+) {
+  await t.mutation(internal.authz.applyDirectorySync, {
+    ...args,
+    entraTenantId: TENANT_A,
+    source: "graph",
+  });
+  return t.withIdentity({ subject: args.betterAuthUserId });
+}
+
+async function companyId(admin: Awaited<ReturnType<typeof boot>>["admin"]) {
+  const access = await admin.query(api.authz.getMyAccess, {});
+  if (!access.company?.id) {
+    throw new Error("missing company");
+  }
+  return access.company.id;
+}
+
+async function makeAsset(
+  client: Awaited<ReturnType<typeof boot>>["admin"],
+  assetTag: string,
+  name: string,
+) {
+  const category = await client.mutation(api.categories.create, { name, kind: "asset" });
+  const created = await client.mutation(api.assets.create, {
+    assetTag,
+    categoryId: category.categoryId,
+    name,
+    condition: "good",
+    status: "in_stock",
+    serials: [],
+    customFields: [],
+  });
+  return created.assetId;
+}
+
+function ticket(id: string, tag: string, openedAt: number) {
+  return {
+    freshdeskTicketId: id,
+    subject: `Fault on ${tag}`,
+    status: "Open",
+    openedAt,
+    url: "https://acme.freshdesk.com/helpdesk/tickets/1",
+    requesterEmail: "ada@example.com",
+    description: `Asset tag ${tag} failed.`,
+    explicitTags: [tag],
+  };
+}
+
+describe("freshdesk parsers", () => {
+  test("reads a new-ticket webhook and a list without treating plain words as tags", () => {
+    const webhook = parseFreshdeskTicket(
+      {
+        freshdesk_webhook: {
+          ticket_id: "42",
+          ticket_subject: "Laptop will not boot",
+          ticket_description: "Please see LAP-100 in the lab.",
+          ticket_status: "Open",
+          ticket_url: "https://acme.freshdesk.com/helpdesk/tickets/42",
+          ticket_cf_asset_tag: "LAP-100",
+        },
+      },
+      "cf_asset_tag",
+    );
+    expect(webhook?.freshdeskTicketId).toBe("42");
+    expect(webhook?.explicitTags).toContain("LAP-100");
+    expect(webhook?.url).toContain("acme.freshdesk.com");
+
+    const list = parseFreshdeskTicketList(
+      [{ id: 7, subject: "Password reset", description_text: "No device", status: 2, created_at: "2026-10-01T00:00:00Z" }],
+      null,
+    );
+    expect(list[0]?.freshdeskTicketId).toBe("7");
+    expect(list[0]?.status).toBe("Open");
+    expect(list[0]?.explicitTags).toEqual([]);
+  });
+
+  test("ticket list errors omit the API key and stay on the company host", async () => {
+    const secret = "super-secret-freshdesk-key";
+    const urls: string[] = [];
+    const fetchImpl: typeof fetch = async (input) => {
+      urls.push(String(input));
+      return new Response(JSON.stringify({ error: secret }), { status: 401 });
+    };
+    await expect(
+      fetchFreshdeskTickets(
+        {
+          domain: "acme.freshdesk.com",
+          apiKey: secret,
+          ingestSince: Date.now(),
+          assetTagField: null,
+        },
+        fetchImpl,
+      ),
+    ).rejects.toThrow(/Freshdesk ticket list failed \(401\)/);
+    expect(urls[0]).toContain("https://acme.freshdesk.com/api/v2/tickets");
+    expect(urls[0]).not.toContain(secret);
+  });
+
+  test("webhook tokens match by digest", async () => {
+    expect(await tokenMatches("freshdesk-webhook-secret", "freshdesk-webhook-secret")).toBe(true);
+    expect(await tokenMatches("other-webhook-secret", "freshdesk-webhook-secret")).toBe(false);
+    expect(await tokenMatches("", "freshdesk-webhook-secret")).toBe(false);
+  });
+});
+
+describe("freshdesk linking and reliability", () => {
+  test("links a new ticket by tag, stores an unknown tag, and does not create an asset", async () => {
+    const { t, admin } = await boot();
+    const tenantId = await companyId(admin);
+    const assetId = await makeAsset(admin, "LAP-100", "Loaner laptop");
+    const now = Date.now();
+    const stats = await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "webhook_new",
+      now,
+      ingestSince: now - 7 * DAY_MS,
+      domain: "acme.freshdesk.com",
+      tickets: [
+        ticket("fd-100", "LAP-100", now - DAY_MS),
+        ticket("fd-ghost", "GHOST-999", now - DAY_MS),
+        {
+          freshdeskTicketId: "fd-plain",
+          subject: "Password reset request",
+          status: "Open",
+          openedAt: now - DAY_MS,
+          url: null,
+          requesterEmail: null,
+          description: "No device mentioned",
+          explicitTags: [],
+        },
+      ],
+    });
+    expect(stats.assetsCreated).toBe(0);
+    expect(stats.inserted).toBe(3);
+    expect(stats.linked).toBe(1);
+    expect(stats.reviewsOpened).toBe(0);
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
+    const overview = await admin.query(api.support.overview, {});
+    const linked = overview.tickets.find((row) => row.external.freshdeskTicketId === "fd-100");
+    expect(linked?.itam.links.map((link) => link.assetTag)).toEqual(["LAP-100"]);
+    expect(linked?.itam.links[0]?.linkSource).toBe("asset_tag");
+    expect(linked?.external.subject).toBe("Fault on LAP-100");
+    const ghost = overview.tickets.find((row) => row.external.freshdeskTicketId === "fd-ghost");
+    expect(ghost?.itam.links).toEqual([]);
+    expect(ghost?.itam.assetTagsSeen).toContain("GHOST-999");
+    const asset = await admin.query(api.assets.get, { assetId });
+    expect(asset.status).toBe("in_stock");
+    expect(asset.isArchived).toBe(false);
+    const sidebar = await t.query(internal.support.sidebarRead, { tenantId, assetTag: "LAP-100" });
+    expect(sidebar.found).toBe(true);
+    if (sidebar.found) {
+      expect(sidebar.asset.assetTag).toBe("LAP-100");
+      expect(sidebar.supportHistory.map((row) => row.freshdeskTicketId)).toContain("fd-100");
+    }
+    const missing = await t.query(internal.support.sidebarRead, { tenantId, assetTag: "GHOST-999" });
+    expect(missing.found).toBe(false);
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
+
+    const again = await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "webhook_new",
+      now,
+      ingestSince: now - 7 * DAY_MS,
+      domain: "acme.freshdesk.com",
+      tickets: [
+        {
+          ...ticket("fd-100", "LAP-100", now - DAY_MS),
+          subject: "Rewritten subject",
+        },
+      ],
+    });
+    expect(again.inserted).toBe(0);
+    expect(again.skippedExisting).toBe(1);
+    expect(again.linked).toBe(0);
+    const reread = await admin.query(api.support.getTicket, { ticketId: linked!.id });
+    expect(reread.external.subject).toBe("Fault on LAP-100");
+  });
+
+  test("hides another company's tickets and reviews", async () => {
+    const { t, admin, other } = await boot();
+    const tenantId = await companyId(admin);
+    const otherTenant = await companyId(other);
+    await makeAsset(admin, "LAP-REVIEW", "Ada review laptop");
+    await makeAsset(other, "LAP-REVIEW", "Bea review laptop");
+    const now = Date.now();
+    await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "sample",
+      now,
+      ingestSince: null,
+      domain: null,
+      tickets: [1, 2, 3, 4, 5].map((day) => ticket(`cross-${day}`, "LAP-REVIEW", now - day * DAY_MS)),
+    });
+    const mine = await admin.query(api.support.overview, {});
+    const ticketId = mine.tickets[0]?.id;
+    const reviewId = mine.reviews[0]?.id;
+    if (!ticketId || !reviewId) {
+      throw new Error("missing support rows");
+    }
+    expect((await other.query(api.support.overview, {})).tickets).toEqual([]);
+    expect((await other.query(api.support.overview, {})).reviews).toEqual([]);
+    await expect(other.query(api.support.getTicket, { ticketId })).rejects.toThrow(/not found/i);
+    await expect(other.query(api.support.getReview, { reviewId })).rejects.toThrow(/not found/i);
+    await expect(other.query(api.support.forAsset, { assetId: mine.reviews[0]!.assetId })).rejects.toThrow(/not found/i);
+    const otherAsset = (await other.query(api.assets.list, {})).assets[0];
+    expect(otherAsset?.assetTag).toBe("LAP-REVIEW");
+    expect((await other.query(api.support.forAsset, { assetId: otherAsset!.id })).tickets).toEqual([]);
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
+    expect((await other.query(api.assets.list, {})).assets).toHaveLength(1);
+    expect(tenantId).not.toBe(otherTenant);
+  });
+
+  test("opens a review at five tickets in 90 days and leaves the asset in stock", async () => {
+    const { t, admin } = await boot();
+    const tenantId = await companyId(admin);
+    const assetId = await makeAsset(admin, "LAP-REVIEW", "Review laptop");
+    const now = Date.now();
+    const firstFour = await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "webhook_new",
+      now,
+      ingestSince: now - 200 * DAY_MS,
+      domain: "acme.freshdesk.com",
+      tickets: [1, 2, 3, 4].map((day) => ticket(`win-${day}`, "LAP-REVIEW", now - day * DAY_MS)),
+    });
+    expect(firstFour.reviewsOpened).toBe(0);
+    expect((await admin.query(api.support.overview, {})).reviews).toEqual([]);
+
+    const fifth = await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "webhook_new",
+      now,
+      ingestSince: now - 200 * DAY_MS,
+      domain: "acme.freshdesk.com",
+      tickets: [
+        ticket("win-5", "LAP-REVIEW", now - 5 * DAY_MS),
+        ticket("win-old", "LAP-REVIEW", now - 120 * DAY_MS),
+      ],
+    });
+    expect(fifth.assetsCreated).toBe(0);
+    expect(fifth.reviewsOpened).toBe(1);
+    expect(fifth.skippedBeforeWatermark).toBe(0);
+    const overview = await admin.query(api.support.overview, {});
+    expect(overview.reviews).toHaveLength(1);
+    expect(overview.reviews[0]?.status).toBe("open");
+    expect(overview.reviews[0]?.qualifyingTicketCount).toBe(5);
+    const asset = await admin.query(api.assets.get, { assetId });
+    expect(asset.status).toBe("in_stock");
+    expect(asset.isArchived).toBe(false);
+    const support = await admin.query(api.support.forAsset, { assetId });
+    expect(support.live.qualifyingTicketCount).toBe(5);
+    expect(support.assetStatus).toBe("in_stock");
+    expect(support.assetArchived).toBe(false);
+
+    const reviewId = overview.reviews[0]!.id;
+    await admin.mutation(api.support.dismissReview, { reviewId });
+    const afterDismiss = await admin.query(api.assets.get, { assetId });
+    expect(afterDismiss.status).toBe("in_stock");
+    expect(afterDismiss.isArchived).toBe(false);
+    expect((await admin.query(api.support.getReview, { reviewId })).status).toBe("dismissed");
+
+    const recommendedAsset = await makeAsset(admin, "LAP-200", "Second laptop");
+    await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "sample",
+      now,
+      ingestSince: null,
+      domain: null,
+      tickets: [1, 2, 3, 4, 5].map((day) => ticket(`rec-${day}`, "LAP-200", now - day * DAY_MS)),
+    });
+    const second = (await admin.query(api.support.overview, {})).reviews.find((review) => review.assetTag === "LAP-200");
+    if (!second) {
+      throw new Error("missing second review");
+    }
+    await admin.mutation(api.support.recommendReplacement, { reviewId: second.id });
+    const still = await admin.query(api.assets.get, { assetId: recommendedAsset });
+    expect(still.status).toBe("in_stock");
+    expect(still.isArchived).toBe(false);
+    expect((await admin.query(api.support.getReview, { reviewId: second.id })).status).toBe("replacement_recommended");
+  });
+
+  test("skips tickets created before the connector watermark", async () => {
+    const { t, admin } = await boot();
+    const tenantId = await companyId(admin);
+    await admin.mutation(api.support.updateSettings, {
+      enabled: true,
+      domain: "acme.freshdesk.com",
+      apiKey: API_KEY,
+      webhookSecret: WEBHOOK_SECRET,
+    });
+    const settings = await admin.query(api.support.getSettings, {});
+    expect(settings.ingestSince).not.toBeNull();
+    const stats = await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "sync",
+      now: Date.now(),
+      ingestSince: settings.ingestSince,
+      domain: "acme.freshdesk.com",
+      tickets: [ticket("old-sync", "LAP-100", Date.now() - 30 * DAY_MS)],
+    });
+    expect(stats.inserted).toBe(0);
+    expect(stats.skippedBeforeWatermark).toBe(1);
+    expect(stats.assetsCreated).toBe(0);
+    expect((await admin.query(api.support.overview, {})).tickets).toEqual([]);
+  });
+
+  test("provisional recurring signal does not open a review by itself", async () => {
+    const { t, admin } = await boot();
+    const tenantId = await companyId(admin);
+    await makeAsset(admin, "LAP-300", "Repeat laptop");
+    const now = Date.now();
+    await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "sample",
+      now,
+      ingestSince: null,
+      domain: null,
+      tickets: [1, 2, 3].map((day) => ticket(`sub-${day}`, "LAP-300", now - day * DAY_MS)),
+    });
+    const before = await admin.query(api.support.overview, {});
+    expect(before.reviews.filter((review) => review.assetTag === "LAP-300")).toEqual([]);
+    for (const row of before.tickets.filter((item) => item.external.freshdeskTicketId.startsWith("sub-"))) {
+      await admin.mutation(api.support.classify, { ticketId: row.id, classification: "hardware" });
+    }
+    const after = await admin.query(api.support.overview, {});
+    expect(after.reviews.filter((review) => review.assetTag === "LAP-300")).toEqual([]);
+    expect(after.recurringSignals.map((signal) => signal.assetTag)).toContain("LAP-300");
+    expect(after.recurringSignals.find((signal) => signal.assetTag === "LAP-300")?.provisional).toBe(true);
+    const asset = (await admin.query(api.assets.list, {})).assets.find((row) => row.assetTag === "LAP-300");
+    expect(asset?.status).toBe("in_stock");
+  });
+
+  test("manual link requires an existing asset and support.write", async () => {
+    const { t, admin } = await boot();
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: TECH_GROUP, roleKey: "tech" });
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: VIEWER_GROUP, roleKey: "viewer" });
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: INVENTORY_GROUP, roleKey: "inventory" });
+    const tech = await syncRole(t, {
+      betterAuthUserId: "ba-tech",
+      entraObjectId: TECH_OID,
+      groupIds: [TECH_GROUP],
+      displayName: "Tech",
+    });
+    const viewer = await syncRole(t, {
+      betterAuthUserId: "ba-viewer",
+      entraObjectId: VIEWER_OID,
+      groupIds: [VIEWER_GROUP],
+      displayName: "Viewer",
+    });
+    const inventory = await syncRole(t, {
+      betterAuthUserId: "ba-inventory",
+      entraObjectId: INVENTORY_OID,
+      groupIds: [INVENTORY_GROUP],
+      displayName: "Inventory",
+    });
+    await makeAsset(admin, "LAP-100", "Desk laptop");
+    await expect(
+      admin.mutation(api.support.linkManual, {
+        freshdeskTicketId: "manual-1",
+        subject: "Broken hinge",
+        assetTag: "GHOST-999",
+      }),
+    ).rejects.toThrow(/no asset uses that tag/i);
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
+    const linked = await tech.mutation(api.support.linkManual, {
+      freshdeskTicketId: "manual-1",
+      subject: "Broken hinge",
+      assetTag: "lap 100",
+    });
+    expect(linked.linked).toBe(true);
+    expect(linked.assetsCreated).toBe(0);
+    const ticketRow = (await viewer.query(api.support.overview, {})).tickets.find(
+      (row) => row.external.freshdeskTicketId === "manual-1",
+    );
+    expect(ticketRow?.itam.origin).toBe("manual");
+    expect(ticketRow?.itam.links[0]?.linkSource).toBe("manual");
+    await expect(viewer.mutation(api.support.classify, { ticketId: ticketRow!.id, classification: "hardware" })).rejects.toThrow(
+      /Missing permission/,
+    );
+    await expect(inventory.query(api.support.overview, {})).rejects.toThrow(/Missing permission/);
+    await expect(
+      tech.mutation(api.support.updateSettings, {
+        enabled: true,
+        domain: "acme.freshdesk.com",
+        apiKey: API_KEY,
+        webhookSecret: WEBHOOK_SECRET,
+      }),
+    ).rejects.toThrow(/Missing permission/);
+    await tech.mutation(api.support.classify, { ticketId: ticketRow!.id, classification: "hardware" });
+    expect((await admin.query(api.support.getTicket, { ticketId: ticketRow!.id })).itam.classification).toBe("hardware");
+  });
+
+  test("keeps Freshdesk secrets off the admin query and loads samples without creating assets", async () => {
+    const { t, admin } = await boot();
+    await expect(admin.mutation(api.support.updateSettings, { enabled: true, domain: "https://evil.example" })).rejects.toThrow(
+      /freshdesk.com/i,
+    );
+    await admin.mutation(api.support.updateSettings, {
+      enabled: true,
+      domain: "https://acme.freshdesk.com/helpdesk",
+      assetTagField: "cf_asset_tag",
+      apiKey: API_KEY,
+      webhookSecret: WEBHOOK_SECRET,
+    });
+    const settings = await admin.query(api.support.getSettings, {});
+    expect(settings.domain).toBe("acme.freshdesk.com");
+    expect(settings.apiKeyConfigured).toBe(true);
+    expect(settings.apiKeyLast4).toBe("alue");
+    expect(settings.webhookSecretLast4).toBe("cret");
+    expect(JSON.stringify(settings)).not.toContain(API_KEY);
+    expect(JSON.stringify(settings)).not.toContain(WEBHOOK_SECRET);
+    const audits = await t.run(async (ctx) => {
+      return await ctx.db
+        .query("auditEvents")
+        .withIndex("by_action", (q) => q.eq("action", "admin.freshdesk_settings_updated"))
+        .take(5);
+    });
+    expect(JSON.stringify(audits)).not.toContain(API_KEY);
+    expect(JSON.stringify(audits)).not.toContain(WEBHOOK_SECRET);
+
+    await expect(admin.mutation(api.support.loadSample, {})).rejects.toThrow(/localhost preview|fixtures/i);
+    const tenantId = await companyId(admin);
+    process.env.ITAM_FRESHDESK_DRY_RUN = "fixtures";
+    try {
+      const sample = await admin.mutation(api.support.loadSample, {});
+      expect(sample.assetsCreated).toBe(0);
+      expect(sample.inserted).toBeGreaterThan(0);
+      expect((await admin.query(api.assets.list, {})).assets).toEqual([]);
+      const ghost = (await admin.query(api.support.overview, {})).tickets.find(
+        (row) => row.external.freshdeskTicketId === "fixture-ghost",
+      );
+      expect(ghost?.itam.links).toEqual([]);
+      await makeAsset(admin, "LAP-REVIEW", "Sample review");
+      await makeAsset(admin, "LAP-100", "Sample link");
+      const second = await admin.mutation(api.support.loadSample, {});
+      expect(second.inserted).toBe(0);
+      expect(second.assetsCreated).toBe(0);
+      const result = await t.action(internal.support.syncCompany, { tenantId });
+      expect(result.ok).toBe(true);
+      if (result.ok) {
+        expect(result.stats.assetsCreated).toBe(0);
+      }
+    } finally {
+      delete process.env.ITAM_FRESHDESK_DRY_RUN;
+    }
+    const review = (await admin.query(api.support.overview, {})).reviews.find((row) => row.assetTag === "LAP-REVIEW");
+    expect(review?.status).toBe("open");
+    expect(review?.qualifyingTicketCount).toBe(5);
+    const asset = (await admin.query(api.assets.list, {})).assets.find((row) => row.assetTag === "LAP-REVIEW");
+    expect(asset?.status).toBe("in_stock");
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(2);
+
+    process.env.ITAM_FRESHDESK_DRY_RUN = "fail";
+    try {
+      const failed = await t.action(internal.support.syncCompany, { tenantId });
+      expect(failed.ok).toBe(false);
+    } finally {
+      delete process.env.ITAM_FRESHDESK_DRY_RUN;
+    }
+    const health = await admin.query(api.support.getSettings, {});
+    expect(health.lastSync?.status).toBe("failed");
+    expect(health.lastSync?.error).toMatch(/401/);
+    expect(JSON.stringify(health)).not.toContain(API_KEY);
+  });
+});

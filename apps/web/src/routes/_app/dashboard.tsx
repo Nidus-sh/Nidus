@@ -21,7 +21,7 @@ const LATER = [
   },
   {
     title: "Reliability",
-    body: "Five qualifying Freshdesk tickets in 90 days is the review rule. Ticket sync is not connected yet.",
+    body: "Five qualifying Freshdesk tickets in 90 days opens a replacement review on Support. The asset stays in its current status until a person archives or retires it.",
   },
   {
     title: "Discovery",

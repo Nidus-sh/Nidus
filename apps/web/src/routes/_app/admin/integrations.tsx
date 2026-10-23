@@ -19,15 +19,16 @@ function IntegrationsPage() {
   const access = useQuery(api.authz.getMyAccess, {});
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const settings = useQuery(api.discovery.getSettings, allowed ? {} : "skip");
+  const freshdesk = useQuery(api.support.getSettings, allowed ? {} : "skip");
 
-  if (access === undefined || (allowed && settings === undefined)) {
+  if (access === undefined || (allowed && (settings === undefined || freshdesk === undefined))) {
     return <p className="text-sm text-muted-foreground">Loading integrations…</p>;
   }
-  if (!allowed || !settings) {
+  if (!allowed || !settings || !freshdesk) {
     return (
       <Alert>
         <AlertTitle>Administration is closed</AlertTitle>
-        <AlertDescription>Intune and Datto settings require the Admin role.</AlertDescription>
+        <AlertDescription>Integration settings require the Admin role.</AlertDescription>
       </Alert>
     );
   }
@@ -35,10 +36,11 @@ function IntegrationsPage() {
   return (
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Discovery integrations</h1>
+        <h1 className="text-2xl font-semibold tracking-tight">Integrations</h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
-          Each company stores its own Intune and Datto connection. Secrets are write-only.
-          Hourly sync writes source devices only. A person still approves every official asset.
+          Each company stores its own Intune, Datto, and Freshdesk connection. Secrets are write-only.
+          Hourly discovery writes source devices only. Freshdesk imports new tickets and links them by asset tag.
+          A person still approves every official asset.
         </p>
       </div>
       <IntuneForm
@@ -48,6 +50,10 @@ function IntegrationsPage() {
       <DattoForm
         key={`datto:${settings.datto.updatedAt ?? "none"}:${settings.datto.apiSecretLast4 ?? "none"}`}
         settings={settings.datto}
+      />
+      <FreshdeskForm
+        key={`freshdesk:${freshdesk.updatedAt ?? "none"}:${freshdesk.apiKeyLast4 ?? "none"}:${freshdesk.webhookSecretLast4 ?? "none"}`}
+        settings={freshdesk}
       />
     </div>
   );
@@ -265,6 +271,177 @@ function DattoForm({
             </Button>
           </FieldGroup>
         </form>
+      </CardContent>
+    </Card>
+  );
+}
+
+function FreshdeskForm({
+  settings,
+}: {
+  settings: {
+    enabled: boolean;
+    source: "database" | "environment" | "unconfigured";
+    domain: string | null;
+    assetTagField: string | null;
+    ingestSince: number | null;
+    apiKeyConfigured: boolean;
+    apiKeyLast4: string | null;
+    webhookSecretConfigured: boolean;
+    webhookSecretLast4: string | null;
+    problem: string | null;
+    webhookPath: string | null;
+    sidebarPath: string | null;
+    sampleAllowed: boolean;
+    fixtureTags: { link: string; review: string; unknown: string };
+    lastSync: { status: string; error: string | null } | null;
+  };
+}) {
+  const update = useMutation(api.support.updateSettings);
+  const syncNow = useMutation(api.support.syncNow);
+  const [enabled, setEnabled] = useState(settings.enabled);
+  const [domain, setDomain] = useState(settings.domain ?? "");
+  const [assetTagField, setAssetTagField] = useState(settings.assetTagField ?? "");
+  const [apiKey, setApiKey] = useState("");
+  const [webhookSecret, setWebhookSecret] = useState("");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle>Freshdesk</CardTitle>
+        <CardDescription>
+          Domain, API key, and webhook secret for this company. Import keeps tickets created after the
+          connector is enabled and links a recognized asset tag. Historical tickets stay untouched, and a
+          ticket never creates an asset.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <StatusLine
+          source={settings.source}
+          problem={settings.problem}
+          configured={settings.apiKeyConfigured && settings.webhookSecretConfigured}
+          secretLabel={settings.apiKeyLast4 ? `API key ending in ${settings.apiKeyLast4}` : null}
+        />
+        {settings.ingestSince ? (
+          <p className="text-sm text-muted-foreground">
+            New tickets are those created after {new Date(settings.ingestSince).toLocaleString()}.
+          </p>
+        ) : null}
+        {settings.webhookPath ? (
+          <p className="font-mono text-xs text-muted-foreground">
+            Webhook {settings.webhookPath}
+            {settings.sidebarPath ? ` · Sidebar ${settings.sidebarPath}` : ""}
+          </p>
+        ) : null}
+        {settings.lastSync ? (
+          <p className="text-sm text-muted-foreground">
+            Last sync {settings.lastSync.status}
+            {settings.lastSync.error ? `: ${settings.lastSync.error}` : ""}
+          </p>
+        ) : null}
+        <form
+          onSubmit={(event) => {
+            event.preventDefault();
+            setPending(true);
+            setError(null);
+            const key = apiKey.trim();
+            const secret = webhookSecret.trim();
+            void update({
+              enabled,
+              domain,
+              assetTagField,
+              ...(key ? { apiKey: key } : {}),
+              ...(secret ? { webhookSecret: secret } : {}),
+            })
+              .then(() => {
+                setApiKey("");
+                setWebhookSecret("");
+                toast.success("Freshdesk settings saved");
+              })
+              .catch((caught: unknown) => setError(readConvexError(caught, "Freshdesk settings were rejected.")))
+              .finally(() => setPending(false));
+          }}
+        >
+          <FieldGroup>
+            <label htmlFor="freshdesk-enabled" className="flex items-center gap-2 text-sm">
+              <input
+                id="freshdesk-enabled"
+                type="checkbox"
+                checked={enabled}
+                onChange={(event) => setEnabled(event.target.checked)}
+              />
+              Import new tickets
+            </label>
+            <Field>
+              <FieldLabel htmlFor="freshdesk-domain">Freshdesk domain</FieldLabel>
+              <Input
+                id="freshdesk-domain"
+                value={domain}
+                onChange={(event) => setDomain(event.target.value)}
+                placeholder="acme.freshdesk.com"
+                className="font-mono"
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="freshdesk-field">Asset tag field</FieldLabel>
+              <Input
+                id="freshdesk-field"
+                value={assetTagField}
+                onChange={(event) => setAssetTagField(event.target.value)}
+                placeholder="cf_asset_tag"
+                className="font-mono"
+              />
+              <FieldDescription>Optional custom field. Subject text can also carry a tag.</FieldDescription>
+            </Field>
+            <SecretField
+              id="freshdesk-key"
+              label="API key"
+              value={apiKey}
+              onChange={setApiKey}
+              configured={settings.apiKeyConfigured}
+              last4={settings.apiKeyLast4}
+            />
+            <SecretField
+              id="freshdesk-webhook"
+              label="Webhook secret"
+              value={webhookSecret}
+              onChange={setWebhookSecret}
+              configured={settings.webhookSecretConfigured}
+              last4={settings.webhookSecretLast4}
+            />
+            {error ? (
+              <Alert variant="destructive">
+                <AlertTitle>Settings were not saved</AlertTitle>
+                <AlertDescription>{error}</AlertDescription>
+              </Alert>
+            ) : null}
+            <div className="flex flex-wrap gap-2">
+              <Button type="submit" disabled={pending}>
+                {pending ? "Saving…" : "Save Freshdesk"}
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!settings.enabled || Boolean(settings.problem)}
+                onClick={() => {
+                  void syncNow({})
+                    .then(() => toast.success("Freshdesk sync started"))
+                    .catch((caught: unknown) => toast.error(readConvexError(caught, "Freshdesk sync was rejected.")));
+                }}
+              >
+                Sync new tickets
+              </Button>
+            </div>
+          </FieldGroup>
+        </form>
+        {settings.sampleAllowed ? (
+          <p className="text-sm text-muted-foreground">
+            Local preview loads sample tickets from Support. Tags {settings.fixtureTags.link},{" "}
+            {settings.fixtureTags.review}, and {settings.fixtureTags.unknown} exercise linking and the five-in-90 review.
+          </p>
+        ) : null}
       </CardContent>
     </Card>
   );

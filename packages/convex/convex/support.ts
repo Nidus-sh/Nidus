@@ -1,0 +1,980 @@
+import {
+  FRESHDESK_FIXTURE_LINK_TAG,
+  FRESHDESK_FIXTURE_REVIEW_TAG,
+  FRESHDESK_FIXTURE_UNKNOWN_TAG,
+  LIST_CAP,
+  RELIABILITY_RECURRING_THRESHOLD,
+  canonicalAssetTag,
+  ticketQualifies,
+  type TicketClassification,
+} from "@itam/shared";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
+import { requirePermission } from "./lib/access";
+import { writeAudit } from "./lib/audit";
+import { companyBySlug, requireCompanyDoc } from "./lib/company";
+import { assertSecretOmitted } from "./lib/discoverySettings";
+import { itamError } from "./lib/errors";
+import { fetchFreshdeskTickets } from "./lib/freshdeskFetch";
+import {
+  evaluateAssetReliability,
+  ingestIncomingTickets,
+  liveReliability,
+  type TicketIngestStats,
+} from "./lib/freshdeskIngest";
+import {
+  freshdeskFixtures,
+  type IngestChannel,
+  type ParsedFreshdeskTicket,
+} from "./lib/freshdeskModel";
+import {
+  describeFreshdeskRow,
+  existingFreshdeskSecrets,
+  freshdeskAuditView,
+  freshdeskEnvMatchesCompany,
+  freshdeskRuntimeFromRow,
+  normalizeFreshdeskWrite,
+  parseFreshdeskSettings,
+  readFreshdeskEnv,
+  type FreshdeskRuntime,
+} from "./lib/freshdeskSettings";
+import { localDevBypassEnabled } from "./lib/localDevBypass";
+import { ticketClassification } from "./validators";
+
+type Reader = QueryCtx | MutationCtx;
+
+const ENV_OVERLAP_MS = 2 * 60 * 60 * 1000;
+
+const ticketValidator = v.object({
+  freshdeskTicketId: v.string(),
+  subject: v.string(),
+  status: v.string(),
+  openedAt: v.union(v.number(), v.null()),
+  url: v.union(v.string(), v.null()),
+  requesterEmail: v.union(v.string(), v.null()),
+  description: v.union(v.string(), v.null()),
+  explicitTags: v.array(v.string()),
+});
+
+const channelValidator = v.union(
+  v.literal("webhook_new"),
+  v.literal("sync"),
+  v.literal("sample"),
+  v.literal("manual"),
+  v.literal("sidebar"),
+);
+
+function freshdeskDryRun(): "fixtures" | "fail" | null {
+  const mode = process.env.ITAM_FRESHDESK_DRY_RUN?.trim();
+  if (mode === "fail") {
+    return "fail";
+  }
+  if (mode === "fixtures" || localDevBypassEnabled()) {
+    return "fixtures";
+  }
+  return null;
+}
+
+function safeError(error: unknown, secrets: string[]) {
+  const message = error instanceof Error ? error.message : "Freshdesk sync failed.";
+  let safe = message;
+  for (const secret of secrets) {
+    if (secret.length >= 8) {
+      safe = safe.split(secret).join("[redacted]");
+    }
+  }
+  return safe.slice(0, 300);
+}
+
+async function providerRows(ctx: Reader, tenantId: Id<"tenants">) {
+  const rows = await ctx.db
+    .query("integrationConfigs")
+    .withIndex("by_company_and_provider", (q) => q.eq("tenantId", tenantId).eq("provider", "freshdesk"))
+    .take(5);
+  rows.sort((left, right) => right.updatedAt - left.updatedAt);
+  return rows;
+}
+
+async function saveFreshdesk(
+  ctx: MutationCtx,
+  args: {
+    rows: Doc<"integrationConfigs">[];
+    current: Doc<"integrationConfigs"> | null;
+    tenantId: Id<"tenants">;
+    enabled: boolean;
+    settingsJson: string;
+    secretValue?: string;
+    actorUserId: Id<"users">;
+    now: number;
+  },
+) {
+  const document = {
+    tenantId: args.tenantId,
+    provider: "freshdesk" as const,
+    enabled: args.enabled,
+    settingsJson: args.settingsJson,
+    secretEnvName: "FRESHDESK_API_KEY",
+    ...(args.secretValue ? { secretValue: args.secretValue } : { secretValue: undefined }),
+    updatedByUserId: args.actorUserId,
+    updatedAt: args.now,
+  };
+  const configId = args.current ? args.current._id : await ctx.db.insert("integrationConfigs", document);
+  if (args.current) {
+    await ctx.db.patch(args.current._id, document);
+  }
+  for (const extra of args.rows.slice(1)) {
+    await ctx.db.delete(extra._id);
+  }
+  return configId;
+}
+
+async function runtimeForCompany(ctx: Reader, company: Doc<"tenants">, now: number): Promise<FreshdeskRuntime | null> {
+  const rows = await providerRows(ctx, company._id);
+  const row = rows[0] ?? null;
+  if (row) {
+    return freshdeskRuntimeFromRow(row, now);
+  }
+  const env = readFreshdeskEnv();
+  if (!env || !freshdeskEnvMatchesCompany(company.slug)) {
+    return null;
+  }
+  return {
+    ...env,
+    ingestSince: now - ENV_OVERLAP_MS,
+    persistWatermark: false,
+  };
+}
+
+async function presentTicket(ctx: Reader, ticket: Doc<"tickets">) {
+  const links = await ctx.db
+    .query("ticketAssetLinks")
+    .withIndex("by_ticket", (q) => q.eq("ticketId", ticket._id))
+    .take(10);
+  const presented = [];
+  for (const link of links) {
+    if (link.tenantId !== ticket.tenantId) {
+      continue;
+    }
+    const asset = await ctx.db.get(link.assetId);
+    if (!asset || asset.tenantId !== ticket.tenantId) {
+      continue;
+    }
+    presented.push({
+      id: link._id,
+      assetId: asset._id,
+      assetTag: asset.assetTag,
+      assetName: asset.name,
+      linkSource: link.linkSource,
+      linkedAt: link.linkedAt,
+      qualifying: link.qualifying,
+    });
+  }
+  return {
+    id: ticket._id,
+    external: {
+      freshdeskTicketId: ticket.freshdeskTicketId,
+      subject: ticket.subject,
+      status: ticket.status,
+      openedAt: ticket.openedAt,
+      url: ticket.url ?? null,
+      requesterEmail: ticket.requesterEmail ?? null,
+      descriptionExcerpt: ticket.descriptionExcerpt ?? null,
+    },
+    itam: {
+      origin: ticket.origin,
+      classification: ticket.classification,
+      classifiedAt: ticket.classifiedAt ?? null,
+      assetTagsSeen: ticket.assetTagsSeen,
+      links: presented,
+    },
+  };
+}
+
+async function presentReview(ctx: Reader, review: Doc<"reliabilityReviews">, now: number) {
+  const asset = await ctx.db.get(review.assetId);
+  if (!asset || asset.tenantId !== review.tenantId) {
+    return null;
+  }
+  const live = await liveReliability(ctx, review.tenantId, asset._id, now);
+  return {
+    id: review._id,
+    assetId: asset._id,
+    assetTag: asset.assetTag,
+    assetName: asset.name,
+    assetStatus: asset.status,
+    assetArchived: asset.isArchived,
+    status: review.status,
+    qualifyingTicketCount: review.qualifyingTicketCount,
+    recurringIncidentCount: review.recurringIncidentCount ?? 0,
+    windowStart: review.windowStart,
+    windowEnd: review.windowEnd,
+    openedAt: review.openedAt,
+    resolvedAt: review.resolvedAt ?? null,
+    liveQualifyingTicketCount: live.snapshot.qualifyingTicketCount,
+    liveRecurringIncidentCount: live.snapshot.recurringIncidentCount,
+    recordKind: "itam" as const,
+  };
+}
+
+export const getSettings = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const rows = await providerRows(ctx, access.company._id);
+    const settings = describeFreshdeskRow(rows[0] ?? null, access.company.slug);
+    const recent = await ctx.db
+      .query("integrationSyncRuns")
+      .withIndex("by_company_provider_started", (q) =>
+        q.eq("tenantId", access.company._id).eq("provider", "freshdesk"),
+      )
+      .order("desc")
+      .take(1);
+    const run = recent[0] ?? null;
+    const secrets = existingFreshdeskSecrets(rows[0] ?? null);
+    const payload = {
+      ...settings,
+      sampleAllowed: freshdeskDryRun() === "fixtures",
+      fixtureTags: {
+        link: FRESHDESK_FIXTURE_LINK_TAG,
+        review: FRESHDESK_FIXTURE_REVIEW_TAG,
+        unknown: FRESHDESK_FIXTURE_UNKNOWN_TAG,
+      },
+      lastSync: run
+        ? {
+            status: run.status,
+            startedAt: run.startedAt,
+            finishedAt: run.finishedAt ?? null,
+            error: run.error ?? null,
+          }
+        : null,
+    };
+    assertSecretOmitted(payload, [secrets.apiKey, secrets.webhookSecret]);
+    return payload;
+  },
+});
+
+export const updateSettings = mutation({
+  args: {
+    enabled: v.boolean(),
+    domain: v.string(),
+    assetTagField: v.optional(v.string()),
+    apiKey: v.optional(v.string()),
+    webhookSecret: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const rows = await providerRows(ctx, access.company._id);
+    const current = rows[0] ?? null;
+    const now = Date.now();
+    const existing = existingFreshdeskSecrets(current);
+    const stored = parseFreshdeskSettings(current?.settingsJson);
+    const next = normalizeFreshdeskWrite(args, existing, stored.ingestSince, now);
+    const after = freshdeskAuditView({
+      enabled: next.enabled,
+      domain: next.domain,
+      assetTagField: next.assetTagField,
+      ingestSince: next.ingestSince,
+      apiKey: next.apiKey,
+      webhookSecret: next.webhookSecret,
+    });
+    assertSecretOmitted(after, [args.apiKey, args.webhookSecret, next.apiKey, next.webhookSecret]);
+    const configId = await saveFreshdesk(ctx, {
+      rows,
+      current,
+      tenantId: access.company._id,
+      enabled: next.enabled,
+      settingsJson: next.settingsJson,
+      secretValue: next.secretValue,
+      actorUserId: access.user._id,
+      now,
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.freshdesk_settings_updated",
+      entityTable: "integrationConfigs",
+      entityId: configId,
+      afterJson: JSON.stringify(after),
+    });
+    return {
+      updatedAt: now,
+      apiKeyLast4: after.apiKey.last4,
+      webhookSecretLast4: after.webhookSecret.last4,
+      ingestSince: next.ingestSince,
+    };
+  },
+});
+
+export const overview = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "support.read");
+    const now = Date.now();
+    const rows = await ctx.db
+      .query("tickets")
+      .withIndex("by_company_and_opened", (q) => q.eq("tenantId", access.company._id))
+      .order("desc")
+      .take(LIST_CAP + 1);
+    const tickets = [];
+    for (const row of rows.slice(0, LIST_CAP)) {
+      tickets.push(await presentTicket(ctx, row));
+    }
+    const reviews = [];
+    for (const status of ["open", "replacement_recommended", "dismissed"] as const) {
+      const found = await ctx.db
+        .query("reliabilityReviews")
+        .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", status))
+        .take(LIST_CAP);
+      for (const review of found) {
+        const presented = await presentReview(ctx, review, now);
+        if (presented) {
+          reviews.push(presented);
+        }
+      }
+    }
+    const seenAssets = new Set<string>();
+    const recurringSignals = [];
+    for (const ticket of tickets) {
+      for (const link of ticket.itam.links) {
+        if (seenAssets.has(link.assetId) || seenAssets.size >= 40) {
+          continue;
+        }
+        seenAssets.add(link.assetId);
+        const live = await liveReliability(ctx, access.company._id, link.assetId, now);
+        if (
+          live.snapshot.recurringIncidentCount >= RELIABILITY_RECURRING_THRESHOLD &&
+          !live.snapshot.reviewRequired
+        ) {
+          recurringSignals.push({
+            assetId: link.assetId,
+            assetTag: link.assetTag,
+            assetName: link.assetName,
+            recurringClassification: live.snapshot.recurringClassification,
+            recurringIncidentCount: live.snapshot.recurringIncidentCount,
+            qualifyingTicketCount: live.snapshot.qualifyingTicketCount,
+            provisional: true as const,
+          });
+        }
+      }
+    }
+    const settings = describeFreshdeskRow((await providerRows(ctx, access.company._id))[0] ?? null, access.company.slug);
+    return {
+      tickets,
+      capped: rows.length > LIST_CAP,
+      reviews,
+      recurringSignals,
+      sampleAllowed: freshdeskDryRun() === "fixtures",
+      fixtureTags: {
+        link: FRESHDESK_FIXTURE_LINK_TAG,
+        review: FRESHDESK_FIXTURE_REVIEW_TAG,
+        unknown: FRESHDESK_FIXTURE_UNKNOWN_TAG,
+      },
+      connector: {
+        enabled: settings.enabled && !settings.problem,
+        ingestSince: settings.ingestSince,
+      },
+    };
+  },
+});
+
+export const getTicket = query({
+  args: { ticketId: v.id("tickets") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "support.read");
+    const ticket = await requireCompanyDoc(
+      await ctx.db.get(args.ticketId),
+      access.company._id,
+      "Ticket was not found.",
+    );
+    return await presentTicket(ctx, ticket);
+  },
+});
+
+export const getReview = query({
+  args: { reviewId: v.id("reliabilityReviews") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "support.read");
+    const review = await requireCompanyDoc(
+      await ctx.db.get(args.reviewId),
+      access.company._id,
+      "Review was not found.",
+    );
+    const presented = await presentReview(ctx, review, Date.now());
+    if (!presented) {
+      throw itamError("NOT_FOUND", "Review was not found.");
+    }
+    return presented;
+  },
+});
+
+export const forAsset = query({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "support.read");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    const now = Date.now();
+    const links = await ctx.db
+      .query("ticketAssetLinks")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .take(LIST_CAP + 1);
+    const tickets = [];
+    for (const link of links.slice(0, LIST_CAP)) {
+      if (link.tenantId !== access.company._id) {
+        continue;
+      }
+      const ticket = await ctx.db.get(link.ticketId);
+      if (!ticket || ticket.tenantId !== access.company._id) {
+        continue;
+      }
+      const presented = await presentTicket(ctx, ticket);
+      tickets.push({
+        ...presented,
+        linkSource: link.linkSource,
+      });
+    }
+    const live = await liveReliability(ctx, access.company._id, asset._id, now);
+    const reviews = [];
+    for (const review of live.reviews) {
+      const presented = await presentReview(ctx, review, now);
+      if (presented) {
+        reviews.push(presented);
+      }
+    }
+    return {
+      assetId: asset._id,
+      assetTag: asset.assetTag,
+      assetStatus: asset.status,
+      assetArchived: asset.isArchived,
+      tickets,
+      capped: links.length > LIST_CAP,
+      reviews,
+      live: live.snapshot,
+    };
+  },
+});
+
+export const classify = mutation({
+  args: {
+    ticketId: v.id("tickets"),
+    classification: ticketClassification,
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "support.write");
+    const ticket = await requireCompanyDoc(
+      await ctx.db.get(args.ticketId),
+      access.company._id,
+      "Ticket was not found.",
+    );
+    const now = Date.now();
+    await ctx.db.patch(ticket._id, {
+      classification: args.classification,
+      classifiedAt: now,
+      classifiedByUserId: access.user._id,
+    });
+    const qualifying = ticketQualifies(args.classification);
+    const links = await ctx.db
+      .query("ticketAssetLinks")
+      .withIndex("by_ticket", (q) => q.eq("ticketId", ticket._id))
+      .take(20);
+    const assets = new Set<Id<"assets">>();
+    for (const link of links) {
+      if (link.tenantId !== access.company._id) {
+        continue;
+      }
+      await ctx.db.patch(link._id, { qualifying });
+      assets.add(link.assetId);
+    }
+    for (const assetId of assets) {
+      await evaluateAssetReliability(ctx, {
+        tenantId: access.company._id,
+        assetId,
+        now,
+        actorUserId: access.user._id,
+      });
+    }
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "support.ticket_classified",
+      entityTable: "tickets",
+      entityId: ticket._id,
+      beforeJson: JSON.stringify({ classification: ticket.classification }),
+      afterJson: JSON.stringify({ classification: args.classification }),
+    });
+    return { ticketId: ticket._id, classification: args.classification as TicketClassification };
+  },
+});
+
+export const linkManual = mutation({
+  args: {
+    freshdeskTicketId: v.string(),
+    subject: v.string(),
+    assetTag: v.string(),
+    openedAt: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "support.write");
+    const freshdeskTicketId = args.freshdeskTicketId.trim();
+    if (!freshdeskTicketId || /\s/.test(freshdeskTicketId) || freshdeskTicketId.length > 64) {
+      throw itamError("BAD_REQUEST", "Enter the Freshdesk ticket id.");
+    }
+    const subject = args.subject.trim();
+    if (subject.length < 1 || subject.length > 240) {
+      throw itamError("BAD_REQUEST", "Subject must be 1–240 characters.");
+    }
+    const assetTag = canonicalAssetTag(args.assetTag);
+    if (!assetTag) {
+      throw itamError("BAD_REQUEST", "Enter a valid asset tag.");
+    }
+    const asset = await ctx.db
+      .query("assets")
+      .withIndex("by_company_and_tag", (q) =>
+        q.eq("tenantId", access.company._id).eq("assetTag", assetTag),
+      )
+      .unique();
+    if (!asset) {
+      throw itamError("NOT_FOUND", "No asset uses that tag in this company.");
+    }
+    const now = Date.now();
+    const settings = describeFreshdeskRow(
+      (await providerRows(ctx, access.company._id))[0] ?? null,
+      access.company.slug,
+    );
+    const stats = await ingestIncomingTickets(ctx, {
+      tenantId: access.company._id,
+      channel: "manual",
+      tickets: [
+        {
+          freshdeskTicketId,
+          subject,
+          status: "Open",
+          openedAt: args.openedAt ?? now,
+          url: null,
+          requesterEmail: null,
+          description: null,
+          explicitTags: [assetTag],
+        },
+      ],
+      now,
+      ingestSince: null,
+      actorUserId: access.user._id,
+      assetId: asset._id,
+      domain: settings.domain,
+    });
+    const ticket = await ctx.db
+      .query("tickets")
+      .withIndex("by_company_and_freshdesk", (q) =>
+        q.eq("tenantId", access.company._id).eq("freshdeskTicketId", freshdeskTicketId),
+      )
+      .unique();
+    return {
+      ticketId: ticket?._id ?? null,
+      linked: stats.linked > 0,
+      reviewsOpened: stats.reviewsOpened,
+      assetsCreated: stats.assetsCreated,
+    };
+  },
+});
+
+async function decideReview(
+  ctx: MutationCtx,
+  reviewId: Id<"reliabilityReviews">,
+  status: "dismissed" | "replacement_recommended",
+  action: string,
+) {
+  const access = await requirePermission(ctx, "support.write");
+  const review = await requireCompanyDoc(
+    await ctx.db.get(reviewId),
+    access.company._id,
+    "Review was not found.",
+  );
+  if (review.status !== "open") {
+    throw itamError("BAD_REQUEST", "This review already has a decision.");
+  }
+  const now = Date.now();
+  await ctx.db.patch(review._id, { status, resolvedAt: now });
+  await writeAudit(ctx, {
+    tenantId: access.company._id,
+    actorUserId: access.user._id,
+    action,
+    entityTable: "reliabilityReviews",
+    entityId: review._id,
+    beforeJson: JSON.stringify({ status: "open" }),
+    afterJson: JSON.stringify({ status, assetId: review.assetId }),
+  });
+  return { reviewId: review._id, status };
+}
+
+export const dismissReview = mutation({
+  args: { reviewId: v.id("reliabilityReviews") },
+  handler: async (ctx, args) => {
+    return await decideReview(ctx, args.reviewId, "dismissed", "support.review_dismissed");
+  },
+});
+
+export const recommendReplacement = mutation({
+  args: { reviewId: v.id("reliabilityReviews") },
+  handler: async (ctx, args) => {
+    return await decideReview(
+      ctx,
+      args.reviewId,
+      "replacement_recommended",
+      "support.review_replacement_recommended",
+    );
+  },
+});
+
+export const loadSample = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "support.write");
+    if (freshdeskDryRun() !== "fixtures") {
+      throw itamError(
+        "FORBIDDEN",
+        "Sample Freshdesk tickets load only for the localhost preview or the fixtures dry run.",
+      );
+    }
+    const now = Date.now();
+    const stats = await ingestIncomingTickets(ctx, {
+      tenantId: access.company._id,
+      channel: "sample",
+      tickets: freshdeskFixtures(now),
+      now,
+      ingestSince: null,
+      actorUserId: access.user._id,
+      domain: null,
+    });
+    return stats;
+  },
+});
+
+export const syncNow = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const settings = describeFreshdeskRow(
+      (await providerRows(ctx, access.company._id))[0] ?? null,
+      access.company.slug,
+    );
+    if (!settings.enabled || settings.problem) {
+      throw itamError("BAD_REQUEST", "Freshdesk is not enabled for this company.");
+    }
+    await ctx.scheduler.runAfter(0, internal.support.syncCompany, { tenantId: access.company._id });
+    return { scheduled: true as const };
+  },
+});
+
+export const applyIncoming = internalMutation({
+  args: {
+    tenantId: v.id("tenants"),
+    channel: channelValidator,
+    tickets: v.array(ticketValidator),
+    now: v.number(),
+    ingestSince: v.union(v.number(), v.null()),
+    domain: v.union(v.string(), v.null()),
+    actorUserId: v.optional(v.id("users")),
+    assetId: v.optional(v.id("assets")),
+    runId: v.optional(v.id("integrationSyncRuns")),
+  },
+  handler: async (ctx, args): Promise<TicketIngestStats> => {
+    const stats = await ingestIncomingTickets(ctx, {
+      tenantId: args.tenantId,
+      channel: args.channel as IngestChannel,
+      tickets: args.tickets as ParsedFreshdeskTicket[],
+      now: args.now,
+      ingestSince: args.ingestSince,
+      ...(args.actorUserId ? { actorUserId: args.actorUserId } : {}),
+      ...(args.assetId ? { assetId: args.assetId } : {}),
+      domain: args.domain,
+    });
+    if (args.runId) {
+      const run = await ctx.db.get(args.runId);
+      if (run && run.tenantId === args.tenantId) {
+        await ctx.db.patch(run._id, {
+          status: "succeeded",
+          finishedAt: Date.now(),
+          statsJson: JSON.stringify(stats),
+          error: undefined,
+        });
+      }
+    }
+    return stats;
+  },
+});
+
+export const webhookContext = internalQuery({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    const company = await companyBySlug(ctx, args.slug);
+    if (!company || company.status !== "active") {
+      return { ok: false as const, reason: "missing" as const };
+    }
+    const runtime = await runtimeForCompany(ctx, company, Date.now());
+    if (!runtime) {
+      return { ok: false as const, reason: "disabled" as const };
+    }
+    return {
+      ok: true as const,
+      tenantId: company._id,
+      domain: runtime.domain,
+      assetTagField: runtime.assetTagField,
+      ingestSince: runtime.ingestSince,
+      webhookSecret: runtime.webhookSecret,
+    };
+  },
+});
+
+export const sidebarRead = internalQuery({
+  args: { tenantId: v.id("tenants"), assetTag: v.string() },
+  handler: async (ctx, args) => {
+    const company = await ctx.db.get(args.tenantId);
+    if (!company || company.status !== "active") {
+      return { found: false as const };
+    }
+    const assetTag = canonicalAssetTag(args.assetTag);
+    if (!assetTag) {
+      return { found: false as const };
+    }
+    const asset = await ctx.db
+      .query("assets")
+      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", args.tenantId).eq("assetTag", assetTag))
+      .unique();
+    if (!asset) {
+      return { found: false as const };
+    }
+    const now = Date.now();
+    const links = await ctx.db
+      .query("ticketAssetLinks")
+      .withIndex("by_company_asset_opened", (q) =>
+        q.eq("tenantId", args.tenantId).eq("assetId", asset._id).gte("openedAt", now - 1000 * 60 * 60 * 24 * 365),
+      )
+      .order("desc")
+      .take(10);
+    const history = [];
+    for (const link of links) {
+      const ticket = await ctx.db.get(link.ticketId);
+      if (!ticket || ticket.tenantId !== args.tenantId) {
+        continue;
+      }
+      history.push({
+        freshdeskTicketId: ticket.freshdeskTicketId,
+        subject: ticket.subject,
+        status: ticket.status,
+        openedAt: ticket.openedAt,
+        classification: ticket.classification,
+      });
+    }
+    const live = await liveReliability(ctx, args.tenantId, asset._id, now);
+    return {
+      found: true as const,
+      assetId: asset._id,
+      asset: {
+        assetTag: asset.assetTag,
+        name: asset.name,
+        status: asset.status,
+        archived: asset.isArchived,
+        qualifyingTicketCount: live.snapshot.qualifyingTicketCount,
+        openReview: live.reviews.some((review) => review.status === "open"),
+      },
+      supportHistory: history,
+    };
+  },
+});
+
+export const beginSyncRun = internalMutation({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const company = await ctx.db.get(args.tenantId);
+    if (!company || company.status !== "active") {
+      return { started: false as const, runId: null };
+    }
+    const settings = describeFreshdeskRow((await providerRows(ctx, company._id))[0] ?? null, company.slug);
+    if (!settings.enabled || settings.problem) {
+      return { started: false as const, runId: null };
+    }
+    const recent = await ctx.db
+      .query("integrationSyncRuns")
+      .withIndex("by_company_provider_started", (q) =>
+        q.eq("tenantId", args.tenantId).eq("provider", "freshdesk"),
+      )
+      .order("desc")
+      .take(1);
+    const current = recent[0];
+    if (current?.status === "running" && Date.now() - current.startedAt < 10 * 60 * 1000) {
+      return { started: false as const, runId: null };
+    }
+    const runId = await ctx.db.insert("integrationSyncRuns", {
+      tenantId: args.tenantId,
+      provider: "freshdesk",
+      startedAt: Date.now(),
+      status: "running",
+    });
+    return { started: true as const, runId };
+  },
+});
+
+export const finishSyncRun = internalMutation({
+  args: {
+    runId: v.id("integrationSyncRuns"),
+    status: v.union(v.literal("succeeded"), v.literal("failed")),
+    error: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const run = await ctx.db.get(args.runId);
+    if (!run) {
+      return { updated: false as const };
+    }
+    await ctx.db.patch(run._id, {
+      status: args.status,
+      finishedAt: Date.now(),
+      ...(args.error ? { error: args.error.slice(0, 300) } : { error: undefined }),
+    });
+    return { updated: true as const };
+  },
+});
+
+export const persistWatermark = internalMutation({
+  args: { tenantId: v.id("tenants"), ingestSince: v.number() },
+  handler: async (ctx, args) => {
+    const row = (await providerRows(ctx, args.tenantId))[0];
+    if (!row) {
+      return { updated: false as const };
+    }
+    const stored = parseFreshdeskSettings(row.settingsJson);
+    if (stored.ingestSince !== null) {
+      return { updated: false as const };
+    }
+    await ctx.db.patch(row._id, {
+      settingsJson: JSON.stringify({
+        domain: stored.domain,
+        assetTagField: stored.assetTagField,
+        ingestSince: args.ingestSince,
+      }),
+    });
+    return { updated: true as const };
+  },
+});
+
+export const listSyncTargets = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const rows = await ctx.db
+      .query("integrationConfigs")
+      .withIndex("by_provider", (q) => q.eq("provider", "freshdesk"))
+      .take(40);
+    const targets: Array<Id<"tenants">> = [];
+    for (const row of rows) {
+      if (!row.enabled) {
+        continue;
+      }
+      const company = await ctx.db.get(row.tenantId);
+      if (company?.status === "active") {
+        targets.push(row.tenantId);
+      }
+    }
+    return targets;
+  },
+});
+
+export const loadRuntime = internalQuery({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const company = await ctx.db.get(args.tenantId);
+    if (!company || company.status !== "active") {
+      return { ok: false as const, error: "Company was not found." };
+    }
+    const runtime = await runtimeForCompany(ctx, company, Date.now());
+    if (!runtime) {
+      return { ok: false as const, error: "Freshdesk is not enabled for this company." };
+    }
+    return { ok: true as const, ...runtime };
+  },
+});
+
+export const syncCompany = internalAction({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args): Promise<{ ok: true; stats: TicketIngestStats } | { ok: false; skipped: boolean }> => {
+    const started = await ctx.runMutation(internal.support.beginSyncRun, args);
+    if (!started.started || !started.runId) {
+      return { ok: false as const, skipped: true as const };
+    }
+    const secrets: string[] = [];
+    try {
+      const mode = freshdeskDryRun();
+      if (mode === "fail") {
+        throw new Error("Freshdesk ticket list failed (401).");
+      }
+      const now = Date.now();
+      let tickets: ParsedFreshdeskTicket[];
+      let ingestSince: number | null;
+      let domain: string | null;
+      let channel: IngestChannel;
+      if (mode === "fixtures") {
+        tickets = freshdeskFixtures(now);
+        ingestSince = null;
+        domain = null;
+        channel = "sample";
+      } else {
+        const runtime = await ctx.runQuery(internal.support.loadRuntime, args);
+        if (!runtime.ok) {
+          throw new Error(runtime.error);
+        }
+        secrets.push(runtime.apiKey, runtime.webhookSecret);
+        if (runtime.persistWatermark) {
+          await ctx.runMutation(internal.support.persistWatermark, {
+            tenantId: args.tenantId,
+            ingestSince: runtime.ingestSince,
+          });
+        }
+        tickets = await fetchFreshdeskTickets(runtime);
+        ingestSince = runtime.ingestSince;
+        domain = runtime.domain;
+        channel = "sync";
+      }
+      const stats = await ctx.runMutation(internal.support.applyIncoming, {
+        tenantId: args.tenantId,
+        channel,
+        tickets,
+        now,
+        ingestSince,
+        domain,
+        runId: started.runId,
+      });
+      return { ok: true as const, stats };
+    } catch (error) {
+      await ctx.runMutation(internal.support.finishSyncRun, {
+        runId: started.runId,
+        status: "failed",
+        error: safeError(error, secrets),
+      });
+      return { ok: false as const, skipped: false as const };
+    }
+  },
+});
+
+export const syncAll = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ ran: number }> => {
+    const targets = await ctx.runQuery(internal.support.listSyncTargets, {});
+    let ran = 0;
+    for (const tenantId of targets) {
+      await ctx.runAction(internal.support.syncCompany, { tenantId });
+      ran += 1;
+    }
+    return { ran };
+  },
+});

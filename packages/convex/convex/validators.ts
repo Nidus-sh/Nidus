@@ -24,6 +24,7 @@ import {
   DISCREPANCY_STATUSES,
   STOCK_MOVEMENT_TYPES,
   SYNC_STATUSES,
+  TICKET_CLASSIFICATIONS,
   TICKET_LINK_SOURCES,
   TICKET_ORIGINS,
   type AcknowledgmentStatus,
@@ -51,6 +52,7 @@ import {
   type SerialSource,
   type StockMovementType,
   type SyncStatus,
+  type TicketClassification,
   type TicketLinkSource,
   type TicketOrigin,
 } from "@itam/shared";
@@ -102,6 +104,7 @@ export const integrationProvider = literals(INTEGRATION_PROVIDERS);
 export const syncStatus = literals(SYNC_STATUSES);
 export const ticketOrigin = literals(TICKET_ORIGINS);
 export const ticketLinkSource = literals(TICKET_LINK_SOURCES);
+export const ticketClassification = literals(TICKET_CLASSIFICATIONS);
 export const reliabilityStatus = literals(RELIABILITY_STATUSES);
 export const attachmentKind = literals(ATTACHMENT_KINDS);
 export const locationScope = literals(LOCATION_SCOPES);
@@ -138,6 +141,7 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof syncStatus>, SyncStatus>>,
   Expect<Equal<Infer<typeof ticketOrigin>, TicketOrigin>>,
   Expect<Equal<Infer<typeof ticketLinkSource>, TicketLinkSource>>,
+  Expect<Equal<Infer<typeof ticketClassification>, TicketClassification>>,
   Expect<Equal<Infer<typeof reliabilityStatus>, ReliabilityStatus>>,
   Expect<Equal<Infer<typeof attachmentKind>, AttachmentKind>>,
   Expect<Equal<Infer<typeof locationScope>, LocationScope>>,

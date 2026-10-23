@@ -4,6 +4,10 @@ import {
   ASSET_CONDITION_LABELS,
   assetLabelPayload,
   type EmailDeliveryStatus,
+  RELIABILITY_QUALIFYING_THRESHOLD,
+  RELIABILITY_STATUS_LABELS,
+  RELIABILITY_WINDOW_DAYS,
+  TICKET_CLASSIFICATION_LABELS,
   readConvexError,
 } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
@@ -49,6 +53,8 @@ function AssetDetailPage() {
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
   const canTransfer = access?.permissions.includes("assets.write") ?? false;
+  const canReadSupport = access?.permissions.includes("support.read") ?? false;
+  const support = useQuery(api.support.forAsset, asset && canReadSupport ? { assetId: asset.id } : "skip");
 
   useEffect(() => {
     if (!touchedAssignee && suggestion?.suggestion?.userId) {
@@ -86,7 +92,9 @@ function AssetDetailPage() {
         </div>
       </div>
       <AcknowledgmentSigner acknowledgments={mine} />
-      <div className="grid gap-4 md:grid-cols-2">
+      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
+        <div className="flex flex-col gap-4">
+          <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
             <CardTitle>Record</CardTitle>
@@ -209,35 +217,91 @@ function AssetDetailPage() {
             archived={asset.isArchived}
           />
         ) : null}
+          </div>
+          <Card>
+            <CardHeader>
+              <CardTitle>Assignment history</CardTitle>
+            </CardHeader>
+            <CardContent>
+              {(history?.assignments ?? []).length === 0 ? (
+                <p className="text-sm text-muted-foreground">No assignments yet. A return stays in this list.</p>
+              ) : (
+                <ul className="flex flex-col gap-2 text-sm">
+                  {(history?.assignments ?? []).map((row) => (
+                    <li key={row.id} className="flex flex-col gap-1 border-b pb-2">
+                      <span>
+                        {row.assigneeName} · {row.status}
+                        {row.suggestedFromIntune ? " · Intune suggestion confirmed" : ""}
+                        {row.handoffComplete ? " · signed" : " · unsigned"}
+                      </span>
+                      <span className="text-muted-foreground">
+                        Assigned {new Date(row.assignedAt).toLocaleString()}
+                        {row.returnedAt ? ` · Returned ${new Date(row.returnedAt).toLocaleString()}` : ""}
+                        {row.returnCondition ? ` · ${ASSET_CONDITION_LABELS[row.returnCondition]}` : ""}
+                        {row.signerName ? ` · ${row.signerName}` : ""}
+                      </span>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
+        </div>
+        {canReadSupport ? (
+          <aside className="flex flex-col gap-3">
+            <Card>
+              <CardHeader>
+                <CardTitle>Freshdesk</CardTitle>
+              </CardHeader>
+              <CardContent className="flex flex-col gap-3 text-sm">
+                <p className="text-muted-foreground">
+                  Ticket subject and status are Freshdesk data. Classification and replacement reviews are ITAM records.
+                  {RELIABILITY_QUALIFYING_THRESHOLD} qualifying tickets in {RELIABILITY_WINDOW_DAYS} days open a review.
+                  Archive and retire stay manual.
+                </p>
+                {support === undefined ? (
+                  <p className="text-muted-foreground">Loading support history…</p>
+                ) : (
+                  <>
+                    <p>
+                      {support.live.qualifyingTicketCount} qualifying in the last {RELIABILITY_WINDOW_DAYS} days
+                      {support.live.recurringIncidentCount > 0
+                        ? ` · provisional recurring ${support.live.recurringClassification} × ${support.live.recurringIncidentCount}`
+                        : ""}
+                    </p>
+                    {support.reviews.map((review) => (
+                      <Badge key={review.id} variant={review.status === "open" ? "default" : "outline"}>
+                        {RELIABILITY_STATUS_LABELS[review.status]}
+                      </Badge>
+                    ))}
+                    {support.tickets.length === 0 ? (
+                      <p className="text-muted-foreground">No linked Freshdesk tickets.</p>
+                    ) : (
+                      <ul className="flex flex-col gap-2">
+                        {support.tickets.map((ticket) => (
+                          <li key={ticket.id} className="rounded-md border p-2">
+                            <p className="font-medium">{ticket.external.subject}</p>
+                            <p className="font-mono text-xs text-muted-foreground">
+                              {ticket.external.freshdeskTicketId} · {ticket.external.status}
+                            </p>
+                            <div className="mt-1 flex flex-wrap gap-1">
+                              <Badge variant="outline">Freshdesk</Badge>
+                              <Badge variant="secondary">{TICKET_CLASSIFICATION_LABELS[ticket.itam.classification]}</Badge>
+                            </div>
+                          </li>
+                        ))}
+                      </ul>
+                    )}
+                    <Link to="/support" className="text-sm underline">
+                      Open support
+                    </Link>
+                  </>
+                )}
+              </CardContent>
+            </Card>
+          </aside>
+        ) : null}
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Assignment history</CardTitle>
-        </CardHeader>
-        <CardContent>
-          {(history?.assignments ?? []).length === 0 ? (
-            <p className="text-sm text-muted-foreground">No assignments yet. A return stays in this list.</p>
-          ) : (
-            <ul className="flex flex-col gap-2 text-sm">
-              {(history?.assignments ?? []).map((row) => (
-                <li key={row.id} className="flex flex-col gap-1 border-b pb-2">
-                  <span>
-                    {row.assigneeName} · {row.status}
-                    {row.suggestedFromIntune ? " · Intune suggestion confirmed" : ""}
-                    {row.handoffComplete ? " · signed" : " · unsigned"}
-                  </span>
-                  <span className="text-muted-foreground">
-                    Assigned {new Date(row.assignedAt).toLocaleString()}
-                    {row.returnedAt ? ` · Returned ${new Date(row.returnedAt).toLocaleString()}` : ""}
-                    {row.returnCondition ? ` · ${ASSET_CONDITION_LABELS[row.returnCondition]}` : ""}
-                    {row.signerName ? ` · ${row.signerName}` : ""}
-                  </span>
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
     </div>
   );
 }
