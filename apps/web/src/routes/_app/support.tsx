@@ -12,6 +12,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -306,23 +307,19 @@ function ClassifyControl({
     return <span className="text-sm">{TICKET_CLASSIFICATION_LABELS[classification]}</span>;
   }
   return (
-    <select
-      aria-label="Issue classification"
-      className="h-9 rounded-md border bg-transparent px-2 text-sm"
+    <OptionSelect
+      ariaLabel="Issue classification"
       value={classification}
-      onChange={(event) => {
-        const next = event.target.value as TicketClassification;
-        void classify({ ticketId: ticketId as never, classification: next })
+      onValueChange={(next) => {
+        void classify({ ticketId: ticketId as never, classification: next as TicketClassification })
           .then(() => toast.success("Classification saved"))
           .catch((error: unknown) => toast.error(readConvexError(error, "Classification was rejected.")));
       }}
-    >
-      {TICKET_CLASSIFICATIONS.map((value) => (
-        <option key={value} value={value}>
-          {TICKET_CLASSIFICATION_LABELS[value]}
-        </option>
-      ))}
-    </select>
+      options={TICKET_CLASSIFICATIONS.map((value) => ({
+        value,
+        label: TICKET_CLASSIFICATION_LABELS[value],
+      }))}
+    />
   );
 }
 

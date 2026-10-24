@@ -68,6 +68,35 @@
   --font-mono: "IBM Plex Mono", ui-monospace, monospace;
 }
 
+.dark {
+  --background: oklch(0.18 0.02 190);
+  --foreground: oklch(0.96 0.01 180);
+  --card: oklch(0.22 0.022 190);
+  --card-foreground: oklch(0.96 0.01 180);
+  --popover: oklch(0.22 0.022 190);
+  --popover-foreground: oklch(0.96 0.01 180);
+  --primary: oklch(0.78 0.09 175);
+  --primary-foreground: oklch(0.2 0.03 190);
+  --secondary: oklch(0.28 0.02 190);
+  --secondary-foreground: oklch(0.96 0.01 180);
+  --muted: oklch(0.28 0.02 190);
+  --muted-foreground: oklch(0.75 0.02 180);
+  --accent: oklch(0.32 0.03 185);
+  --accent-foreground: oklch(0.96 0.01 180);
+  --destructive: oklch(0.65 0.18 25);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.78 0.09 175);
+  --sidebar: oklch(0.16 0.025 190);
+  --sidebar-foreground: oklch(0.95 0.01 180);
+  --sidebar-primary: oklch(0.78 0.09 175);
+  --sidebar-primary-foreground: oklch(0.2 0.03 190);
+  --sidebar-accent: oklch(0.28 0.03 190);
+  --sidebar-accent-foreground: oklch(0.97 0.01 180);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.78 0.09 175);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

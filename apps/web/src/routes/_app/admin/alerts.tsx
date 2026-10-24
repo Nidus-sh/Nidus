@@ -4,9 +4,12 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
+import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 
 export const Route = createFileRoute("/_app/admin/alerts")({
@@ -103,37 +106,20 @@ function RuleCard({
         <CardDescription>{rule.description}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          Enabled
-        </label>
-        <label className="flex flex-col gap-1 text-sm">
-          Severity
-          <select
-            className="h-9 max-w-xs rounded-md border bg-background px-3"
+        <SwitchField id={`${rule.key}-enabled`} label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
+        <Field className="max-w-xs">
+          <FieldLabel htmlFor={`${rule.key}-severity`}>Severity</FieldLabel>
+          <OptionSelect
+            id={`${rule.key}-severity`}
             value={severity}
-            onChange={(event) => setSeverity(event.target.value as NotificationSeverity)}
-          >
-            {NOTIFICATION_SEVERITIES.map((item) => (
-              <option key={item} value={item}>
-                {item}
-              </option>
-            ))}
-          </select>
-        </label>
-        <div className="flex flex-wrap gap-4 text-sm">
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={email} onChange={(event) => setEmail(event.target.checked)} />
-            Email
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={teams} onChange={(event) => setTeams(event.target.checked)} />
-            Teams
-          </label>
-          <label className="flex items-center gap-2">
-            <input type="checkbox" checked={push} onChange={(event) => setPush(event.target.checked)} />
-            Mobile push
-          </label>
+            onValueChange={(value) => setSeverity(value as NotificationSeverity)}
+            options={NOTIFICATION_SEVERITIES.map((item) => ({ value: item, label: item }))}
+          />
+        </Field>
+        <div className="flex flex-wrap gap-4">
+          <SwitchField id={`${rule.key}-email`} label="Email" checked={email} onCheckedChange={setEmail} />
+          <SwitchField id={`${rule.key}-teams`} label="Teams" checked={teams} onCheckedChange={setTeams} />
+          <SwitchField id={`${rule.key}-push`} label="Mobile push" checked={push} onCheckedChange={setPush} />
         </div>
         <Button
           type="button"
@@ -179,10 +165,7 @@ function TeamsCard({
         </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
-        <label className="flex items-center gap-2 text-sm">
-          <input type="checkbox" checked={enabled} onChange={(event) => setEnabled(event.target.checked)} />
-          Enabled
-        </label>
+        <SwitchField id="teams-enabled" label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Input
           type="password"
           autoComplete="off"

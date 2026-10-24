@@ -2,9 +2,11 @@ import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useState, type CSSProperties } from "react";
 import { toast } from "sonner";
+import { brandCssVars } from "~/lib/brand-theme";
 import { Button } from "~/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 
@@ -94,8 +96,11 @@ function BrandingForm({
           <Button type="submit">Save branding</Button>
         </FieldGroup>
       </form>
+      <BrandPreview primary={primary} accent={accent} name={draftName} brandName={draftBrand} />
       <div className="flex flex-col gap-2">
-        {logoUrl ? <img src={logoUrl} alt="" className="h-12 w-12 rounded-md border object-contain" /> : null}
+        {logoUrl ? (
+          <img src={logoUrl} alt="" className="size-12 rounded-md border object-contain" />
+        ) : null}
         <Field className="max-w-lg">
           <FieldLabel htmlFor="logo">Logo</FieldLabel>
           <Input
@@ -124,5 +129,44 @@ function BrandingForm({
         </Field>
       </div>
     </div>
+  );
+}
+
+function BrandPreview({
+  primary,
+  accent,
+  name,
+  brandName,
+}: {
+  primary: string;
+  accent: string;
+  name: string;
+  brandName: string;
+}) {
+  const brand = brandCssVars(primary, accent);
+  if (!brand) {
+    return <p className="text-sm text-muted-foreground">Enter hex colors like #143531 to preview contrast.</p>;
+  }
+  return (
+    <Card className="max-w-lg" style={brand as CSSProperties}>
+      <CardHeader>
+        <CardTitle>Preview</CardTitle>
+        <CardDescription>
+          {brandName || "Brand"} on {name || "this company"}. Text on the brand color is adjusted when the saved hex
+          would miss WCAG AA.
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">
+        <div className="flex items-center gap-3 rounded-md bg-sidebar px-3 py-3 text-sidebar-foreground">
+          <span className="font-mono text-xs tracking-[0.16em] text-sidebar-primary uppercase">
+            {brandName || "ITAM"}
+          </span>
+          <span className="text-sm">{name || "Company"}</span>
+        </div>
+        <Button type="button" className="w-fit">
+          Primary action
+        </Button>
+      </CardContent>
+    </Card>
   );
 }

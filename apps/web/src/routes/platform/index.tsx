@@ -3,8 +3,16 @@ import { defaultTenets, readConvexError, type PlatformTenets } from "@itam/share
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState, type ReactNode } from "react";
+import { CheckField } from "~/components/check-field";
+import { OptionSelect } from "~/components/option-select";
+import { ThemeToggle } from "~/components/theme-toggle";
+import { Alert, AlertDescription } from "~/components/ui/alert";
+import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { OperatorPasskeys } from "~/components/operator-passkeys";
 import { apexFromEnv } from "~/lib/company-host";
 import { setCompanySlug } from "~/lib/company-session";
@@ -79,78 +87,91 @@ function PlatformConsole() {
             {tenets ? ` (${tenets.apexDomain})` : ""}.
           </p>
         </div>
-        <div className="flex gap-3 text-sm">
-          <Link to="/" className="underline">
-            Marketing site
-          </Link>
-          <button
+        <div className="flex items-center gap-2">
+          <ThemeToggle />
+          <Button asChild variant="ghost" size="sm">
+            <Link to="/">Marketing site</Link>
+          </Button>
+          <Button
             type="button"
-            className="underline"
+            variant="outline"
+            size="sm"
             onClick={() => {
               void authClient.signOut().then(() => window.location.assign("/platform/sign-in"));
             }}
           >
             Sign out
-          </button>
+          </Button>
         </div>
       </header>
 
-      {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {notice ? <p className="text-sm">{notice}</p> : null}
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      {notice ? (
+        <Alert>
+          <AlertDescription>{notice}</AlertDescription>
+        </Alert>
+      ) : null}
 
       <OperatorPasskeys />
 
       <section className="flex flex-col gap-3">
         <h2 className="text-xl font-semibold">Companies</h2>
-        <div className="overflow-x-auto rounded-xl border">
-          <table className="w-full text-left text-sm">
-            <thead className="bg-muted text-xs tracking-wide uppercase">
-              <tr>
-                <th className="px-3 py-2 font-medium">Company</th>
-                <th className="px-3 py-2 font-medium">Status</th>
-                <th className="px-3 py-2 font-medium">Brand</th>
-                <th className="px-3 py-2 font-medium">Directory</th>
-                <th className="px-3 py-2 font-medium">Address</th>
-                <th className="px-3 py-2 font-medium"></th>
-              </tr>
-            </thead>
-            <tbody>
-              {companies?.companies.map((company) => (
-                <tr key={company.id} className="border-t">
-                  <td className="px-3 py-2">
-                    <div className="font-medium">{company.name}</div>
-                    <div className="font-mono text-xs text-muted-foreground">{company.slug}</div>
-                  </td>
-                  <td className="px-3 py-2">{company.status}</td>
-                  <td className="px-3 py-2">
-                    <span className="font-mono text-xs">{company.brandName}</span>
-                    <span className="ml-2 inline-block size-3 rounded-full align-middle" style={{ background: company.primaryColor }} />
-                  </td>
-                  <td className="px-3 py-2 font-mono text-xs">{company.entraDirectoryId ?? "—"}</td>
-                  <td className="px-3 py-2 font-mono text-xs">{company.url ?? "preview"}</td>
-                  <td className="px-3 py-2">
-                    {company.kind === "customer" ? (
-                      <Button
-                        type="button"
-                        size="sm"
-                        variant="outline"
-                        onClick={() => {
-                          setError(null);
-                          const next = company.status === "active" ? "suspended" : "active";
-                          void setStatus({ slug: company.slug, status: next }).catch((caught: unknown) => {
-                            setError(readConvexError(caught, "Status change failed."));
-                          });
-                        }}
-                      >
-                        {company.status === "active" ? "Suspend" : "Reactivate"}
-                      </Button>
-                    ) : null}
-                  </td>
-                </tr>
-              ))}
-            </tbody>
-          </table>
-        </div>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Company</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead>Brand</TableHead>
+              <TableHead>Directory</TableHead>
+              <TableHead>Address</TableHead>
+              <TableHead />
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {companies?.companies.map((company) => (
+              <TableRow key={company.id}>
+                <TableCell>
+                  <div className="font-medium">{company.name}</div>
+                  <div className="font-mono text-xs text-muted-foreground">{company.slug}</div>
+                </TableCell>
+                <TableCell>
+                  <Badge variant={company.status === "active" ? "secondary" : "outline"}>{company.status}</Badge>
+                </TableCell>
+                <TableCell>
+                  <span className="font-mono text-xs">{company.brandName}</span>
+                  <span
+                    className="ml-2 inline-block size-3 rounded-full align-middle"
+                    style={{ background: company.primaryColor }}
+                  />
+                </TableCell>
+                <TableCell className="font-mono text-xs">{company.entraDirectoryId ?? "—"}</TableCell>
+                <TableCell className="font-mono text-xs">{company.url ?? "preview"}</TableCell>
+                <TableCell>
+                  {company.kind === "customer" ? (
+                    <Button
+                      type="button"
+                      size="sm"
+                      variant="outline"
+                      onClick={() => {
+                        setError(null);
+                        const next = company.status === "active" ? "suspended" : "active";
+                        void setStatus({ slug: company.slug, status: next }).catch((caught: unknown) => {
+                          setError(readConvexError(caught, "Status change failed."));
+                        });
+                      }}
+                    >
+                      {company.status === "active" ? "Suspend" : "Reactivate"}
+                    </Button>
+                  ) : null}
+                </TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
         {companies?.capped ? <p className="text-xs text-muted-foreground">Showing the first 50 companies.</p> : null}
       </section>
 
@@ -161,7 +182,7 @@ function PlatformConsole() {
             Empty settings keep today’s safe behavior. Saving writes an audit event. Asset tags stay unique per company.
           </p>
         </div>
-        <TenetFields value={draft} onChange={setDraft} includeSignup />
+        <TenetFields value={draft} onChange={setDraft} includeSignup idPrefix="global" />
         <Button
           type="button"
           onClick={() => {
@@ -186,13 +207,18 @@ function PlatformConsole() {
             Signup stays global. Saving here stores a full override for the selected company. Clear returns it to the global defaults.
           </p>
         </div>
-        <label className="flex max-w-sm flex-col gap-2 text-sm">
-          Company slug
-          <Input value={slug} placeholder="northwind" onChange={(event) => setSlug(event.target.value.trim().toLowerCase())} />
-        </label>
+        <Field className="max-w-sm">
+          <FieldLabel htmlFor="override-slug">Company slug</FieldLabel>
+          <Input
+            id="override-slug"
+            value={slug}
+            placeholder="northwind"
+            onChange={(event) => setSlug(event.target.value.trim().toLowerCase())}
+          />
+        </Field>
         {override && slug ? (
           <>
-            <TenetFields value={override} onChange={setOverride} includeSignup={false} />
+            <TenetFields value={override} onChange={setOverride} includeSignup={false} idPrefix="company" />
             <div className="flex gap-3">
               <Button
                 type="button"
@@ -233,10 +259,12 @@ function TenetFields({
   value,
   onChange,
   includeSignup,
+  idPrefix,
 }: {
   value: PlatformTenets;
   onChange: (next: PlatformTenets) => void;
   includeSignup: boolean;
+  idPrefix: string;
 }) {
   function patch<K extends keyof PlatformTenets>(section: K, next: PlatformTenets[K]) {
     onChange({ ...value, [section]: next });
@@ -244,109 +272,131 @@ function TenetFields({
 
   return (
     <div className="grid gap-4 md:grid-cols-2">
-      <Card title="Discovery">
-        <Toggle
+      <TenetCard title="Discovery">
+        <CheckField
+          id={`${idPrefix}-tenet-approval`}
           label="Require human approval before an asset is created or linked"
           checked={value.discovery.requireHumanApproval}
-          onChange={(requireHumanApproval) => patch("discovery", { ...value.discovery, requireHumanApproval })}
+          onCheckedChange={(requireHumanApproval) => patch("discovery", { ...value.discovery, requireHumanApproval })}
         />
-        <Toggle
+        <CheckField
+          id={`${idPrefix}-tenet-absence`}
           label="Never auto-retire or archive when a source disappears"
           checked={value.discovery.neverAutoRetireOnAbsence}
-          onChange={(neverAutoRetireOnAbsence) => patch("discovery", { ...value.discovery, neverAutoRetireOnAbsence })}
+          onCheckedChange={(neverAutoRetireOnAbsence) =>
+            patch("discovery", { ...value.discovery, neverAutoRetireOnAbsence })
+          }
         />
-      </Card>
-      <Card title="Freshdesk">
+      </TenetCard>
+      <TenetCard title="Freshdesk">
         <NumberField
+          id={`${idPrefix}-window-days`}
           label="Window days"
           value={value.freshdesk.windowDays}
           onChange={(windowDays) => patch("freshdesk", { ...value.freshdesk, windowDays })}
         />
         <NumberField
+          id={`${idPrefix}-qualifying-count`}
           label="Qualifying count"
           value={value.freshdesk.qualifyingCount}
           onChange={(qualifyingCount) => patch("freshdesk", { ...value.freshdesk, qualifyingCount })}
         />
         <NumberField
+          id={`${idPrefix}-recurring`}
           label="Recurring signal threshold (0 off)"
           value={value.freshdesk.recurringThreshold}
           onChange={(recurringThreshold) => patch("freshdesk", { ...value.freshdesk, recurringThreshold })}
         />
-        <Toggle
+        <CheckField
+          id={`${idPrefix}-tenet-reviews`}
           label="Reviews never auto-retire or archive"
           checked={value.freshdesk.reviewsNeverAutoRetire}
-          onChange={(reviewsNeverAutoRetire) => patch("freshdesk", { ...value.freshdesk, reviewsNeverAutoRetire })}
+          onCheckedChange={(reviewsNeverAutoRetire) => patch("freshdesk", { ...value.freshdesk, reviewsNeverAutoRetire })}
         />
-      </Card>
-      <Card title="Custody">
-        <Toggle
+      </TenetCard>
+      <TenetCard title="Custody">
+        <CheckField
+          id={`${idPrefix}-tenet-ack`}
           label="Acknowledgment required"
           checked={value.custody.acknowledgmentRequired}
-          onChange={(acknowledgmentRequired) => patch("custody", { ...value.custody, acknowledgmentRequired })}
+          onCheckedChange={(acknowledgmentRequired) => patch("custody", { ...value.custody, acknowledgmentRequired })}
         />
-        <Toggle
+        <CheckField
+          id={`${idPrefix}-tenet-intune`}
           label="Intune primary user is a suggestion only"
           checked={value.custody.intunePrimaryUserSuggestionOnly}
-          onChange={(intunePrimaryUserSuggestionOnly) =>
+          onCheckedChange={(intunePrimaryUserSuggestionOnly) =>
             patch("custody", { ...value.custody, intunePrimaryUserSuggestionOnly })
           }
         />
-      </Card>
-      <Card title="Operations">
-        <Toggle
+      </TenetCard>
+      <TenetCard title="Operations">
+        <CheckField
+          id={`${idPrefix}-tenet-counts`}
           label="Count sync never auto-creates assets, stock, or locations"
           checked={value.operations.countSyncNeverAutoCreates}
-          onChange={(countSyncNeverAutoCreates) =>
+          onCheckedChange={(countSyncNeverAutoCreates) =>
             patch("operations", { ...value.operations, countSyncNeverAutoCreates })
           }
         />
-        <Toggle
+        <CheckField
+          id={`${idPrefix}-tenet-adjust`}
           label="Stock adjustments need approval"
           checked={value.operations.adjustmentsNeedApproval}
-          onChange={(adjustmentsNeedApproval) => patch("operations", { ...value.operations, adjustmentsNeedApproval })}
+          onCheckedChange={(adjustmentsNeedApproval) =>
+            patch("operations", { ...value.operations, adjustmentsNeedApproval })
+          }
         />
-      </Card>
-      <Card title="Catalog">
-        <Toggle
+      </TenetCard>
+      <TenetCard title="Catalog">
+        <CheckField
+          id={`${idPrefix}-tenet-archive`}
           label="Soft archive only"
           checked={value.catalog.softArchiveOnly}
-          onChange={(softArchiveOnly) => patch("catalog", { ...value.catalog, softArchiveOnly })}
+          onCheckedChange={(softArchiveOnly) => patch("catalog", { ...value.catalog, softArchiveOnly })}
         />
-        <Toggle
+        <CheckField
+          id={`${idPrefix}-tenet-serial`}
           label="Serial number optional"
           checked={value.catalog.serialOptional}
-          onChange={(serialOptional) => patch("catalog", { ...value.catalog, serialOptional })}
+          onCheckedChange={(serialOptional) => patch("catalog", { ...value.catalog, serialOptional })}
         />
-        <Toggle
+        <CheckField
+          id={`${idPrefix}-tenet-tag`}
           label="Asset tag unique per company"
           checked={value.catalog.tagUniquePerCompany}
-          onChange={(tagUniquePerCompany) => patch("catalog", { ...value.catalog, tagUniquePerCompany })}
+          onCheckedChange={(tagUniquePerCompany) => patch("catalog", { ...value.catalog, tagUniquePerCompany })}
         />
-      </Card>
-      <Card title="Notifications">
+      </TenetCard>
+      <TenetCard title="Notifications">
         <NumberField
+          id={`${idPrefix}-quiet-start`}
           label="Quiet hours start (UTC)"
           value={value.notifications.quietHourStartUtc}
           onChange={(quietHourStartUtc) => patch("notifications", { ...value.notifications, quietHourStartUtc })}
         />
         <NumberField
+          id={`${idPrefix}-quiet-end`}
           label="Quiet hours end (UTC)"
           value={value.notifications.quietHourEndUtc}
           onChange={(quietHourEndUtc) => patch("notifications", { ...value.notifications, quietHourEndUtc })}
         />
         <NumberField
+          id={`${idPrefix}-digest-hour`}
           label="Digest hour (UTC)"
           value={value.notifications.digestHourUtc}
           onChange={(digestHourUtc) => patch("notifications", { ...value.notifications, digestHourUtc })}
         />
         <NumberField
+          id={`${idPrefix}-digest-minute`}
           label="Digest minute (UTC)"
           value={value.notifications.digestMinuteUtc}
           onChange={(digestMinuteUtc) => patch("notifications", { ...value.notifications, digestMinuteUtc })}
         />
-        <label className="flex flex-col gap-1 text-sm">
-          Acknowledgment reminders (hours, comma separated)
+        <Field>
+          <FieldLabel htmlFor={`${idPrefix}-ack-hours`}>Acknowledgment reminders (hours, comma separated)</FieldLabel>
           <Input
+            id={`${idPrefix}-ack-hours`}
             value={value.notifications.ackReminderHours.join(", ")}
             onChange={(event) => {
               const ackReminderHours = event.target.value
@@ -356,91 +406,70 @@ function TenetFields({
               patch("notifications", { ...value.notifications, ackReminderHours });
             }}
           />
-        </label>
-      </Card>
+        </Field>
+      </TenetCard>
       {includeSignup ? (
-        <Card title="Signup">
-          <label className="flex flex-col gap-1 text-sm">
-            Public self-serve
-            <select
-              className="h-9 rounded-md border bg-background px-2"
+        <TenetCard title="Signup">
+          <Field>
+            <FieldLabel htmlFor={`${idPrefix}-signup`}>Public self-serve</FieldLabel>
+            <OptionSelect
+              id={`${idPrefix}-signup`}
               value={value.signup.publicEnabled === null ? "inherit" : value.signup.publicEnabled ? "on" : "off"}
-              onChange={(event) => {
-                const publicEnabled =
-                  event.target.value === "inherit" ? null : event.target.value === "on";
+              onValueChange={(next) => {
+                const publicEnabled = next === "inherit" ? null : next === "on";
                 patch("signup", { ...value.signup, publicEnabled });
               }}
-            >
-              <option value="inherit">Follow ITAM_SIGNUP_ENABLED / first company</option>
-              <option value="on">Open</option>
-              <option value="off">Closed</option>
-            </select>
-          </label>
-          <label className="flex flex-col gap-1 text-sm">
-            Apex domain
+              options={[
+                { value: "inherit", label: "Follow ITAM_SIGNUP_ENABLED / first company" },
+                { value: "on", label: "Open" },
+                { value: "off", label: "Closed" },
+              ]}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${idPrefix}-apex`}>Apex domain</FieldLabel>
             <Input
+              id={`${idPrefix}-apex`}
               value={value.signup.apexDomain}
               placeholder="itam.example"
               onChange={(event) => patch("signup", { ...value.signup, apexDomain: event.target.value })}
             />
-          </label>
+          </Field>
           <p className="text-xs text-muted-foreground">
             Leave the apex empty to use ITAM_APEX_DOMAIN, then itam.localhost. Set VITE_APEX_DOMAIN to the same value on the web app.
           </p>
-        </Card>
+        </TenetCard>
       ) : null}
     </div>
   );
 }
 
-function Card({ title, children }: { title: string; children: ReactNode }) {
+function TenetCard({ title, children }: { title: string; children: ReactNode }) {
   return (
-    <section className="flex flex-col gap-3 rounded-xl border bg-card px-4 py-4">
-      <h3 className="font-medium">{title}</h3>
-      {children}
-    </section>
-  );
-}
-
-function Toggle({
-  label,
-  checked,
-  onChange,
-}: {
-  label: string;
-  checked: boolean;
-  onChange: (checked: boolean) => void;
-}) {
-  return (
-    <label className="flex items-start gap-2 text-sm leading-5">
-      <input
-        type="checkbox"
-        className="mt-1 size-4"
-        checked={checked}
-        onChange={(event) => onChange(event.target.checked)}
-      />
-      <span>{label}</span>
-    </label>
+    <Card>
+      <CardHeader>
+        <CardTitle>{title}</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3">{children}</CardContent>
+    </Card>
   );
 }
 
 function NumberField({
+  id,
   label,
   value,
   onChange,
 }: {
+  id: string;
   label: string;
   value: number;
   onChange: (value: number) => void;
 }) {
   return (
-    <label className="flex flex-col gap-1 text-sm">
-      {label}
-      <Input
-        type="number"
-        value={value}
-        onChange={(event) => onChange(Number(event.target.value))}
-      />
-    </label>
+    <Field>
+      <FieldLabel htmlFor={id}>{label}</FieldLabel>
+      <Input id={id} type="number" value={value} onChange={(event) => onChange(Number(event.target.value))} />
+    </Field>
   );
 }

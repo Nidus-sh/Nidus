@@ -14,12 +14,7 @@ export const Route = createFileRoute("/_app/admin")({
 function AdminLayout() {
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-3">
-        <p className="text-xs font-medium tracking-[0.14em] text-muted-foreground uppercase">
-          Administration
-        </p>
-        <AdminSectionNav />
-      </div>
+      <AdminSectionNav />
       <Outlet />
     </div>
   );

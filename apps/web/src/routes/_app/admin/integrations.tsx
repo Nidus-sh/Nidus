@@ -4,6 +4,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
+import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -129,15 +131,15 @@ function IntuneForm({
             <EnableField id="intune-enabled" enabled={enabled} onChange={setEnabled} />
             <Field>
               <FieldLabel htmlFor="intune-source">Credentials</FieldLabel>
-              <select
+              <OptionSelect
                 id="intune-source"
                 value={credentialSource}
-                onChange={(event) => setCredentialSource(event.target.value as "entra" | "custom")}
-                className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
-              >
-                <option value="entra">This company’s Entra app</option>
-                <option value="custom">Separate Graph application</option>
-              </select>
+                onValueChange={(value) => setCredentialSource(value as "entra" | "custom")}
+                options={[
+                  { value: "entra", label: "This company’s Entra app" },
+                  { value: "custom", label: "Separate Graph application" },
+                ]}
+              />
             </Field>
             {credentialSource === "custom" ? (
               <>
@@ -365,15 +367,12 @@ function FreshdeskForm({
           }}
         >
           <FieldGroup>
-            <label htmlFor="freshdesk-enabled" className="flex items-center gap-2 text-sm">
-              <input
-                id="freshdesk-enabled"
-                type="checkbox"
-                checked={enabled}
-                onChange={(event) => setEnabled(event.target.checked)}
-              />
-              Import new tickets
-            </label>
+            <SwitchField
+              id="freshdesk-enabled"
+              label="Import new tickets"
+              checked={enabled}
+              onCheckedChange={setEnabled}
+            />
             <Field>
               <FieldLabel htmlFor="freshdesk-domain">Freshdesk domain</FieldLabel>
               <Input
@@ -448,12 +447,7 @@ function FreshdeskForm({
 }
 
 function EnableField({ id, enabled, onChange }: { id: string; enabled: boolean; onChange: (value: boolean) => void }) {
-  return (
-    <label htmlFor={id} className="flex items-center gap-2 text-sm">
-      <input id={id} type="checkbox" checked={enabled} onChange={(event) => onChange(event.target.checked)} />
-      Hourly sync enabled
-    </label>
-  );
+  return <SwitchField id={id} label="Hourly sync enabled" checked={enabled} onCheckedChange={onChange} />;
 }
 
 function SecretField({

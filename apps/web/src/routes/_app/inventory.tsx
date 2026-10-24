@@ -8,6 +8,7 @@ import { DiscrepancyReview } from "~/components/discrepancy-review";
 import { OfflineCountPanel } from "~/components/offline-count-panel";
 import { ScanLabel } from "~/components/scan-label";
 import { StockTransferForm } from "~/components/stock-transfer-form";
+import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -213,18 +214,12 @@ function MoveForm({
     >
       <Field>
         <FieldLabel htmlFor="move-type">Type</FieldLabel>
-        <select
+        <OptionSelect
           id="move-type"
-          className="h-9 rounded-md border bg-transparent px-3 text-sm"
           value={movementType}
-          onChange={(event) => setMovementType(event.target.value as typeof movementType)}
-        >
-          {ledgerTypes.map((value) => (
-            <option key={value} value={value}>
-              {STOCK_MOVEMENT_LABELS[value]}
-            </option>
-          ))}
-        </select>
+          onValueChange={(value) => setMovementType(value as typeof movementType)}
+          options={ledgerTypes.map((value) => ({ value, label: STOCK_MOVEMENT_LABELS[value] }))}
+        />
       </Field>
       <Field>
         <FieldLabel htmlFor="qty">Quantity</FieldLabel>
@@ -255,18 +250,11 @@ function LocationSelect({
   return (
     <Field>
       <FieldLabel>{label}</FieldLabel>
-      <select
-        className="h-9 rounded-md border bg-transparent px-3 text-sm"
+      <OptionSelect
         value={value}
-        onChange={(event) => onChange(event.target.value)}
-      >
-        <option value="">Select</option>
-        {locations.map((location) => (
-          <option key={location.id} value={location.id}>
-            {location.name}
-          </option>
-        ))}
-      </select>
+        onValueChange={onChange}
+        options={locations.map((location) => ({ value: location.id, label: location.name }))}
+      />
     </Field>
   );
 }

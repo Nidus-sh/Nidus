@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
+import { CheckField } from "~/components/check-field";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
@@ -87,23 +88,22 @@ function DashboardPage() {
         {dashboard.cards
           .filter((card) => card.available)
           .map((card) => (
-            <label key={card.key} className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={!card.hidden}
-                disabled={pendingLayout}
-                onChange={() => {
-                  const next = card.hidden
-                    ? hiddenKeys.filter((key) => key !== card.key)
-                    : [...hiddenKeys, card.key];
-                  setPendingLayout(true);
-                  void setLayout({ hiddenCardKeys: next })
-                    .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the dashboard.")))
-                    .finally(() => setPendingLayout(false));
-                }}
-              />
-              {card.label}
-            </label>
+            <CheckField
+              key={card.key}
+              id={`dashboard-${card.key}`}
+              label={card.label}
+              checked={!card.hidden}
+              disabled={pendingLayout}
+              onCheckedChange={() => {
+                const next = card.hidden
+                  ? hiddenKeys.filter((key) => key !== card.key)
+                  : [...hiddenKeys, card.key];
+                setPendingLayout(true);
+                void setLayout({ hiddenCardKeys: next })
+                  .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the dashboard.")))
+                  .finally(() => setPendingLayout(false));
+              }}
+            />
           ))}
       </div>
       {visible.some((card) => card.key === "tasks") && dashboard.tasks ? (

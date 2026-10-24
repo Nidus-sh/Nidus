@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ScanLabel } from "~/components/scan-label";
+import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -66,34 +67,28 @@ function LocationsPage() {
         </Field>
         <Field>
           <FieldLabel htmlFor="location-kind">Kind</FieldLabel>
-          <select
+          <OptionSelect
             id="location-kind"
-            className="h-9 rounded-md border bg-transparent px-3 text-sm"
             value={kind}
-            onChange={(event) => setKind(event.target.value as typeof kind)}
-          >
-            {LOCATION_KINDS.map((value) => (
-              <option key={value} value={value}>
-                {LOCATION_KIND_LABELS[value]}
-              </option>
-            ))}
-          </select>
+            onValueChange={(value) => setKind(value as typeof kind)}
+            options={LOCATION_KINDS.map((value) => ({ value, label: LOCATION_KIND_LABELS[value] }))}
+          />
         </Field>
         <Field>
           <FieldLabel htmlFor="location-parent">Parent</FieldLabel>
-          <select
+          <OptionSelect
             id="location-parent"
-            className="h-9 rounded-md border bg-transparent px-3 text-sm"
             value={parentId}
-            onChange={(event) => setParentId(event.target.value)}
-          >
-            <option value="">None</option>
-            {(locations?.locations ?? []).map((location) => (
-              <option key={location.id} value={location.id}>
-                {location.path}
-              </option>
-            ))}
-          </select>
+            onValueChange={setParentId}
+            placeholder="None"
+            options={[
+              { value: "", label: "None" },
+              ...(locations?.locations ?? []).map((location) => ({
+                value: location.id,
+                label: location.path,
+              })),
+            ]}
+          />
         </Field>
         <Button type="submit">Add location</Button>
       </form>

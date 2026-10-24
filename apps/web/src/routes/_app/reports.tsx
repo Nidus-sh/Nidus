@@ -12,7 +12,10 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { CheckField } from "~/components/check-field";
+import { OptionSelect } from "~/components/option-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Field, FieldLabel } from "~/components/ui/field";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
@@ -92,47 +95,43 @@ function ReportsPage() {
         </CardHeader>
         <CardContent className="flex flex-col gap-4">
           <div className="flex flex-wrap items-end gap-3">
-            <label className="flex flex-col gap-1 text-sm">
-              Family
-              <select
-                className="h-9 rounded-md border bg-background px-3"
+            <Field>
+              <FieldLabel htmlFor="report-family">Family</FieldLabel>
+              <OptionSelect
+                id="report-family"
                 value={family}
-                onChange={(event) => setFamily(event.target.value as ReportFamily)}
-              >
-                {REPORT_FAMILIES.map((item) => (
-                  <option key={item} value={item}>
-                    {REPORT_FAMILY_LABELS[item]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              Status
-              <select
-                className="h-9 rounded-md border bg-background px-3"
-                value={status}
-                onChange={(event) => setStatus(event.target.value as AssetStatus | "")}
-              >
-                <option value="">Any</option>
-                {ASSET_STATUSES.map((item) => (
-                  <option key={item} value={item}>
-                    {ASSET_STATUS_LABELS[item]}
-                  </option>
-                ))}
-              </select>
-            </label>
-            <label className="flex flex-col gap-1 text-sm">
-              Warranty within days
-              <Input value={warrantyDays} onChange={(event) => setWarrantyDays(event.target.value)} inputMode="numeric" />
-            </label>
-            <label className="flex items-center gap-2 text-sm">
-              <input
-                type="checkbox"
-                checked={includeArchived}
-                onChange={(event) => setIncludeArchived(event.target.checked)}
+                onValueChange={(value) => setFamily(value as ReportFamily)}
+                options={REPORT_FAMILIES.map((item) => ({ value: item, label: REPORT_FAMILY_LABELS[item] }))}
               />
-              Include archived
-            </label>
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="report-status">Status</FieldLabel>
+              <OptionSelect
+                id="report-status"
+                value={status}
+                onValueChange={(value) => setStatus(value as AssetStatus | "")}
+                placeholder="Any"
+                options={[
+                  { value: "", label: "Any" },
+                  ...ASSET_STATUSES.map((item) => ({ value: item, label: ASSET_STATUS_LABELS[item] })),
+                ]}
+              />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="report-warranty">Warranty within days</FieldLabel>
+              <Input
+                id="report-warranty"
+                value={warrantyDays}
+                onChange={(event) => setWarrantyDays(event.target.value)}
+                inputMode="numeric"
+              />
+            </Field>
+            <CheckField
+              id="report-archived"
+              label="Include archived"
+              checked={includeArchived}
+              onCheckedChange={setIncludeArchived}
+            />
           </div>
           {report.capped ? <p className="text-sm text-muted-foreground">This view is capped. Export includes a wider cap.</p> : null}
           {report.rows.length === 0 ? (

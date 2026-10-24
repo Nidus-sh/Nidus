@@ -4,7 +4,10 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Input } from "~/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
@@ -116,39 +119,40 @@ function DiscoveryQueue({
           </AlertDescription>
         </Alert>
       ) : null}
-      <div className="flex flex-wrap items-end gap-2">
+      <ToggleGroup
+        type="single"
+        variant="outline"
+        size="sm"
+        spacing={2}
+        value={bucket}
+        onValueChange={(value) => {
+          if (value) {
+            onBucket(value as Bucket);
+          }
+        }}
+        className="flex-wrap justify-start"
+        aria-label="Discovery queue"
+      >
         {BUCKETS.map(([value, label]) => (
-          <Button
-            key={value}
-            type="button"
-            size="sm"
-            variant={bucket === value ? "secondary" : "outline"}
-            onClick={() => onBucket(value)}
-          >
+          <ToggleGroupItem key={value} value={value}>
             {label}
-            <span className="ml-2 font-mono text-xs">{queue.counts[value]}</span>
-          </Button>
+            <span className="font-mono text-xs">{queue.counts[value]}</span>
+          </ToggleGroupItem>
         ))}
-      </div>
+      </ToggleGroup>
       <div className="flex flex-wrap items-end gap-3">
         {canApprove ? (
           <Field className="min-w-56">
             <FieldLabel htmlFor="discovery-category">Category for a new asset</FieldLabel>
-            <select
+            <OptionSelect
               id="discovery-category"
               value={categoryId}
-              onChange={(event) => setCategoryId(event.target.value)}
-              className="h-9 w-full rounded-md border bg-transparent px-3 text-sm"
-            >
-              <option value="">Choose a category</option>
-              {(categories?.categories ?? [])
+              onValueChange={setCategoryId}
+              placeholder="Choose a category"
+              options={(categories?.categories ?? [])
                 .filter((category) => category.kind !== "stock" && !category.isArchived)
-                .map((category) => (
-                  <option key={category.id} value={category.id}>
-                    {category.name}
-                  </option>
-                ))}
-            </select>
+                .map((category) => ({ value: category.id, label: category.name }))}
+            />
           </Field>
         ) : null}
         {canApprove && queue.sampleSyncAllowed ? (
@@ -309,11 +313,11 @@ function CandidateActions({
 
   return (
     <div className="flex flex-col items-end gap-2">
-      <input
+      <Input
         value={tag}
         onChange={(event) => setTag(event.target.value)}
         placeholder="Link tag"
-        className="h-8 w-28 rounded-md border bg-transparent px-2 font-mono text-xs"
+        className="h-8 w-28 font-mono text-xs"
         aria-label="Asset tag to link"
       />
       <div className="flex flex-wrap justify-end gap-1">
