@@ -32,9 +32,9 @@ export function AdminSectionNav() {
         </BreadcrumbList>
       </Breadcrumb>
       <Tabs value={current.to}>
-        <TabsList className="h-auto w-full flex-wrap justify-start">
+        <TabsList className="h-auto! w-full flex-wrap justify-start gap-1">
           {ADMIN_SECTIONS.map((section) => (
-            <TabsTrigger key={section.to} value={section.to} asChild>
+            <TabsTrigger key={section.to} value={section.to} asChild className="h-8 flex-none px-3">
               <Link to={section.to} aria-current={pathname === section.to ? "page" : undefined}>
                 {section.sectionLabel}
               </Link>
