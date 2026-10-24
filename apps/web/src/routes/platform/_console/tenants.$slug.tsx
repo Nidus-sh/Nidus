@@ -1,0 +1,405 @@
+import { api } from "@itam/convex/api";
+import type { Id } from "@itam/convex/dataModel";
+import { readConvexError, type PlatformTenets } from "@itam/shared";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { useEffect, useState } from "react";
+import { toast } from "sonner";
+import { OptionSelect } from "~/components/option-select";
+import { ConfirmDialog } from "~/components/operator/confirm-dialog";
+import { ceiling, formatWhen, StageBadge } from "~/components/operator/format";
+import { TenetFields } from "~/components/operator/tenet-fields";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import { Field, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
+import { Skeleton } from "~/components/ui/skeleton";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+
+export const Route = createFileRoute("/platform/_console/tenants/$slug")({
+  component: TenantDetailPage,
+});
+
+function TenantDetailPage() {
+  const { slug } = Route.useParams();
+  const detail = useQuery(api.platformConsole.companyDetail, { slug });
+  const tenets = useQuery(api.platform.companyTenets, { slug });
+  const setStatus = useMutation(api.platform.setCompanyStatus);
+  const setLimits = useMutation(api.platformConsole.setCompanyLimits);
+  const resetRecovery = useMutation(api.platformConsole.resetOwnerRecovery);
+  const transfer = useMutation(api.platformConsole.transferOwner);
+  const emailReset = useAction(api.platformNotice.emailOwnerRecoveryReset);
+  const updateCompany = useMutation(api.platform.updateCompanyTenets);
+  const clearCompany = useMutation(api.platform.clearCompanyTenets);
+  const [draft, setDraft] = useState<PlatformTenets | null>(null);
+  const [syncKey, setSyncKey] = useState("");
+  const [plan, setPlan] = useState<"standard" | "internal">("standard");
+  const [userLimit, setUserLimit] = useState("");
+  const [assetLimit, setAssetLimit] = useState("");
+  const [ownerId, setOwnerId] = useState("");
+  const [pending, setPending] = useState(false);
+  const [dialog, setDialog] = useState<"suspend" | "limits" | "reset" | "transfer" | "tenets" | "clear" | null>(null);
+
+  useEffect(() => {
+    if (!tenets) {
+      return;
+    }
+    const key = `${tenets.slug}:${JSON.stringify(tenets.effective)}`;
+    if (key !== syncKey) {
+      setDraft(tenets.effective);
+      setSyncKey(key);
+    }
+  }, [tenets, syncKey]);
+
+  useEffect(() => {
+    if (!detail) {
+      return;
+    }
+    setPlan(detail.plan);
+    setUserLimit(detail.userLimit === null ? "" : String(detail.userLimit));
+    setAssetLimit(detail.assetLimit === null ? "" : String(detail.assetLimit));
+  }, [detail]);
+
+  if (detail === undefined) {
+    return (
+      <div className="flex flex-col gap-3">
+        <Skeleton className="h-8 w-64" />
+        <Skeleton className="h-40" />
+      </div>
+    );
+  }
+
+  const managed = detail.stage !== "preview";
+  const nextStatus = detail.status === "active" ? "suspended" : "active";
+  const candidates = detail.admins.filter((admin) => !admin.isOwner);
+
+  async function run(work: () => Promise<void>) {
+    setPending(true);
+    try {
+      await work();
+      setDialog(null);
+    } catch (caught) {
+      toast.error(readConvexError(caught, "That change failed."));
+    } finally {
+      setPending(false);
+    }
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <div className="flex flex-wrap items-start justify-between gap-3">
+        <div>
+          <p className="text-sm">
+            <Link to="/platform/tenants" className="underline">
+              Tenants
+            </Link>
+          </p>
+          <h1 className="mt-2 text-2xl font-semibold tracking-tight">{detail.name}</h1>
+          <p className="mt-1 font-mono text-sm text-muted-foreground">{detail.slug}</p>
+        </div>
+        <StageBadge stage={detail.stage} />
+      </div>
+      <Tabs defaultValue="profile">
+        <TabsList>
+          <TabsTrigger value="profile">Profile</TabsTrigger>
+          <TabsTrigger value="tenets">Tenets</TabsTrigger>
+        </TabsList>
+        <TabsContent value="profile" className="mt-4 flex flex-col gap-4">
+          <div className="grid gap-4 lg:grid-cols-2">
+            <Card>
+              <CardHeader>
+                <CardTitle>Company</CardTitle>
+                <CardDescription>Created {formatWhen(detail.createdAt)}</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-2 text-sm">
+                <Row label="Address" value={detail.url ?? "Local preview"} mono />
+                <Row label="Plan" value={detail.plan} />
+                <Row label="Contact" value={detail.primaryContactName ?? "—"} />
+                <Row label="Contact email" value={detail.primaryContactEmail ?? "—"} />
+                <Row label="Directory" value={detail.entraDirectoryId ?? "—"} mono />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Branding</CardTitle>
+                <CardDescription>{detail.brandName}</CardDescription>
+              </CardHeader>
+              <CardContent className="flex items-center gap-4">
+                {detail.logoUrl ? <img src={detail.logoUrl} alt="" className="size-12 rounded-md border object-contain" /> : null}
+                <Swatch label="Primary" color={detail.primaryColor} />
+                <Swatch label="Accent" color={detail.accentColor} />
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>Entra app</CardTitle>
+                <CardDescription>The client secret is not shown. Last four characters only.</CardDescription>
+              </CardHeader>
+              <CardContent className="grid gap-2 text-sm">
+                <div>
+                  <Badge variant={detail.entra.configured ? "secondary" : "outline"}>
+                    {detail.entra.configured ? "Configured" : detail.entra.status}
+                  </Badge>
+                </div>
+                <Row label="Client ID" value={detail.entra.clientId ?? "—"} mono />
+                <Row
+                  label="Secret"
+                  value={
+                    detail.entra.clientSecretConfigured
+                      ? `Set · ····${detail.entra.clientSecretLast4 ?? ""}`
+                      : "Not set"
+                  }
+                  mono
+                />
+                {detail.entra.problem ? <p className="text-muted-foreground">{detail.entra.problem}</p> : null}
+              </CardContent>
+            </Card>
+            <Card>
+              <CardHeader>
+                <CardTitle>People and records</CardTitle>
+              </CardHeader>
+              <CardContent className="grid gap-2 text-sm">
+                <Row label="Owner" value={detail.owner ? `${detail.owner.displayName}${detail.owner.email ? ` · ${detail.owner.email}` : ""}` : "No owner yet"} />
+                <Row label="Users" value={`${detail.userCount}${detail.userCountCapped ? "+" : ""} / ${ceiling(detail.userLimit)}`} />
+                <Row label="Assets" value={`${detail.assetCount}${detail.assetCountCapped ? "+" : ""} / ${ceiling(detail.assetLimit)}`} />
+                <Row
+                  label="Owner recovery"
+                  value={
+                    detail.recovery.enrolled
+                      ? "Enrolled"
+                      : detail.recovery.passwordSet || detail.recovery.totpEnrolled
+                        ? "Incomplete"
+                        : "Not enrolled"
+                  }
+                />
+              </CardContent>
+            </Card>
+          </div>
+          {managed ? (
+            <div className="flex flex-wrap gap-2">
+              <Button type="button" variant="outline" onClick={() => setDialog("suspend")}>
+                {nextStatus === "suspended" ? "Suspend" : "Reactivate"}
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setDialog("limits")}>
+                Edit plan and ceilings
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setDialog("reset")}>
+                Reset owner recovery
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setDialog("transfer")}>
+                Transfer owner
+              </Button>
+            </div>
+          ) : (
+            <p className="text-sm text-muted-foreground">The localhost preview company is not managed from this screen.</p>
+          )}
+        </TabsContent>
+        <TabsContent value="tenets" className="mt-4 flex flex-col gap-4">
+          <p className="text-sm text-muted-foreground">
+            {detail.hasTenetOverride
+              ? "This company stores its own override. Signup stays on the global settings."
+              : "This company follows the global tenets. Saving here stores a full override."}
+          </p>
+          {draft ? <TenetFields value={draft} onChange={setDraft} includeSignup={false} idPrefix={`company-${detail.slug}`} /> : <Skeleton className="h-40" />}
+          {managed && draft ? (
+            <div className="flex gap-2">
+              <Button type="button" onClick={() => setDialog("tenets")}>
+                Save company override
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setDialog("clear")}>
+                Clear override
+              </Button>
+            </div>
+          ) : null}
+        </TabsContent>
+      </Tabs>
+
+      <ConfirmDialog
+        open={dialog === "suspend"}
+        title={nextStatus === "suspended" ? `Suspend ${detail.name}?` : `Reactivate ${detail.name}?`}
+        description="Company users cannot use a suspended company. This writes an audit event."
+        confirmLabel={nextStatus === "suspended" ? "Suspend" : "Reactivate"}
+        destructive={nextStatus === "suspended"}
+        pending={pending}
+        onOpenChange={(open) => setDialog(open ? "suspend" : null)}
+        onConfirm={() =>
+          void run(async () => {
+            await setStatus({ slug: detail.slug, status: nextStatus });
+            toast.success(nextStatus === "suspended" ? "Company suspended." : "Company reactivated.");
+          })
+        }
+      />
+      <ConfirmDialog
+        open={dialog === "limits"}
+        title="Save plan and ceilings"
+        description="Unset ceilings mean no limit. A set ceiling blocks new assets or new directory users once it is reached. Existing records stay. This writes an audit event."
+        confirmLabel="Save ceilings"
+        pending={pending}
+        onOpenChange={(open) => setDialog(open ? "limits" : null)}
+        onConfirm={() =>
+          void run(async () => {
+            const users = parseCeiling(userLimit);
+            const assets = parseCeiling(assetLimit);
+            if (users === "invalid" || assets === "invalid") {
+              toast.error("Ceilings are empty or a whole number from 1 to 5000.");
+              return;
+            }
+            await setLimits({ slug: detail.slug, plan, userLimit: users, assetLimit: assets });
+            toast.success("Plan and ceilings saved.");
+          })
+        }
+      >
+        <Field>
+          <FieldLabel htmlFor="limit-plan">Plan label</FieldLabel>
+          <OptionSelect
+            id="limit-plan"
+            value={plan}
+            onValueChange={(next) => setPlan(next === "internal" ? "internal" : "standard")}
+            options={[
+              { value: "standard", label: "Standard" },
+              { value: "internal", label: "Internal" },
+            ]}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="limit-users">User ceiling</FieldLabel>
+          <Input id="limit-users" inputMode="numeric" value={userLimit} placeholder="Unlimited" onChange={(event) => setUserLimit(event.target.value)} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="limit-assets">Asset ceiling</FieldLabel>
+          <Input id="limit-assets" inputMode="numeric" value={assetLimit} placeholder="Unlimited" onChange={(event) => setAssetLimit(event.target.value)} />
+        </Field>
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={dialog === "reset"}
+        title="Reset owner recovery?"
+        description="This clears the recovery password and verification secret and tells the owner in the app. Email is sent only when outbound email is configured. No secret is included."
+        confirmLabel="Reset recovery"
+        destructive
+        pending={pending}
+        onOpenChange={(open) => setDialog(open ? "reset" : null)}
+        onConfirm={() =>
+          void run(async () => {
+            const result = await resetRecovery({ slug: detail.slug });
+            if (!result.reset) {
+              toast.message("No recovery credentials were stored.");
+              return;
+            }
+            const mailed = await emailReset({ slug: detail.slug }).catch(() => ({ emailed: false }));
+            toast.success(
+              mailed.emailed
+                ? "Recovery reset. The owner was emailed."
+                : "Recovery reset. The owner was notified in the app. Email was not sent.",
+            );
+          })
+        }
+      />
+      <ConfirmDialog
+        open={dialog === "transfer"}
+        title="Transfer ownership"
+        description="The next owner must already be an active Admin in this company. Recovery credentials are cleared. This writes an audit event."
+        confirmLabel="Transfer owner"
+        pending={pending}
+        onOpenChange={(open) => setDialog(open ? "transfer" : null)}
+        onConfirm={() =>
+          void run(async () => {
+            if (!ownerId) {
+              toast.error("Choose an Admin.");
+              return;
+            }
+            await transfer({ slug: detail.slug, userId: ownerId as Id<"users"> });
+            toast.success("Ownership transferred.");
+            setOwnerId("");
+          })
+        }
+      >
+        {candidates.length === 0 ? (
+          <p className="text-sm text-muted-foreground">No other active Admin is available in the first 50 users.</p>
+        ) : (
+          <Field>
+            <FieldLabel htmlFor="transfer-owner">New owner</FieldLabel>
+            <OptionSelect
+              id="transfer-owner"
+              value={ownerId}
+              onValueChange={setOwnerId}
+              placeholder="Choose an Admin"
+              options={candidates.map((admin) => ({
+                value: admin.id,
+                label: admin.email ? `${admin.displayName} · ${admin.email}` : admin.displayName,
+              }))}
+            />
+          </Field>
+        )}
+      </ConfirmDialog>
+      <ConfirmDialog
+        open={dialog === "tenets"}
+        title="Save this company’s tenets?"
+        description="Signup stays global. Tag uniqueness stays on. The override is audited."
+        confirmLabel="Save override"
+        pending={pending}
+        onOpenChange={(open) => setDialog(open ? "tenets" : null)}
+        onConfirm={() =>
+          void run(async () => {
+            if (!draft) {
+              return;
+            }
+            const { signup: _signup, ...rest } = draft;
+            await updateCompany({ slug: detail.slug, override: rest });
+            toast.success("Company override saved.");
+          })
+        }
+      />
+      <ConfirmDialog
+        open={dialog === "clear"}
+        title="Clear this company’s override?"
+        description="The company returns to the global tenets. This writes an audit event."
+        confirmLabel="Clear override"
+        pending={pending}
+        onOpenChange={(open) => setDialog(open ? "clear" : null)}
+        onConfirm={() =>
+          void run(async () => {
+            await clearCompany({ slug: detail.slug });
+            toast.success("Override cleared.");
+          })
+        }
+      />
+    </div>
+  );
+}
+
+function parseCeiling(raw: string): number | null | "invalid" {
+  const trimmed = raw.trim();
+  if (!trimmed) {
+    return null;
+  }
+  if (!/^\d+$/.test(trimmed)) {
+    return "invalid";
+  }
+  const value = Number(trimmed);
+  if (value < 1 || value > 5000) {
+    return "invalid";
+  }
+  return value;
+}
+
+function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
+  return (
+    <div className="flex items-start justify-between gap-4">
+      <span className="text-muted-foreground">{label}</span>
+      <span className={mono ? "text-right font-mono text-xs" : "text-right"}>{value}</span>
+    </div>
+  );
+}
+
+function Swatch({ label, color }: { label: string; color: string }) {
+  return (
+    <div className="flex items-center gap-2 text-sm">
+      <span className="size-8 rounded-md border" style={{ background: color }} />
+      <span>
+        <span className="block text-xs text-muted-foreground">{label}</span>
+        <span className="font-mono text-xs">{color}</span>
+      </span>
+    </div>
+  );
+}

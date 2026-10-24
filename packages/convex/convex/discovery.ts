@@ -18,6 +18,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { assertUnderAssetLimit } from "./lib/companyLimits";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { loadTenets } from "./lib/tenets";
@@ -987,6 +988,7 @@ async function createFromCandidate(
   if (!tenets.catalog.serialOptional && !device.serialNormalized) {
     throw itamError("BAD_REQUEST", "A serial number is required for this company.");
   }
+  await assertUnderAssetLimit(ctx, args.companyId);
   const assetId = await ctx.db.insert("assets", {
     tenantId: args.companyId,
     assetTag,

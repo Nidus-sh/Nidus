@@ -15,6 +15,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { assertUnderAssetLimit } from "./lib/companyLimits";
 import { loadTenets } from "./lib/tenets";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
@@ -222,6 +223,7 @@ export const create = mutation({
       throw itamError("BAD_REQUEST", custom.error);
     }
     const name = requireName(args.name);
+    await assertUnderAssetLimit(ctx, access.company._id);
     const now = Date.now();
     const assetId = await ctx.db.insert("assets", {
       tenantId: access.company._id,

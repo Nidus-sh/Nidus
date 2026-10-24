@@ -69,7 +69,7 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` | Optional. Object ID of the security group that should become Admin the first time roles are seeded |
 | `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
 | `ITAM_SIGNUP_ENABLED` | Optional. `true` keeps the public company signup form open after the first company exists. While unset, signup stays open only until a customer company exists. A saved platform tenet overrides this |
-| `ITAM_PLATFORM_ADMIN_EMAIL` | Email allowed to create the first platform operator. Email and password stays off for every other address. Leave unset to keep email and password disabled outside the localhost preview |
+| `ITAM_PLATFORM_ADMIN_EMAIL` | Email allowed to create the first platform operator, and only while none exists. Later operators are invited from the console. Leave unset to keep that bootstrap closed |
 | `ITAM_APEX_DOMAIN` | Optional apex for `{slug}.{apex}` links and host matching in Convex. Empty settings use this, then `itam.localhost`. Match `VITE_APEX_DOMAIN` on the web app |
 | `EXPO_ACCESS_TOKEN` | Optional. When set, urgent and assignment alerts are also sent through the Expo push API. The in-app notification is written either way |
 | `INTUNE_DIRECTORY_ID`, `INTUNE_CLIENT_ID`, `INTUNE_CLIENT_SECRET` | Optional bootstrap for Intune, only for the company whose Entra directory matches `INTUNE_DIRECTORY_ID` (or `MICROSOFT_TENANT_ID` when the directory var is unset). A saved Intune row replaces them |
@@ -167,6 +167,8 @@ The app listens on [http://127.0.0.1:43123](http://127.0.0.1:43123).
 - `/dashboard` shows tasks, asset KPIs, alerts, reliability, and integration health for the permissions you have. Archived assets stay out of the active counts.
 - `/reports` runs the six report families, saves your own filters, and downloads Excel (SpreadsheetML) or PDF. Financial rows need a purchase date and cost.
 - `/admin/alerts` edits alert rules and the Teams webhook. `/admin/audit` shows this company's audit log and a recovery posture check.
+- `/` is the marketing site. `/start` reserves a company. `/sign-in` finds one by slug.
+- `/platform` is the operator console (overview, tenants, tenets, operators, audit). `/platform/sign-in` is email, password, and a verification app or a passkey. The first operator still comes from `ITAM_PLATFORM_ADMIN_EMAIL`. A ready operator invites the rest.
 
 Production build and Worker deploy:
 
@@ -195,7 +197,7 @@ pnpm test
 pnpm build:web
 ```
 
-`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, operations, support, reporting, and the platform operator: two-factor gate, passkey enroll and sign-in, tenet defaults, audited enforcement, reserved subdomains, and host resolution).
+`pnpm test` runs the Convex tests (deny by default, tenant isolation, Entra secret redaction, the localhost preview bypass, discovery, custody, operations, support, reporting, and the platform operator: two-factor gate, passkey enroll and sign-in, tenet defaults, audited enforcement, console actions, operator sign-in rate limit, reserved subdomains, and host resolution) and the web brand-theme check. There is no ESLint config.
 
 Acknowledgment email is optional. Set `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` on the Convex deployment to send. Without them, the assignment still requests an in-app acknowledgment and does not record a sent message. See [DECISIONS.md](DECISIONS.md).
 

@@ -25,7 +25,7 @@ import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
-import { Route as PlatformIndexRouteImport } from './routes/platform/index'
+import { Route as PlatformConsoleRouteImport } from './routes/platform/_console'
 import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
 import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
@@ -37,6 +37,12 @@ import { Route as AppAdminOwnerRecoveryRouteImport } from './routes/_app/admin/o
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
+import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
+import { Route as PlatformConsoleOperatorsRouteImport } from './routes/platform/_console/operators'
+import { Route as PlatformConsoleSettingsRouteImport } from './routes/platform/_console/settings'
+import { Route as PlatformConsoleTenantsRouteImport } from './routes/platform/_console/tenants'
+import { Route as PlatformConsoleTenantsSlugRouteImport } from './routes/platform/_console/tenants.$slug'
 
 const IndexRoute = IndexRouteImport.update({
   id: '/',
@@ -117,9 +123,9 @@ const AppSupportRoute = AppSupportRouteImport.update({
   path: '/support',
   getParentRoute: () => AppRoute,
 } as any)
-const PlatformIndexRoute = PlatformIndexRouteImport.update({
-  id: '/platform/',
-  path: '/platform/',
+const PlatformConsoleRoute = PlatformConsoleRouteImport.update({
+  id: '/platform/_console',
+  path: '/platform',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlatformSignInRoute = PlatformSignInRouteImport.update({
@@ -177,6 +183,38 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const PlatformConsoleIndexRoute = PlatformConsoleIndexRouteImport.update({
+  id: '/',
+  path: '/',
+  getParentRoute: () => PlatformConsoleRoute,
+} as any)
+const PlatformConsoleAuditRoute = PlatformConsoleAuditRouteImport.update({
+  id: '/audit',
+  path: '/audit',
+  getParentRoute: () => PlatformConsoleRoute,
+} as any)
+const PlatformConsoleOperatorsRoute =
+  PlatformConsoleOperatorsRouteImport.update({
+    id: '/operators',
+    path: '/operators',
+    getParentRoute: () => PlatformConsoleRoute,
+  } as any)
+const PlatformConsoleSettingsRoute = PlatformConsoleSettingsRouteImport.update({
+  id: '/settings',
+  path: '/settings',
+  getParentRoute: () => PlatformConsoleRoute,
+} as any)
+const PlatformConsoleTenantsRoute = PlatformConsoleTenantsRouteImport.update({
+  id: '/tenants',
+  path: '/tenants',
+  getParentRoute: () => PlatformConsoleRoute,
+} as any)
+const PlatformConsoleTenantsSlugRoute =
+  PlatformConsoleTenantsSlugRouteImport.update({
+    id: '/$slug',
+    path: '/$slug',
+    getParentRoute: () => PlatformConsoleTenantsRoute,
+  } as any)
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
@@ -194,8 +232,8 @@ export interface FileRoutesByFullPath {
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/platform': typeof PlatformConsoleRouteWithChildren
   '/platform/sign-in': typeof PlatformSignInRoute
-  '/platform/': typeof PlatformIndexRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -206,6 +244,12 @@ export interface FileRoutesByFullPath {
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/platform/audit': typeof PlatformConsoleAuditRoute
+  '/platform/operators': typeof PlatformConsoleOperatorsRoute
+  '/platform/settings': typeof PlatformConsoleSettingsRoute
+  '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/platform/': typeof PlatformConsoleIndexRoute
+  '/platform/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -224,7 +268,6 @@ export interface FileRoutesByTo {
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
   '/platform/sign-in': typeof PlatformSignInRoute
-  '/platform': typeof PlatformIndexRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -235,6 +278,12 @@ export interface FileRoutesByTo {
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/platform/audit': typeof PlatformConsoleAuditRoute
+  '/platform/operators': typeof PlatformConsoleOperatorsRoute
+  '/platform/settings': typeof PlatformConsoleSettingsRoute
+  '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/platform': typeof PlatformConsoleIndexRoute
+  '/platform/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -254,8 +303,8 @@ export interface FileRoutesById {
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/reports': typeof AppReportsRoute
   '/_app/support': typeof AppSupportRoute
+  '/platform/_console': typeof PlatformConsoleRouteWithChildren
   '/platform/sign-in': typeof PlatformSignInRoute
-  '/platform/': typeof PlatformIndexRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
   '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
@@ -266,6 +315,12 @@ export interface FileRoutesById {
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/platform/_console/audit': typeof PlatformConsoleAuditRoute
+  '/platform/_console/operators': typeof PlatformConsoleOperatorsRoute
+  '/platform/_console/settings': typeof PlatformConsoleSettingsRoute
+  '/platform/_console/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/platform/_console/': typeof PlatformConsoleIndexRoute
+  '/platform/_console/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -285,8 +340,8 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/platform'
     | '/platform/sign-in'
-    | '/platform/'
     | '/admin/alerts'
     | '/admin/audit'
     | '/admin/branding'
@@ -297,6 +352,12 @@ export interface FileRouteTypes {
     | '/assets/$assetId'
     | '/people/$userId'
     | '/api/auth/$'
+    | '/platform/audit'
+    | '/platform/operators'
+    | '/platform/settings'
+    | '/platform/tenants'
+    | '/platform/'
+    | '/platform/tenants/$slug'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -315,7 +376,6 @@ export interface FileRouteTypes {
     | '/reports'
     | '/support'
     | '/platform/sign-in'
-    | '/platform'
     | '/admin/alerts'
     | '/admin/audit'
     | '/admin/branding'
@@ -326,6 +386,12 @@ export interface FileRouteTypes {
     | '/assets/$assetId'
     | '/people/$userId'
     | '/api/auth/$'
+    | '/platform/audit'
+    | '/platform/operators'
+    | '/platform/settings'
+    | '/platform/tenants'
+    | '/platform'
+    | '/platform/tenants/$slug'
   id:
     | '__root__'
     | '/'
@@ -344,8 +410,8 @@ export interface FileRouteTypes {
     | '/_app/people'
     | '/_app/reports'
     | '/_app/support'
+    | '/platform/_console'
     | '/platform/sign-in'
-    | '/platform/'
     | '/_app/admin/alerts'
     | '/_app/admin/audit'
     | '/_app/admin/branding'
@@ -356,6 +422,12 @@ export interface FileRouteTypes {
     | '/_app/assets/$assetId'
     | '/_app/people/$userId'
     | '/api/auth/$'
+    | '/platform/_console/audit'
+    | '/platform/_console/operators'
+    | '/platform/_console/settings'
+    | '/platform/_console/tenants'
+    | '/platform/_console/'
+    | '/platform/_console/tenants/$slug'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -365,8 +437,8 @@ export interface RootRouteChildren {
   SignInRoute: typeof SignInRoute
   SignupRoute: typeof SignupRoute
   StartRoute: typeof StartRoute
+  PlatformConsoleRoute: typeof PlatformConsoleRouteWithChildren
   PlatformSignInRoute: typeof PlatformSignInRoute
-  PlatformIndexRoute: typeof PlatformIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -484,11 +556,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSupportRouteImport
       parentRoute: typeof AppRoute
     }
-    '/platform/': {
-      id: '/platform/'
+    '/platform/_console': {
+      id: '/platform/_console'
       path: '/platform'
-      fullPath: '/platform/'
-      preLoaderRoute: typeof PlatformIndexRouteImport
+      fullPath: '/platform'
+      preLoaderRoute: typeof PlatformConsoleRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/platform/sign-in': {
@@ -567,6 +639,48 @@ declare module '@tanstack/react-router' {
       fullPath: '/api/auth/$'
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
+    }
+    '/platform/_console/': {
+      id: '/platform/_console/'
+      path: '/'
+      fullPath: '/platform/'
+      preLoaderRoute: typeof PlatformConsoleIndexRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
+    '/platform/_console/audit': {
+      id: '/platform/_console/audit'
+      path: '/audit'
+      fullPath: '/platform/audit'
+      preLoaderRoute: typeof PlatformConsoleAuditRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
+    '/platform/_console/operators': {
+      id: '/platform/_console/operators'
+      path: '/operators'
+      fullPath: '/platform/operators'
+      preLoaderRoute: typeof PlatformConsoleOperatorsRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
+    '/platform/_console/settings': {
+      id: '/platform/_console/settings'
+      path: '/settings'
+      fullPath: '/platform/settings'
+      preLoaderRoute: typeof PlatformConsoleSettingsRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
+    '/platform/_console/tenants': {
+      id: '/platform/_console/tenants'
+      path: '/tenants'
+      fullPath: '/platform/tenants'
+      preLoaderRoute: typeof PlatformConsoleTenantsRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
+    '/platform/_console/tenants/$slug': {
+      id: '/platform/_console/tenants/$slug'
+      path: '/$slug'
+      fullPath: '/platform/tenants/$slug'
+      preLoaderRoute: typeof PlatformConsoleTenantsSlugRouteImport
+      parentRoute: typeof PlatformConsoleTenantsRoute
     }
   }
 }
@@ -647,6 +761,40 @@ const AppRouteChildren: AppRouteChildren = {
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)
 
+interface PlatformConsoleTenantsRouteChildren {
+  PlatformConsoleTenantsSlugRoute: typeof PlatformConsoleTenantsSlugRoute
+}
+
+const PlatformConsoleTenantsRouteChildren: PlatformConsoleTenantsRouteChildren =
+  {
+    PlatformConsoleTenantsSlugRoute: PlatformConsoleTenantsSlugRoute,
+  }
+
+const PlatformConsoleTenantsRouteWithChildren =
+  PlatformConsoleTenantsRoute._addFileChildren(
+    PlatformConsoleTenantsRouteChildren,
+  )
+
+interface PlatformConsoleRouteChildren {
+  PlatformConsoleAuditRoute: typeof PlatformConsoleAuditRoute
+  PlatformConsoleOperatorsRoute: typeof PlatformConsoleOperatorsRoute
+  PlatformConsoleSettingsRoute: typeof PlatformConsoleSettingsRoute
+  PlatformConsoleTenantsRoute: typeof PlatformConsoleTenantsRouteWithChildren
+  PlatformConsoleIndexRoute: typeof PlatformConsoleIndexRoute
+}
+
+const PlatformConsoleRouteChildren: PlatformConsoleRouteChildren = {
+  PlatformConsoleAuditRoute: PlatformConsoleAuditRoute,
+  PlatformConsoleOperatorsRoute: PlatformConsoleOperatorsRoute,
+  PlatformConsoleSettingsRoute: PlatformConsoleSettingsRoute,
+  PlatformConsoleTenantsRoute: PlatformConsoleTenantsRouteWithChildren,
+  PlatformConsoleIndexRoute: PlatformConsoleIndexRoute,
+}
+
+const PlatformConsoleRouteWithChildren = PlatformConsoleRoute._addFileChildren(
+  PlatformConsoleRouteChildren,
+)
+
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
@@ -654,8 +802,8 @@ const rootRouteChildren: RootRouteChildren = {
   SignInRoute: SignInRoute,
   SignupRoute: SignupRoute,
   StartRoute: StartRoute,
+  PlatformConsoleRoute: PlatformConsoleRouteWithChildren,
   PlatformSignInRoute: PlatformSignInRoute,
-  PlatformIndexRoute: PlatformIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
@@ -663,13 +811,10 @@ export const routeTree = rootRouteImport
   ._addFileTypes<FileRouteTypes>()
 
 import type { getRouter } from './router.tsx'
-
 import type { createStart } from '@tanstack/react-start'
-
 declare module '@tanstack/react-start' {
   interface Register {
     ssr: true
-
     router: Awaited<ReturnType<typeof getRouter>>
   }
 }

@@ -20,7 +20,9 @@ import {
 import { currentCompanySlug } from "./lib/companyRequest";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
+import { operatorSignInPlugin } from "./lib/operatorSignInPlugin";
 import { ownerRecoveryPlugin } from "./lib/ownerRecoveryPlugin";
+import { blockOperatorPasswordRoute } from "./lib/operatorRoute";
 import {
   clearPlatformTotp,
   emailCredentialRejection,
@@ -218,6 +220,13 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
             message: rejection,
           });
         }
+        const operatorBlock = await blockOperatorPasswordRoute(ctx, path, email);
+        if (operatorBlock) {
+          throw APIError.from("UNAUTHORIZED", {
+            code: "OPERATOR_SIGN_IN_FAILED",
+            message: operatorBlock,
+          });
+        }
         if (isEmailSignInPath(path)) {
           await clearPlatformTotp(ctx, email);
         }
@@ -230,6 +239,7 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       expo(),
       convex({ authConfig }),
       operatorPasskeyPlugin(ctx),
+      operatorSignInPlugin(ctx),
       // Owner break-glass. Does not enable emailAndPassword for company users.
       ownerRecoveryPlugin(ctx),
     ],

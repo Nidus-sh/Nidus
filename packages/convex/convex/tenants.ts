@@ -4,7 +4,6 @@ import {
   LOCAL_PREVIEW_SLUG,
   OAUTH_STATE_TTL_MS,
   isCompanySlug,
-  isOrganizationTenantId,
   isReservedCompanySlug,
   normalizeCompanySlug,
 } from "@itam/shared";
@@ -12,9 +11,9 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
-import { brandingFor, companyByDirectory, companyBySlug, requireColor, requireSlug } from "./lib/company";
+import { brandingFor, companyBySlug, requireColor } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { normalizeEntraWrite } from "./lib/entraSettings";
+import { provisionCompany } from "./lib/provisionCompany";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
 
 const brandingValidator = v.object({
@@ -106,21 +105,6 @@ export const setLogo = mutation({
   },
 });
 
-function contactFields(name: string | undefined, email: string | undefined) {
-  const primaryContactName = name?.trim() ?? "";
-  const primaryContactEmail = email?.trim().toLowerCase() ?? "";
-  if (primaryContactName && (primaryContactName.length < 2 || primaryContactName.length > 80)) {
-    throw itamError("BAD_REQUEST", "Primary contact name must be 2–80 characters.");
-  }
-  if (primaryContactEmail && (!primaryContactEmail.includes("@") || primaryContactEmail.length > 120 || /\s/.test(primaryContactEmail))) {
-    throw itamError("BAD_REQUEST", "Primary contact email is not valid.");
-  }
-  return {
-    ...(primaryContactName ? { primaryContactName } : {}),
-    ...(primaryContactEmail ? { primaryContactEmail } : {}),
-  };
-}
-
 export const previewSignup = query({
   args: { name: v.string(), slug: v.string() },
   handler: async (ctx, args) => {
@@ -178,69 +162,7 @@ export const provision = mutation({
     if (!policy.enabled) {
       throw itamError("FORBIDDEN", "Company signup is not enabled on this deployment.");
     }
-    const name = args.name.trim();
-    if (name.length < 2 || name.length > 80) {
-      throw itamError("BAD_REQUEST", "Company name must be 2–80 characters.");
-    }
-    const slug = requireSlug(args.slug);
-    if (await companyBySlug(ctx, slug)) {
-      throw itamError("BAD_REQUEST", "That company slug is already in use.");
-    }
-    if (!isOrganizationTenantId(args.entraDirectoryId)) {
-      throw itamError(
-        "BAD_REQUEST",
-        "Entra tenant id must be the organization directory GUID. common, organizations, and consumers are not allowed.",
-      );
-    }
-    if (await companyByDirectory(ctx, args.entraDirectoryId.trim())) {
-      throw itamError("BAD_REQUEST", "That Entra directory is already used by another company.");
-    }
-    const now = Date.now();
-    const entra = normalizeEntraWrite(
-      {
-        tenantId: args.entraDirectoryId,
-        clientId: args.clientId,
-        clientSecret: args.clientSecret,
-      },
-      null,
-      now,
-    );
-    const contact = contactFields(args.primaryContactName, args.primaryContactEmail);
-    const companyId = await ctx.db.insert("tenants", {
-      slug,
-      name,
-      brandName: name,
-      status: "active",
-      entraDirectoryId: entra.tenantId,
-      primaryColor: requireColor(args.primaryColor, DEFAULT_PRIMARY_COLOR),
-      accentColor: requireColor(args.accentColor, DEFAULT_ACCENT_COLOR),
-      ...contact,
-      createdAt: now,
-      updatedAt: now,
-    });
-    await ctx.db.insert("integrationConfigs", {
-      tenantId: companyId,
-      provider: "entra",
-      enabled: true,
-      settingsJson: entra.settingsJson,
-      secretEnvName: "MICROSOFT_CLIENT_SECRET",
-      secretValue: entra.clientSecret,
-      updatedAt: now,
-    });
-    await writeAudit(ctx, {
-      tenantId: companyId,
-      action: "tenant.provisioned",
-      entityTable: "tenants",
-      entityId: companyId,
-      afterJson: JSON.stringify({
-        slug,
-        name,
-        entraDirectoryId: entra.tenantId,
-        clientId: entra.clientId,
-        ...contact,
-      }),
-    });
-    return { slug, url: publicCompanyUrl(slug, policy.apexDomain) };
+    return await provisionCompany(ctx, args, { apexDomain: policy.apexDomain });
   },
 });
 

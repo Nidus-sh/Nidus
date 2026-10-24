@@ -21,6 +21,7 @@ import {
   publicCompanyUrl,
   signupPolicy,
 } from "./lib/tenets";
+import { commitTotpAttempt } from "./lib/operatorAttempt";
 import { generateTotpSecret, otpauthUrl, totpMatches } from "./lib/totp";
 import { mergeTenets, normalizeCompanyOverride, normalizeTenets } from "@itam/shared";
 
@@ -55,7 +56,7 @@ async function operatorForIdentity(ctx: QueryCtx | MutationCtx) {
   return { identity, operator };
 }
 
-async function requireReadyOperator(ctx: QueryCtx | MutationCtx) {
+export async function requireReadyOperator(ctx: QueryCtx | MutationCtx) {
   const found = await operatorForIdentity(ctx);
   if (!found.operator.totpEnrolled) {
     throw itamError("FORBIDDEN", "Enroll two-factor authentication before using the operator console.");
@@ -218,19 +219,16 @@ export const confirmTotp = mutation({
     if (!operator.totpSecret) {
       throw itamError("BAD_REQUEST", "Start two-factor setup before confirming a code.");
     }
-    if (!(await totpMatches(operator.totpSecret, args.code, Date.now()))) {
-      throw itamError("BAD_REQUEST", "That two-factor code did not match.");
-    }
     const now = Date.now();
-    await ctx.db.patch(operator._id, { totpEnrolled: true, totpVerifiedAt: now, updatedAt: now });
-    await writeAudit(ctx, {
-      actorOperatorId: operator._id,
-      action: "platform.totp_enrolled",
-      entityTable: "platformOperators",
-      entityId: operator._id,
-      afterJson: JSON.stringify({ enrolled: true }),
+    const matched = await totpMatches(operator.totpSecret, args.code, now);
+    const result = await commitTotpAttempt(ctx, {
+      email: operator.email,
+      purpose: "enroll",
+      matched,
+      clientIp: null,
+      now,
     });
-    return { enrolled: true as const };
+    return { enrolled: result.status === "ok", status: result.status };
   },
 });
 
@@ -241,11 +239,16 @@ export const verifyTotp = mutation({
     if (!operator.totpEnrolled || !operator.totpSecret) {
       throw itamError("BAD_REQUEST", "Enroll a verification app first.");
     }
-    if (!(await totpMatches(operator.totpSecret, args.code, Date.now()))) {
-      throw itamError("BAD_REQUEST", "That two-factor code did not match.");
-    }
-    await ctx.db.patch(operator._id, { totpVerifiedAt: Date.now(), updatedAt: Date.now() });
-    return { verified: true as const };
+    const now = Date.now();
+    const matched = await totpMatches(operator.totpSecret, args.code, now);
+    const result = await commitTotpAttempt(ctx, {
+      email: operator.email,
+      purpose: "verify",
+      matched,
+      clientIp: null,
+      now,
+    });
+    return { verified: result.status === "ok", status: result.status };
   },
 });
 
@@ -942,7 +945,7 @@ async function ownedPasskey(
   return passkey;
 }
 
-async function companyBySlugUnsafe(ctx: QueryCtx | MutationCtx, slug: string) {
+export async function companyBySlugUnsafe(ctx: QueryCtx | MutationCtx, slug: string) {
   const normalized = slug.trim().toLowerCase();
   if (!normalized) {
     return null;
