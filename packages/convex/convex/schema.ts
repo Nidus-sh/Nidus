@@ -70,6 +70,11 @@ export default defineSchema({
      * an Admin when no owner exists. Not an authorization role by itself.
      */
     ownerUserId: v.optional(v.id("users")),
+    /** Operator label. Unset means standard. There is no public price list. */
+    plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
+    /** Unset means no ceiling. Enforced only when a whole number is stored. */
+    userLimit: v.optional(v.number()),
+    assetLimit: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -596,6 +601,11 @@ export default defineSchema({
     /** Set by a successful passkey assertion. Satisfies the console gate without a TOTP code. */
     passkeyVerifiedAt: v.optional(v.number()),
     disabledAt: v.optional(v.number()),
+    /**
+     * PBKDF2 hash of a one-time setup code. Present until the invited operator
+     * sets a password. Queries must not return it.
+     */
+    setupCodeHash: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

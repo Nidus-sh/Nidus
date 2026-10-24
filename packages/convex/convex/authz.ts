@@ -13,6 +13,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { loadAccess, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
+import { assertUnderUserLimit } from "./lib/companyLimits";
 import { itamError } from "./lib/errors";
 import { companyByDirectory, ensureDirectoryCompany, ensurePreviewCompany, brandingFor } from "./lib/company";
 import {
@@ -575,6 +576,7 @@ async function upsertDirectoryUser(
     return updated;
   }
 
+  await assertUnderUserLimit(ctx, tenantId);
   const userId = await ctx.db.insert("users", {
     ...profile,
     lifecycle: "active",

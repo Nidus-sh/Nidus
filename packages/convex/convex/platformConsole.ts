@@ -1,0 +1,656 @@
+import { LOCAL_PREVIEW_SLUG, bytesToBase64Url } from "@itam/shared";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
+import { writeAudit } from "./lib/audit";
+import { cleanCompanyLimit } from "./lib/companyLimits";
+import { itamError } from "./lib/errors";
+import { entraRowForCompany, parseEntraRow, redactClientSecret } from "./lib/entraSettings";
+import { hashPassword } from "./lib/password";
+import { provisionCompany } from "./lib/provisionCompany";
+import { loadCompanyOverride, publicCompanyUrl, signupPolicy } from "./lib/tenets";
+import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
+
+const COMPANY_SCAN = 200;
+const GLOBAL_SCAN = 500;
+const PAGE_MAX = 50;
+
+type DbCtx = QueryCtx | MutationCtx;
+type Stage = "active" | "suspended" | "pending" | "preview";
+
+function stageOf(company: Doc<"tenants">, userCount: number): Stage {
+  if (company.slug === LOCAL_PREVIEW_SLUG) {
+    return "preview";
+  }
+  if (company.status === "suspended") {
+    return "suspended";
+  }
+  if (userCount === 0) {
+    return "pending";
+  }
+  return "active";
+}
+
+async function usage(ctx: DbCtx, tenantId: Id<"tenants">) {
+  const users = await ctx.db
+    .query("users")
+    .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
+    .take(GLOBAL_SCAN);
+  const assets = await ctx.db
+    .query("assets")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+    .take(GLOBAL_SCAN);
+  return {
+    userCount: users.filter((user) => !user.isArchived).length,
+    userCountCapped: users.length >= GLOBAL_SCAN,
+    assetCount: assets.length,
+    assetCountCapped: assets.length >= GLOBAL_SCAN,
+  };
+}
+
+async function companyOrThrow(ctx: DbCtx, slug: string) {
+  const company = await companyBySlugUnsafe(ctx, slug);
+  if (!company) {
+    throw itamError("NOT_FOUND", "Company was not found.");
+  }
+  return company;
+}
+
+function rejectPreview(company: Doc<"tenants">) {
+  if (company.slug === LOCAL_PREVIEW_SLUG) {
+    throw itamError("BAD_REQUEST", "The localhost preview company is not managed here.");
+  }
+}
+
+async function hasAdminRole(ctx: DbCtx, userId: Id<"users">) {
+  const grants = await ctx.db
+    .query("userRoleGrants")
+    .withIndex("by_user", (q) => q.eq("userId", userId))
+    .take(20);
+  for (const grant of grants) {
+    if (grant.userId !== userId) {
+      continue;
+    }
+    const role = await ctx.db.get(grant.roleId);
+    if (role && !role.isArchived && role.key === "admin") {
+      return true;
+    }
+  }
+  return false;
+}
+
+function safeSummary(value: string | undefined) {
+  if (!value) {
+    return null;
+  }
+  const lower = value.toLowerCase();
+  if (lower.includes("secret") || lower.includes("password") || lower.includes("totp") || lower.includes("hash")) {
+    return null;
+  }
+  return value.length > 500 ? `${value.slice(0, 500)}…` : value;
+}
+
+function dayKey(ms: number) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+export const overview = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireReadyOperator(ctx);
+    const companies = await ctx.db.query("tenants").take(COMPANY_SCAN);
+    const counted = [];
+    for (const company of companies) {
+      const counts = await usage(ctx, company._id);
+      counted.push({ company, ...counts, stage: stageOf(company, counts.userCount) });
+    }
+    const customers = counted.filter((row) => row.stage !== "preview");
+    const users = await ctx.db.query("users").take(GLOBAL_SCAN);
+    const assets = await ctx.db.query("assets").take(GLOBAL_SCAN);
+    const recentSignups = [...customers]
+      .sort((left, right) => right.company.createdAt - left.company.createdAt)
+      .slice(0, 8)
+      .map((row) => ({
+        slug: row.company.slug,
+        name: row.company.name,
+        stage: row.stage,
+        createdAt: row.company.createdAt,
+      }));
+    const today = Date.now();
+    const days = Array.from({ length: 7 }, (_, index) => dayKey(today - (6 - index) * 24 * 60 * 60 * 1000));
+    const signupsByDay = days.map((day) => ({
+      day,
+      count: customers.filter((row) => dayKey(row.company.createdAt) === day).length,
+    }));
+    const audits = await ctx.db.query("auditEvents").withIndex("by_created").order("desc").take(80);
+    const recentAudits = [];
+    for (const event of audits) {
+      if (!event.actorOperatorId) {
+        continue;
+      }
+      const operator = await ctx.db.get(event.actorOperatorId);
+      recentAudits.push({
+        id: event._id,
+        action: event.action,
+        createdAt: event.createdAt,
+        actor: operator?.displayName ?? "Operator",
+        entityTable: event.entityTable,
+      });
+      if (recentAudits.length >= 8) {
+        break;
+      }
+    }
+    return {
+      counts: {
+        active: customers.filter((row) => row.stage === "active").length,
+        suspended: customers.filter((row) => row.stage === "suspended").length,
+        pending: customers.filter((row) => row.stage === "pending").length,
+        users: users.filter((user) => !user.isArchived).length,
+        usersCapped: users.length >= GLOBAL_SCAN,
+        assets: assets.filter((asset) => !asset.isArchived).length,
+        assetsCapped: assets.length >= GLOBAL_SCAN,
+        companiesCapped: companies.length >= COMPANY_SCAN,
+      },
+      signupsByDay,
+      recentSignups,
+      recentAudits,
+    };
+  },
+});
+
+export const listTenants = query({
+  args: {
+    search: v.optional(v.string()),
+    sort: v.optional(
+      v.union(v.literal("name"), v.literal("slug"), v.literal("created"), v.literal("status")),
+    ),
+    direction: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
+    page: v.optional(v.number()),
+    pageSize: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireReadyOperator(ctx);
+    const policy = await signupPolicy(ctx);
+    const companies = await ctx.db.query("tenants").take(COMPANY_SCAN);
+    const search = args.search?.trim().toLowerCase() ?? "";
+    const rows = [];
+    for (const company of companies) {
+      const counts = await usage(ctx, company._id);
+      const haystack = [company.name, company.slug, company.brandName, company.primaryContactEmail ?? ""]
+        .join(" ")
+        .toLowerCase();
+      if (search && !haystack.includes(search)) {
+        continue;
+      }
+      rows.push({
+        id: company._id,
+        slug: company.slug,
+        name: company.name,
+        brandName: company.brandName,
+        status: company.status,
+        stage: stageOf(company, counts.userCount),
+        plan: company.plan ?? "standard",
+        primaryColor: company.primaryColor,
+        accentColor: company.accentColor,
+        createdAt: company.createdAt,
+        url: company.slug === LOCAL_PREVIEW_SLUG ? null : publicCompanyUrl(company.slug, policy.apexDomain),
+        ...counts,
+      });
+    }
+    const sort = args.sort ?? "created";
+    const direction = args.direction ?? "desc";
+    rows.sort((left, right) => {
+      const value =
+        sort === "name"
+          ? left.name.localeCompare(right.name)
+          : sort === "slug"
+            ? left.slug.localeCompare(right.slug)
+            : sort === "status"
+              ? left.stage.localeCompare(right.stage)
+              : left.createdAt - right.createdAt;
+      return direction === "asc" ? value : -value;
+    });
+    const pageSize = Math.min(PAGE_MAX, Math.max(1, Math.floor(args.pageSize ?? 20)));
+    const page = Math.max(1, Math.floor(args.page ?? 1));
+    const start = (page - 1) * pageSize;
+    return {
+      companies: rows.slice(start, start + pageSize),
+      total: rows.length,
+      page,
+      pageSize,
+      capped: companies.length >= COMPANY_SCAN,
+    };
+  },
+});
+
+export const companyDetail = query({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    await requireReadyOperator(ctx);
+    const company = await companyOrThrow(ctx, args.slug);
+    const policy = await signupPolicy(ctx);
+    const counts = await usage(ctx, company._id);
+    const owner = company.ownerUserId ? await ctx.db.get(company.ownerUserId) : null;
+    const activeOwner = Boolean(owner && !owner.isArchived && owner.accountEnabled && owner.tenantId === company._id);
+    const entraRow = await entraRowForCompany(ctx, company._id);
+    const entra = entraPublic(entraRow);
+    const recovery = await ctx.db
+      .query("ownerRecovery")
+      .withIndex("by_company", (q) => q.eq("tenantId", company._id))
+      .unique();
+    const users = await ctx.db
+      .query("users")
+      .withIndex("by_tenant", (q) => q.eq("tenantId", company._id))
+      .take(50);
+    const admins = [];
+    for (const user of users) {
+      if (user.isArchived || !user.accountEnabled) {
+        continue;
+      }
+      if (await hasAdminRole(ctx, user._id)) {
+        admins.push({
+          id: user._id,
+          displayName: user.displayName,
+          email: user.email ?? null,
+          isOwner: user._id === company.ownerUserId,
+        });
+      }
+    }
+    const override = await loadCompanyOverride(ctx, company._id);
+    const logoUrl = company.logoStorageId ? await ctx.storage.getUrl(company.logoStorageId) : null;
+    return {
+      id: company._id,
+      slug: company.slug,
+      name: company.name,
+      brandName: company.brandName,
+      status: company.status,
+      stage: stageOf(company, counts.userCount),
+      plan: company.plan ?? ("standard" as const),
+      userLimit: company.userLimit ?? null,
+      assetLimit: company.assetLimit ?? null,
+      primaryColor: company.primaryColor,
+      accentColor: company.accentColor,
+      logoUrl,
+      createdAt: company.createdAt,
+      updatedAt: company.updatedAt,
+      url: company.slug === LOCAL_PREVIEW_SLUG ? null : publicCompanyUrl(company.slug, policy.apexDomain),
+      primaryContactName: company.primaryContactName ?? null,
+      primaryContactEmail: company.primaryContactEmail ?? null,
+      entraDirectoryId: company.entraDirectoryId ?? null,
+      entra,
+      owner: activeOwner && owner
+        ? { id: owner._id, displayName: owner.displayName, email: owner.email ?? null }
+        : null,
+      recovery: {
+        enrolled: Boolean(recovery && !recovery.disabledAt && recovery.totpEnrolled && recovery.passwordHash),
+        passwordSet: Boolean(recovery?.passwordHash && !recovery.disabledAt),
+        totpEnrolled: Boolean(recovery?.totpEnrolled && !recovery.disabledAt),
+      },
+      admins,
+      hasTenetOverride: override !== null,
+      ...counts,
+    };
+  },
+});
+
+export const provisionTenant = mutation({
+  args: {
+    name: v.string(),
+    slug: v.string(),
+    entraDirectoryId: v.string(),
+    clientId: v.string(),
+    clientSecret: v.string(),
+    primaryColor: v.optional(v.string()),
+    accentColor: v.optional(v.string()),
+    primaryContactName: v.optional(v.string()),
+    primaryContactEmail: v.optional(v.string()),
+    plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
+    userLimit: v.optional(v.union(v.number(), v.null())),
+    assetLimit: v.optional(v.union(v.number(), v.null())),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const policy = await signupPolicy(ctx);
+    return await provisionCompany(ctx, args, { apexDomain: policy.apexDomain, actorOperatorId: operator._id });
+  },
+});
+
+export const setCompanyLimits = mutation({
+  args: {
+    slug: v.string(),
+    plan: v.union(v.literal("standard"), v.literal("internal")),
+    userLimit: v.union(v.number(), v.null()),
+    assetLimit: v.union(v.number(), v.null()),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const company = await companyOrThrow(ctx, args.slug);
+    rejectPreview(company);
+    const userLimit = cleanCompanyLimit(args.userLimit);
+    const assetLimit = cleanCompanyLimit(args.assetLimit);
+    const before = {
+      plan: company.plan ?? "standard",
+      userLimit: company.userLimit ?? null,
+      assetLimit: company.assetLimit ?? null,
+    };
+    const now = Date.now();
+    await ctx.db.patch(company._id, {
+      plan: args.plan,
+      userLimit,
+      assetLimit,
+      updatedAt: now,
+    });
+    await writeAudit(ctx, {
+      tenantId: company._id,
+      actorOperatorId: operator._id,
+      action: "platform.company_limits_updated",
+      entityTable: "tenants",
+      entityId: company._id,
+      beforeJson: JSON.stringify(before),
+      afterJson: JSON.stringify({
+        plan: args.plan,
+        userLimit: userLimit ?? null,
+        assetLimit: assetLimit ?? null,
+        slug: company.slug,
+      }),
+    });
+    return { slug: company.slug, plan: args.plan, userLimit: userLimit ?? null, assetLimit: assetLimit ?? null };
+  },
+});
+
+export const resetOwnerRecovery = mutation({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const company = await companyOrThrow(ctx, args.slug);
+    rejectPreview(company);
+    const row = await ctx.db
+      .query("ownerRecovery")
+      .withIndex("by_company", (q) => q.eq("tenantId", company._id))
+      .unique();
+    const now = Date.now();
+    if (!row) {
+      return { reset: false as const, notified: false as const };
+    }
+    await ctx.db.patch(row._id, {
+      passwordHash: undefined,
+      passwordSetAt: undefined,
+      totpSecret: undefined,
+      totpEnrolled: false,
+      totpVerifiedAt: undefined,
+      disabledAt: now,
+      updatedAt: now,
+    });
+    const owner = company.ownerUserId ? await ctx.db.get(company.ownerUserId) : null;
+    const canNotify = Boolean(owner && owner.tenantId === company._id && !owner.isArchived);
+    if (canNotify && owner) {
+      await ctx.db.insert("notifications", {
+        tenantId: company._id,
+        userId: owner._id,
+        channel: "in_app",
+        severity: "info",
+        title: "Owner recovery was reset",
+        body: "A platform operator reset owner recovery. Sign in with Microsoft and enroll again from Administration.",
+        href: "/admin/owner-recovery",
+        isRead: false,
+        createdAt: now,
+      });
+    }
+    await writeAudit(ctx, {
+      tenantId: company._id,
+      actorOperatorId: operator._id,
+      action: "platform.owner_recovery_reset",
+      entityTable: "ownerRecovery",
+      entityId: row._id,
+      afterJson: JSON.stringify({ reset: true, notified: canNotify }),
+    });
+    return { reset: true as const, notified: canNotify };
+  },
+});
+
+export const transferOwner = mutation({
+  args: { slug: v.string(), userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const company = await companyOrThrow(ctx, args.slug);
+    rejectPreview(company);
+    const target = await ctx.db.get(args.userId);
+    if (!target || target.tenantId !== company._id || target.isArchived || !target.accountEnabled) {
+      throw itamError("NOT_FOUND", "That person was not found.");
+    }
+    if (target._id === company.ownerUserId) {
+      throw itamError("BAD_REQUEST", "That person is already the owner.");
+    }
+    if (!(await hasAdminRole(ctx, target._id))) {
+      throw itamError("BAD_REQUEST", "Ownership can move only to an Admin in this company.");
+    }
+    const now = Date.now();
+    const row = await ctx.db
+      .query("ownerRecovery")
+      .withIndex("by_company", (q) => q.eq("tenantId", company._id))
+      .unique();
+    if (row && (row.passwordHash || row.totpSecret || row.totpEnrolled)) {
+      await ctx.db.patch(row._id, {
+        passwordHash: undefined,
+        passwordSetAt: undefined,
+        totpSecret: undefined,
+        totpEnrolled: false,
+        totpVerifiedAt: undefined,
+        disabledAt: now,
+        updatedAt: now,
+      });
+    }
+    await ctx.db.patch(company._id, { ownerUserId: target._id, updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId: company._id,
+      actorOperatorId: operator._id,
+      action: "platform.owner_transferred",
+      entityTable: "tenants",
+      entityId: company._id,
+      afterJson: JSON.stringify({ toUserId: target._id }),
+    });
+    return { ownerUserId: target._id };
+  },
+});
+
+export const listOperators = query({
+  args: {},
+  handler: async (ctx) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const rows = await ctx.db.query("platformOperators").take(20);
+    const operators = [];
+    for (const row of rows) {
+      const passkeys = await ctx.db
+        .query("platformPasskeys")
+        .withIndex("by_operator", (q) => q.eq("operatorId", row._id))
+        .take(20);
+      operators.push({
+        id: row._id,
+        email: row.email,
+        displayName: row.displayName,
+        totpEnrolled: row.totpEnrolled,
+        disabled: Boolean(row.disabledAt),
+        linked: Boolean(row.betterAuthUserId),
+        setupPending: Boolean(row.setupCodeHash),
+        passkeyCount: passkeys.filter((passkey) => !passkey.revokedAt).length,
+        createdAt: row.createdAt,
+        isSelf: row._id === operator._id,
+      });
+    }
+    operators.sort((left, right) => left.createdAt - right.createdAt);
+    return { operators };
+  },
+});
+
+export const inviteOperator = mutation({
+  args: { email: v.string(), displayName: v.string() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const email = args.email.trim().toLowerCase();
+    if (!email.includes("@") || email.length > 120 || /\s/.test(email) || !email.split("@")[1]?.includes(".")) {
+      throw itamError("BAD_REQUEST", "Enter a valid operator email.");
+    }
+    const name = args.displayName.trim();
+    if (name.length < 2 || name.length > 80) {
+      throw itamError("BAD_REQUEST", "Display name must be 2–80 characters.");
+    }
+    const existing = await ctx.db
+      .query("platformOperators")
+      .withIndex("by_email", (q) => q.eq("email", email))
+      .unique();
+    if (existing) {
+      throw itamError("BAD_REQUEST", "An operator with that email already exists.");
+    }
+    const count = await ctx.db.query("platformOperators").take(20);
+    if (count.length >= 20) {
+      throw itamError("BAD_REQUEST", "This deployment already has 20 operator records.");
+    }
+    const setupCode = bytesToBase64Url(crypto.getRandomValues(new Uint8Array(18)));
+    const now = Date.now();
+    const operatorId = await ctx.db.insert("platformOperators", {
+      email,
+      displayName: name,
+      totpEnrolled: false,
+      setupCodeHash: await hashPassword(setupCode),
+      createdAt: now,
+      updatedAt: now,
+    });
+    const afterJson = JSON.stringify({ email });
+    if (afterJson.includes(setupCode)) {
+      throw itamError("BAD_REQUEST", "The setup code could not be stored.");
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.operator_invited",
+      entityTable: "platformOperators",
+      entityId: operatorId,
+      afterJson,
+    });
+    return { email, setupCode };
+  },
+});
+
+export const revokeOperator = mutation({
+  args: { operatorId: v.id("platformOperators") },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    if (args.operatorId === operator._id) {
+      throw itamError("BAD_REQUEST", "Revoke a different operator. You cannot revoke your own sign-in here.");
+    }
+    const target = await ctx.db.get(args.operatorId);
+    if (!target) {
+      throw itamError("NOT_FOUND", "Operator was not found.");
+    }
+    if (target.disabledAt) {
+      return { revoked: true as const };
+    }
+    const rows = await ctx.db.query("platformOperators").take(20);
+    const active = rows.filter((row) => !row.disabledAt);
+    if (active.length <= 1) {
+      throw itamError("BAD_REQUEST", "The last active operator cannot be revoked.");
+    }
+    const now = Date.now();
+    await ctx.db.patch(target._id, {
+      disabledAt: now,
+      setupCodeHash: undefined,
+      totpSecret: undefined,
+      totpVerifiedAt: undefined,
+      passkeyVerifiedAt: undefined,
+      updatedAt: now,
+    });
+    const passkeys = await ctx.db
+      .query("platformPasskeys")
+      .withIndex("by_operator", (q) => q.eq("operatorId", target._id))
+      .take(20);
+    for (const passkey of passkeys) {
+      if (!passkey.revokedAt) {
+        await ctx.db.patch(passkey._id, { revokedAt: now });
+      }
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.operator_revoked",
+      entityTable: "platformOperators",
+      entityId: target._id,
+      afterJson: JSON.stringify({ email: target.email }),
+    });
+    return { revoked: true as const };
+  },
+});
+
+export const auditLog = query({
+  args: {
+    action: v.optional(v.string()),
+    slug: v.optional(v.string()),
+    page: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    await requireReadyOperator(ctx);
+    const actionFilter = args.action?.trim().toLowerCase() ?? "";
+    const slug = args.slug?.trim().toLowerCase() ?? "";
+    const company = slug ? await companyBySlugUnsafe(ctx, slug) : null;
+    if (slug && !company) {
+      return { events: [], total: 0, page: 1, pageSize: 20, capped: false };
+    }
+    const scanned = await ctx.db.query("auditEvents").withIndex("by_created").order("desc").take(COMPANY_SCAN);
+    const events = [];
+    for (const event of scanned) {
+      const platformEvent = Boolean(event.actorOperatorId) || event.action.startsWith("platform.");
+      if (!platformEvent) {
+        continue;
+      }
+      if (actionFilter && !event.action.toLowerCase().includes(actionFilter)) {
+        continue;
+      }
+      if (company && event.tenantId !== company._id) {
+        continue;
+      }
+      const actor = event.actorOperatorId ? await ctx.db.get(event.actorOperatorId) : null;
+      const tenant = event.tenantId ? await ctx.db.get(event.tenantId) : null;
+      events.push({
+        id: event._id,
+        action: event.action,
+        createdAt: event.createdAt,
+        actor: actor?.displayName ?? null,
+        slug: tenant?.slug ?? null,
+        entityTable: event.entityTable,
+        summary: safeSummary(event.afterJson),
+      });
+    }
+    const pageSize = 20;
+    const page = Math.max(1, Math.floor(args.page ?? 1));
+    const start = (page - 1) * pageSize;
+    return {
+      events: events.slice(start, start + pageSize),
+      total: events.length,
+      page,
+      pageSize,
+      capped: scanned.length >= COMPANY_SCAN,
+    };
+  },
+});
+
+function entraPublic(row: Doc<"integrationConfigs"> | null) {
+  if (!row) {
+    return {
+      configured: false,
+      status: "missing" as const,
+      clientId: null,
+      clientSecretConfigured: false,
+      clientSecretLast4: null,
+      problem: null,
+    };
+  }
+  const parsed = parseEntraRow(row);
+  const secret = parsed.status === "ready" ? parsed.config.clientSecret : parsed.clientSecret;
+  const redacted = redactClientSecret(secret);
+  return {
+    configured: parsed.status === "ready",
+    status: parsed.status,
+    clientId: parsed.status === "ready" ? parsed.config.clientId : parsed.clientId,
+    clientSecretConfigured: redacted.clientSecret === "set",
+    clientSecretLast4: redacted.clientSecretLast4,
+    problem: parsed.status === "ready" ? null : parsed.problem,
+  };
+}

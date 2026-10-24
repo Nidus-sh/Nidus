@@ -132,9 +132,9 @@ function SignInPage() {
       <section className="flex flex-col justify-center gap-6 px-6 py-10 md:px-12">
         <div className="flex items-start justify-between gap-3">
           <div className="flex flex-col gap-2">
-          <h2 className="text-2xl font-semibold tracking-tight">Sign in</h2>
+          <h2 className="text-2xl font-semibold tracking-tight">Find your company</h2>
           <p className="text-sm text-muted-foreground">
-            Enter your company slug, then use the Microsoft account in that company's directory.
+            Enter the company slug. Colors appear when that company exists. Then continue with Microsoft in that directory.
           </p>
           </div>
           <ThemeToggle />
@@ -327,10 +327,14 @@ function SignInPage() {
             <>
               {" "}
               <Link to="/start" className="underline">
-                Create a company
+                Start a company
               </Link>
+              .
             </>
-          ) : null}
+          ) : null}{" "}
+          <Link to="/" className="underline">
+            Marketing site
+          </Link>
         </p>
       </section>
     </main>
