@@ -12,7 +12,7 @@ import {
   Scripts,
   useRouteContext,
 } from "@tanstack/react-router";
-import type { HostResolution } from "@itam/shared";
+import { companyCookieDomain, type HostResolution } from "@itam/shared";
 import { createServerFn } from "@tanstack/react-start";
 import { themeInitScript } from "~/components/theme-toggle";
 import { Toaster } from "~/components/ui/sonner";
@@ -31,11 +31,21 @@ const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<Hos
   const { resolveHostWithPreview } = await import("@itam/shared");
   const host = getRequestHost();
   const url = getRequestUrl();
-  const resolved = resolveHostWithPreview(host, url.search, apexFromEnv());
+  const apex = apexFromEnv();
+  const resolved = resolveHostWithPreview(host, url.search, apex);
+  const domain = companyCookieDomain(host, apex);
+  const secure = url.protocol === "https:";
+  const cookie = {
+    path: "/",
+    sameSite: "lax" as const,
+    httpOnly: false,
+    secure,
+    ...(domain ? { domain } : {}),
+  };
   if (resolved.kind === "company") {
-    setCookie("itam_company", resolved.slug, { path: "/", sameSite: "lax", httpOnly: false });
+    setCookie("itam_company", resolved.slug, cookie);
   } else if (resolved.kind === "apex" || resolved.kind === "platform") {
-    setCookie("itam_company", "", { path: "/", maxAge: 0, sameSite: "lax", httpOnly: false });
+    setCookie("itam_company", "", { ...cookie, maxAge: 0 });
   }
   return resolved;
 });
@@ -48,16 +58,19 @@ export const Route = createRootRouteWithContext<{
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
-      { title: "ITAM · Asset operations" },
+      { title: "Nidus · IT asset management" },
       {
         name: "description",
         content:
-          "Internal IT asset management for tagged devices, stock, and Entra-backed access.",
+          "Nidus is IT asset management for tagged devices, stock, and Entra-backed access. Each company has its own subdomain.",
       },
+      { property: "og:site_name", content: "Nidus" },
+      { name: "theme-color", content: "#143531" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
       { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
+      { rel: "manifest", href: "/site.webmanifest" },
       {
         rel: "stylesheet",
         href: "https://fonts.googleapis.com/css2?family=IBM+Plex+Mono:wght@400;500&family=Source+Sans+3:wght@400;500;600;700&display=swap",

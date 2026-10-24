@@ -22,7 +22,7 @@ export default function RootLayout() {
           contentStyle: { backgroundColor: "#f3f7f5" },
         }}
       >
-        <Stack.Screen name="index" options={{ title: "ITAM Field" }} />
+        <Stack.Screen name="index" options={{ title: "Nidus Field" }} />
         <Stack.Screen name="home" options={{ title: "Home" }} />
         <Stack.Screen name="assets" options={{ title: "Assets" }} />
         <Stack.Screen name="scan" options={{ title: "Scan" }} />

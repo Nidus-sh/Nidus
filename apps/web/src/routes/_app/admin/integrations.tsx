@@ -505,7 +505,7 @@ function StatusLine({
       ) : null}
       <div className="flex flex-wrap items-center gap-2">
         <Badge variant={source === "database" ? "secondary" : "outline"}>
-          {source === "database" ? "Saved in ITAM" : source === "environment" ? "Bootstrap from environment" : "Not configured"}
+          {source === "database" ? "Saved in Nidus" : source === "environment" ? "Bootstrap from environment" : "Not configured"}
         </Badge>
         <Badge variant={configured ? "secondary" : "outline"}>{configured ? "Credentials configured" : "Credentials missing"}</Badge>
         {secretLabel ? <span className="font-mono text-xs text-muted-foreground">{secretLabel}</span> : null}

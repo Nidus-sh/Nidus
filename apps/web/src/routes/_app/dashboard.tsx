@@ -46,7 +46,7 @@ function DashboardPage() {
     <div className="flex flex-col gap-6">
       <div className="flex flex-col gap-2">
         <h1 className="text-2xl font-semibold tracking-tight">
-          {access.company?.brandName ?? "ITAM"} · {access.user.displayName}
+          {access.company?.brandName ?? "Nidus"} · {access.user.displayName}
         </h1>
         <p className="max-w-2xl text-sm text-muted-foreground">
           Tasks and KPIs stay inside {access.company?.name ?? "this company"}. Archived assets are counted

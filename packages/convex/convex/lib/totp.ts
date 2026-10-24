@@ -1,3 +1,5 @@
+import { PRODUCT_NAME } from "@itam/shared";
+
 const STEP_SECONDS = 30;
 const DIGITS = 6;
 const ALPHABET = "ABCDEFGHIJKLMNOPQRSTUVWXYZ234567";
@@ -8,7 +10,7 @@ export function generateTotpSecret() {
   return base32Encode(bytes);
 }
 
-export function otpauthUrl(email: string, secret: string, issuerName = "ITAM") {
+export function otpauthUrl(email: string, secret: string, issuerName = PRODUCT_NAME) {
   const label = encodeURIComponent(`${issuerName}:${email}`);
   const issuer = encodeURIComponent(issuerName);
   return `otpauth://totp/${label}?secret=${secret}&issuer=${issuer}&algorithm=SHA1&digits=${DIGITS}&period=${STEP_SECONDS}`;

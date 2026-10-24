@@ -2,6 +2,48 @@
 
 The source PDF is v1.1 dated 22 October 2026. It confirms the stack, Entra-only organization sign-in, deny-by-default authorization, optional serials, approval before an official asset exists, and the milestone split. Sections 3–9 and 11–12 are not in the file (it jumps from §2 to §10). §14 lists items that are still open. Where the spec is proposed or missing, this milestone implements the approach below.
 
+## Product name and domain
+
+The product name is **Nidus**. The apex domain is **nidus.sh**. A company is `{slug}.nidus.sh` (for example `acme.nidus.sh`). “IT asset management” stays a description of what the product does. Tenant white-label fields (`brandName`, colors, logo) are unchanged and still override the default mark on that company’s host.
+
+The marketing site is the apex: `https://nidus.sh`, and also `www.nidus.sh` and `app.nidus.sh`. The operator console stays at **`https://nidus.sh/platform`**. Moving the only entry to `admin.nidus.sh` would split the operator session from the marketing origin without a boundary the path does not already have. `admin.nidus.sh` and `platform.nidus.sh` remain aliases: those hosts resolve as the operator console and `/` redirects to `/platform`. Those slugs are reserved so a customer cannot claim them.
+
+The default apex, when platform settings and env are empty, is `nidus.sh`. `ITAM_APEX_DOMAIN` on Convex and `VITE_APEX_DOMAIN` on the web app override it and must be the same string. A saved signup apex wins over the env var. Local company hosts set both to `itam.localhost`, which browsers resolve to loopback, including the port from `SITE_URL`. `localhost`, `127.0.0.1`, and `::1` are the marketing apex regardless of the configured domain. On loopback, `?previewHost=acme.nidus.sh` still demos a company host.
+
+`tenants.provision` rejects `RESERVED_COMPANY_SLUGS`. That list includes `www`, `app`, `admin`, `api`, `platform`, `auth`, `mail`, `status`, `docs`, and the other infrastructure and route names in `packages/shared/src/company.ts` (`account`, `billing`, `cdn`, `console`, `nidus`, `oauth`, `sso`, `staging`, `support`, and so on). `www` and `app` render the marketing site. `admin` and `platform` render the console. Every other reserved label is ignored and is not a company.
+
+Package names (`@itam/*`), Convex table names, the `itam_` cookie and `x-itam-company` header, `ITAM_*` env vars, the Worker name `itam-web`, the health service id `itam`, and the Expo scheme `itam://` stay. Renaming them would churn generated clients, sessions, and the paused field app. The mobile display name is Nidus Field. Its slug, bundle ids, and scheme are unchanged.
+
+### Auth cookies and Entra redirect URIs
+
+Better Auth `baseURL` is dynamic. Allowed hosts are the apex, one label under it, loopback, and `*.localhost`. The protocol follows `x-forwarded-proto` (the Worker sets that from the browser URL). The fallback, when the host is not allowed, is `SITE_URL`. Production `SITE_URL` is `https://nidus.sh` with no trailing slash.
+
+Trusted origins are the site, the Expo schemes, the operator hosts (`nidus.sh`, `www`, `app`, `platform`, `admin`), and `https://*.nidus.sh`. Company hosts are trusted so sign-in can return to `https://{slug}.nidus.sh/dashboard`. Operator passkeys still reject a company host. The relying party id stays the apex.
+
+When `SITE_URL` is not loopback, Better Auth sets `Domain=nidus.sh` on its cookies (`crossSubDomainCookies`). A session started on the apex is then sent to the company host. Loopback and `*.localhost` stay host-only, because browsers will not store a parent Domain on those names. The `itam_company` cookie uses the same Domain only when the request host is the apex or a subdomain of it.
+
+Microsoft Entra does not accept a wildcard hostname. Each company app registration (platform **Web**) must include every URI that can start sign-in:
+
+- `https://nidus.sh/api/auth/callback/microsoft`
+- `https://www.nidus.sh/api/auth/callback/microsoft` and `https://app.nidus.sh/api/auth/callback/microsoft` if sign-in starts on those hosts
+- `https://{slug}.nidus.sh/api/auth/callback/microsoft`
+
+`{SITE_URL}/api/auth/callback/microsoft` is the same as the apex URI when `SITE_URL` is `https://nidus.sh`. It is also the Expo callback. The admin screen lists the exact set for the saved apex and that slug. Local preview keeps `http://127.0.0.1:43123/api/auth/callback/microsoft` while `SITE_URL` is loopback.
+
+### Cloudflare DNS the owner must apply
+
+Do not deploy until this is done. The `nidus.sh` zone must be on the same Cloudflare account as the Worker.
+
+1. Add the zone `nidus.sh` to Cloudflare and use the nameservers Cloudflare assigns at the registrar.
+2. Proxied (orange-cloud) DNS for the apex. The custom domain in `apps/web/wrangler.jsonc` can create the apex record on deploy. A record must exist and be proxied before traffic is cut over.
+3. Proxied wildcard DNS: name `*`, target the same Worker or a dummy proxied A/AAAA (`192.0.2.1` is enough when the route is attached). `*.nidus.sh/*` does **not** create this record. Without it, `acme.nidus.sh` does not reach the Worker. One label only; `www.acme.nidus.sh` is ignored by the app.
+4. SSL/TLS mode Full (strict). The custom domain and the wildcard route both need the zone on this account.
+5. Convex: `SITE_URL=https://nidus.sh`, `ITAM_APEX_DOMAIN=nidus.sh` (or leave it unset and do not save a different apex).
+6. Production web build: `VITE_SITE_URL=https://nidus.sh` and `VITE_APEX_DOMAIN=nidus.sh`. Vite inlines `VITE_*`. Wrangler `vars` repeat them for runtime reads and do not replace a bundle built with other values.
+7. On each company’s Entra app registration, add the Web redirect URIs listed above. Grant admin consent for the existing Graph scopes.
+
+`wrangler.jsonc` declares the custom domain `nidus.sh` and the route `*.nidus.sh/*` with `zone_name` `nidus.sh`. This change does not deploy.
+
 ## Schema (inferred from missing §11)
 
 Convex document IDs are the permanent identity. Asset tags are a separate unique business key, enforced later by the create mutation plus `assets.by_asset_tag` (indexes are not uniqueness constraints). Serial numbers are not a column on `assets`.
@@ -93,7 +135,7 @@ The Microsoft provider options in 1.6.33 are `clientId`, `clientSecret`, `tenant
 
 Admins with `admin.access` read and update the Entra app at `/admin/entra` (`entraConfig.getSettings` / `entraConfig.updateSettings`). The screen stores the organization tenant GUID, application client id, authority (`https://login.microsoftonline.com` only), and the scopes already requested at sign-in (`openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`). The client secret is write-only: an empty value leaves the saved secret in place, and the query returns `clientSecretConfigured` plus the last 4 characters, never the secret.
 
-`createAuth` uses a saved entra row when `tenantId`, `clientId`, and `secretValue` are valid. That row wins over `MICROSOFT_TENANT_ID`, `MICROSOFT_CLIENT_ID`, and `MICROSOFT_CLIENT_SECRET`. Those three env vars are only the bootstrap path when no entra row exists, so the first admin can sign in and open the screen. After a save, new sign-ins do not need them. `BETTER_AUTH_SECRET` is not editable here. `SITE_URL` stays an env var because the redirect URI is `{SITE_URL}/api/auth/callback/microsoft`.
+`createAuth` uses a saved entra row when `tenantId`, `clientId`, and `secretValue` are valid. That row wins over `MICROSOFT_TENANT_ID`, `MICROSOFT_CLIENT_ID`, and `MICROSOFT_CLIENT_SECRET`. Those three env vars are only the bootstrap path when no entra row exists, so the first admin can sign in and open the screen. After a save, new sign-ins do not need them. `BETTER_AUTH_SECRET` is not editable here. `SITE_URL` stays an env var. It is the Better Auth fallback origin. On nidus.sh the redirect URI is the browser host when that host is allowed, which is why each Entra app lists the apex and the company host. See Product name and domain.
 
 An invalid saved row does not fall back to env credentials. Sign-in fails closed until an admin corrects it. Token refresh reads the effective organization tenant (saved tenant when the row has a valid GUID, otherwise the bootstrap env tenant) and still rejects a `tid` or issuer from any other tenant. Changing the tenant therefore drops the previous tenant on the next refresh. Group object-id mappings are unchanged by this screen and stay stamped with the tenant that was effective when they were saved.
 
@@ -105,13 +147,13 @@ Every save writes `admin.entra_settings_updated`. `beforeJson` and `afterJson` s
 
 ## Expo and one redirect URI
 
-Better Auth's Expo guide sets `baseURL` to the Expo dev server. That would require a second Entra redirect URI and a second Better Auth origin. Here `SITE_URL` is the only Better Auth `baseURL`. The Expo client's `baseURL` is that same web origin (`EXPO_PUBLIC_AUTH_BASE_URL`). OAuth finishes at `{SITE_URL}/api/auth/callback/microsoft`, and the Expo plugin returns through `itam://`. Trusted origins are the site, `itam://`, `itam://*`, and `exp://` when the site is local or `ITAM_TRUST_EXPO_DEV=true`.
+Better Auth's Expo guide sets `baseURL` to the Expo dev server. That would require a second Entra redirect URI and a second Better Auth origin. Here `SITE_URL` is the only Better Auth `baseURL`. The Expo client's `baseURL` is that same web origin (`EXPO_PUBLIC_AUTH_BASE_URL`). OAuth finishes at the browser host’s `/api/auth/callback/microsoft` when that host is the apex or one label under it, and otherwise at `{SITE_URL}/api/auth/callback/microsoft`. The Expo plugin still returns through `itam://`. Trusted origins are the site, `https://*.nidus.sh` (or the configured apex), `itam://`, `itam://*`, and `exp://` when the site is local or `ITAM_TRUST_EXPO_DEV=true`. The session cookie domain is the public apex. See Product name and domain.
 
 Session storage is `expo-secure-store` with prefix `itam`. The field app scans `qr`, `code128`, and `ean13`, looks the code up in the signed-in company, keeps count lines in on-device storage until sync, and can attach a condition photo. Push registration is skipped until `EXPO_PUBLIC_EAS_PROJECT_ID` is set. Sending a push still requires `EXPO_ACCESS_TOKEN` on Convex.
 
 ## Cloudflare Workers
 
-`apps/web/wrangler.jsonc`: compatibility date `2026-10-23`, `nodejs_compat`, observability logs, and traces. `wrangler@4.152.0` pins `workerd@1.20261019.1`, and that binary rejects `2026-10-23`. The workspace overrides `workerd` to `1.20261023.1`, which accepts today's date. Worker entry is `@tanstack/react-start/server-entry`. Auth URLs are read from `import.meta.env.VITE_*` because module-scope Worker bindings are not reliable for these Vite-inlined values. Better Auth stays on Convex so its Node-oriented code is not executed inside `workerd`. The Worker only proxies `/api/auth`.
+`apps/web/wrangler.jsonc`: compatibility date `2026-10-23`, `nodejs_compat`, observability logs, and traces. `wrangler@4.152.0` pins `workerd@1.20261019.1`, and that binary rejects `2026-10-23`. The workspace overrides `workerd` to `1.20261023.1`, which accepts today's date. Worker entry is `@tanstack/react-start/server-entry`. Auth URLs are read from `import.meta.env.VITE_*` because module-scope Worker bindings are not reliable for these Vite-inlined values. Better Auth stays on Convex so its Node-oriented code is not executed inside `workerd`. The Worker only proxies `/api/auth`. `wrangler.jsonc` also attaches the custom domain `nidus.sh` and the route `*.nidus.sh/*`. The zone and the proxied wildcard DNS record are described under Product name and domain. The Worker name stays `itam-web`.
 
 ## Tenancy
 
@@ -201,11 +243,11 @@ Provisional choices:
 - Platform operators are not inserted into `users` and do not receive company grants. `entra.refreshMyAccess`, directory sync, and the local preview admin path refuse an operator subject.
 - Global tenets live in `platformSettings` (`key: "global"`). A company may store a partial override. Signup (open or closed, and the apex) is global only. Unset fields keep the defaults in this file: human approval, no auto-retire on absence, five qualifying tickets in 90 days, reviews do not retire, recurring signal at 3, acknowledgment required, Intune primary user is a suggestion, count sync does not create records, adjustments need approval, soft archive, optional serial, unique tag, quiet hours 20:00–06:59 UTC, digest 07:15 UTC, reminders at 24h and 72h.
 - `signup.publicEnabled: null` keeps `ITAM_SIGNUP_ENABLED=true` or “open while no customer company exists”. A saved true or false wins over the env var.
-- The apex is the saved setting, then `ITAM_APEX_DOMAIN`, then `itam.localhost`. The web Worker matches hosts with `VITE_APEX_DOMAIN` (same fallback). Those two should be the same string. `www` and `app` are the marketing site. `platform` and `admin` are the operator console. Other reserved slugs are rejected and are not companies. On localhost, `?previewHost=acme.itam.localhost` demos a company host without DNS.
+- The apex is the saved setting, then `ITAM_APEX_DOMAIN`, then `nidus.sh`. The web Worker matches hosts with `VITE_APEX_DOMAIN` (same fallback). See Product name and domain for reserved slugs, the console URL, and local `itam.localhost`.
 - Turning a safety tenet off changes enforcement: discovery can create the asset, an absent unassigned asset can be retired and archived, a reliability review can set status `retired` without archiving, an assignment can be recorded without a pending acknowledgment, Intune can assign the matched person, count sync can materialize a location, stock item, or asset, a stock variance can post the adjustment, and `assets.purge` can delete an unassigned asset. Tag uniqueness cannot be turned off because the tag index is the business key.
 - The digest cron checks every 15 minutes and sends once the UTC digest slot has passed. `digestCompany` itself stays immediate so a manual run is not held for the slot.
 - A tenet or company-status change writes `auditEvents` with `actorOperatorId`. The client secret and the TOTP secret are not copied into that JSON.
-- `/` on the apex is the public marketing site and uses the default ITAM brand. It does not invent customers, quotes, or prices. `/start` provisions a company through `tenants.provision` and shows `https://{slug}.{apex}`. `/signup` redirects there. `/sign-in` finds a company by slug. The first Entra user on that company still receives `signup_bootstrap`.
+- `/` on the apex is the public marketing site and uses the default Nidus brand. It does not invent customers, quotes, or prices. `/start` provisions a company through `tenants.provision` and shows `https://{slug}.{apex}`. `/signup` redirects there. `/sign-in` finds a company by slug. The first Entra user on that company still receives `signup_bootstrap`. Tenant white-label branding is separate and still applies on a company host.
 - Pending is not a stored status. It means an active customer company with zero non-archived users, waiting for the first directory sign-in. Suspended is `status === "suspended"`. `local-preview` is preview and is not managed from the operator tenant actions.
 - There is no public price list. An operator may set a plan label, `standard` or `internal`, and optional user and asset ceilings from 1 to 5000. Unset means no ceiling. A ceiling is enforced only when set, on asset create and on a new directory user. Existing companies stay unlimited until an operator sets one. The localhost preview is not capped from that screen.
 - Console lists page a bounded scan (200 companies, 500 users or assets) until cursors exist. Queries return `capped` when the scan fills.
@@ -241,9 +283,9 @@ This path does not cover a company that has never completed a directory sync. Pr
 
 ## Web UI
 
-The web app uses shadcn/ui on Tailwind CSS v4, with the Radix base and the existing `new-york` registry style. Components live in `apps/web/src/components/ui`. `apps/web/components.json` points the CLI at `src/styles/app.css` and the `~` alias. The ITAM palette stays in that CSS file as OKLCH variables. A `.dark` class on `html` switches the same variables. The choice is `itam-theme` in local storage (`light`, `dark`, or `system`) and is applied before paint by a small script in the document head. Marketing, company sign-in, onboarding, the operator console, and the signed-in shell all expose that control. Platform and marketing do not read a company brand.
+The web app uses shadcn/ui on Tailwind CSS v4, with the Radix base and the existing `new-york` registry style. Components live in `apps/web/src/components/ui`. `apps/web/components.json` points the CLI at `src/styles/app.css` and the `~` alias. The Nidus palette stays in that CSS file as OKLCH variables. A `.dark` class on `html` switches the same variables. The choice is `itam-theme` in local storage (`light`, `dark`, or `system`) and is applied before paint by a small script in the document head. Marketing, company sign-in, onboarding, the operator console, and the signed-in shell all expose that control. Platform and marketing do not read a company brand. The default mark is the nest SVG. A company logo still replaces it on that company’s shell and sign-in.
 
-Company colors still come from `tenants.primaryColor` and `tenants.accentColor`. On the signed-in shell and on `/sign-in` once `tenants.previewBySlug` returns a company, those hex values are written onto the shadcn variables for that subtree: `--primary` and `--sidebar` from the primary color, `--ring` and `--sidebar-primary` from the accent. Foreground variables are chosen for WCAG AA (4.5:1). If neither near-black nor white text clears that bar, the fill is shifted only as far as needed. The default primary `#143531` is unchanged. The default accent `#1f8a7b` is darkened slightly where it is used as a text background, because the raw hex misses 4.5:1. Neutral surfaces (`--background`, `--card`, `--muted`, `--accent` hover) stay on the ITAM theme, including in dark mode, so a company color does not repaint the whole page. The saved hex in Convex is still the value the admin typed.
+Company colors still come from `tenants.primaryColor` and `tenants.accentColor`. On the signed-in shell and on `/sign-in` once `tenants.previewBySlug` returns a company, those hex values are written onto the shadcn variables for that subtree: `--primary` and `--sidebar` from the primary color, `--ring` and `--sidebar-primary` from the accent. Foreground variables are chosen for WCAG AA (4.5:1). If neither near-black nor white text clears that bar, the fill is shifted only as far as needed. The default primary `#143531` is unchanged. The default accent `#1f8a7b` is darkened slightly where it is used as a text background, because the raw hex misses 4.5:1. Neutral surfaces (`--background`, `--card`, `--muted`, `--accent` hover) stay on the Nidus theme, including in dark mode, so a company color does not repaint the whole page. The saved hex in Convex is still the value the admin typed.
 
 Forms stay on the existing submit handlers and `Field` layout. They are not rewritten onto react-hook-form. Selects that used an empty option use a sentinel inside the Radix select, because a Radix item value cannot be `""`. Required selects that can no longer use native constraint validation disable the submit control until a value is chosen. The signature canvas, QR markup, and scan-label text stay as they are. `apps/mobile` is unchanged.
 

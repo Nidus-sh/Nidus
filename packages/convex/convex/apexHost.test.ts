@@ -1,0 +1,201 @@
+/// <reference types="vite/client" />
+import {
+  DEFAULT_APEX_DOMAIN,
+  RESERVED_COMPANY_SLUGS,
+  authAllowedHosts,
+  authCookieDomain,
+  companyCookieDomain,
+  deploymentTrustedOrigins,
+  effectiveApexDomain,
+  entraRegistrationRedirectUris,
+  isCompanySlug,
+  isReservedCompanySlug,
+  resolveHostWithPreview,
+  resolveRequestHost,
+  signInCallbackUrl,
+} from "@itam/shared";
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import { api } from "./_generated/api";
+import schema from "./schema";
+
+const modules = import.meta.glob([
+  "./**/*.ts",
+  "!./**/*.test.ts",
+  "!./auth.ts",
+  "!./auth.config.ts",
+  "!./convex.config.ts",
+  "!./http.ts",
+  "!./entra.ts",
+]);
+
+const TENANT = "22222222-2222-4222-8222-222222222222";
+const CLIENT = "33333333-3333-4333-8333-333333333333";
+const SECRET = "northwind-client-secret";
+const APEX = "nidus.sh";
+
+const PLATFORM_LABELS = new Set(["platform", "admin"]);
+const MARKETING_LABELS = new Set(["www", "app"]);
+
+describe("apex host parsing", () => {
+  test("defaults to nidus.sh and still treats loopback as the marketing apex", () => {
+    const previous = process.env.ITAM_APEX_DOMAIN;
+    delete process.env.ITAM_APEX_DOMAIN;
+    try {
+      expect(DEFAULT_APEX_DOMAIN).toBe("nidus.sh");
+      expect(effectiveApexDomain("")).toBe("nidus.sh");
+      expect(effectiveApexDomain("  Nidus.SH. ")).toBe("nidus.sh");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.ITAM_APEX_DOMAIN;
+      } else {
+        process.env.ITAM_APEX_DOMAIN = previous;
+      }
+    }
+
+    expect(resolveRequestHost("nidus.sh", APEX)).toEqual({ kind: "apex" });
+    expect(resolveRequestHost("www.nidus.sh", APEX)).toEqual({ kind: "apex" });
+    expect(resolveRequestHost("app.nidus.sh:443", APEX)).toEqual({ kind: "apex" });
+    expect(resolveRequestHost("platform.nidus.sh", APEX)).toEqual({ kind: "platform" });
+    expect(resolveRequestHost("admin.nidus.sh", APEX)).toEqual({ kind: "platform" });
+    expect(resolveRequestHost("acme.nidus.sh", APEX)).toEqual({ kind: "company", slug: "acme" });
+    expect(resolveRequestHost("www.acme.nidus.sh", APEX)).toEqual({ kind: "ignored" });
+    expect(resolveRequestHost("localhost:43123", APEX)).toEqual({ kind: "apex" });
+    expect(resolveRequestHost("127.0.0.1:43123", APEX)).toEqual({ kind: "apex" });
+    expect(resolveHostWithPreview("localhost:43123", "?previewHost=acme.nidus.sh", APEX)).toEqual({
+      kind: "company",
+      slug: "acme",
+    });
+    expect(resolveHostWithPreview("acme.nidus.sh", "?previewHost=other.nidus.sh", APEX)).toEqual({
+      kind: "company",
+      slug: "acme",
+    });
+    expect(resolveRequestHost("acme.itam.localhost", "itam.localhost")).toEqual({
+      kind: "company",
+      slug: "acme",
+    });
+  });
+
+  test("reads ITAM_APEX_DOMAIN when no apex is saved", () => {
+    const previous = process.env.ITAM_APEX_DOMAIN;
+    process.env.ITAM_APEX_DOMAIN = "ITAM.LOCALHOST.";
+    try {
+      expect(effectiveApexDomain("")).toBe("itam.localhost");
+      expect(effectiveApexDomain("staging.nidus.sh")).toBe("staging.nidus.sh");
+    } finally {
+      if (previous === undefined) {
+        delete process.env.ITAM_APEX_DOMAIN;
+      } else {
+        process.env.ITAM_APEX_DOMAIN = previous;
+      }
+    }
+  });
+
+  test("reserves infrastructure slugs and refuses them as companies", () => {
+    for (const slug of RESERVED_COMPANY_SLUGS) {
+      expect(isReservedCompanySlug(slug)).toBe(true);
+      expect(isCompanySlug(slug)).toBe(false);
+      const resolved = resolveRequestHost(`${slug}.nidus.sh`, APEX);
+      if (MARKETING_LABELS.has(slug)) {
+        expect(resolved).toEqual({ kind: "apex" });
+      } else if (PLATFORM_LABELS.has(slug)) {
+        expect(resolved).toEqual({ kind: "platform" });
+      } else {
+        expect(resolved).toEqual({ kind: "ignored" });
+      }
+    }
+    expect(isCompanySlug("acme")).toBe(true);
+    for (const slug of ["auth", "mail", "status", "docs", "api", "nidus"]) {
+      expect(resolveRequestHost(`${slug}.nidus.sh`, APEX)).toEqual({ kind: "ignored" });
+    }
+  });
+
+  test("trusts company origins and sets a cookie domain only on a public apex", () => {
+    expect(authCookieDomain("nidus.sh")).toBe("nidus.sh");
+    expect(authCookieDomain("itam.localhost")).toBeUndefined();
+    expect(companyCookieDomain("acme.nidus.sh", "nidus.sh")).toBe("nidus.sh");
+    expect(companyCookieDomain("127.0.0.1:43123", "nidus.sh")).toBeUndefined();
+    expect(authAllowedHosts("nidus.sh")).toEqual(expect.arrayContaining(["nidus.sh", "*.nidus.sh", "127.0.0.1:*"]));
+    const origins = deploymentTrustedOrigins("nidus.sh");
+    expect(origins).toContain("https://nidus.sh");
+    expect(origins).toContain("https://*.nidus.sh");
+    expect(origins).toContain("https://admin.nidus.sh");
+    expect(origins).not.toContain("https://acme.nidus.sh");
+    expect(entraRegistrationRedirectUris({ apexDomain: "nidus.sh", slug: "acme", siteUrl: "https://nidus.sh" })).toEqual([
+      "https://nidus.sh/api/auth/callback/microsoft",
+      "https://www.nidus.sh/api/auth/callback/microsoft",
+      "https://app.nidus.sh/api/auth/callback/microsoft",
+      "https://acme.nidus.sh/api/auth/callback/microsoft",
+    ]);
+    expect(
+      signInCallbackUrl({
+        slug: "acme",
+        apexDomain: "nidus.sh",
+        pageUrl: "https://nidus.sh/sign-in",
+      }),
+    ).toBe("https://acme.nidus.sh/dashboard");
+    expect(
+      signInCallbackUrl({
+        slug: "acme",
+        apexDomain: "itam.localhost",
+        pageUrl: "http://127.0.0.1:43123/sign-in",
+      }),
+    ).toBe("http://acme.itam.localhost:43123/dashboard");
+  });
+});
+
+describe("tenants.provision reserved slugs", () => {
+  test("rejects reserved subdomains on the default nidus.sh apex", async () => {
+    const previous = {
+      signup: process.env.ITAM_SIGNUP_ENABLED,
+      apex: process.env.ITAM_APEX_DOMAIN,
+      site: process.env.SITE_URL,
+    };
+    process.env.ITAM_SIGNUP_ENABLED = "true";
+    delete process.env.ITAM_APEX_DOMAIN;
+    process.env.SITE_URL = "http://127.0.0.1:43123";
+    try {
+      const t = convexTest(schema, modules);
+      expect(await t.query(api.system.signupAvailable, {})).toMatchObject({ apexDomain: "nidus.sh" });
+      for (const slug of ["www", "app", "admin", "api", "platform", "auth", "mail", "status", "docs"]) {
+        const preview = await t.query(api.tenants.previewSignup, { name: "Reserved", slug });
+        expect(preview.ok).toBe(false);
+        expect(preview.message).toMatch(/reserved/i);
+        await expect(
+          t.mutation(api.tenants.provision, {
+            name: "Reserved",
+            slug,
+            entraDirectoryId: TENANT,
+            clientId: CLIENT,
+            clientSecret: SECRET,
+          }),
+        ).rejects.toThrow(/reserved/i);
+      }
+      const created = await t.mutation(api.tenants.provision, {
+        name: "Northwind",
+        slug: "northwind",
+        entraDirectoryId: TENANT,
+        clientId: CLIENT,
+        clientSecret: SECRET,
+      });
+      expect(created.url).toBe("https://northwind.nidus.sh");
+
+      process.env.ITAM_APEX_DOMAIN = "itam.localhost";
+      const local = await t.mutation(api.tenants.provision, {
+        name: "Contoso",
+        slug: "contoso",
+        entraDirectoryId: "55555555-5555-4555-8555-555555555555",
+        clientId: CLIENT,
+        clientSecret: SECRET,
+      });
+      expect(local.url).toBe("http://contoso.itam.localhost:43123");
+    } finally {
+      if (previous.signup === undefined) delete process.env.ITAM_SIGNUP_ENABLED;
+      else process.env.ITAM_SIGNUP_ENABLED = previous.signup;
+      if (previous.apex === undefined) delete process.env.ITAM_APEX_DOMAIN;
+      else process.env.ITAM_APEX_DOMAIN = previous.apex;
+      if (previous.site === undefined) delete process.env.SITE_URL;
+      else process.env.SITE_URL = previous.site;
+    }
+  });
+});

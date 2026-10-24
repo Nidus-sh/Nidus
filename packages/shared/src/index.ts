@@ -96,15 +96,30 @@ export {
 } from "./localDev";
 export {
   DEFAULT_ACCENT_COLOR,
+  DEFAULT_APEX_DOMAIN,
   DEFAULT_PRIMARY_COLOR,
   LOCAL_PREVIEW_SLUG,
   OAUTH_STATE_TTL_MS,
+  PRODUCT_NAME,
   RESERVED_COMPANY_SLUGS,
   isCompanySlug,
   isHexColor,
   isReservedCompanySlug,
   normalizeCompanySlug,
 } from "./company";
+export {
+  MICROSOFT_CALLBACK_PATH,
+  apexIsLocal,
+  authAllowedHosts,
+  authCookieDomain,
+  companyCookieDomain,
+  deploymentApex,
+  deploymentTrustedOrigins,
+  entraRegistrationRedirectUris,
+  microsoftRedirectUri,
+  requestHostname,
+  signInCallbackUrl,
+} from "./apex";
 export { base64UrlToBytes, bytesToBase64Url } from "./base64url";
 export {
   canonicalApex,

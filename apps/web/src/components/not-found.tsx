@@ -7,7 +7,7 @@ export function NotFound() {
       <p className="font-mono text-xs tracking-wide text-muted-foreground uppercase">
         404
       </p>
-      <h1 className="text-2xl font-semibold tracking-tight">That page is not in ITAM</h1>
+      <h1 className="text-2xl font-semibold tracking-tight">That page is not in Nidus</h1>
       <p className="text-sm text-muted-foreground">
         The address does not match a dashboard, asset, or administration route.
       </p>

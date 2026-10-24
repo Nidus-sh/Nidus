@@ -1,4 +1,4 @@
-import { ASSIGNMENT_ACK_TEXT_VERSION, LIST_CAP, type EmailDeliveryStatus } from "@itam/shared";
+import { ASSIGNMENT_ACK_TEXT_VERSION, LIST_CAP, PRODUCT_NAME, type EmailDeliveryStatus } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -494,7 +494,7 @@ export const dispatchAcknowledgmentEmail = internalAction({
           from,
           to: [target.email],
           subject: `Acknowledge ${target.assetTag}`,
-          text: `${target.companyName} assigned ${target.assetTag} ${target.assetName} to you. Sign in to ITAM and acknowledge it. This email does not complete the handoff.`,
+          text: `${target.companyName} assigned ${target.assetTag} ${target.assetName} to you. Sign in to ${PRODUCT_NAME} and acknowledge it. This email does not complete the handoff.`,
         }),
       });
       const raw = await response.text();

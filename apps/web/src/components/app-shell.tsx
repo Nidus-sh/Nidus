@@ -71,7 +71,7 @@ export function AppShell({
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton asChild size="lg" tooltip={company?.brandName ?? "ITAM"}>
+              <SidebarMenuButton asChild size="lg" tooltip={company?.brandName ?? "Nidus"}>
                 <Link to="/dashboard">
                   <Avatar className="size-8 rounded-md">
                     {company?.logoUrl ? <AvatarImage src={company.logoUrl} alt="" className="object-contain" /> : null}
@@ -81,7 +81,7 @@ export function AppShell({
                   </Avatar>
                   <span className="grid flex-1 text-left leading-tight">
                     <span className="truncate font-mono text-[11px] tracking-[0.18em] text-sidebar-primary uppercase">
-                      {company?.brandName ?? "ITAM"}
+                      {company?.brandName ?? "Nidus"}
                     </span>
                     <span className="truncate text-sm font-medium">{company?.name ?? "Asset operations"}</span>
                   </span>

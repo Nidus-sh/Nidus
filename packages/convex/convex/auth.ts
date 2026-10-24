@@ -1,7 +1,15 @@
 import { expo } from "@better-auth/expo";
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex } from "@convex-dev/better-auth/plugins";
-import { MOBILE_SCHEME, operatorAuthOriginPatterns } from "@itam/shared";
+import {
+  DEFAULT_APEX_DOMAIN,
+  MOBILE_SCHEME,
+  PRODUCT_NAME,
+  authAllowedHosts,
+  authCookieDomain,
+  canonicalApex,
+  deploymentTrustedOrigins,
+} from "@itam/shared";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth/minimal";
 import { components, internal } from "./_generated/api";
@@ -162,6 +170,15 @@ export async function loadMicrosoftProviderOptions(
   return missingMicrosoftOptions(allowPlaceholder);
 }
 
+function siteUrlIsLoopback(siteUrl: string) {
+  try {
+    const host = new URL(siteUrl).hostname.toLowerCase();
+    return host === "localhost" || host === "127.0.0.1" || host === "[::1]" || host.endsWith(".localhost");
+  } catch {
+    return false;
+  }
+}
+
 function staticTrustedOrigins(url: string) {
   const origins = [url, `${MOBILE_SCHEME}://`, `${MOBILE_SCHEME}://*`];
   const localSite = url.includes("localhost") || url.includes("127.0.0.1");
@@ -186,21 +203,31 @@ async function apexForTrustedOrigins(ctx: GenericCtx<DataModel>) {
       // Email and Entra sign-in still proceed with the env apex.
     }
   }
-  return fromEnv || "itam.localhost";
+  return canonicalApex(fromEnv || "") || DEFAULT_APEX_DOMAIN;
 }
 
 export const createAuth = (ctx: GenericCtx<DataModel>) => {
   const allowPlaceholder = isStaticRegistration(ctx);
   const { siteUrl: url, secret } = readDeploymentConfig(allowPlaceholder);
 
+  const apex = canonicalApex(process.env.ITAM_APEX_DOMAIN?.trim() || "") || DEFAULT_APEX_DOMAIN;
+  const cookieDomain = siteUrlIsLoopback(url) ? undefined : authCookieDomain(apex);
+
   return betterAuth({
-    appName: "ITAM",
-    baseURL: url,
+    appName: PRODUCT_NAME,
+    baseURL: {
+      allowedHosts: authAllowedHosts(apex),
+      fallback: url,
+      protocol: "auto",
+    },
     secret,
     trustedOrigins: async () => {
-      const apex = await apexForTrustedOrigins(ctx);
-      return [...staticTrustedOrigins(url), ...operatorAuthOriginPatterns(apex)];
+      const resolved = await apexForTrustedOrigins(ctx);
+      return [...staticTrustedOrigins(url), ...deploymentTrustedOrigins(resolved)];
     },
+    ...(cookieDomain
+      ? { advanced: { crossSubDomainCookies: { enabled: true, domain: cookieDomain } } }
+      : {}),
     database: authComponent.adapter(ctx),
     emailAndPassword: {
       enabled: localDevBypassEnabled() || platformEmailAuthConfigured(),

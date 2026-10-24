@@ -1,9 +1,9 @@
-import { resolveHostWithPreview, resolveRequestHost, type HostResolution } from "@itam/shared";
+import { DEFAULT_APEX_DOMAIN, resolveHostWithPreview, resolveRequestHost, type HostResolution } from "@itam/shared";
 
 /** Apex used by this web build. Convex settings are the source of truth after sign-in. */
 export function apexFromEnv() {
   const value = import.meta.env.VITE_APEX_DOMAIN;
-  return typeof value === "string" && value.trim() ? value.trim().toLowerCase() : "itam.localhost";
+  return typeof value === "string" && value.trim() ? value.trim().toLowerCase() : DEFAULT_APEX_DOMAIN;
 }
 
 export function resolveBrowserHost(host: string, search: string): HostResolution {

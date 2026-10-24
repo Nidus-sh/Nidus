@@ -1,6 +1,6 @@
 {
   "expo": {
-    "name": "ITAM Field",
+    "name": "Nidus Field",
     "slug": "itam-field",
     "scheme": "itam",
     "version": "0.0.0",
@@ -30,7 +30,7 @@
       [
         "expo-camera",
         {
-          "cameraPermission": "Allow ITAM Field to scan asset tags, stock barcodes, and location labels.",
+          "cameraPermission": "Allow Nidus Field to scan asset tags, stock barcodes, and location labels.",
           "recordAudioAndroid": false
         }
       ],

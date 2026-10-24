@@ -1,9 +1,9 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
 import { MarketingLanding } from "~/components/marketing/landing";
 
-const title = "ITAM · IT asset operations for each company";
+const title = "Nidus · IT asset management for each company";
 const description =
-  "Stand up a company on its own subdomain. Track tagged devices and stock, collect acknowledgments, and keep each company’s catalog and directory isolated. Company users sign in with Microsoft Entra.";
+  "Nidus is IT asset management on a company subdomain. Track tagged devices and stock, collect acknowledgments, and keep each company’s catalog and directory isolated. Company users sign in with Microsoft Entra.";
 
 export const Route = createFileRoute("/")({
   head: () => ({
@@ -13,6 +13,8 @@ export const Route = createFileRoute("/")({
       { property: "og:title", content: title },
       { property: "og:description", content: description },
       { property: "og:type", content: "website" },
+      { property: "og:site_name", content: "Nidus" },
+      { property: "og:url", content: "https://nidus.sh" },
       { name: "twitter:card", content: "summary" },
       { name: "twitter:title", content: title },
       { name: "twitter:description", content: description },

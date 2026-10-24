@@ -1,4 +1,4 @@
-import { LOCAL_PREVIEW_SLUG } from "@itam/shared";
+import { LOCAL_PREVIEW_SLUG, PRODUCT_NAME } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -440,7 +440,7 @@ export const beginTotpEnrollment = mutation({
     });
     return {
       secret,
-      otpauthUrl: otpauthUrl(row.email, secret, `ITAM ${access.company.slug}`),
+      otpauthUrl: otpauthUrl(row.email, secret, `${PRODUCT_NAME} ${access.company.slug}`),
     };
   },
 });

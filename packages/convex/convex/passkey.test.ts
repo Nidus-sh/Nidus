@@ -68,6 +68,7 @@ function openOperatorEnv() {
   delete process.env.ITAM_LOCAL_DEV_BYPASS;
   process.env.ITAM_PLATFORM_ADMIN_EMAIL = OPERATOR;
   process.env.ITAM_SIGNUP_ENABLED = "true";
+  process.env.ITAM_APEX_DOMAIN = "itam.localhost";
   process.env.SITE_URL = "http://127.0.0.1:43123";
 }
 

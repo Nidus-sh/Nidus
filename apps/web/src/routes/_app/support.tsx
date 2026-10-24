@@ -63,7 +63,7 @@ function SupportPage() {
         <CardHeader>
           <CardTitle>Linked tickets</CardTitle>
           <CardDescription>
-            Subject, status, and requester come from Freshdesk. Classification and the asset link are ITAM records.
+            Subject, status, and requester come from Freshdesk. Classification and the asset link are Nidus records.
             {overview.connector.enabled
               ? " Automatic import is on for tickets created after the connector was enabled."
               : " Automatic import is off until an admin enables Freshdesk."}
@@ -93,7 +93,7 @@ function SupportPage() {
                         </span>
                         <div className="flex flex-wrap gap-1">
                           <Badge variant="outline">Freshdesk</Badge>
-                          <Badge variant="secondary">{ticket.itam.origin === "manual" ? "ITAM link" : "New ticket"}</Badge>
+                          <Badge variant="secondary">{ticket.itam.origin === "manual" ? "Nidus link" : "New ticket"}</Badge>
                         </div>
                       </div>
                     </TableCell>

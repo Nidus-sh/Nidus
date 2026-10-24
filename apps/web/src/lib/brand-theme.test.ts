@@ -11,7 +11,7 @@ import {
 const DEFAULT_PRIMARY = "#143531";
 const DEFAULT_ACCENT = "#1f8a7b";
 
-test("default ITAM colors keep their hue and clear WCAG AA", () => {
+test("default theme colors keep their hue and clear WCAG AA", () => {
   const vars = brandCssVars(DEFAULT_PRIMARY, DEFAULT_ACCENT);
   assert.ok(vars);
   assert.equal(vars["--primary"].toLowerCase(), DEFAULT_PRIMARY);

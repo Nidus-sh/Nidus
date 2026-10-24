@@ -1,4 +1,4 @@
-import { isEntraGuid, isOrganizationTenantId } from "@itam/shared";
+import { entraRegistrationRedirectUris, isEntraGuid, isOrganizationTenantId } from "@itam/shared";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { itamError } from "./errors";
@@ -21,7 +21,7 @@ const MIN_CLIENT_SECRET_LENGTH = 8;
 const MAX_CLIENT_SECRET_LENGTH = 512;
 
 export const INVALID_ENTRA_SETTINGS_MESSAGE =
-  "Saved Entra settings are invalid. An admin must correct them in ITAM before sign-in can continue.";
+  "Saved Entra settings are invalid. An admin must correct them in Nidus before sign-in can continue.";
 
 export type ReadyEntraConfig = {
   tenantId: string;
@@ -49,6 +49,8 @@ export type PublicEntraSettings = {
   clientSecretUpdatedAt: number | null;
   updatedAt: number | null;
   redirectUri: string | null;
+  /** Every exact Web redirect URI this company's Entra app must allow. */
+  redirectUris: string[];
   problem: string | null;
 };
 
@@ -159,8 +161,15 @@ export async function loadEntraAuthMaterial(ctx: Reader): Promise<EntraAuthMater
 export async function describeEntraSettings(
   ctx: Reader,
   company?: Doc<"tenants"> | null,
+  apexDomain?: string,
 ): Promise<PublicEntraSettings> {
-  const redirectUri = redirectUriForSite(readSiteUrl());
+  const siteUrl = readSiteUrl();
+  const redirectUri = redirectUriForSite(siteUrl);
+  const redirectUris = entraRegistrationRedirectUris({
+    apexDomain: apexDomain ?? "",
+    slug: company?.slug ?? null,
+    siteUrl,
+  });
   const row = company ? await entraRowForCompany(ctx, company._id) : await newestEntraRow(ctx);
   if (!row) {
     const env = readEnvMicrosoftConfig();
@@ -180,6 +189,7 @@ export async function describeEntraSettings(
         clientSecretUpdatedAt: null,
         updatedAt: null,
         redirectUri,
+        redirectUris,
         problem: null,
       });
     }
@@ -196,6 +206,7 @@ export async function describeEntraSettings(
         clientSecretUpdatedAt: null,
         updatedAt: null,
         redirectUri,
+        redirectUris,
         problem: null,
       });
     }
@@ -209,6 +220,7 @@ export async function describeEntraSettings(
       clientSecretUpdatedAt: null,
       updatedAt: null,
       redirectUri,
+      redirectUris,
       problem: null,
     });
   }
@@ -225,6 +237,7 @@ export async function describeEntraSettings(
       clientSecretUpdatedAt: parsed.config.clientSecretUpdatedAt,
       updatedAt: row.updatedAt,
       redirectUri,
+      redirectUris,
       problem: null,
     });
   }
@@ -239,6 +252,7 @@ export async function describeEntraSettings(
     clientSecretUpdatedAt: parsed.clientSecretUpdatedAt,
     updatedAt: row.updatedAt,
     redirectUri,
+    redirectUris,
     problem: parsed.problem,
   });
 }
@@ -507,6 +521,7 @@ function publicSettings(input: {
   clientSecretUpdatedAt: number | null;
   updatedAt: number | null;
   redirectUri: string | null;
+  redirectUris: string[];
   problem: string | null;
 }): PublicEntraSettings {
   const redacted = redactClientSecret(input.clientSecret);
@@ -521,6 +536,7 @@ function publicSettings(input: {
     clientSecretUpdatedAt: input.clientSecretUpdatedAt,
     updatedAt: input.updatedAt,
     redirectUri: input.redirectUri,
+    redirectUris: input.redirectUris,
     problem: input.problem,
   };
   assertSecretOmitted(settings, input.clientSecret);

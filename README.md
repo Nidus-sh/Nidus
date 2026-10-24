@@ -1,6 +1,8 @@
-# ITAM
+# Nidus
 
-Multi-tenant IT asset management for tagged devices and quantity-based stock. One deployment serves many companies. Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
+Multi-tenant IT asset management for tagged devices and quantity-based stock. The product is Nidus. Companies live on subdomains of `nidus.sh`, such as `acme.nidus.sh`. The marketing site and the operator console live on the apex: marketing at `https://nidus.sh`, the console at `https://nidus.sh/platform`. `admin.nidus.sh` and `platform.nidus.sh` open the same console and cannot be claimed as companies.
+
+Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
 
 The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, attaches condition photos, and registers for push alerts. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
 
@@ -70,7 +72,7 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
 | `ITAM_SIGNUP_ENABLED` | Optional. `true` keeps the public company signup form open after the first company exists. While unset, signup stays open only until a customer company exists. A saved platform tenet overrides this |
 | `ITAM_PLATFORM_ADMIN_EMAIL` | Email allowed to create the first platform operator, and only while none exists. Later operators are invited from the console. Leave unset to keep that bootstrap closed |
-| `ITAM_APEX_DOMAIN` | Optional apex for `{slug}.{apex}` links and host matching in Convex. Empty settings use this, then `itam.localhost`. Match `VITE_APEX_DOMAIN` on the web app |
+| `ITAM_APEX_DOMAIN` | Apex for `{slug}.{apex}` links and host matching in Convex. Empty settings use this, then `nidus.sh`. For local company hosts set `itam.localhost`. Match `VITE_APEX_DOMAIN` on the web app |
 | `EXPO_ACCESS_TOKEN` | Optional. When set, urgent and assignment alerts are also sent through the Expo push API. The in-app notification is written either way |
 | `INTUNE_DIRECTORY_ID`, `INTUNE_CLIENT_ID`, `INTUNE_CLIENT_SECRET` | Optional bootstrap for Intune, only for the company whose Entra directory matches `INTUNE_DIRECTORY_ID` (or `MICROSOFT_TENANT_ID` when the directory var is unset). A saved Intune row replaces them |
 | `DATTO_API_URL`, `DATTO_API_KEY`, `DATTO_API_SECRET`, `DATTO_USERNAME`, `DATTO_PASSWORD`, `DATTO_COMPANY_SLUG` | Optional Datto bootstrap for the one company slug in `DATTO_COMPANY_SLUG`. Ignored when that slug is unset |
@@ -100,14 +102,21 @@ The first push can succeed before any of this is set. Microsoft sign-in fails cl
 
 ## Entra app registration
 
-Create an app registration in the organization tenant only (supported account types: this organization).
+Create an app registration in the organization tenant only (supported account types: this organization). Microsoft does not accept a wildcard hostname. Register every URI below as platform **Web**.
 
-- Redirect URI, platform **Web**: `{SITE_URL}/api/auth/callback/microsoft`
-- There is one redirect URI. The Expo app starts OAuth on that web origin, then returns through the `itam://` scheme.
+Production (`SITE_URL` is `https://nidus.sh`):
+
+- `https://nidus.sh/api/auth/callback/microsoft` (apex, including Find your company, and the Expo callback)
+- `https://www.nidus.sh/api/auth/callback/microsoft` and `https://app.nidus.sh/api/auth/callback/microsoft` if sign-in can start on those marketing hosts
+- `https://{slug}.nidus.sh/api/auth/callback/microsoft` for that company, for example `https://acme.nidus.sh/api/auth/callback/microsoft`
+
+Better Auth sets the redirect URI from the browser host (`x-forwarded-host`) when that host is `nidus.sh` or one label under it. `SITE_URL` is the fallback when the host is not on that list, and it is still the Expo `baseURL`. The session cookie `Domain` is `nidus.sh` when `SITE_URL` is not loopback, so a sign-in that starts on the apex is visible on the company host. Loopback keeps a host-only cookie.
+
+- The Expo app starts OAuth on `SITE_URL`, then returns through the `itam://` scheme. That scheme is unchanged.
 - Delegated Microsoft Graph permissions: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`. Grant admin consent. `GroupMember.Read.All` is what the group-overage lookup uses.
-- Optional claim: `groups` as **Group ID** (object IDs, not names), emitted on the access token. If the claim is missing or overage is flagged, ITAM calls Graph instead.
+- Optional claim: `groups` as **Group ID** (object IDs, not names), emitted on the access token. If the claim is missing or overage is flagged, Nidus calls Graph instead.
 - Optional claim: `email`, if you want an address stored on the person row. Email is never used to authorize.
-- Create a client secret. For the first sign-in, store it as `MICROSOFT_CLIENT_SECRET`. After an admin can open `/admin/entra`, paste it there and remove the env var. Do not put `BETTER_AUTH_SECRET` in that screen.
+- Create a client secret. For the first sign-in, store it as `MICROSOFT_CLIENT_SECRET`. After an admin can open `/admin/entra`, paste it there and remove the env var. Do not put `BETTER_AUTH_SECRET` in that screen. The admin screen lists the exact redirect URIs for the saved apex and that company's slug.
 
 Map group **object IDs** on Administration after an Admin can sign in. If nobody can reach that screen, set `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` and call the role seed (the web app seeds on the first admin mapping save; you can also run `npx convex run authz:ensureSystemRoles` once while the roles table is empty). The bootstrap group uses the saved organization tenant when Entra settings exist, otherwise `MICROSOFT_TENANT_ID`.
 
@@ -140,7 +149,9 @@ pnpm exec convex env set SITE_URL http://127.0.0.1:43123
 pnpm exec convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 ```
 
-Restart `convex dev` after the env change. `/sign-in` then shows **Continue as local admin** beside Microsoft. The button signs in `local-admin@itam.localhost` with password `local-admin-dev-only`, writes the ITAM user and Admin grant, and does not call Microsoft Graph. Microsoft tenant, client id, and secret are not required for that button. The password is a local preview value, not a production secret. Unset `ITAM_LOCAL_DEV_BYPASS` (or point `SITE_URL` at any other host) and the control disappears; email/password stays disabled and sign-in is Microsoft only. Do not set the flag on a deployed site.
+Restart `convex dev` after the env change. `/sign-in` then shows **Continue as local admin** beside Microsoft. The button signs in `local-admin@itam.localhost` with password `local-admin-dev-only`, writes the Nidus user and Admin grant, and does not call Microsoft Graph. Microsoft tenant, client id, and secret are not required for that button. The password is a local preview value, not a production secret. Unset `ITAM_LOCAL_DEV_BYPASS` (or point `SITE_URL` at any other host) and the control disappears; email/password stays disabled and sign-in is Microsoft only. Do not set the flag on a deployed site.
+
+Local company links stay on loopback when `ITAM_APEX_DOMAIN` and `VITE_APEX_DOMAIN` are `itam.localhost`. `http://acme.itam.localhost:43123` then resolves in the browser. Leave both unset to use `nidus.sh`. `localhost` and `127.0.0.1` are still the marketing site either way. `?previewHost=acme.nidus.sh` on loopback demos a company host without DNS.
 
 Check the public health query after the backend is up:
 
@@ -167,8 +178,8 @@ The app listens on [http://127.0.0.1:43123](http://127.0.0.1:43123).
 - `/dashboard` shows tasks, asset KPIs, alerts, reliability, and integration health for the permissions you have. Archived assets stay out of the active counts.
 - `/reports` runs the six report families, saves your own filters, and downloads Excel (SpreadsheetML) or PDF. Financial rows need a purchase date and cost.
 - `/admin/alerts` edits alert rules and the Teams webhook. `/admin/audit` shows this company's audit log and a recovery posture check.
-- `/` is the marketing site. `/start` reserves a company. `/sign-in` finds one by slug.
-- `/platform` is the operator console (overview, tenants, tenets, operators, audit). `/platform/sign-in` is email, password, and a verification app or a passkey. The first operator still comes from `ITAM_PLATFORM_ADMIN_EMAIL`. A ready operator invites the rest.
+- `/` on `nidus.sh` is the marketing site. `/start` reserves a company. `/sign-in` finds one by slug.
+- `/platform` on the apex is the operator console (overview, tenants, tenets, operators, audit). `admin.nidus.sh` and `platform.nidus.sh` redirect `/` to that console. `/platform/sign-in` is email, password, and a verification app or a passkey. The first operator still comes from `ITAM_PLATFORM_ADMIN_EMAIL`. A ready operator invites the rest.
 
 Production build and Worker deploy:
 
@@ -177,7 +188,9 @@ pnpm build:web
 pnpm --filter @itam/web deploy
 ```
 
-`apps/web/wrangler.jsonc` uses compatibility date `2026-10-23`, `nodejs_compat`, and Workers traces. `wrangler@4.152.0` ships an older `workerd` that stops at `2026-10-19`, so the workspace overrides `workerd` to `1.20261023.1`. Auth itself runs on Convex HTTP actions. The Worker only proxies `/api/auth`.
+`apps/web/wrangler.jsonc` uses compatibility date `2026-10-23`, `nodejs_compat`, and Workers traces. It attaches the custom domain `nidus.sh` and the route `*.nidus.sh/*`. The Worker name stays `itam-web`. `wrangler@4.152.0` ships an older `workerd` that stops at `2026-10-19`, so the workspace overrides `workerd` to `1.20261023.1`. Auth itself runs on Convex HTTP actions. The Worker only proxies `/api/auth`.
+
+Before the first deploy, the `nidus.sh` zone has to be on the same Cloudflare account, with proxied DNS for the apex and for `*.nidus.sh`. The wildcard route does not create that DNS record. A production web build must be produced with `VITE_SITE_URL=https://nidus.sh` and `VITE_APEX_DOMAIN=nidus.sh`, because Vite inlines those values. Set `SITE_URL` on Convex to `https://nidus.sh` with no trailing slash. Do not deploy until those records exist. The steps are in [DECISIONS.md](DECISIONS.md).
 
 ## Mobile
 

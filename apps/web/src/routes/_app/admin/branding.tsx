@@ -159,7 +159,7 @@ function BrandPreview({
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-center gap-3 rounded-md bg-sidebar px-3 py-3 text-sidebar-foreground">
           <span className="font-mono text-xs tracking-[0.16em] text-sidebar-primary uppercase">
-            {brandName || "ITAM"}
+            {brandName || "Nidus"}
           </span>
           <span className="text-sm">{name || "Company"}</span>
         </div>

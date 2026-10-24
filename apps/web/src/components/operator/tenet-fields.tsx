@@ -184,12 +184,12 @@ export function TenetFields({
             <Input
               id={`${idPrefix}-apex`}
               value={value.signup.apexDomain}
-              placeholder="itam.example"
+              placeholder="nidus.sh"
               onChange={(event) => patch("signup", { ...value.signup, apexDomain: event.target.value })}
             />
           </Field>
           <p className="text-xs text-muted-foreground">
-            Leave the apex empty to use ITAM_APEX_DOMAIN, then itam.localhost. Set VITE_APEX_DOMAIN to the same value on the web app.
+            Leave the apex empty to use ITAM_APEX_DOMAIN, then nidus.sh. Local company hosts use itam.localhost. Set VITE_APEX_DOMAIN to the same value on the web app.
           </p>
         </TenetCard>
       ) : null}

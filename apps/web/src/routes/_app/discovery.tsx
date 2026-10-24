@@ -373,7 +373,7 @@ function HealthCard({
 }
 
 function sourceLabel(source: "database" | "environment" | "unconfigured") {
-  if (source === "database") return "Saved in ITAM";
+  if (source === "database") return "Saved in Nidus";
   if (source === "environment") return "Bootstrap from environment";
   return "Not configured";
 }

@@ -67,6 +67,7 @@ async function withEnv(run: () => Promise<void>) {
 function openOperatorEnv() {
   delete process.env.ITAM_LOCAL_DEV_BYPASS;
   delete process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID;
+  delete process.env.ITAM_APEX_DOMAIN;
   process.env.ITAM_PLATFORM_ADMIN_EMAIL = OPERATOR;
   process.env.ITAM_SIGNUP_ENABLED = "true";
   process.env.SITE_URL = "http://127.0.0.1:43123";
@@ -328,12 +329,16 @@ describe("platform operator", () => {
     await withEnv(async () => {
       openOperatorEnv();
       const t = convexTest(schema, modules);
-      expect(await t.query(api.system.resolveHost, { host: "northwind.itam.localhost" })).toEqual({
+      expect(await t.query(api.system.resolveHost, { host: "northwind.nidus.sh" })).toEqual({
         kind: "company",
         slug: "northwind",
       });
-      expect(await t.query(api.system.resolveHost, { host: "platform.itam.localhost" })).toEqual({
+      expect(await t.query(api.system.resolveHost, { host: "platform.nidus.sh" })).toEqual({
         kind: "platform",
+        slug: null,
+      });
+      expect(await t.query(api.system.resolveHost, { host: "localhost:43123" })).toEqual({
+        kind: "apex",
         slug: null,
       });
       const reserved = await t.query(api.tenants.previewSignup, { name: "Web", slug: "www" });
@@ -355,7 +360,7 @@ describe("platform operator", () => {
         clientId: CLIENT,
         clientSecret: SECRET,
       });
-      expect(created.url).toBe("http://northwind.itam.localhost:43123");
+      expect(created.url).toBe("https://northwind.nidus.sh");
       await expect(
         t.mutation(api.tenants.provision, {
           name: "Northwind two",
