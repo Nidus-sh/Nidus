@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
+import { useConvexAuth, useQuery } from "convex/react";
 import { useEffect } from "react";
 import { OperatorShell } from "~/components/operator/shell";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -16,19 +16,27 @@ export const Route = createFileRoute("/platform/_console")({
 });
 
 function ConsoleLayout() {
-  const session = useQuery(api.platform.session, {});
+  const { isAuthenticated, isLoading } = useConvexAuth();
+  const session = useQuery(api.platform.session, isAuthenticated ? {} : "skip");
 
   useEffect(() => {
     setCompanySlug("");
   }, []);
 
   useEffect(() => {
+    if (isLoading) {
+      return;
+    }
+    if (!isAuthenticated) {
+      window.location.assign("/platform/sign-in");
+      return;
+    }
     if (session && session.state !== "ready") {
       window.location.assign("/platform/sign-in");
     }
-  }, [session]);
+  }, [isAuthenticated, isLoading, session]);
 
-  if (!session || session.state !== "ready") {
+  if (isLoading || !isAuthenticated || !session || session.state !== "ready") {
     return (
       <main className="mx-auto flex max-w-3xl flex-col gap-3 px-6 py-16">
         <Skeleton className="h-8 w-48" />

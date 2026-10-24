@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -28,6 +28,14 @@ export const Route = createFileRoute("/platform/_console/tenants")({
 });
 
 function TenantsPage() {
+  const detail = useMatch({ from: "/platform/_console/tenants/$slug", shouldThrow: false });
+  if (detail) {
+    return <Outlet />;
+  }
+  return <TenantsList />;
+}
+
+function TenantsList() {
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("created");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");

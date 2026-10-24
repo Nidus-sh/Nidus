@@ -65,8 +65,8 @@ function OverviewPage() {
           ) : (
             <div className="flex h-40 items-end gap-2" role="img" aria-label={`Signups by day: ${chartLabel}`}>
               {overview.signupsByDay.map((day) => (
-                <div key={day.day} className="flex h-full flex-1 flex-col justify-end gap-2">
-                  <div className="flex h-28 items-end">
+                <div key={day.day} className="flex h-full flex-1 flex-col items-center justify-end gap-2">
+                  <div className="flex h-28 w-8 items-end">
                     <div
                       className="w-full rounded-sm bg-primary"
                       style={{ height: `${Math.max(day.count === 0 ? 0 : 8, (day.count / max) * 100)}%` }}
