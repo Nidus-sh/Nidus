@@ -1,12 +1,19 @@
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { LogOut } from "lucide-react";
-import { useEffect } from "react";
-import { ThemeToggle } from "~/components/theme-toggle";
+import { ChevronRight, ChevronsUpDown, LogOut } from "lucide-react";
+import { useEffect, useState } from "react";
+import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuLabel,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
-import { Button } from "~/components/ui/button";
-import { Separator } from "~/components/ui/separator";
 import {
   Sidebar,
   SidebarContent,
@@ -69,7 +76,8 @@ export function AppShell({
     <SidebarProvider style={brand ? (brand as CSSProperties) : undefined}>
       <Sidebar collapsible="icon">
         <SidebarHeader>
-          <SidebarMenu>
+          <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
+            <SidebarMenu className="min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="lg" tooltip={company?.brandName ?? "Nidus"}>
                 <Link to="/dashboard">
@@ -88,7 +96,9 @@ export function AppShell({
                 </Link>
               </SidebarMenuButton>
             </SidebarMenuItem>
-          </SidebarMenu>
+            </SidebarMenu>
+            <SidebarTrigger className="shrink-0" />
+          </div>
         </SidebarHeader>
         <SidebarContent>
           <SidebarGroup>
@@ -106,44 +116,16 @@ export function AppShell({
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <div className="grid gap-1 px-2 py-1 group-data-[collapsible=icon]:hidden">
-            <p className="truncate text-sm font-medium">{displayName}</p>
-            {email ? <p className="truncate text-xs text-sidebar-foreground/70">{email}</p> : null}
-            <p className="text-xs text-sidebar-foreground/70">
-              {roles.length > 0 ? roles.join(", ") : "No role"}
-            </p>
-          </div>
+          <UserMenu displayName={displayName} email={email} roles={roles} />
         </SidebarFooter>
       </Sidebar>
       <SidebarInset>
-        <header className="flex h-14 items-center gap-2 border-b px-4">
-          <SidebarTrigger />
-          <Separator orientation="vertical" className="h-4" />
-          <p className="truncate text-sm text-muted-foreground">
+        <div className="px-4 pt-4 md:px-6">
+          <p className="truncate text-xs text-muted-foreground">
             {company ? `${company.name} · roles come from this company's Entra groups` : "Organization sign-in"}
           </p>
-          <div className="ml-auto flex items-center gap-2">
-            <ThemeToggle />
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => {
-                void authClient.signOut({
-                  fetchOptions: {
-                    onSuccess: () => {
-                      window.location.assign("/sign-in");
-                    },
-                  },
-                });
-              }}
-            >
-              <LogOut data-icon="inline-start" />
-              Sign out
-            </Button>
-          </div>
-        </header>
-        <div className="flex-1 px-4 py-6 md:px-6">{children}</div>
+        </div>
+        <div className="flex-1 px-4 pt-3 pb-6 md:px-6">{children}</div>
       </SidebarInset>
     </SidebarProvider>
   );
@@ -171,31 +153,108 @@ function NavLeaf({ item, pathname }: { item: NavItem; pathname: string }) {
 function AdminNavGroup({ item, pathname }: { item: NavItem; pathname: string }) {
   const children = item.children ?? [];
   const sectionActive = children.some((child) => pathIsActive(pathname, child.to));
+  const [open, setOpen] = useState(sectionActive);
+  useEffect(() => {
+    if (sectionActive) {
+      setOpen(true);
+    }
+  }, [sectionActive]);
   const Icon = item.icon;
   return (
-    <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={sectionActive} tooltip={item.label}>
-        <Link to={item.to}>
-          <Icon />
-          <span>{item.label}</span>
-        </Link>
-      </SidebarMenuButton>
-      <SidebarMenuSub>
-        {children.map((child) => {
-          const active = pathIsActive(pathname, child.to);
-          const ChildIcon = child.icon;
-          return (
-            <SidebarMenuSubItem key={child.to}>
-              <SidebarMenuSubButton asChild isActive={active}>
-                <Link to={child.to} aria-current={active ? "page" : undefined}>
-                  <ChildIcon />
-                  <span>{child.label}</span>
-                </Link>
-              </SidebarMenuSubButton>
-            </SidebarMenuSubItem>
-          );
-        })}
-      </SidebarMenuSub>
-    </SidebarMenuItem>
+    <Collapsible asChild open={open} onOpenChange={setOpen}>
+      <SidebarMenuItem>
+        <CollapsibleTrigger asChild>
+          <SidebarMenuButton isActive={sectionActive} tooltip={item.label}>
+            <Icon />
+            <span>{item.label}</span>
+            <ChevronRight
+              className={`ml-auto transition-transform duration-200 group-data-[collapsible=icon]:hidden ${open ? "rotate-90" : ""}`}
+            />
+          </SidebarMenuButton>
+        </CollapsibleTrigger>
+        <CollapsibleContent>
+          <SidebarMenuSub>
+            {children.map((child) => {
+              const active = pathIsActive(pathname, child.to);
+              const ChildIcon = child.icon;
+              return (
+                <SidebarMenuSubItem key={child.to}>
+                  <SidebarMenuSubButton asChild isActive={active}>
+                    <Link to={child.to} aria-current={active ? "page" : undefined}>
+                      <ChildIcon />
+                      <span>{child.label}</span>
+                    </Link>
+                  </SidebarMenuSubButton>
+                </SidebarMenuSubItem>
+              );
+            })}
+          </SidebarMenuSub>
+        </CollapsibleContent>
+      </SidebarMenuItem>
+    </Collapsible>
+  );
+}
+
+function UserMenu({
+  displayName,
+  email,
+  roles,
+}: {
+  displayName: string;
+  email: string | null;
+  roles: string[];
+}) {
+  const { choice, setChoice } = useThemeChoice();
+  return (
+    <SidebarMenu>
+      <SidebarMenuItem>
+        <DropdownMenu>
+          <DropdownMenuTrigger asChild>
+            <SidebarMenuButton size="lg" tooltip={displayName}>
+              <Avatar className="size-8 rounded-md">
+                <AvatarFallback className="rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
+                  {displayName.slice(0, 2).toUpperCase()}
+                </AvatarFallback>
+              </Avatar>
+              <span className="grid flex-1 text-left leading-tight">
+                <span className="truncate text-sm font-medium">{displayName}</span>
+                {email ? (
+                  <span className="truncate text-xs text-sidebar-foreground/70">{email}</span>
+                ) : null}
+              </span>
+              <ChevronsUpDown className="ml-auto group-data-[collapsible=icon]:hidden" />
+            </SidebarMenuButton>
+          </DropdownMenuTrigger>
+          <DropdownMenuContent side="top" align="start" className="w-60">
+            <DropdownMenuLabel className="grid gap-0.5">
+              <span className="truncate text-sm font-medium text-foreground">{displayName}</span>
+              {email ? (
+                <span className="truncate text-xs font-normal text-muted-foreground">{email}</span>
+              ) : null}
+              <span className="truncate text-xs font-normal text-muted-foreground">
+                {roles.length > 0 ? roles.join(", ") : "No role"}
+              </span>
+            </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <ThemeMenuGroup choice={choice} setChoice={setChoice} />
+            <DropdownMenuSeparator />
+            <DropdownMenuItem
+              onSelect={() => {
+                void authClient.signOut({
+                  fetchOptions: {
+                    onSuccess: () => {
+                      window.location.assign("/sign-in");
+                    },
+                  },
+                });
+              }}
+            >
+              <LogOut />
+              Sign out
+            </DropdownMenuItem>
+          </DropdownMenuContent>
+        </DropdownMenu>
+      </SidebarMenuItem>
+    </SidebarMenu>
   );
 }

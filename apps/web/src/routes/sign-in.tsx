@@ -7,7 +7,7 @@ import {
   signInCallbackUrl,
 } from "@itam/shared";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { useConvexConnectionState, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -80,8 +80,6 @@ function SignInPage() {
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
   const placeholder = convexIsPlaceholder();
-  const connection = useConvexConnectionState();
-  const health = useQuery(api.system.health, placeholder ? "skip" : {});
   const localDev = useQuery(api.system.localDevBypass, placeholder ? "skip" : {});
   const signup = useQuery(api.system.signupAvailable, placeholder ? "skip" : {});
   const branding = useQuery(
@@ -172,13 +170,7 @@ function SignInPage() {
               on the Convex deployment.
             </AlertDescription>
           </Alert>
-        ) : (
-          <p className="font-mono text-xs text-muted-foreground">
-            {connection.isWebSocketConnected && health?.ok
-              ? "Connected to Convex"
-              : "Connecting to Convex…"}
-          </p>
-        )}
+        ) : null}
         {error ? (
           <Alert variant="destructive">
             <AlertTitle>{error.title}</AlertTitle>
