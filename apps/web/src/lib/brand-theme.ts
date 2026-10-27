@@ -77,6 +77,50 @@ export function readablePair(background: Rgb) {
   return { background: fill, foreground };
 }
 
+const BLACK: Rgb = { r: 0, g: 0, b: 0 };
+const MIN_RING_CONTRAST = 3;
+
+/** Shift a fill away from one background until it clears `min` contrast. */
+function ensureOnBackground(fill: Rgb, background: Rgb, min: number): Rgb {
+  if (contrastRatio(fill, background) >= min) {
+    return fill;
+  }
+  const toward =
+    relativeLuminance(background) > 0.18 ? BLACK : WHITE;
+  const target = min + 0.25;
+  let shifted = fill;
+  for (let step = 1; step <= 48; step += 1) {
+    shifted = mix(fill, toward, step / 48);
+    if (contrastRatio(shifted, background) >= target) {
+      return shifted;
+    }
+  }
+  return shifted;
+}
+
+/** A focus ring must stay visible on both the light and the dark page. */
+function focusRing(accent: Rgb): Rgb {
+  if (contrastRatio(accent, WHITE) >= MIN_RING_CONTRAST && contrastRatio(accent, INK) >= MIN_RING_CONTRAST) {
+    return accent;
+  }
+  let best = accent;
+  let bestScore = Math.min(contrastRatio(accent, WHITE), contrastRatio(accent, INK));
+  for (const toward of [BLACK, WHITE]) {
+    for (let step = 1; step <= 48; step += 1) {
+      const candidate = mix(accent, toward, step / 48);
+      const score = Math.min(contrastRatio(candidate, WHITE), contrastRatio(candidate, INK));
+      if (score >= MIN_RING_CONTRAST + 0.25) {
+        return candidate;
+      }
+      if (score > bestScore) {
+        best = candidate;
+        bestScore = score;
+      }
+    }
+  }
+  return best;
+}
+
 export type BrandCssVars = Record<
   | "--primary"
   | "--primary-foreground"
@@ -100,23 +144,30 @@ export function brandCssVars(primary: string, accent: string): BrandCssVars | nu
   }
   const primaryPair = readablePair(primaryRgb);
   const accentPair = readablePair(accentRgb);
-  const sidebarAccent = mix(primaryPair.background, primaryPair.foreground, 0.16);
-  const sidebarAccentForeground =
-    contrastRatio(sidebarAccent, primaryPair.foreground) >= MIN_CONTRAST
-      ? primaryPair.foreground
-      : contrastingForeground(sidebarAccent);
+  // `--sidebar-primary` is both a fill (avatar) and text on `--sidebar`
+  // (the brand name), so its fill must clear AA against the sidebar too.
+  let sidebarPrimary = accentPair.background;
+  if (contrastRatio(sidebarPrimary, primaryPair.background) < MIN_CONTRAST) {
+    const shifted = ensureOnBackground(sidebarPrimary, primaryPair.background, MIN_CONTRAST);
+    sidebarPrimary = readablePair(shifted).background;
+    if (contrastRatio(sidebarPrimary, primaryPair.background) < MIN_CONTRAST) {
+      sidebarPrimary = ensureOnBackground(sidebarPrimary, primaryPair.background, MIN_CONTRAST);
+    }
+  }
+  const sidebarPrimaryPair = readablePair(sidebarPrimary);
+  const sidebarAccentPair = readablePair(mix(primaryPair.background, primaryPair.foreground, 0.16));
   return {
     "--primary": toHex(primaryPair.background),
     "--primary-foreground": toHex(primaryPair.foreground),
-    "--ring": toHex(accentRgb),
+    "--ring": toHex(focusRing(accentRgb)),
     "--sidebar": toHex(primaryPair.background),
     "--sidebar-foreground": toHex(primaryPair.foreground),
-    "--sidebar-primary": toHex(accentPair.background),
-    "--sidebar-primary-foreground": toHex(accentPair.foreground),
-    "--sidebar-accent": toHex(sidebarAccent),
-    "--sidebar-accent-foreground": toHex(sidebarAccentForeground),
+    "--sidebar-primary": toHex(sidebarPrimaryPair.background),
+    "--sidebar-primary-foreground": toHex(sidebarPrimaryPair.foreground),
+    "--sidebar-accent": toHex(sidebarAccentPair.background),
+    "--sidebar-accent-foreground": toHex(sidebarAccentPair.foreground),
     "--sidebar-border": toHex(mix(primaryPair.background, primaryPair.foreground, 0.28)),
-    "--sidebar-ring": toHex(accentRgb),
+    "--sidebar-ring": toHex(ensureOnBackground(focusRing(accentRgb), primaryPair.background, MIN_RING_CONTRAST)),
   };
 }
 type Hsl = { h: number; s: number; l: number };

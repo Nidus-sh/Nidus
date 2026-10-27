@@ -81,7 +81,7 @@ function AuditPage() {
                   <TableRow key={row.id}>
                     <TableCell>{new Date(row.checkedAt).toISOString().slice(0, 16).replace("T", " ")}</TableCell>
                     <TableCell>
-                      <Badge variant={row.posture === "gap" ? "default" : "secondary"}>{row.posture}</Badge>
+                      <Badge variant={row.posture === "gap" ? "destructive" : "secondary"}>{row.posture}</Badge>
                     </TableCell>
                     <TableCell>{row.activeAssets}</TableCell>
                     <TableCell>{row.archivedAssets}</TableCell>

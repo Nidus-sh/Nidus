@@ -159,7 +159,7 @@ function DashboardPage() {
             ) : (
               dashboard.alertSummary.latest.map((alert) => (
                 <p key={alert.id} className="text-sm">
-                  <Badge variant={alert.severity === "urgent" ? "default" : "secondary"}>{alert.severity}</Badge>{" "}
+                  <Badge variant={alert.severity === "urgent" ? "destructive" : "secondary"}>{alert.severity}</Badge>{" "}
                   {alert.title}
                 </p>
               ))

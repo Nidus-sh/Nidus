@@ -62,7 +62,7 @@ function BrandingPage() {
         </p>
       </div>
       <BrandingForm
-        key={`${access.company.name}:${access.company.primaryColor}:${access.company.accentColor}`}
+        key={`${access.company.name}:${access.company.brandName}:${access.company.primaryColor}:${access.company.accentColor}`}
         name={access.company.name}
         brandName={access.company.brandName}
         primaryColor={access.company.primaryColor}
@@ -95,8 +95,10 @@ function BrandingForm({
   const [primary, setPrimary] = useState(primaryColor);
   const [accent, setAccent] = useState(accentColor);
 
-  const primaryValid = parseHexColor(primary) !== null;
-  const accentValid = parseHexColor(accent) !== null;
+  const primaryRgb = parseHexColor(primary);
+  const accentRgb = parseHexColor(accent);
+  const primaryValid = primaryRgb !== null || primary.trim() === "";
+  const accentValid = accentRgb !== null || accent.trim() === "";
   const accentPresets = accentSuggestions(primary) ?? ACCENT_PRESETS;
   const colorsValid = primaryValid && accentValid;
 
@@ -109,8 +111,8 @@ function BrandingForm({
           void update({
             name: draftName,
             brandName: draftBrand,
-            primaryColor: primary,
-            accentColor: accent,
+            primaryColor: primaryRgb ? toHex(primaryRgb) : PRIMARY_PRESETS[0],
+            accentColor: accentRgb ? toHex(accentRgb) : ACCENT_PRESETS[0],
           })
             .then(() => toast.success("Branding saved"))
             .catch((error: unknown) => toast.error(readConvexError(error, "Could not save branding.")));
@@ -147,7 +149,7 @@ function BrandingForm({
               <ColorField
                 id="primary"
                 label="Primary color"
-                help="Sidebar and header background."
+                help="Sidebar, primary buttons, and badges in this company. Leave empty to reset. Error and status colors stay fixed."
                 value={primary}
                 valid={primaryValid}
                 presets={PRIMARY_PRESETS}
@@ -156,7 +158,7 @@ function BrandingForm({
               <ColorField
                 id="accent"
                 label="Accent color"
-                help="Buttons, focus rings, and the brand mark in the sidebar. Suggestions update to work with your primary color."
+                help="Focus rings and the brand mark in the sidebar. Leave empty to reset. Suggestions update to work with your primary color."
                 value={accent}
                 valid={accentValid}
                 presets={accentPresets}
@@ -170,6 +172,16 @@ function BrandingForm({
           <Button type="submit" disabled={!colorsValid}>
             Save branding
           </Button>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              setPrimary(PRIMARY_PRESETS[0]);
+              setAccent(ACCENT_PRESETS[0]);
+            }}
+          >
+            Reset colors
+          </Button>
           {!colorsValid ? (
             <p className="text-sm text-destructive">Fix the invalid color to save.</p>
           ) : null}
@@ -177,7 +189,12 @@ function BrandingForm({
       </form>
 
       <div className="flex flex-col gap-6 lg:sticky lg:top-6">
-        <BrandPreview primary={primary} accent={accent} name={draftName} brandName={draftBrand} />
+        <BrandPreview
+          primary={primary.trim() === "" ? PRIMARY_PRESETS[0] : primary}
+          accent={accent.trim() === "" ? ACCENT_PRESETS[0] : accent}
+          name={draftName}
+          brandName={draftBrand}
+        />
         <Card>
           <CardHeader>
             <CardTitle>Logo</CardTitle>

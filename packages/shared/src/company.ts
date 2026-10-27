@@ -86,3 +86,19 @@ export function isCompanySlug(value: string) {
 export function isHexColor(value: string) {
   return HEX.test(value.trim());
 }
+
+/** Canonical `#rrggbb` for `#rgb`, `#rrggbb`, or the same without `#`. */
+export function normalizeHexColor(value: string): string | null {
+  const match = /^#?([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.exec(value.trim());
+  if (!match) {
+    return null;
+  }
+  const hex =
+    match[1].length === 3
+      ? match[1]
+          .split("")
+          .map((channel) => channel + channel)
+          .join("")
+      : match[1];
+  return `#${hex.toLowerCase()}`;
+}

@@ -350,7 +350,7 @@ function ReviewRow({
             {review.assetTag}
           </Link>
           <span>{review.assetName}</span>
-          <Badge variant={review.status === "open" ? "default" : "outline"}>
+          <Badge variant={review.status === "open" ? "destructive" : "outline"}>
             {RELIABILITY_STATUS_LABELS[review.status]}
           </Badge>
         </div>

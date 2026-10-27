@@ -262,7 +262,7 @@ function AssetDetailPage() {
                         : ""}
                     </p>
                     {support.reviews.map((review) => (
-                      <Badge key={review.id} variant={review.status === "open" ? "default" : "outline"}>
+                      <Badge key={review.id} variant={review.status === "open" ? "destructive" : "outline"}>
                         {RELIABILITY_STATUS_LABELS[review.status]}
                       </Badge>
                     ))}

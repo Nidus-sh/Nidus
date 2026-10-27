@@ -4,9 +4,9 @@ import {
   LOCAL_PREVIEW_SLUG,
   PRODUCT_NAME,
   isCompanySlug,
-  isHexColor,
   isReservedCompanySlug,
   normalizeCompanySlug,
+  normalizeHexColor,
 } from "@itam/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
@@ -60,8 +60,12 @@ export function requireSlug(value: string) {
 }
 
 export function requireColor(value: string | undefined, fallback: string) {
-  const color = value?.trim() || fallback;
-  if (!isHexColor(color)) {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) {
+    return normalizeHexColor(fallback) ?? fallback;
+  }
+  const color = normalizeHexColor(trimmed);
+  if (!color) {
     throw itamError("BAD_REQUEST", "Brand colors must be hex values like #143531.");
   }
   return color;

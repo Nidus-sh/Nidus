@@ -106,6 +106,7 @@ export {
   isHexColor,
   isReservedCompanySlug,
   normalizeCompanySlug,
+  normalizeHexColor,
 } from "./company";
 export {
   MICROSOFT_CALLBACK_PATH,
