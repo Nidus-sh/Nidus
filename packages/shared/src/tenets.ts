@@ -1,3 +1,4 @@
+import { DEFAULT_APEX_DOMAIN } from "./company";
 import {
   ACK_REMINDER_HOURS,
   QUIET_HOUR_END_UTC,
@@ -47,7 +48,7 @@ export type PlatformTenets = {
   signup: {
     /** Null keeps the env / first-company rule. */
     publicEnabled: boolean | null;
-    /** Empty uses ITAM_APEX_DOMAIN, then itam.localhost. */
+    /** Empty uses ITAM_APEX_DOMAIN, then nidus.sh. */
     apexDomain: string;
   };
 };
@@ -253,7 +254,7 @@ export function tenetPatchError(value: unknown) {
 }
 
 export function effectiveApexDomain(configured: string) {
-  const saved = configured.trim().toLowerCase();
+  const saved = configured.trim().toLowerCase().replace(/\.$/, "");
   if (saved) {
     return saved;
   }
@@ -263,7 +264,7 @@ export function effectiveApexDomain(configured: string) {
   if (fromEnv) {
     return fromEnv.replace(/\.$/, "");
   }
-  return "itam.localhost";
+  return DEFAULT_APEX_DOMAIN;
 }
 
 export function companyUrl(slug: string, apex: string, siteUrl?: string | null) {

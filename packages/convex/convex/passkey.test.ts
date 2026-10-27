@@ -25,12 +25,12 @@ const modules = import.meta.glob([
   "!./entra.ts",
 ]);
 
-const OPERATOR = "ops@itam.example";
+const OPERATOR = "ops@nidus.example";
 const TENANT = "22222222-2222-4222-8222-222222222222";
 const CLIENT = "33333333-3333-4333-8333-333333333333";
 const ADMIN_OID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
 const SECRET = "northwind-client-secret";
-const ORIGIN = "http://platform.itam.localhost:43123";
+const ORIGIN = "http://platform.nidus.localhost:43123";
 const UP = 0x01;
 const UV = 0x04;
 const BE = 0x08;
@@ -68,6 +68,7 @@ function openOperatorEnv() {
   delete process.env.ITAM_LOCAL_DEV_BYPASS;
   process.env.ITAM_PLATFORM_ADMIN_EMAIL = OPERATOR;
   process.env.ITAM_SIGNUP_ENABLED = "true";
+  process.env.ITAM_APEX_DOMAIN = "nidus.localhost";
   process.env.SITE_URL = "http://127.0.0.1:43123";
 }
 
@@ -186,50 +187,50 @@ async function readyOperator(t: ReturnType<typeof convexTest>) {
 
 describe("passkey origins", () => {
   test("allows apex, platform, and admin hosts and fails closed", () => {
-    expect(resolvePasskeyCeremony({ origin: "https://itam.example", apexDomain: "itam.example" })).toMatchObject({
+    expect(resolvePasskeyCeremony({ origin: "https://nidus.example", apexDomain: "nidus.example" })).toMatchObject({
       ok: true,
-      rpId: "itam.example",
+      rpId: "nidus.example",
       hostKind: "apex",
     });
-    expect(resolvePasskeyCeremony({ origin: "https://platform.itam.example", apexDomain: "itam.example" })).toMatchObject({
+    expect(resolvePasskeyCeremony({ origin: "https://platform.nidus.example", apexDomain: "nidus.example" })).toMatchObject({
       ok: true,
-      rpId: "itam.example",
+      rpId: "nidus.example",
       hostKind: "platform",
     });
-    expect(resolvePasskeyCeremony({ origin: "https://admin.itam.example", apexDomain: "itam.example" })).toMatchObject({
+    expect(resolvePasskeyCeremony({ origin: "https://admin.nidus.example", apexDomain: "nidus.example" })).toMatchObject({
       ok: true,
       hostKind: "platform",
     });
-    expect(resolvePasskeyCeremony({ origin: "https://www.itam.example", apexDomain: "itam.example" }).ok).toBe(true);
-    expect(resolvePasskeyCeremony({ origin: ORIGIN, apexDomain: "itam.localhost" })).toMatchObject({
+    expect(resolvePasskeyCeremony({ origin: "https://www.nidus.example", apexDomain: "nidus.example" }).ok).toBe(true);
+    expect(resolvePasskeyCeremony({ origin: ORIGIN, apexDomain: "nidus.localhost" })).toMatchObject({
       ok: true,
-      rpId: "itam.localhost",
+      rpId: "nidus.localhost",
       hostKind: "platform",
     });
     expect(
       resolvePasskeyCeremony({
         origin: "http://localhost:43123",
-        search: "?previewHost=platform.itam.localhost",
-        apexDomain: "itam.localhost",
+        search: "?previewHost=platform.nidus.localhost",
+        apexDomain: "nidus.localhost",
       }),
     ).toMatchObject({ ok: true, rpId: "localhost", hostKind: "platform" });
     expect(
       resolvePasskeyCeremony({
         origin: "http://localhost:43123",
-        search: "?previewHost=acme.itam.localhost",
-        apexDomain: "itam.localhost",
+        search: "?previewHost=acme.nidus.localhost",
+        apexDomain: "nidus.localhost",
       }).ok,
     ).toBe(false);
-    expect(resolvePasskeyCeremony({ origin: "https://northwind.itam.example", apexDomain: "itam.example" }).ok).toBe(false);
-    expect(resolvePasskeyCeremony({ origin: "http://platform.itam.example", apexDomain: "itam.example" }).ok).toBe(false);
-    expect(resolvePasskeyCeremony({ origin: "https://evil.example", apexDomain: "itam.example" }).ok).toBe(false);
-    expect(resolvePasskeyCeremony({ origin: "http://localhost:43123", apexDomain: "itam.example" }).ok).toBe(false);
-    expect(resolvePasskeyCeremony({ origin: "https://platform.itam.example.evil", apexDomain: "itam.example" }).ok).toBe(false);
-    const patterns = operatorAuthOriginPatterns("itam.example");
-    expect(patterns).toContain("https://platform.itam.example");
-    expect(patterns).toContain("https://admin.itam.example");
+    expect(resolvePasskeyCeremony({ origin: "https://northwind.nidus.example", apexDomain: "nidus.example" }).ok).toBe(false);
+    expect(resolvePasskeyCeremony({ origin: "http://platform.nidus.example", apexDomain: "nidus.example" }).ok).toBe(false);
+    expect(resolvePasskeyCeremony({ origin: "https://evil.example", apexDomain: "nidus.example" }).ok).toBe(false);
+    expect(resolvePasskeyCeremony({ origin: "http://localhost:43123", apexDomain: "nidus.example" }).ok).toBe(false);
+    expect(resolvePasskeyCeremony({ origin: "https://platform.nidus.example.evil", apexDomain: "nidus.example" }).ok).toBe(false);
+    const patterns = operatorAuthOriginPatterns("nidus.example");
+    expect(patterns).toContain("https://platform.nidus.example");
+    expect(patterns).toContain("https://admin.nidus.example");
     expect(patterns.some((pattern) => pattern.includes("northwind"))).toBe(false);
-    expect(operatorAuthOriginPatterns("itam.localhost").some((pattern) => pattern.startsWith("http://localhost"))).toBe(true);
+    expect(operatorAuthOriginPatterns("nidus.localhost").some((pattern) => pattern.startsWith("http://localhost"))).toBe(true);
   });
 });
 
@@ -241,7 +242,7 @@ describe("platform operator passkeys", () => {
       const { operator, secret } = await readyOperator(t);
       const passkey = await SoftwarePasskey.create();
       const started = await operator.mutation(api.platform.beginPasskeyRegistration, { origin: ORIGIN });
-      expect(started.rpId).toBe("itam.localhost");
+      expect(started.rpId).toBe("nidus.localhost");
       const registered = await passkey.register({ ...started, origin: ORIGIN });
       const saved = await operator.mutation(api.platform.finishPasskeyRegistration, registered);
       expect(saved.nickname).toBe("Laptop");
@@ -349,11 +350,11 @@ describe("platform operator passkeys", () => {
       await expect(
         t.mutation(api.platform.beginPasskeyAuthentication, {
           origin: "http://localhost:43123",
-          search: "?previewHost=acme.itam.localhost",
+          search: "?previewHost=acme.nidus.localhost",
         }),
       ).rejects.toThrow(/origin is not allowed/i);
       await expect(
-        t.mutation(api.platform.beginPasskeyAuthentication, { origin: "https://northwind.itam.localhost" }),
+        t.mutation(api.platform.beginPasskeyAuthentication, { origin: "https://northwind.nidus.localhost" }),
       ).rejects.toThrow(/origin is not allowed/i);
 
       await t.mutation(api.authz.ensureSystemRoles, {});
@@ -379,14 +380,14 @@ describe("platform operator passkeys", () => {
         /not a platform operator/i,
       );
       const tenets = defaultTenets();
-      tenets.signup.apexDomain = "itam.example";
+      tenets.signup.apexDomain = "nidus.example";
       await operator.mutation(api.platform.updateTenets, { tenets });
       const production = await operator.mutation(api.platform.beginPasskeyRegistration, {
-        origin: "https://admin.itam.example",
+        origin: "https://admin.nidus.example",
       });
-      expect(production.rpId).toBe("itam.example");
+      expect(production.rpId).toBe("nidus.example");
       await expect(
-        t.mutation(api.platform.beginPasskeyAuthentication, { origin: "https://northwind.itam.example" }),
+        t.mutation(api.platform.beginPasskeyAuthentication, { origin: "https://northwind.nidus.example" }),
       ).rejects.toThrow(/origin is not allowed/i);
     });
   });

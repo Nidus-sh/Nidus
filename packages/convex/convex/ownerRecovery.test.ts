@@ -68,7 +68,7 @@ function openSignup() {
   delete process.env.MICROSOFT_TENANT_ID;
   delete process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID;
   process.env.ITAM_SIGNUP_ENABLED = "true";
-  process.env.SITE_URL = "https://itam.example";
+  process.env.SITE_URL = "https://nidus.example";
 }
 
 async function provision(

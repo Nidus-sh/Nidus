@@ -14,7 +14,7 @@ export default function DeniedScreen() {
 
   return (
     <View style={styles.page}>
-      <Text style={styles.title}>No ITAM role is mapped to this account.</Text>
+      <Text style={styles.title}>No Nidus role is mapped to this account.</Text>
       <Text style={styles.body}>
         {access?.user?.membershipSyncError ??
           "Sign-in succeeded. Access stays closed until an administrator maps one of your Entra security groups."}

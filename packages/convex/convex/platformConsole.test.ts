@@ -9,7 +9,7 @@ import schema from "./schema";
 
 const modules = import.meta.glob(["./**/*.ts", "!./**/*.test.ts", "!./auth.ts", "!./auth.config.ts", "!./convex.config.ts", "!./http.ts", "!./entra.ts"]);
 
-const OPERATOR = "ops@itam.example";
+const OPERATOR = "ops@nidus.example";
 const TENANT = "22222222-2222-4222-8222-222222222222";
 const CLIENT = "33333333-3333-4333-8333-333333333333";
 const ADMIN_OID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -260,24 +260,24 @@ describe("operator console", () => {
         operatorId: (await operator.query(api.platformConsole.listOperators, {})).operators[0]!.id,
       })).rejects.toThrow(/cannot revoke your own/i);
       const invited = await operator.mutation(api.platformConsole.inviteOperator, {
-        email: "second@itam.example",
+        email: "second@nidus.example",
         displayName: "Second Operator",
       });
       expect(invited.setupCode.length).toBeGreaterThan(10);
       const listed = await operator.query(api.platformConsole.listOperators, {});
       expect(JSON.stringify(listed)).not.toContain(invited.setupCode);
-      expect(listed.operators.find((row) => row.email === "second@itam.example")).toMatchObject({
+      expect(listed.operators.find((row) => row.email === "second@nidus.example")).toMatchObject({
         setupPending: true,
         totpEnrolled: false,
         disabled: false,
       });
       await t.run(async (ctx) => {
-        expect(await platformEmailDecision(ctx, "second@itam.example")).toBeNull();
+        expect(await platformEmailDecision(ctx, "second@nidus.example")).toBeNull();
       });
-      const second = listed.operators.find((row) => row.email === "second@itam.example")!;
+      const second = listed.operators.find((row) => row.email === "second@nidus.example")!;
       await operator.mutation(api.platformConsole.revokeOperator, { operatorId: second.id });
       await t.run(async (ctx) => {
-        expect(await platformEmailDecision(ctx, "second@itam.example")).toMatch(/platform operator/i);
+        expect(await platformEmailDecision(ctx, "second@nidus.example")).toMatch(/platform operator/i);
       });
       const log = await operator.query(api.platformConsole.auditLog, { action: "platform.operator" });
       expect(log.events.map((event) => event.action)).toEqual(
@@ -329,7 +329,7 @@ describe("operator console", () => {
 
       const fresh = started + 20 * 60 * 1000;
       const allowed = await t.mutation(internal.operatorSignIn.commitPassword, {
-        email: "missing@itam.example",
+        email: "missing@nidus.example",
         matched: false,
         nowMs: fresh,
       });

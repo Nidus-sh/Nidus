@@ -1,12 +1,15 @@
 import { api } from "@itam/convex/api";
 import {
+  DEFAULT_APEX_DOMAIN,
   LOCAL_DEV_ADMIN_EMAIL,
   LOCAL_DEV_ADMIN_NAME,
   LOCAL_DEV_ADMIN_PASSWORD,
+  signInCallbackUrl,
 } from "@itam/shared";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { useConvexConnectionState, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { useEffect, useState, type CSSProperties } from "react";
+import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
@@ -29,6 +32,15 @@ export const Route = createFileRoute("/sign-in")({
       throw redirect({ to: "/dashboard" });
     }
   },
+  head: () => ({
+    meta: [
+      { title: "Find your company · Nidus" },
+      {
+        name: "description",
+        content: "Find a Nidus company by slug and sign in with Microsoft Entra.",
+      },
+    ],
+  }),
   component: SignInPage,
 });
 
@@ -68,8 +80,6 @@ function SignInPage() {
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
   const placeholder = convexIsPlaceholder();
-  const connection = useConvexConnectionState();
-  const health = useQuery(api.system.health, placeholder ? "skip" : {});
   const localDev = useQuery(api.system.localDevBypass, placeholder ? "skip" : {});
   const signup = useQuery(api.system.signupAvailable, placeholder ? "skip" : {});
   const branding = useQuery(
@@ -111,9 +121,11 @@ function SignInPage() {
                   {branding.brandName.slice(0, 2).toUpperCase()}
                 </AvatarFallback>
               </Avatar>
-            ) : null}
-            <p className="font-mono text-xs tracking-[0.2em] text-sidebar-primary uppercase">
-              {branding?.brandName ?? "IT asset management"}
+            ) : (
+              <BrandMark className="size-8 text-sidebar-primary" />
+            )}
+            <p className="text-sm font-semibold tracking-tight text-sidebar-primary">
+              {branding?.brandName ?? "Nidus"}
             </p>
           </div>
           <h1 className="mt-6 max-w-md text-4xl font-semibold tracking-tight">
@@ -121,7 +133,7 @@ function SignInPage() {
           </h1>
           <p className="mt-4 max-w-md text-sm leading-6 text-sidebar-foreground/75">
             Intune and Datto can suggest a match. They never create an asset or
-            assign it. Access is an Entra security group mapped to an ITAM role,
+            assign it. Access is an Entra security group mapped to a Nidus role,
             or it is denied.
           </p>
         </div>
@@ -158,13 +170,7 @@ function SignInPage() {
               on the Convex deployment.
             </AlertDescription>
           </Alert>
-        ) : (
-          <p className="font-mono text-xs text-muted-foreground">
-            {connection.isWebSocketConnected && health?.ok
-              ? "Connected to Convex"
-              : "Connecting to Convex…"}
-          </p>
-        )}
+        ) : null}
         {error ? (
           <Alert variant="destructive">
             <AlertTitle>{error.title}</AlertTitle>
@@ -180,7 +186,11 @@ function SignInPage() {
             void authClient
               .signIn.social({
                 provider: "microsoft",
-                callbackURL: "/dashboard",
+                callbackURL: signInCallbackUrl({
+                  slug: company,
+                  apexDomain: signup?.apexDomain || DEFAULT_APEX_DOMAIN,
+                  pageUrl: window.location.href,
+                }),
               })
               .then((result) => {
                 if (result.error) {
@@ -321,8 +331,11 @@ function SignInPage() {
           </div>
         ) : null}
         <p className="text-xs leading-5 text-muted-foreground">
-          Redirect URI for the Entra app registration: {import.meta.env.VITE_SITE_URL}
-          /api/auth/callback/microsoft. The flow uses the authorization code with PKCE.
+          Entra needs an exact Web redirect URI for the host that starts sign-in and for{" "}
+          <span className="font-mono">
+            https://{signup?.apexDomain || DEFAULT_APEX_DOMAIN}/api/auth/callback/microsoft
+          </span>
+          . A wildcard hostname is not accepted. The flow uses the authorization code with PKCE.
           {signup?.enabled ? (
             <>
               {" "}

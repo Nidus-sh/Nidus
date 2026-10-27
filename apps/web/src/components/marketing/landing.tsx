@@ -81,7 +81,7 @@ const faqs = [
   },
   {
     q: "Where do platform operators sign in?",
-    a: "Operators use the platform host, with email, a password, and a verification app or a passkey. That account is not a company user and does not receive company admin rights.",
+    a: "Operators sign in at /platform on the marketing site. admin and platform subdomains open the same console and are not companies. The account is email, a password, and a verification app or a passkey. It is not a company user.",
   },
 ];
 

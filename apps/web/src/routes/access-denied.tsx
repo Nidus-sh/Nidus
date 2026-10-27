@@ -18,7 +18,7 @@ function AccessDeniedPage() {
         Access denied
       </p>
       <h1 className="text-3xl font-semibold tracking-tight">
-        Your account is signed in, and ITAM still has nothing to grant.
+        Your account is signed in, and Nidus still has nothing to grant.
       </h1>
       <Alert>
         <AlertTitle>No role is mapped</AlertTitle>

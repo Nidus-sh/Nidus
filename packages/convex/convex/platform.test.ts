@@ -23,7 +23,7 @@ const modules = import.meta.glob([
   "!./entra.ts",
 ]);
 
-const OPERATOR = "ops@itam.example";
+const OPERATOR = "ops@nidus.example";
 const TENANT = "22222222-2222-4222-8222-222222222222";
 const CLIENT = "33333333-3333-4333-8333-333333333333";
 const ADMIN_OID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
@@ -67,6 +67,7 @@ async function withEnv(run: () => Promise<void>) {
 function openOperatorEnv() {
   delete process.env.ITAM_LOCAL_DEV_BYPASS;
   delete process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID;
+  delete process.env.ITAM_APEX_DOMAIN;
   process.env.ITAM_PLATFORM_ADMIN_EMAIL = OPERATOR;
   process.env.ITAM_SIGNUP_ENABLED = "true";
   process.env.SITE_URL = "http://127.0.0.1:43123";
@@ -116,22 +117,22 @@ async function companyAdmin(t: ReturnType<typeof convexTest>) {
 
 describe("host and tenet defaults", () => {
   test("resolves apex, platform, and company hosts", () => {
-    expect(resolveRequestHost("itam.localhost", "itam.localhost")).toEqual({ kind: "apex" });
-    expect(resolveRequestHost("www.itam.localhost", "itam.localhost")).toEqual({ kind: "apex" });
-    expect(resolveRequestHost("app.itam.localhost:443", "itam.localhost")).toEqual({ kind: "apex" });
-    expect(resolveRequestHost("platform.itam.localhost", "itam.localhost")).toEqual({ kind: "platform" });
-    expect(resolveRequestHost("admin.itam.localhost", "itam.localhost")).toEqual({ kind: "platform" });
-    expect(resolveRequestHost("northwind.itam.localhost", "itam.localhost")).toEqual({
+    expect(resolveRequestHost("nidus.localhost", "nidus.localhost")).toEqual({ kind: "apex" });
+    expect(resolveRequestHost("www.nidus.localhost", "nidus.localhost")).toEqual({ kind: "apex" });
+    expect(resolveRequestHost("app.nidus.localhost:443", "nidus.localhost")).toEqual({ kind: "apex" });
+    expect(resolveRequestHost("platform.nidus.localhost", "nidus.localhost")).toEqual({ kind: "platform" });
+    expect(resolveRequestHost("admin.nidus.localhost", "nidus.localhost")).toEqual({ kind: "platform" });
+    expect(resolveRequestHost("northwind.nidus.localhost", "nidus.localhost")).toEqual({
       kind: "company",
       slug: "northwind",
     });
-    expect(resolveRequestHost("www.northwind.itam.localhost", "itam.localhost")).toEqual({ kind: "ignored" });
-    expect(resolveRequestHost("localhost:43123", "itam.localhost")).toEqual({ kind: "apex" });
-    expect(resolveHostWithPreview("localhost:43123", "?previewHost=acme.itam.localhost", "itam.localhost")).toEqual({
+    expect(resolveRequestHost("www.northwind.nidus.localhost", "nidus.localhost")).toEqual({ kind: "ignored" });
+    expect(resolveRequestHost("localhost:43123", "nidus.localhost")).toEqual({ kind: "apex" });
+    expect(resolveHostWithPreview("localhost:43123", "?previewHost=acme.nidus.localhost", "nidus.localhost")).toEqual({
       kind: "company",
       slug: "acme",
     });
-    expect(resolveHostWithPreview("northwind.itam.localhost", "?previewHost=other.itam.localhost", "itam.localhost")).toEqual({
+    expect(resolveHostWithPreview("northwind.nidus.localhost", "?previewHost=other.nidus.localhost", "nidus.localhost")).toEqual({
       kind: "company",
       slug: "northwind",
     });
@@ -328,12 +329,16 @@ describe("platform operator", () => {
     await withEnv(async () => {
       openOperatorEnv();
       const t = convexTest(schema, modules);
-      expect(await t.query(api.system.resolveHost, { host: "northwind.itam.localhost" })).toEqual({
+      expect(await t.query(api.system.resolveHost, { host: "northwind.nidus.sh" })).toEqual({
         kind: "company",
         slug: "northwind",
       });
-      expect(await t.query(api.system.resolveHost, { host: "platform.itam.localhost" })).toEqual({
+      expect(await t.query(api.system.resolveHost, { host: "platform.nidus.sh" })).toEqual({
         kind: "platform",
+        slug: null,
+      });
+      expect(await t.query(api.system.resolveHost, { host: "localhost:43123" })).toEqual({
+        kind: "apex",
         slug: null,
       });
       const reserved = await t.query(api.tenants.previewSignup, { name: "Web", slug: "www" });
@@ -355,7 +360,7 @@ describe("platform operator", () => {
         clientId: CLIENT,
         clientSecret: SECRET,
       });
-      expect(created.url).toBe("http://northwind.itam.localhost:43123");
+      expect(created.url).toBe("https://northwind.nidus.sh");
       await expect(
         t.mutation(api.tenants.provision, {
           name: "Northwind two",
@@ -368,18 +373,18 @@ describe("platform operator", () => {
 
       const operator = await readyOperator(t);
       const tenets = defaultTenets();
-      tenets.signup.apexDomain = "itam.example";
+      tenets.signup.apexDomain = "nidus.example";
       tenets.signup.publicEnabled = false;
       await operator.mutation(api.platform.updateTenets, { tenets });
       expect(await t.query(api.system.signupAvailable, {})).toEqual({
         enabled: false,
-        apexDomain: "itam.example",
+        apexDomain: "nidus.example",
       });
-      expect(await t.query(api.system.resolveHost, { host: "northwind.itam.example" })).toEqual({
+      expect(await t.query(api.system.resolveHost, { host: "northwind.nidus.example" })).toEqual({
         kind: "company",
         slug: "northwind",
       });
-      expect(await t.query(api.system.resolveHost, { host: "www.itam.example" })).toEqual({
+      expect(await t.query(api.system.resolveHost, { host: "www.nidus.example" })).toEqual({
         kind: "apex",
         slug: null,
       });

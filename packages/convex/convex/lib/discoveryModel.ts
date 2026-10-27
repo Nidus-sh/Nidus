@@ -157,7 +157,7 @@ export const SAMPLE_DEVICES: Record<DiscoveryProvider, SourceDevice[]> = {
       manufacturer: "Dell",
       model: "Latitude 5450",
       operatingSystem: "Windows 11",
-      userPrincipalName: "preview.user@itam.localhost",
+      userPrincipalName: "preview.user@nidus.localhost",
     },
     {
       externalId: "sample-intune-shared",

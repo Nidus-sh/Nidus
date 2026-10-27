@@ -35,7 +35,7 @@ export const ROLE_DETAILS: Record<
   admin: {
     name: "Admin",
     description:
-      "Maps Entra security groups and holds every ITAM permission, including integrations and audit.",
+      "Maps Entra security groups and holds every Nidus permission, including integrations and audit.",
   },
   manager: {
     name: "Manager",

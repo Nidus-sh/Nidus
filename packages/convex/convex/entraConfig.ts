@@ -2,6 +2,7 @@ import { isOrganizationTenantId } from "@itam/shared";
 import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { signupPolicy } from "./lib/tenets";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import {
@@ -27,6 +28,7 @@ const publicSettingsValidator = v.object({
   clientSecretUpdatedAt: v.union(v.number(), v.null()),
   updatedAt: v.union(v.number(), v.null()),
   redirectUri: v.union(v.string(), v.null()),
+  redirectUris: v.array(v.string()),
   problem: v.union(v.string(), v.null()),
 });
 
@@ -46,7 +48,8 @@ export const getSettings = query({
   returns: publicSettingsValidator,
   handler: async (ctx): Promise<PublicEntraSettings> => {
     const access = await requirePermission(ctx, "admin.access");
-    return await describeEntraSettings(ctx, access.company);
+    const policy = await signupPolicy(ctx);
+    return await describeEntraSettings(ctx, access.company, policy.apexDomain);
   },
 });
 

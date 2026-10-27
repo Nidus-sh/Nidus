@@ -4,6 +4,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { renderSVG } from "uqr";
+import { BrandLockup } from "~/components/brand-mark";
 import { OperatorPasskeys } from "~/components/operator-passkeys";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { Alert, AlertDescription } from "~/components/ui/alert";
@@ -23,7 +24,7 @@ export const Route = createFileRoute("/platform/sign-in")({
   },
   head: () => ({
     meta: [
-      { title: "Operator sign-in · ITAM" },
+      { title: "Operator sign-in · Nidus" },
       { name: "description", content: "Platform operator sign-in. Email, password, and a verification app or a passkey." },
     ],
   }),
@@ -129,7 +130,8 @@ function PlatformSignInPage() {
     <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-6 px-6 py-12">
       <div className="flex items-start justify-between gap-3">
         <div>
-          <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Platform operator</p>
+          <BrandLockup />
+          <p className="mt-4 font-mono text-xs tracking-[0.18em] text-primary uppercase">Platform operator</p>
           <h1 className="mt-2 text-3xl font-semibold tracking-tight">Operator sign-in</h1>
           <p className="mt-2 text-sm leading-6 text-muted-foreground">
             Email and password plus a verification app, or a passkey. This account is not a company user and does not receive company admin access.

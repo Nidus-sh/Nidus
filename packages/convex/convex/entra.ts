@@ -1,4 +1,4 @@
-import { isEntraGuid, isOrganizationTenantId } from "@itam/shared";
+import { isEntraGuid, isOrganizationTenantId, PRODUCT_NAME } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { action } from "./_generated/server";
@@ -165,7 +165,7 @@ export const refreshMyAccess = action({
       const message =
         synced.roleCount > 0
           ? "Entra group membership was refreshed."
-          : "Signed in, but no mapped Entra group grants an ITAM role.";
+          : `Signed in, but no mapped Entra group grants a ${PRODUCT_NAME} role.`;
       return {
         status: synced.roleCount > 0 ? ("synced" as const) : ("denied" as const),
         roleCount: synced.roleCount,

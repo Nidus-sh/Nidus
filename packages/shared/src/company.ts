@@ -1,6 +1,15 @@
 /** Reserved for the localhost preview admin. Not a customer company. */
 export const LOCAL_PREVIEW_SLUG = "local-preview";
 
+/** Default product name. Tenant `brandName` still overrides this on a company host. */
+export const PRODUCT_NAME = "Nidus";
+
+/**
+ * Apex used when platform settings and `ITAM_APEX_DOMAIN` / `VITE_APEX_DOMAIN` are empty.
+ * Local company hosts set the env to `nidus.localhost`.
+ */
+export const DEFAULT_APEX_DOMAIN = "nidus.sh";
+
 export const DEFAULT_PRIMARY_COLOR = "#143531";
 export const DEFAULT_ACCENT_COLOR = "#1f8a7b";
 
@@ -11,21 +20,51 @@ const SLUG = /^[a-z0-9](?:[a-z0-9-]{0,38}[a-z0-9])?$/;
 const HEX = /^#[0-9a-fA-F]{6}$/;
 
 /**
- * Labels that cannot become a customer company. `www` and `app` stay on the
- * marketing apex. `platform` and `admin` are the operator console.
+ * Labels that cannot become a customer company.
+ * `www` and `app` stay on the marketing apex. `platform` and `admin` are
+ * operator-console aliases. The rest are held for DNS, auth, and product routes.
  */
 export const RESERVED_COMPANY_SLUGS = [
   LOCAL_PREVIEW_SLUG,
+  "account",
   "admin",
   "api",
   "app",
   "assets",
+  "auth",
+  "billing",
+  "blog",
+  "cdn",
+  "console",
+  "dashboard",
+  "dev",
+  "docs",
+  "email",
+  "ftp",
+  "help",
+  "login",
   "mail",
+  "mx",
+  "nidus",
+  "ns",
+  "ns1",
+  "ns2",
+  "oauth",
   "platform",
+  "preview",
+  "root",
+  "security",
   "sign-in",
   "signup",
+  "smtp",
+  "sso",
+  "staging",
   "start",
   "static",
+  "status",
+  "support",
+  "test",
+  "webhooks",
   "www",
 ] as const;
 

@@ -14,7 +14,7 @@ import { setCompanySlug } from "~/lib/company-session";
 export const Route = createFileRoute("/start")({
   head: () => ({
     meta: [
-      { title: "Start a company · ITAM" },
+      { title: "Start a company · Nidus" },
       {
         name: "description",
         content: "Reserve a company subdomain, save its Microsoft app registration, and sign in with Entra. Signup does not create a user.",
@@ -131,7 +131,7 @@ function StartPage() {
                       required
                     />
                     <p className="text-xs text-muted-foreground">
-                      {preview?.url ?? "Letters, numbers, and hyphens. www, app, platform, and admin are reserved."}
+                      {preview?.url ?? "Letters, numbers, and hyphens. www, app, admin, api, platform, auth, mail, status, and docs are reserved."}
                       {preview ? ` ${preview.message}` : ""}
                     </p>
                   </Field>
@@ -204,7 +204,7 @@ function StartPage() {
                       />
                     </Field>
                   </div>
-                  <p className="text-xs text-muted-foreground">Optional. The marketing site stays on the ITAM brand.</p>
+                  <p className="text-xs text-muted-foreground">Optional. The marketing site stays on the Nidus brand.</p>
                 </fieldset>
                 {preview && !preview.signupEnabled ? (
                   <p className="text-sm">Public signup is closed. The address above is a dry run and will not be reserved.</p>

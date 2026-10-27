@@ -70,7 +70,7 @@ describe("local preview bypass", () => {
     expect(isLocalSiteUrl("http://127.0.0.1.attacker.example")).toBe(false);
 
     process.env.ITAM_LOCAL_DEV_BYPASS = "true";
-    process.env.SITE_URL = "https://itam.example.com";
+    process.env.SITE_URL = "https://nidus.example.com";
     expect(localDevBypassEnabled()).toBe(false);
 
     process.env.SITE_URL = "http://localhost:43123/";
@@ -110,7 +110,7 @@ describe("local preview bypass", () => {
 
     delete process.env.ITAM_PLATFORM_ADMIN_EMAIL;
     process.env.ITAM_LOCAL_DEV_BYPASS = "true";
-    process.env.SITE_URL = "https://itam.example.com";
+    process.env.SITE_URL = "https://nidus.example.com";
     const remote = createAuth({});
     void remote.$context.catch(() => undefined);
     expect(remote.options.emailAndPassword?.enabled).toBe(false);
@@ -149,7 +149,7 @@ describe("local preview bypass", () => {
   test("does not grant admin when SITE_URL is not local", async () => {
     await withEnv(async () => {
     process.env.ITAM_LOCAL_DEV_BYPASS = "true";
-    process.env.SITE_URL = "https://itam.example.com";
+    process.env.SITE_URL = "https://nidus.example.com";
     const t = convexTest(schema, modules);
     expect(await t.query(api.system.localDevBypass, {})).toEqual({ enabled: false });
     await expect(

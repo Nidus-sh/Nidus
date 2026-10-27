@@ -36,7 +36,7 @@ export function passkeyErrorMessage(caught: unknown) {
 export async function createOperatorPasskey(options: PasskeyRegistrationOptions, nickname: string) {
   const credential = (await navigator.credentials.create({
     publicKey: {
-      rp: { name: "ITAM", id: options.rpId },
+      rp: { name: "Nidus", id: options.rpId },
       user: {
         id: bufferFrom(base64UrlToBytes(options.userId)),
         name: options.userName,

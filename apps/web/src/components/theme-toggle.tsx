@@ -35,12 +35,12 @@ function readChoice(): ThemeChoice {
   return "system";
 }
 
-export function ThemeToggle() {
-  const [choice, setChoice] = useState<ThemeChoice>("system");
+export function useThemeChoice() {
+  const [choice, setChoiceState] = useState<ThemeChoice>("system");
 
   useEffect(() => {
     const stored = readChoice();
-    setChoice(stored);
+    setChoiceState(stored);
     applyThemeChoice(stored);
     const media = window.matchMedia("(prefers-color-scheme: dark)");
     const onChange = () => {
@@ -52,6 +52,37 @@ export function ThemeToggle() {
     return () => media.removeEventListener("change", onChange);
   }, []);
 
+  const setChoice = (next: ThemeChoice) => {
+    localStorage.setItem(STORAGE_KEY, next);
+    setChoiceState(next);
+    applyThemeChoice(next);
+  };
+
+  return { choice, setChoice };
+}
+
+export function ThemeMenuGroup({
+  choice,
+  setChoice,
+}: {
+  choice: ThemeChoice;
+  setChoice: (choice: ThemeChoice) => void;
+}) {
+  return (
+    <DropdownMenuGroup>
+      <DropdownMenuLabel>Theme</DropdownMenuLabel>
+      <DropdownMenuRadioGroup value={choice} onValueChange={(value) => setChoice(value as ThemeChoice)}>
+        <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
+        <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
+      </DropdownMenuRadioGroup>
+    </DropdownMenuGroup>
+  );
+}
+
+export function ThemeToggle() {
+  const { choice, setChoice } = useThemeChoice();
+
   return (
     <DropdownMenu>
       <DropdownMenuTrigger asChild>
@@ -60,22 +91,7 @@ export function ThemeToggle() {
         </Button>
       </DropdownMenuTrigger>
       <DropdownMenuContent align="end">
-        <DropdownMenuGroup>
-          <DropdownMenuLabel>Theme</DropdownMenuLabel>
-          <DropdownMenuRadioGroup
-            value={choice}
-            onValueChange={(value) => {
-              const next = value as ThemeChoice;
-              localStorage.setItem(STORAGE_KEY, next);
-              setChoice(next);
-              applyThemeChoice(next);
-            }}
-          >
-            <DropdownMenuRadioItem value="light">Light</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="dark">Dark</DropdownMenuRadioItem>
-            <DropdownMenuRadioItem value="system">System</DropdownMenuRadioItem>
-          </DropdownMenuRadioGroup>
-        </DropdownMenuGroup>
+        <ThemeMenuGroup choice={choice} setChoice={setChoice} />
       </DropdownMenuContent>
     </DropdownMenu>
   );

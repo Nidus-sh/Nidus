@@ -2,6 +2,7 @@ import type { AlertRuleKey, NotificationSeverity, Permission } from "@itam/share
 import {
   ALERT_LIST_CAP,
   ALERT_RULE_DEFAULTS,
+  PRODUCT_NAME,
   WARRANTY_ALERT_DAYS,
   channelsForRule,
   summarizeLabels,
@@ -358,7 +359,7 @@ export async function runDigest(ctx: MutationCtx, tenantId: Id<"tenants">, now: 
       tenantId,
       userIds: [user._id],
       severity: "info",
-      title: "Daily ITAM digest",
+      title: `Daily ${PRODUCT_NAME} digest`,
       body: summarizeLabels(info.map((row) => row.title), 8),
       href: "/dashboard",
       digestKey,

@@ -57,6 +57,7 @@ function EntraSettingsForm({
     clientSecretUpdatedAt: number | null;
     updatedAt: number | null;
     redirectUri: string | null;
+    redirectUris: string[];
     problem: string | null;
   };
 }) {
@@ -109,15 +110,21 @@ function EntraSettingsForm({
             Settings updated {formatTime(settings.updatedAt)}. Secret updated{" "}
             {formatTime(settings.clientSecretUpdatedAt)}.
           </p>
-          <p>
-            Redirect URI for the Entra app registration (Web platform):{" "}
-            <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs break-all">
-              {redirectUri}
-            </code>
-          </p>
+          <div className="flex flex-col gap-2">
+            <p>Redirect URIs for the Entra app registration (platform Web):</p>
+            <ul className="flex flex-col gap-1">
+              {(settings.redirectUris.length > 0 ? settings.redirectUris : [redirectUri]).map((uri) => (
+                <li key={uri}>
+                  <code className="rounded bg-muted px-1.5 py-0.5 font-mono text-xs break-all">{uri}</code>
+                </li>
+              ))}
+            </ul>
+          </div>
           <p className="max-w-2xl text-muted-foreground">
-            There is one redirect URI. Expo starts on this web origin and returns through
-            the itam:// scheme. Grant admin consent for the scopes below. Optional claims:
+            Register each URI exactly. Microsoft does not accept a wildcard host such as
+            https://*.nidus.sh. Sign-in on this company host and on the apex both need an
+            entry. Expo still finishes at {"{SITE_URL}"}/api/auth/callback/microsoft and returns
+            through the itam:// scheme. Grant admin consent for the scopes below. Optional claims:
             groups as Group ID, and email. Email is stored and is never used to authorize.
             Group mappings still use object IDs on{" "}
             <Link to="/admin/groups" className="underline underline-offset-4">
@@ -209,7 +216,7 @@ function EntraSettingsForm({
                 />
                 <FieldDescription>
                   Write-only. The full secret is never shown again. An empty field keeps
-                  the secret already saved in ITAM.
+                  the secret already saved in Nidus.
                 </FieldDescription>
               </Field>
               <Field>
@@ -257,7 +264,7 @@ function EntraSettingsForm({
 }
 
 function sourceLabel(source: "database" | "environment" | "unconfigured") {
-  if (source === "database") return "Saved in ITAM";
+  if (source === "database") return "Saved in Nidus";
   if (source === "environment") return "Bootstrap from environment";
   return "Not configured";
 }
@@ -267,7 +274,7 @@ function sourceDescription(source: "database" | "environment" | "unconfigured") 
     return "New sign-ins use these saved settings. Microsoft environment variables are ignored.";
   }
   if (source === "environment") {
-    return "Bootstrap only. Save to copy sign-in into ITAM. After that, MICROSOFT_TENANT_ID, MICROSOFT_CLIENT_ID, and MICROSOFT_CLIENT_SECRET are not required.";
+    return "Bootstrap only. Save to copy sign-in into Nidus. After that, MICROSOFT_TENANT_ID, MICROSOFT_CLIENT_ID, and MICROSOFT_CLIENT_SECRET are not required.";
   }
   return "No Entra app is configured. Save the tenant, application id, and client secret, or set the bootstrap environment variables for the first admin sign-in.";
 }

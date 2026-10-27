@@ -1,0 +1,18 @@
+{
+  "name": "Nidus",
+  "short_name": "Nidus",
+  "description": "IT asset management for each company. Tagged devices, stock, and Entra-backed access on a company subdomain.",
+  "start_url": "/",
+  "scope": "/",
+  "display": "standalone",
+  "background_color": "#f7faf9",
+  "theme_color": "#143531",
+  "icons": [
+    {
+      "src": "/favicon.svg",
+      "sizes": "any",
+      "type": "image/svg+xml",
+      "purpose": "any"
+    }
+  ]
+}

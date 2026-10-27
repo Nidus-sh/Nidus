@@ -1,6 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { Building2, KeyRound, LayoutDashboard, LogOut, ScrollText, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
+import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { Button } from "~/components/ui/button";
 import { Separator } from "~/components/ui/separator";
@@ -45,13 +46,12 @@ export function OperatorShell({
         <SidebarHeader>
           <SidebarMenu>
             <SidebarMenuItem>
-              <SidebarMenuButton asChild size="lg" tooltip="ITAM platform">
+              <SidebarMenuButton asChild size="lg" tooltip="Nidus platform">
                 <Link to="/platform">
+                  <BrandMark className="size-8 text-sidebar-primary" />
                   <span className="grid flex-1 text-left leading-tight">
-                    <span className="truncate font-mono text-[11px] tracking-[0.18em] text-sidebar-primary uppercase">
-                      ITAM
-                    </span>
-                    <span className="truncate text-sm font-medium">Platform operator</span>
+                    <span className="truncate text-sm font-semibold tracking-tight">Nidus</span>
+                    <span className="truncate text-xs text-sidebar-foreground/70">Platform operator</span>
                   </span>
                 </Link>
               </SidebarMenuButton>

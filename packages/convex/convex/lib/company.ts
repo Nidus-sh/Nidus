@@ -2,6 +2,7 @@ import {
   DEFAULT_ACCENT_COLOR,
   DEFAULT_PRIMARY_COLOR,
   LOCAL_PREVIEW_SLUG,
+  PRODUCT_NAME,
   isCompanySlug,
   isHexColor,
   isReservedCompanySlug,
@@ -89,7 +90,7 @@ export async function ensureDirectoryCompany(
   const companyId = await ctx.db.insert("tenants", {
     slug,
     name: name?.trim() || "Organization",
-    brandName: name?.trim() || "ITAM",
+    brandName: name?.trim() || PRODUCT_NAME,
     status: "active",
     entraDirectoryId: directoryId,
     primaryColor: DEFAULT_PRIMARY_COLOR,
@@ -113,7 +114,7 @@ export async function ensurePreviewCompany(ctx: MutationCtx) {
   const companyId = await ctx.db.insert("tenants", {
     slug: LOCAL_PREVIEW_SLUG,
     name: "Local preview",
-    brandName: "ITAM",
+    brandName: PRODUCT_NAME,
     status: "active",
     primaryColor: DEFAULT_PRIMARY_COLOR,
     accentColor: DEFAULT_ACCENT_COLOR,

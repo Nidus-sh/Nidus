@@ -41,7 +41,7 @@ import {
 
 /**
  * One Convex deployment hosts many customer companies. `tenantId` is the
- * ITAM company. Microsoft's directory GUID stays on `entraDirectoryId` /
+ * Nidus company. Microsoft's directory GUID stays on `entraDirectoryId` /
  * `entraTenantId` and is never used as the row scope by itself.
  *
  * Asset, stock, and custody writes that change official state update the

@@ -1,5 +1,6 @@
 import { Link } from "@tanstack/react-router";
 import { Menu } from "lucide-react";
+import { BrandLockup } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { Button } from "~/components/ui/button";
 import { Sheet, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "~/components/ui/sheet";
@@ -15,8 +16,8 @@ export function MarketingHeader() {
   return (
     <header className="sticky top-0 z-40 border-b bg-background/90 backdrop-blur">
       <div className="mx-auto flex h-16 max-w-6xl items-center gap-4 px-4 sm:px-6">
-        <Link to="/" className="font-mono text-xs tracking-[0.22em] text-primary uppercase">
-          ITAM
+        <Link to="/" aria-label="Nidus">
+          <BrandLockup />
         </Link>
         <nav aria-label="Page sections" className="ml-4 hidden items-center gap-5 text-sm text-muted-foreground md:flex">
           {sections.map((section) => (
@@ -43,7 +44,9 @@ export function MarketingHeader() {
             </SheetTrigger>
             <SheetContent side="right">
               <SheetHeader>
-                <SheetTitle className="font-mono text-xs tracking-[0.18em] uppercase">ITAM</SheetTitle>
+                <SheetTitle>
+                  <BrandLockup />
+                </SheetTitle>
               </SheetHeader>
               <nav aria-label="Page sections" className="flex flex-col gap-3 px-4 text-sm">
                 {sections.map((section) => (
@@ -68,9 +71,9 @@ export function MarketingFooter() {
     <footer className="border-t">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 py-10 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr]">
         <div>
-          <p className="font-mono text-xs tracking-[0.22em] text-primary uppercase">ITAM</p>
+          <BrandLockup />
           <p className="mt-3 max-w-sm text-sm leading-6 text-muted-foreground">
-            IT asset operations for tagged devices and quantity stock. One deployment, a separate company on each subdomain.
+            IT asset management for tagged devices and quantity stock. One deployment, a separate company on each subdomain.
           </p>
         </div>
         <div>
@@ -88,7 +91,7 @@ export function MarketingFooter() {
             <li><Link to="/platform/sign-in">Platform console</Link></li>
           </ul>
           <p className="mt-4 text-xs leading-5 text-muted-foreground">
-            Marketing uses the ITAM brand. A company subdomain uses that company’s colors.
+            Marketing uses the Nidus brand. A company subdomain uses that company’s colors.
           </p>
         </div>
       </div>

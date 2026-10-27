@@ -247,7 +247,7 @@ function AssetDetailPage() {
               </CardHeader>
               <CardContent className="flex flex-col gap-3 text-sm">
                 <p className="text-muted-foreground">
-                  Ticket subject and status are Freshdesk data. Classification and replacement reviews are ITAM records.
+                  Ticket subject and status are Freshdesk data. Classification and replacement reviews are Nidus records.
                   {RELIABILITY_QUALIFYING_THRESHOLD} qualifying tickets in {RELIABILITY_WINDOW_DAYS} days open a review.
                   Archive and retire stay manual.
                 </p>
