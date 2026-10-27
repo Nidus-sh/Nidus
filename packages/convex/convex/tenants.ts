@@ -105,6 +105,31 @@ export const setLogo = mutation({
   },
 });
 
+export const removeLogo = mutation({
+  args: {},
+  returns: v.object({ logoUrl: v.null() }),
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const previous = access.company.logoStorageId;
+    if (!previous) {
+      return { logoUrl: null };
+    }
+    await ctx.db.patch(access.company._id, {
+      logoStorageId: undefined,
+      updatedAt: Date.now(),
+    });
+    await ctx.storage.delete(previous);
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.logo_removed",
+      entityTable: "tenants",
+      entityId: access.company._id,
+    });
+    return { logoUrl: null };
+  },
+});
+
 export const previewSignup = query({
   args: { name: v.string(), slug: v.string() },
   handler: async (ctx, args) => {

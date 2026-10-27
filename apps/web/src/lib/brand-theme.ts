@@ -119,3 +119,116 @@ export function brandCssVars(primary: string, accent: string): BrandCssVars | nu
     "--sidebar-ring": toHex(accentRgb),
   };
 }
+type Hsl = { h: number; s: number; l: number };
+
+function rgbToHsl(rgb: Rgb): Hsl {
+  const r = rgb.r / 255;
+  const g = rgb.g / 255;
+  const b = rgb.b / 255;
+  const max = Math.max(r, g, b);
+  const min = Math.min(r, g, b);
+  const l = (max + min) / 2;
+  if (max === min) {
+    return { h: 0, s: 0, l: l * 100 };
+  }
+  const d = max - min;
+  const s = l > 0.5 ? d / (2 - max - min) : d / (max + min);
+  let h = 0;
+  if (max === r) {
+    h = ((g - b) / d + (g < b ? 6 : 0)) * 60;
+  } else if (max === g) {
+    h = ((b - r) / d + 2) * 60;
+  } else {
+    h = ((r - g) / d + 4) * 60;
+  }
+  return { h, s: s * 100, l: l * 100 };
+}
+
+function hslToRgb({ h, s, l }: Hsl): Rgb {
+  const hue = ((h % 360) + 360) % 360;
+  const sat = Math.max(0, Math.min(100, s)) / 100;
+  const light = Math.max(0, Math.min(100, l)) / 100;
+  const c = (1 - Math.abs(2 * light - 1)) * sat;
+  const x = c * (1 - Math.abs(((hue / 60) % 2) - 1));
+  const m = light - c / 2;
+  let r = 0;
+  let g = 0;
+  let b = 0;
+  if (hue < 60) {
+    r = c; g = x;
+  } else if (hue < 120) {
+    r = x; g = c;
+  } else if (hue < 180) {
+    g = c; b = x;
+  } else if (hue < 240) {
+    g = x; b = c;
+  } else if (hue < 300) {
+    r = x; b = c;
+  } else {
+    r = c; b = x;
+  }
+  return {
+    r: Math.round((r + m) * 255),
+    g: Math.round((g + m) * 255),
+    b: Math.round((b + m) * 255),
+  };
+}
+
+const ACCENT_MIN_CONTRAST_ON_PRIMARY = 2.75;
+
+/**
+ * Accent colors that work with a primary: complementary, split-complementary,
+ * triadic, and analogous hues. Every suggestion stays visibly distinct from
+ * the (contrast-adjusted) primary fill it will sit on in the sidebar.
+ */
+export function accentSuggestions(primary: string): string[] | null {
+  const primaryRgb = parseHexColor(primary);
+  if (!primaryRgb) {
+    return null;
+  }
+  const primaryFill = readablePair(primaryRgb).background;
+  const { h, s } = rgbToHsl(primaryRgb);
+  const sat = Math.max(48, Math.min(82, s || 55));
+  const plans: Array<{ offset: number; s: number; l: number }> = [
+    { offset: 180, s: sat, l: 38 },
+    { offset: 150, s: sat, l: 34 },
+    { offset: 210, s: sat, l: 42 },
+    { offset: 120, s: sat - 6, l: 36 },
+    { offset: 240, s: sat - 6, l: 40 },
+    { offset: 30, s: sat + 6, l: 44 },
+    { offset: -30, s: sat + 6, l: 32 },
+    { offset: 180, s: Math.max(40, sat - 18), l: 52 },
+  ];
+  const out: string[] = [];
+  const fallbacks: Array<{ hex: string; contrast: number }> = [];
+  for (const plan of plans) {
+    let best: { hex: string; contrast: number } | null = null;
+    for (const lightness of [plan.l, plan.l - 8, plan.l + 8, plan.l - 16, plan.l + 16, 28, 58, 22, 64]) {
+      const candidate = hslToRgb({ h: h + plan.offset, s: plan.s, l: lightness });
+      const fill = readablePair(candidate).background;
+      const hex = toHex(fill);
+      const contrast = contrastRatio(fill, primaryFill);
+      if (!best || contrast > best.contrast) {
+        best = { hex, contrast };
+      }
+      if (contrast >= ACCENT_MIN_CONTRAST_ON_PRIMARY && !out.includes(hex)) {
+        out.push(hex);
+        best = null;
+        break;
+      }
+    }
+    if (best && !out.includes(best.hex)) {
+      fallbacks.push(best);
+    }
+  }
+  fallbacks.sort((a, b) => b.contrast - a.contrast);
+  for (const fallback of fallbacks) {
+    if (out.length >= plans.length) {
+      break;
+    }
+    if (!out.includes(fallback.hex)) {
+      out.push(fallback.hex);
+    }
+  }
+  return out.length > 0 ? out : null;
+}
