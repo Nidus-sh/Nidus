@@ -6,7 +6,7 @@ export const PRODUCT_NAME = "Nidus";
 
 /**
  * Apex used when platform settings and `ITAM_APEX_DOMAIN` / `VITE_APEX_DOMAIN` are empty.
- * Local company hosts set the env to `itam.localhost`.
+ * Local company hosts set the env to `nidus.localhost`.
  */
 export const DEFAULT_APEX_DOMAIN = "nidus.sh";
 

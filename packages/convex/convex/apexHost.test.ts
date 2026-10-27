@@ -70,7 +70,7 @@ describe("apex host parsing", () => {
       kind: "company",
       slug: "acme",
     });
-    expect(resolveRequestHost("acme.itam.localhost", "itam.localhost")).toEqual({
+    expect(resolveRequestHost("acme.nidus.localhost", "nidus.localhost")).toEqual({
       kind: "company",
       slug: "acme",
     });
@@ -78,9 +78,9 @@ describe("apex host parsing", () => {
 
   test("reads ITAM_APEX_DOMAIN when no apex is saved", () => {
     const previous = process.env.ITAM_APEX_DOMAIN;
-    process.env.ITAM_APEX_DOMAIN = "ITAM.LOCALHOST.";
+    process.env.ITAM_APEX_DOMAIN = "NIDUS.LOCALHOST.";
     try {
-      expect(effectiveApexDomain("")).toBe("itam.localhost");
+      expect(effectiveApexDomain("")).toBe("nidus.localhost");
       expect(effectiveApexDomain("staging.nidus.sh")).toBe("staging.nidus.sh");
     } finally {
       if (previous === undefined) {
@@ -112,7 +112,7 @@ describe("apex host parsing", () => {
 
   test("trusts company origins and sets a cookie domain only on a public apex", () => {
     expect(authCookieDomain("nidus.sh")).toBe("nidus.sh");
-    expect(authCookieDomain("itam.localhost")).toBeUndefined();
+    expect(authCookieDomain("nidus.localhost")).toBeUndefined();
     expect(companyCookieDomain("acme.nidus.sh", "nidus.sh")).toBe("nidus.sh");
     expect(companyCookieDomain("127.0.0.1:43123", "nidus.sh")).toBeUndefined();
     expect(authAllowedHosts("nidus.sh")).toEqual(expect.arrayContaining(["nidus.sh", "*.nidus.sh", "127.0.0.1:*"]));
@@ -137,10 +137,10 @@ describe("apex host parsing", () => {
     expect(
       signInCallbackUrl({
         slug: "acme",
-        apexDomain: "itam.localhost",
+        apexDomain: "nidus.localhost",
         pageUrl: "http://127.0.0.1:43123/sign-in",
       }),
-    ).toBe("http://acme.itam.localhost:43123/dashboard");
+    ).toBe("http://acme.nidus.localhost:43123/dashboard");
   });
 });
 
@@ -180,7 +180,7 @@ describe("tenants.provision reserved slugs", () => {
       });
       expect(created.url).toBe("https://northwind.nidus.sh");
 
-      process.env.ITAM_APEX_DOMAIN = "itam.localhost";
+      process.env.ITAM_APEX_DOMAIN = "nidus.localhost";
       const local = await t.mutation(api.tenants.provision, {
         name: "Contoso",
         slug: "contoso",
@@ -188,7 +188,7 @@ describe("tenants.provision reserved slugs", () => {
         clientId: CLIENT,
         clientSecret: SECRET,
       });
-      expect(local.url).toBe("http://contoso.itam.localhost:43123");
+      expect(local.url).toBe("http://contoso.nidus.localhost:43123");
     } finally {
       if (previous.signup === undefined) delete process.env.ITAM_SIGNUP_ENABLED;
       else process.env.ITAM_SIGNUP_ENABLED = previous.signup;

@@ -72,7 +72,7 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
 | `ITAM_SIGNUP_ENABLED` | Optional. `true` keeps the public company signup form open after the first company exists. While unset, signup stays open only until a customer company exists. A saved platform tenet overrides this |
 | `ITAM_PLATFORM_ADMIN_EMAIL` | Email allowed to create the first platform operator, and only while none exists. Later operators are invited from the console. Leave unset to keep that bootstrap closed |
-| `ITAM_APEX_DOMAIN` | Apex for `{slug}.{apex}` links and host matching in Convex. Empty settings use this, then `nidus.sh`. For local company hosts set `itam.localhost`. Match `VITE_APEX_DOMAIN` on the web app |
+| `ITAM_APEX_DOMAIN` | Apex for `{slug}.{apex}` links and host matching in Convex. Empty settings use this, then `nidus.sh`. For local company hosts set `nidus.localhost`. Match `VITE_APEX_DOMAIN` on the web app |
 | `EXPO_ACCESS_TOKEN` | Optional. When set, urgent and assignment alerts are also sent through the Expo push API. The in-app notification is written either way |
 | `INTUNE_DIRECTORY_ID`, `INTUNE_CLIENT_ID`, `INTUNE_CLIENT_SECRET` | Optional bootstrap for Intune, only for the company whose Entra directory matches `INTUNE_DIRECTORY_ID` (or `MICROSOFT_TENANT_ID` when the directory var is unset). A saved Intune row replaces them |
 | `DATTO_API_URL`, `DATTO_API_KEY`, `DATTO_API_SECRET`, `DATTO_USERNAME`, `DATTO_PASSWORD`, `DATTO_COMPANY_SLUG` | Optional Datto bootstrap for the one company slug in `DATTO_COMPANY_SLUG`. Ignored when that slug is unset |
@@ -149,9 +149,9 @@ pnpm exec convex env set SITE_URL http://127.0.0.1:43123
 pnpm exec convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 ```
 
-Restart `convex dev` after the env change. `/sign-in` then shows **Continue as local admin** beside Microsoft. The button signs in `local-admin@itam.localhost` with password `local-admin-dev-only`, writes the Nidus user and Admin grant, and does not call Microsoft Graph. Microsoft tenant, client id, and secret are not required for that button. The password is a local preview value, not a production secret. Unset `ITAM_LOCAL_DEV_BYPASS` (or point `SITE_URL` at any other host) and the control disappears; email/password stays disabled and sign-in is Microsoft only. Do not set the flag on a deployed site.
+Restart `convex dev` after the env change. `/sign-in` then shows **Continue as local admin** beside Microsoft. The button signs in `local-admin@nidus.localhost` with password `local-admin-dev-only`, writes the Nidus user and Admin grant, and does not call Microsoft Graph. Microsoft tenant, client id, and secret are not required for that button. The password is a local preview value, not a production secret. Unset `ITAM_LOCAL_DEV_BYPASS` (or point `SITE_URL` at any other host) and the control disappears; email/password stays disabled and sign-in is Microsoft only. Do not set the flag on a deployed site.
 
-Local company links stay on loopback when `ITAM_APEX_DOMAIN` and `VITE_APEX_DOMAIN` are `itam.localhost`. `http://acme.itam.localhost:43123` then resolves in the browser. Leave both unset to use `nidus.sh`. `localhost` and `127.0.0.1` are still the marketing site either way. `?previewHost=acme.nidus.sh` on loopback demos a company host without DNS.
+Local company links stay on loopback when `ITAM_APEX_DOMAIN` and `VITE_APEX_DOMAIN` are `nidus.localhost`. `http://acme.nidus.localhost:43123` then resolves in the browser. Leave both unset to use `nidus.sh`. `localhost` and `127.0.0.1` are still the marketing site either way. `?previewHost=acme.nidus.sh` on loopback demos a company host without DNS.
 
 Check the public health query after the backend is up:
 

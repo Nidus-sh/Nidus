@@ -78,7 +78,7 @@ export function resolveRequestHost(hostHeader: string, apexDomain: string): Host
 
 /**
  * On loopback, `previewHost` demos a subdomain without DNS.
- * `acme.itam.localhost` resolves in browsers when the apex is `itam.localhost`.
+ * `acme.nidus.localhost` resolves in browsers when the apex is `nidus.localhost`.
  * `acme.nidus.sh` is the production shape and needs DNS.
  */
 export function resolveHostWithPreview(hostHeader: string, search: string, apexDomain: string): HostResolution {

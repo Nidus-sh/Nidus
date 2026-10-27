@@ -189,7 +189,7 @@ export function TenetFields({
             />
           </Field>
           <p className="text-xs text-muted-foreground">
-            Leave the apex empty to use ITAM_APEX_DOMAIN, then nidus.sh. Local company hosts use itam.localhost. Set VITE_APEX_DOMAIN to the same value on the web app.
+            Leave the apex empty to use ITAM_APEX_DOMAIN, then nidus.sh. Local company hosts use nidus.localhost. Set VITE_APEX_DOMAIN to the same value on the web app.
           </p>
         </TenetCard>
       ) : null}
