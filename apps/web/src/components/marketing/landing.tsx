@@ -30,27 +30,27 @@ const features = [
     body: "Inventory, custody, stock, discovery, reliability, and a financial snapshot. Exports are generated in the app, on demand.",
   },
   {
-    title: "Roles from Entra groups",
-    body: "Company users sign in with Microsoft. Security group object IDs map to Admin, Manager, Tech, Inventory, or Viewer. No grant means no access.",
+    title: "Roles assigned in Nidus",
+    body: "Admins assign Admin, Manager, Tech, Inventory, or Viewer directly. Companies with the Entra single sign-on add-on can instead map security group object IDs to those roles. No role means no access.",
   },
   {
     title: "Isolation and white-label branding",
-    body: "Each company has its own catalog, directory app, and colors. A record from another company is not found. The owner can recover access if Entra is unavailable.",
+    body: "Each company has its own catalog and colors. A record from another company is not found. The owner can recover access with a separate password and verification code.",
   },
 ];
 
 const steps = [
   {
     title: "Reserve a subdomain",
-    body: "Name the company, choose a slug, and save the Microsoft app registration. Signup does not create a user and does not show the client secret again.",
+    body: "Name the company, choose a slug, and set the first owner password. Microsoft Entra single sign-on is an optional paid add-on you can tick on the same form.",
   },
   {
-    title: "First directory sign-in",
-    body: "The first person from that Entra directory becomes the admin and the company owner, until you map groups and transfer ownership.",
+    title: "First owner sign-in",
+    body: "The owner signs in with email and password and becomes the admin, then adds people and assigns roles. With the Entra add-on, the first directory sign-in takes that role instead.",
   },
   {
-    title: "Map groups and connect sources",
-    body: "Map security groups to roles. Intune, Datto, and Freshdesk can suggest devices and tickets. They do not create the official asset on their own.",
+    title: "Add people and connect sources",
+    body: "Assign roles in Nidus, or map Entra groups when single sign-on is on. Intune, Datto, and Freshdesk can suggest devices and tickets. They do not create the official asset on their own.",
   },
   {
     title: "Run custody, counts, and reports",
@@ -61,7 +61,7 @@ const steps = [
 const faqs = [
   {
     q: "Who can sign in to a company?",
-    a: "Company users sign in with Microsoft Entra in that company’s directory. Email and password are not the company sign-in. The company owner can enroll a separate recovery password and verification code for break-glass access.",
+    a: "Company users sign in with email and password for their company. Companies that add Microsoft Entra single sign-on (a paid add-on) sign in with Microsoft instead, and roles can come from Entra groups. The company owner can also enroll a separate recovery password and verification code for break-glass access.",
   },
   {
     q: "Does discovery create assets?",
@@ -105,7 +105,7 @@ export function MarketingLanding() {
               Tagged devices and stock, with a person on every custody change.
             </h1>
             <p className="mt-5 max-w-xl text-lg leading-8 text-muted-foreground">
-              Stand up a company on its own subdomain. Microsoft Entra is the sign-in. Intune and Datto can suggest a device. They do not create it, assign it, or retire it when the source goes quiet.
+              Stand up a company on its own subdomain and sign in with email and password. Microsoft Entra single sign-on is an optional add-on. Intune and Datto can suggest a device. They do not create it, assign it, or retire it when the source goes quiet.
             </p>
             <div className="mt-8 flex flex-col gap-3 sm:flex-row">
               <Button asChild size="lg">
@@ -127,7 +127,7 @@ export function MarketingLanding() {
               A source sync and a scan can propose a match. The catalog changes when a person confirms it.
             </Principle>
             <Principle title="Deny by default">
-              Email and display name never authorize. A mapped Entra security group does.
+              Email and display name never authorize. An assigned Nidus role does.
             </Principle>
             <Principle title="One company at a time">
               Catalog, stock, branding, and the directory app stay inside that company.
@@ -178,14 +178,14 @@ export function MarketingLanding() {
               </p>
             </div>
             <ul className="grid gap-3">
-              <TrustItem title="Entra-only company sign-in">
-                Authorization code with PKCE. Group overage falls back to Microsoft Graph. A tenant or issuer mismatch drops Entra grants.
+              <TrustItem title="Company-scoped sign-in">
+                Email and password work only for the company they were set in. Optional Entra single sign-on uses the authorization code with PKCE; a tenant or issuer mismatch drops Entra grants.
               </TrustItem>
               <TrustItem title="Secrets stay write-only">
                 Client secrets, recovery passwords, and verification seeds are not returned to the console after they are saved. Audit snapshots store a flag and the last four characters, not the secret.
               </TrustItem>
               <TrustItem title="Owner recovery is break-glass">
-                One owner per company. Recovery is a password and a verification code for that company only. It does not turn on email sign-in for everyone else.
+                One owner per company. Recovery is a password and a verification code for that company only.
               </TrustItem>
               <TrustItem title="Operators are a separate door">
                 Platform operators are not company users. Mutating actions are confirmed and written to the audit log. Failed operator sign-in attempts back off instead of staying silent.
@@ -206,7 +206,7 @@ export function MarketingLanding() {
             <div className="max-w-xl">
               <h2 className="text-3xl font-semibold tracking-tight">Get a company subdomain</h2>
               <p className="mt-3 text-muted-foreground">
-                There is no public price list. Provision the company, then sign in with Microsoft on that host. If signup is closed, the form tells you before you submit.
+                There is no public price list. Provision the company, then sign in on that host. If signup is closed, the form tells you before you submit.
               </p>
             </div>
             <div className="flex flex-col gap-3 sm:flex-row">

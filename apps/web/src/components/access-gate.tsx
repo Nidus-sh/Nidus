@@ -46,7 +46,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         <Skeleton className="h-4 w-32" />
         <Skeleton className="h-8 w-64" />
         <p className="text-sm text-muted-foreground">
-          Checking your Entra security groups against Nidus role mappings.
+          Checking your company role.
         </p>
       </main>
     );
@@ -60,7 +60,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
     const reason =
       refreshError ??
       access.user?.membershipSyncError ??
-      "No mapped Entra security group grants a Nidus role.";
+      "No Nidus role is assigned yet. Ask a company admin to assign one, or map an Entra group if your company uses single sign-on.";
     return <Navigate to="/access-denied" search={{ reason }} />;
   }
 

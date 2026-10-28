@@ -31,6 +31,7 @@ export type NavPath =
   | "/support"
   | "/reports"
   | "/admin/groups"
+  | "/admin/users"
   | "/admin/entra"
   | "/admin/integrations"
   | "/admin/alerts"
@@ -49,6 +50,13 @@ export type NavItem = {
 };
 
 export const ADMIN_SECTIONS = [
+  {
+    to: "/admin/users",
+    label: "Users",
+    sectionLabel: "Users",
+    description: "Company people, passwords, and direct roles",
+    icon: Users,
+  },
   {
     to: "/admin/groups",
     label: "Groups",

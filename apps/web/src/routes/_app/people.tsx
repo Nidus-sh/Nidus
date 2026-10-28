@@ -36,8 +36,8 @@ function PeopleList() {
       <div>
         <h1 className="text-2xl font-semibold tracking-tight">People</h1>
         <p className="text-sm text-muted-foreground">
-          Entra directory profiles for this company. Email is stored and never authorizes a request.
-          Intune primary users appear here only after they already exist in the directory.
+          People in this company. Email is stored and never authorizes a request on its own; a role does.
+          Manage sign-in passwords and direct roles under Administration → Users.
         </p>
       </div>
       {people === undefined ? (

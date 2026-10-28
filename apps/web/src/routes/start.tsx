@@ -7,6 +7,7 @@ import { MarketingFooter, MarketingHeader } from "~/components/marketing/site-he
 import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import { Checkbox } from "~/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { setCompanySlug } from "~/lib/company-session";
@@ -17,7 +18,7 @@ export const Route = createFileRoute("/start")({
       { title: "Start a company · Nidus" },
       {
         name: "description",
-        content: "Reserve a company subdomain, save its Microsoft app registration, and sign in with Entra. Signup does not create a user.",
+        content: "Reserve a company subdomain and sign in with email and password. Microsoft Entra single sign-on is an optional paid add-on.",
       },
     ],
   }),
@@ -30,6 +31,8 @@ function StartPage() {
   const [slug, setSlug] = useState("");
   const [contactName, setContactName] = useState("");
   const [contactEmail, setContactEmail] = useState("");
+  const [ssoAddon, setSsoAddon] = useState(false);
+  const [ownerPassword, setOwnerPassword] = useState("");
   const [entraDirectoryId, setDirectory] = useState("");
   const [clientId, setClientId] = useState("");
   const [clientSecret, setSecret] = useState("");
@@ -37,7 +40,7 @@ function StartPage() {
   const [accentColor, setAccent] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
-  const [created, setCreated] = useState<{ slug: string; url: string } | null>(null);
+  const [created, setCreated] = useState<{ slug: string; url: string; ssoAddonEnabled?: boolean } | null>(null);
   const preview = useQuery(api.tenants.previewSignup, slug.trim().length >= 2 ? { name, slug } : "skip");
 
   return (
@@ -48,12 +51,12 @@ function StartPage() {
           <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Onboarding</p>
           <h1 className="mt-3 text-4xl font-semibold tracking-tight text-balance">Reserve a company subdomain.</h1>
           <p className="mt-4 text-sm leading-6 text-muted-foreground">
-            This stores the company, its colors, and its Microsoft app registration. It does not create a user, and the client secret is not shown again. The first person who signs in with that directory on the company host becomes the admin and the owner until you map Entra groups.
+            By default your company signs in with email and password. Set an owner password below and that contact becomes the first admin and owner, who can then add people and assign roles. Microsoft Entra single sign-on is an optional paid add-on: tick the box only if you want it, and you will add your directory details next.
           </p>
           <ol className="mt-6 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
             <li>Choose a slug that is not reserved.</li>
-            <li>Save the directory, client id, and secret.</li>
-            <li>Sign in with Microsoft on the new host.</li>
+            <li>Set the first owner sign-in (email and password, or Entra if you add the add-on).</li>
+            <li>Sign in on the new host and add your team.</li>
           </ol>
           <p className="mt-6 text-sm">
             <Link to="/" className="underline">
@@ -70,7 +73,9 @@ function StartPage() {
                 <a className="font-mono underline" href={created.url}>
                   {created.url}
                 </a>{" "}
-                with a Microsoft account in that directory. That first sign-in is the admin until group mappings replace it.
+                {created.ssoAddonEnabled
+                  ? "with a Microsoft account in that directory. That first sign-in is the admin and owner until group mappings replace it. After signing in, check Administration → Entra for the exact redirect URIs to register."
+                  : "with the contact email and the owner password you just set. Then add people and assign roles from Administration → Users."}
               </CardDescription>
             </CardHeader>
             <CardContent>
@@ -96,9 +101,10 @@ function StartPage() {
                 void provision({
                   name,
                   slug,
-                  entraDirectoryId,
-                  clientId,
-                  clientSecret,
+                  ssoAddonEnabled: ssoAddon,
+                  ...(ssoAddon
+                    ? { entraDirectoryId, clientId, clientSecret }
+                    : { ownerPassword }),
                   primaryContactName: contactName || undefined,
                   primaryContactEmail: contactEmail || undefined,
                   primaryColor: primaryColor || undefined,
@@ -156,31 +162,67 @@ function StartPage() {
                   </Field>
                 </fieldset>
                 <fieldset className="grid gap-4">
-                  <legend className="text-sm font-medium">Microsoft directory</legend>
-                  <Field>
-                    <FieldLabel htmlFor="start-directory">Entra directory ID</FieldLabel>
-                    <Input
-                      id="start-directory"
-                      value={entraDirectoryId}
-                      onChange={(event) => setDirectory(event.target.value)}
-                      required
+                  <legend className="text-sm font-medium">Sign-in</legend>
+                  <label className="flex items-start gap-3 text-sm" htmlFor="start-sso-addon">
+                    <Checkbox
+                      id="start-sso-addon"
+                      checked={ssoAddon}
+                      onCheckedChange={(value) => setSsoAddon(value === true)}
                     />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="start-client">Application client ID</FieldLabel>
-                    <Input id="start-client" value={clientId} onChange={(event) => setClientId(event.target.value)} required />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="start-secret">Client secret</FieldLabel>
-                    <Input
-                      id="start-secret"
-                      type="password"
-                      autoComplete="new-password"
-                      value={clientSecret}
-                      onChange={(event) => setSecret(event.target.value)}
-                      required
-                    />
-                  </Field>
+                    <span>
+                      Add Microsoft Entra single sign-on (paid add-on)
+                      <span className="block text-xs leading-5 text-muted-foreground">
+                        Optional. Leave this unticked to use email and password sign-in only. No charge is made now.
+                      </span>
+                    </span>
+                  </label>
+                  {ssoAddon ? (
+                    <>
+                      <Field>
+                        <FieldLabel htmlFor="start-directory">Entra directory ID</FieldLabel>
+                        <Input
+                          id="start-directory"
+                          value={entraDirectoryId}
+                          onChange={(event) => setDirectory(event.target.value)}
+                          required
+                        />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="start-client">Application client ID</FieldLabel>
+                        <Input id="start-client" value={clientId} onChange={(event) => setClientId(event.target.value)} required />
+                      </Field>
+                      <Field>
+                        <FieldLabel htmlFor="start-secret">Client secret</FieldLabel>
+                        <Input
+                          id="start-secret"
+                          type="password"
+                          autoComplete="new-password"
+                          value={clientSecret}
+                          onChange={(event) => setSecret(event.target.value)}
+                          required
+                        />
+                      </Field>
+                      <p className="text-xs leading-5 text-muted-foreground">
+                        After the company is created, sign in with Microsoft on the company host. Administration → Entra lists the exact redirect URIs for the app registration and the sign-in callback guidance.
+                      </p>
+                    </>
+                  ) : (
+                    <Field>
+                      <FieldLabel htmlFor="start-owner-password">Owner password</FieldLabel>
+                      <Input
+                        id="start-owner-password"
+                        type="password"
+                        autoComplete="new-password"
+                        minLength={12}
+                        value={ownerPassword}
+                        onChange={(event) => setOwnerPassword(event.target.value)}
+                        required
+                      />
+                      <p className="text-xs text-muted-foreground">
+                        For the primary contact above. This is the first admin and owner sign-in for this company only.
+                      </p>
+                    </Field>
+                  )}
                 </fieldset>
                 <fieldset className="grid gap-4">
                   <legend className="text-sm font-medium">Brand colors</legend>
