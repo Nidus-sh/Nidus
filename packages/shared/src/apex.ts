@@ -4,6 +4,7 @@ import {
   normalizeCompanySlug,
 } from "./company";
 import { resolveRequestHost } from "./host";
+import { sanitizeReturnPath } from "./return-path";
 import { canonicalApex, operatorAuthOriginPatterns } from "./passkey";
 import { companyUrl } from "./tenets";
 
@@ -142,22 +143,28 @@ export function entraRegistrationRedirectUris(input: {
 }
 
 /** Where Microsoft sign-in should land. Same host when already on the company. */
-export function signInCallbackUrl(input: { slug: string; apexDomain: string; pageUrl: string }) {
+export function signInCallbackUrl(input: {
+  slug: string;
+  apexDomain: string;
+  pageUrl: string;
+  returnTo?: unknown;
+}) {
+  const returnPath = sanitizeReturnPath(input.returnTo);
   let page: URL;
   try {
     page = new URL(input.pageUrl);
   } catch {
-    return "/dashboard";
+    return returnPath;
   }
   const slug = normalizeCompanySlug(input.slug);
   const apex = deploymentApex(input.apexDomain);
   if (!slug || !isCompanySlug(slug)) {
-    return `${page.origin}/dashboard`;
+    return `${page.origin}${returnPath}`;
   }
   const resolved = resolveRequestHost(page.host, apex);
   if (resolved.kind === "company" && resolved.slug === slug) {
-    return `${page.origin}/dashboard`;
+    return `${page.origin}${returnPath}`;
   }
   const target = new URL(companyUrl(slug, apex, page.origin));
-  return `${target.origin}/dashboard`;
+  return `${target.origin}${returnPath}`;
 }
