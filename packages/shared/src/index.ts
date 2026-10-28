@@ -121,6 +121,7 @@ export {
   requestHostname,
   signInCallbackUrl,
 } from "./apex";
+export { DEFAULT_RETURN_PATH, sanitizeReturnPath } from "./return-path";
 export { base64UrlToBytes, bytesToBase64Url } from "./base64url";
 export {
   canonicalApex,

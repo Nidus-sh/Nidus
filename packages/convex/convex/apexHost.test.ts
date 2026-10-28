@@ -12,6 +12,7 @@ import {
   isReservedCompanySlug,
   resolveHostWithPreview,
   resolveRequestHost,
+  sanitizeReturnPath,
   signInCallbackUrl,
 } from "@itam/shared";
 import { convexTest } from "convex-test";
@@ -141,6 +142,55 @@ describe("apex host parsing", () => {
         pageUrl: "http://127.0.0.1:43123/sign-in",
       }),
     ).toBe("http://acme.nidus.localhost:43123/dashboard");
+  });
+
+  test("return path is a safe same-origin path and the Entra callback keeps the company origin", () => {
+    expect(sanitizeReturnPath("/admin/branding")).toBe("/admin/branding");
+    expect(sanitizeReturnPath("/admin/branding?tab=logo#top")).toBe("/admin/branding?tab=logo#top");
+    for (const hostile of [
+      "https://evil.example/admin",
+      "//evil.example/admin",
+      "///evil.example/admin",
+      "/\\evil.example",
+      "\\\\evil.example",
+      "/admin\\branding",
+      "/%2fevil.example",
+      "/%5cevil.example",
+      "javascript:alert(1)",
+      "",
+      "dashboard",
+      "/sign-in",
+      "/sign-in?company=acme",
+    ]) {
+      expect(sanitizeReturnPath(hostile)).toBe("/dashboard");
+    }
+    expect(sanitizeReturnPath(undefined)).toBe("/dashboard");
+    expect(
+      signInCallbackUrl({
+        slug: "acme",
+        apexDomain: "nidus.sh",
+        pageUrl: "https://nidus.sh/sign-in",
+        returnTo: "/admin/branding",
+      }),
+    ).toBe("https://acme.nidus.sh/admin/branding");
+    expect(
+      signInCallbackUrl({
+        slug: "acme",
+        apexDomain: "nidus.sh",
+        pageUrl: "https://acme.nidus.sh/sign-in",
+        returnTo: "/reports?range=30d",
+      }),
+    ).toBe("https://acme.nidus.sh/reports?range=30d");
+    for (const hostile of ["https://evil.example/admin", "//evil.example/admin", "/\\evil.example"]) {
+      expect(
+        signInCallbackUrl({
+          slug: "acme",
+          apexDomain: "nidus.sh",
+          pageUrl: "https://nidus.sh/sign-in",
+          returnTo: hostile,
+        }),
+      ).toBe("https://acme.nidus.sh/dashboard");
+    }
   });
 });
 

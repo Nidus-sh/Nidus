@@ -4,6 +4,7 @@ import {
   LOCAL_DEV_ADMIN_EMAIL,
   LOCAL_DEV_ADMIN_NAME,
   LOCAL_DEV_ADMIN_PASSWORD,
+  sanitizeReturnPath,
   signInCallbackUrl,
 } from "@itam/shared";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
@@ -24,12 +25,13 @@ import { setCompanySlug } from "~/lib/company-session";
 import { convexIsPlaceholder } from "~/lib/utils";
 
 export const Route = createFileRoute("/sign-in")({
-  validateSearch: (search: Record<string, unknown>) => ({
+  validateSearch: (search: Record<string, unknown>): { company: string; redirect?: string } => ({
     company: typeof search.company === "string" ? search.company : "",
+    ...(typeof search.redirect === "string" ? { redirect: search.redirect } : {}),
   }),
-  beforeLoad: ({ context }) => {
+  beforeLoad: ({ context, search }) => {
     if (context.isAuthenticated) {
-      throw redirect({ to: "/dashboard" });
+      throw redirect({ href: sanitizeReturnPath(search.redirect) });
     }
   },
   head: () => ({
@@ -48,11 +50,12 @@ function authErrorMessage(error: { message?: string } | null | undefined, fallba
   return error?.message ?? fallback;
 }
 
-async function continueAsLocalAdmin() {
+async function continueAsLocalAdmin(returnTo: string) {
+  const target = sanitizeReturnPath(returnTo);
   const credentials = {
     email: LOCAL_DEV_ADMIN_EMAIL,
     password: LOCAL_DEV_ADMIN_PASSWORD,
-    callbackURL: "/dashboard",
+    callbackURL: target,
   };
   const signedUp = await authClient.signUp.email({
     ...credentials,
@@ -68,11 +71,12 @@ async function continueAsLocalAdmin() {
   if (session.error) {
     throw new Error(authErrorMessage(session.error, "Local admin sign-in failed."));
   }
-  window.location.assign("/dashboard");
+  window.location.assign(target);
 }
 
 function SignInPage() {
   const search = Route.useSearch();
+  const returnTo = sanitizeReturnPath(search.redirect);
   const [company, setCompany] = useState(search.company);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | null>(null);
@@ -190,6 +194,7 @@ function SignInPage() {
                   slug: company,
                   apexDomain: signup?.apexDomain || DEFAULT_APEX_DOMAIN,
                   pageUrl: window.location.href,
+                  returnTo,
                 }),
               })
               .then((result) => {
@@ -278,7 +283,7 @@ function SignInPage() {
                           if (!response.ok) {
                             throw new Error("Owner recovery sign-in failed.");
                           }
-                          window.location.assign("/dashboard");
+                          window.location.assign(returnTo);
                         })
                         .catch((caught: unknown) => {
                           setError({
@@ -311,7 +316,7 @@ function SignInPage() {
               onClick={() => {
                 setPending("local");
                 setError(null);
-                void continueAsLocalAdmin()
+                void continueAsLocalAdmin(returnTo)
                   .catch((caught: unknown) => {
                     setError({
                       title: "Local admin sign-in did not complete",

@@ -1,16 +1,26 @@
 import { api } from "@itam/convex/api";
+import { sanitizeReturnPath } from "@itam/shared";
 import type { ReactNode } from "react";
-import { useAction, useQuery } from "convex/react";
+import { useAction, useConvexAuth, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
-import { Navigate } from "@tanstack/react-router";
+import { Navigate, useRouterState } from "@tanstack/react-router";
 import { AppShell } from "~/components/app-shell";
+import { accessGateDecision } from "~/lib/access-gate-state";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
 
 export function AccessGate({ children }: { children: ReactNode }) {
+  const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
   const access = useQuery(api.authz.getMyAccess, {});
   const refresh = useAction(api.entra.refreshMyAccess);
+  const href = useRouterState({ select: (state) => state.location.href });
+  const returnTo = sanitizeReturnPath(href);
+  const decision = accessGateDecision({
+    authLoading,
+    isAuthenticated,
+    accessStatus: access?.status,
+  });
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
 
@@ -30,7 +40,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       });
   }, [access, attempted, refresh]);
 
-  if (access === undefined || (access.status === "pending" && !refreshError)) {
+  if (decision === "loading" || !access || (access.status === "pending" && !refreshError)) {
     return (
       <main className="mx-auto flex min-h-screen max-w-lg flex-col justify-center gap-3 p-6">
         <Skeleton className="h-4 w-32" />
@@ -42,8 +52,8 @@ export function AccessGate({ children }: { children: ReactNode }) {
     );
   }
 
-  if (access.status === "signed_out") {
-    return <Navigate to="/sign-in" search={{ company: "" }} />;
+  if (decision === "signed-out") {
+    return <Navigate to="/sign-in" search={{ company: "", redirect: returnTo }} />;
   }
 
   if (access.status !== "allowed" || !access.user) {
