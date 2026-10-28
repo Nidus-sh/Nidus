@@ -29,6 +29,7 @@ import { currentCompanySlug } from "./lib/companyRequest";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
 import { operatorSignInPlugin } from "./lib/operatorSignInPlugin";
+import { companySignInPlugin } from "./lib/companySignInPlugin";
 import { ownerRecoveryPlugin } from "./lib/ownerRecoveryPlugin";
 import { blockOperatorPasswordRoute } from "./lib/operatorRoute";
 import {
@@ -267,6 +268,8 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       convex({ authConfig }),
       operatorPasskeyPlugin(ctx),
       operatorSignInPlugin(ctx),
+      // Company email/password sign-in (company-scoped credentials, Better Auth session).
+      companySignInPlugin(ctx),
       // Owner break-glass. Does not enable emailAndPassword for company users.
       ownerRecoveryPlugin(ctx),
     ],
