@@ -122,7 +122,7 @@ export function AppShell({
       <SidebarInset>
         <div className="px-4 pt-4 md:px-6">
           <p className="truncate text-xs text-muted-foreground">
-            {company ? `${company.name} · roles come from this company's Entra groups` : "Organization sign-in"}
+            {company ? company.name : "Organization sign-in"}
           </p>
         </div>
         <div className="flex-1 px-4 pt-3 pb-6 md:px-6">{children}</div>
