@@ -9,6 +9,7 @@ import { itamError } from "./lib/errors";
 import { entraRowForCompany, parseEntraRow, redactClientSecret } from "./lib/entraSettings";
 import { hashPassword } from "./lib/password";
 import { provisionCompany } from "./lib/provisionCompany";
+import { ssoAddonEnabled as ssoEnabledFor } from "./lib/sso";
 import { loadCompanyOverride, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
 
@@ -278,6 +279,7 @@ export const companyDetail = query({
       primaryContactName: company.primaryContactName ?? null,
       primaryContactEmail: company.primaryContactEmail ?? null,
       entraDirectoryId: company.entraDirectoryId ?? null,
+      ssoAddonEnabled: ssoEnabledFor(company),
       entra,
       owner: activeOwner && owner
         ? { id: owner._id, displayName: owner.displayName, email: owner.email ?? null }
@@ -298,9 +300,11 @@ export const provisionTenant = mutation({
   args: {
     name: v.string(),
     slug: v.string(),
-    entraDirectoryId: v.string(),
-    clientId: v.string(),
-    clientSecret: v.string(),
+    entraDirectoryId: v.optional(v.string()),
+    clientId: v.optional(v.string()),
+    clientSecret: v.optional(v.string()),
+    ssoAddonEnabled: v.optional(v.boolean()),
+    ownerPassword: v.optional(v.string()),
     primaryColor: v.optional(v.string()),
     accentColor: v.optional(v.string()),
     primaryContactName: v.optional(v.string()),

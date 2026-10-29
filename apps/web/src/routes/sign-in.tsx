@@ -22,6 +22,7 @@ import { brandCssVars } from "~/lib/brand-theme";
 import { authClient } from "~/lib/auth-client";
 import { companySlugFromBrowser } from "~/lib/company-host";
 import { setCompanySlug } from "~/lib/company-session";
+import { signInMode } from "~/lib/sign-in-mode";
 import { convexIsPlaceholder } from "~/lib/utils";
 
 export const Route = createFileRoute("/sign-in")({
@@ -39,7 +40,7 @@ export const Route = createFileRoute("/sign-in")({
       { title: "Find your company · Nidus" },
       {
         name: "description",
-        content: "Find a Nidus company by slug and sign in with Microsoft Entra.",
+        content: "Find a Nidus company by slug and sign in with email and password, or with Microsoft if your company uses Entra single sign-on.",
       },
     ],
   }),
@@ -79,7 +80,9 @@ function SignInPage() {
   const returnTo = sanitizeReturnPath(search.redirect);
   const [company, setCompany] = useState(search.company);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
-  const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | null>(null);
+  const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | "password" | null>(null);
+  const [signInEmail, setSignInEmail] = useState("");
+  const [signInPassword, setSignInPassword] = useState("");
   const [recoveryEmail, setRecoveryEmail] = useState("");
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
@@ -94,6 +97,11 @@ function SignInPage() {
     api.ownerRecovery.signInAvailable,
     placeholder || company.trim().length < 2 ? "skip" : { slug: company },
   );
+  const signInOptions = useQuery(
+    api.companyUsers.signInOptions,
+    placeholder || company.trim().length < 2 ? "skip" : { slug: company },
+  );
+  const mode = signInMode(signInOptions);
   const localPreview = localDev?.enabled === true;
   const brand = branding ? brandCssVars(branding.primaryColor, branding.accentColor) : null;
 
@@ -137,12 +145,12 @@ function SignInPage() {
           </h1>
           <p className="mt-4 max-w-md text-sm leading-6 text-sidebar-foreground/75">
             Intune and Datto can suggest a match. They never create an asset or
-            assign it. Access is an Entra security group mapped to a Nidus role,
-            or it is denied.
+            assign it. Access is a role assigned in Nidus, or an Entra security
+            group mapped to a role for companies with single sign-on, or it is denied.
           </p>
         </div>
         <p className="mt-10 font-mono text-xs text-sidebar-foreground/60">
-          Organization tenant only
+          Company sign-in
         </p>
       </section>
       <section className="flex flex-col justify-center gap-6 px-6 py-10 md:px-12">
@@ -150,7 +158,7 @@ function SignInPage() {
           <div className="flex flex-col gap-2">
           <h2 className="text-2xl font-semibold tracking-tight">Find your company</h2>
           <p className="text-sm text-muted-foreground">
-            Enter the company slug. Colors appear when that company exists. Then continue with Microsoft in that directory.
+            Enter the company slug. Colors appear when that company exists. Then sign in with email and password, or with Microsoft if your company uses single sign-on.
           </p>
           </div>
           <ThemeToggle />
@@ -170,8 +178,7 @@ function SignInPage() {
             <AlertTitle>Convex is still a placeholder</AlertTitle>
             <AlertDescription>
               Set VITE_CONVEX_URL and VITE_CONVEX_SITE_URL in apps/web/.env.local,
-              then restart the web app. Sign-in also needs the Microsoft variables
-              on the Convex deployment.
+              then restart the web app.
             </AlertDescription>
           </Alert>
         ) : null}
@@ -181,6 +188,51 @@ function SignInPage() {
             <AlertDescription>{error.message}</AlertDescription>
           </Alert>
         ) : null}
+        {mode.showPassword ? (
+          <form
+            className="flex flex-col gap-3"
+            onSubmit={(event) => {
+              event.preventDefault();
+              setPending("password");
+              setError(null);
+              const slug = company.trim().toLowerCase();
+              setCompanySlug(slug);
+              void fetch("/api/auth/company/sign-in", {
+                method: "POST",
+                credentials: "include",
+                headers: { "content-type": "application/json", "x-itam-company": slug },
+                body: JSON.stringify({ email: signInEmail, password: signInPassword }),
+              })
+                .then(async (response) => {
+                  if (!response.ok) throw new Error("Sign-in failed. Check your email and password for this company.");
+                  window.location.assign(returnTo);
+                })
+                .catch((caught: unknown) => {
+                  setError({
+                    title: "Sign-in did not complete",
+                    message: caught instanceof Error ? caught.message : "Sign-in failed.",
+                  });
+                  setPending(null);
+                });
+            }}
+          >
+            <Field>
+              <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
+              <Input id="sign-in-email" type="email" autoComplete="username" value={signInEmail} onChange={(e) => setSignInEmail(e.target.value)} required />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+              <Input id="sign-in-password" type="password" autoComplete="current-password" value={signInPassword} onChange={(e) => setSignInPassword(e.target.value)} required />
+            </Field>
+            <Button type="submit" disabled={pending !== null}>
+              {pending === "password" ? "Signing in…" : "Sign in"}
+            </Button>
+            <p className="text-xs leading-5 text-muted-foreground">
+              This password works only for this company. The same email in another company has a separate password.
+            </p>
+          </form>
+        ) : null}
+        {mode.showMicrosoft ? (
         <Button
           type="button"
           disabled={pending !== null}
@@ -217,6 +269,10 @@ function SignInPage() {
         >
           {pending === "microsoft" ? "Redirecting to Microsoft…" : "Continue with Microsoft"}
         </Button>
+        ) : null}
+        {mode.showUnconfigured ? (
+          <p className="text-sm text-muted-foreground">This company has no sign-in method configured yet. Ask your company admin.</p>
+        ) : null}
         {company.trim().length >= 2 && !placeholder ? (
           <Collapsible className="rounded-md border px-3 py-2">
             <CollapsibleTrigger className="text-sm font-medium">Owner recovery</CollapsibleTrigger>
@@ -301,7 +357,7 @@ function SignInPage() {
                 <p className="text-xs leading-5 text-muted-foreground">
                   {recovery === undefined
                     ? "Checking whether this company has owner recovery."
-                    : "Owner recovery is not enrolled for this company. Use Microsoft sign-in."}
+                    : "Owner recovery is not enrolled for this company. Use your company sign-in above."}
                 </p>
               )}
             </CollapsibleContent>
@@ -336,11 +392,17 @@ function SignInPage() {
           </div>
         ) : null}
         <p className="text-xs leading-5 text-muted-foreground">
-          Entra needs an exact Web redirect URI for the host that starts sign-in and for{" "}
-          <span className="font-mono">
-            https://{signup?.apexDomain || DEFAULT_APEX_DOMAIN}/api/auth/callback/microsoft
-          </span>
-          . A wildcard hostname is not accepted. The flow uses the authorization code with PKCE.
+          {mode.showMicrosoft ? (
+            <>
+              For companies with Microsoft single sign-on: Entra needs an exact Web redirect URI for the host that starts sign-in and for{" "}
+              <span className="font-mono">
+                https://{signup?.apexDomain || DEFAULT_APEX_DOMAIN}/api/auth/callback/microsoft
+              </span>
+              . A wildcard hostname is not accepted. The flow uses the authorization code with PKCE.
+            </>
+          ) : (
+            <>Use the email and password your company admin set for this company.</>
+          )}
           {signup?.enabled ? (
             <>
               {" "}

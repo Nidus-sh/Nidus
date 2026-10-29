@@ -57,6 +57,7 @@ Suggested tables were all created. These extra tables were added:
 | `assetSourceRecords` | Intune/Datto payload and stable external id, kept off the Nidus-owned asset |
 | `reliabilityReviews` | The five-in-90 review from §1, plus an optional recurring-incident count |
 | `attachments` | Condition photos and documents. Bytes go to Convex `_storage` later |
+| `companyCredentials` | Company-scoped email/password hash for non-SSO sign-in, one row per company user. See Entra SSO add-on and company password sign-in |
 
 Field choices:
 
@@ -127,7 +128,7 @@ The supported integration is the published component: `app.use(betterAuth)` from
 
 `registerRoutes` calls `createAuth({})` synchronously while the module is analyzed, before a request exists. `@convex-dev/better-auth` 0.12 does not await `createAuth`, so the Microsoft provider is an async factory that Better Auth resolves when it builds the request context. That static call may use placeholders so a fresh `convex dev` can push. A real request still requires `SITE_URL` and `BETTER_AUTH_SECRET` on the deployment.
 
-Email and password on Better Auth stay disabled unless `ITAM_LOCAL_DEV_BYPASS` is `true` and `SITE_URL` has hostname `localhost` or `127.0.0.1`, or `ITAM_PLATFORM_ADMIN_EMAIL` is set for the platform operator. That local gate shows **Continue as local admin** on `/sign-in` and creates a Better Auth session for `local-admin@nidus.localhost` only. `refreshMyAccess` then writes the Nidus user and an Admin grant with source `local_dev`, and does not call Microsoft Graph or read an Entra token. Other emails are rejected on the email routes. Microsoft sign-in stays available. Any other host, or the flag unset, keeps email/password disabled. The preview password is not a production secret. `BETTER_AUTH_SECRET` stays env-only. Better Auth still constructs the Microsoft provider during email sign-in, so a missing or invalid Entra row uses the static placeholder client while this gate is open. It does not fall back to env credentials, and the placeholder is not used once the gate is closed. Company owner recovery does not turn this flag on. It is a separate exchange, described under Owner recovery.
+Email and password on Better Auth stay disabled unless `ITAM_LOCAL_DEV_BYPASS` is `true` and `SITE_URL` has hostname `localhost` or `127.0.0.1`, or `ITAM_PLATFORM_ADMIN_EMAIL` is set for the platform operator. Company email/password sign-in does not use those routes either: it is a separate Better Auth plugin endpoint (`POST /api/auth/company/sign-in`) backed by company-scoped credentials. See Entra SSO add-on and company password sign-in. That local gate shows **Continue as local admin** on `/sign-in` and creates a Better Auth session for `local-admin@nidus.localhost` only. `refreshMyAccess` then writes the Nidus user and an Admin grant with source `local_dev`, and does not call Microsoft Graph or read an Entra token. Other emails are rejected on the email routes. Microsoft sign-in stays available. Any other host, or the flag unset, keeps email/password disabled. The preview password is not a production secret. `BETTER_AUTH_SECRET` stays env-only. Better Auth still constructs the Microsoft provider during email sign-in, so a missing or invalid Entra row uses the static placeholder client while this gate is open. It does not fall back to env credentials, and the placeholder is not used once the gate is closed. Company owner recovery does not turn this flag on. It is a separate exchange, described under Owner recovery.
 
 The Microsoft provider options in 1.6.33 are `clientId`, `clientSecret`, `tenantId`, `authority`, `prompt`, `scope` (string array), and `mapProfileToUser`. PKCE is not a separate flag: `createAuthorizationURL` always sends `code_verifier`. Scopes requested: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`. `prompt` is `select_account`. The provider is built with `disableDefaultScope` so the saved scope list is the request, not that list plus Better Auth's defaults.
 
@@ -167,7 +168,7 @@ One Convex deployment hosts many customer companies. `tenants` is the company. E
 
 Microsoft's directory GUID stays on `tenants.entraDirectoryId` and on `entraTenantId` for users and group mappings. The Entra admin API argument is still named `tenantId` and still means that directory GUID.
 
-Signup is `tenants.provision`. It is public while `ITAM_SIGNUP_ENABLED=true`, and also while no customer company exists yet. The localhost preview company (`slug` `local-preview`) does not count. Provision writes the company and its Entra `integrationConfigs` row. It does not create a user and it does not return the client secret. The first successful directory sync for that directory, when the company still has zero users and zero group mappings, receives an admin grant with source `signup_bootstrap`. Later Entra group replacement does not delete that grant. Map groups and archive the bootstrap user when you want group-only admin.
+Signup is `tenants.provision`. It is public while `ITAM_SIGNUP_ENABLED=true`, and also while no customer company exists yet. The localhost preview company (`slug` `local-preview`) does not count. Without the Entra SSO add-on, provision requires the primary contact name and email plus an owner password, and creates the bootstrap owner (a `users` row, a `companyCredentials` row, an Admin grant with source `signup_bootstrap`, and `tenants.ownerUserId`). With the add-on, provision instead writes the company and its Entra `integrationConfigs` row, creates no password user, and does not return the client secret; the first successful directory sync for that directory, when the company still has zero users and zero group mappings, receives an admin grant with source `signup_bootstrap`. Later Entra group replacement does not delete that grant. Map groups and archive the bootstrap user when you want group-only admin. See Entra SSO add-on and company password sign-in.
 
 `MICROSOFT_TENANT_ID` still bootstraps one directory company and, with `ITAM_BOOTSTRAP_ADMIN_GROUP_ID`, one admin group mapping. After that company exists, a directory sync for any other GUID is rejected unless that GUID already belongs to a company created by signup. Changing the saved directory id does not open a second company for the old env GUID.
 
@@ -175,7 +176,7 @@ A person belongs to one company. There is no organization switcher.
 
 White-label fields live on `tenants`: `name`, `brandName`, `primaryColor`, `accentColor`, and optional `logoStorageId`. Defaults are `#143531` and `#1f8a7b`. `tenants.previewBySlug` returns branding for an active customer company so the sign-in screen can theme itself. `local-preview` is not public. Admins edit branding at `/admin/branding`. The same web and mobile binaries serve every company.
 
-Sign-in selects the company with the `x-itam-company` header or the `itam_company` cookie. The Microsoft OAuth `state` is stored in `signInStates` so the callback, including the Expo proxy, loads that company's app registration. More than one Entra row and no slug fails closed.
+Sign-in selects the company with the `x-itam-company` header or the `itam_company` cookie. The Microsoft OAuth `state` is stored in `signInStates` so the callback, including the Expo proxy, loads that company's app registration. More than one Entra row and no slug fails closed. Company email/password sign-in uses the same company selection (host, header, or cookie, never the request body) on `POST /api/auth/company/sign-in`.
 
 The localhost preview admin remains `ITAM_LOCAL_DEV_BYPASS=true` and a localhost `SITE_URL`. That user is attached to `local-preview` and is not a customer tenant.
 
@@ -238,7 +239,7 @@ Recovery checks at `/admin/audit` are an in-app posture snapshot for that compan
 
 ## Platform operator and public signup
 
-The product rules above stay the behavior when no platform settings row exists. A platform operator can change them. Customer users still sign in with Microsoft Entra. The company owner may also enroll the recovery path below. The localhost preview admin is unchanged and is not a platform operator.
+The product rules above stay the behavior when no platform settings row exists. A platform operator can change them. Customer users sign in with company email and password, or with Microsoft Entra when their company has the SSO add-on (see Entra SSO add-on and company password sign-in). The company owner may also enroll the recovery path below. The localhost preview admin is unchanged and is not a platform operator.
 
 Provisional choices:
 
@@ -253,7 +254,7 @@ Provisional choices:
 - Turning a safety tenet off changes enforcement: discovery can create the asset, an absent unassigned asset can be retired and archived, a reliability review can set status `retired` without archiving, an assignment can be recorded without a pending acknowledgment, Intune can assign the matched person, count sync can materialize a location, stock item, or asset, a stock variance can post the adjustment, and `assets.purge` can delete an unassigned asset. Tag uniqueness cannot be turned off because the tag index is the business key.
 - The digest cron checks every 15 minutes and sends once the UTC digest slot has passed. `digestCompany` itself stays immediate so a manual run is not held for the slot.
 - A tenet or company-status change writes `auditEvents` with `actorOperatorId`. The client secret and the TOTP secret are not copied into that JSON.
-- `/` on the apex is the public marketing site and uses the default Nidus brand. It does not invent customers, quotes, or prices. `/start` provisions a company through `tenants.provision` and shows `https://{slug}.{apex}`. `/signup` redirects there. `/sign-in` finds a company by slug. The first Entra user on that company still receives `signup_bootstrap`. Tenant white-label branding is separate and still applies on a company host.
+- `/` on the apex is the public marketing site and uses the default Nidus brand. It does not invent customers, quotes, or prices. `/start` provisions a company through `tenants.provision` and shows `https://{slug}.{apex}`; its optional “Add Microsoft Entra single sign-on (paid add-on)” checkbox is unticked by default. `/signup` redirects there. `/sign-in` finds a company by slug and shows the email/password form, “Continue with Microsoft”, or both, according to that company's add-on state (`companyUsers.signInOptions`). With the add-on, the first Entra user on that company still receives `signup_bootstrap`; without it, the bootstrap owner from signup does. Tenant white-label branding is separate and still applies on a company host.
 - Pending is not a stored status. It means an active customer company with zero non-archived users, waiting for the first directory sign-in. Suspended is `status === "suspended"`. `local-preview` is preview and is not managed from the operator tenant actions.
 - There is no public price list. An operator may set a plan label, `standard` or `internal`, and optional user and asset ceilings from 1 to 5000. Unset means no ceiling. A ceiling is enforced only when set, on asset create and on a new directory user. Existing companies stay unlimited until an operator sets one. The localhost preview is not capped from that screen.
 - Console lists page a bounded scan (200 companies, 500 users or assets) until cursors exist. Queries return `capped` when the scan fills.
@@ -261,7 +262,7 @@ Provisional choices:
 
 ## Owner recovery
 
-Each customer company has one owner. Microsoft Entra stays the sign-in for everyone else, including the owner on an ordinary day. Owner recovery is the break-glass path when Entra is misconfigured, unavailable, or the owner is locked out of the directory.
+Each customer company has one owner. On a company with the Entra SSO add-on, Microsoft Entra stays the sign-in for everyone else, including the owner on an ordinary day; on other companies the ordinary sign-in is company email and password. Owner recovery is the break-glass path when the ordinary sign-in is misconfigured, unavailable, or the owner is locked out of it.
 
 Ownership:
 
@@ -285,7 +286,31 @@ Operator password sign-in uses the same window, on its own keys. See the platfor
 
 Audits, each with `tenantId` and `actorUserId`: `owner.assigned`, `owner.transferred`, `owner.recovery_password_set`, `owner.recovery_totp_verified`, `owner.recovery_enrolled`, `owner.recovery_disabled`, `owner.recovery_signed_in`, and `owner.recovery_locked`.
 
-This path does not cover a company that has never completed a directory sync. Provision still does not create a user. The owner enrolls recovery while Entra works. The field app has no recovery screen.
+For an SSO company, this path does not cover a company that has never completed a directory sync: provision creates no user there, and the owner enrolls recovery while Entra works. A non-SSO company has its owner from signup, so that owner can enroll recovery from their first password sign-in. The field app has no recovery screen.
+
+## Entra SSO add-on and company password sign-in
+
+Microsoft Entra single sign-on is a paid add-on, not a requirement. No billing is integrated yet: the flag below is the entitlement billing can drive later, and no charge is made when it is set.
+
+Entitlement and migration:
+
+- `tenants.ssoAddonEnabled` is the entitlement. An explicit value wins. The field is optional so existing rows need no backfill: a company created before the field existed that already has an Entra directory (`entraDirectoryId`) is treated as enabled (`ssoAddonEnabled` in `packages/convex/convex/lib/sso.ts`), so nobody with SSO configured is locked out. Saving Entra settings in Administration → Entra stamps `true`, which is also how an existing password company turns the add-on on. `companyUsers.signInOptions` exposes the resolved state to the sign-in page, and the operator company detail shows the same resolved value.
+- Signup (`/start`, `tenants.provision`) has an optional, unticked-by-default “Add Microsoft Entra single sign-on (paid add-on)” checkbox. Unticked, the company is provisioned with normal sign-in only and no Entra row. Ticked, the add-on is recorded and the existing Entra setup flow continues: directory, client id, and secret at signup, then the redirect-URI and callback guidance in Administration → Entra after the first Microsoft sign-in. Callers that still pass Entra details without the flag (operator provisioning, older clients) default the add-on on, preserving the previous behavior.
+
+Company password sign-in (non-SSO):
+
+- Passwords live on `companyCredentials`, one row per company user, as a write-only PBKDF2 hash (the same helper as owner recovery). A global Better Auth credential account is one account per email for the whole deployment, so it cannot isolate tenants; the company row can. The same email in two companies is two users, two rows, and two passwords.
+- Sign-in is `POST /api/auth/company/sign-in` (the `companySignInPlugin` Better Auth plugin, alongside the operator and owner-recovery plugins). The company comes from the host, the `x-itam-company` header, or the `itam_company` cookie — never the body. The password is compared outside Convex function arguments, the commit mutation records the attempt window (same backoff tiers as owner recovery: five failures in 15 minutes wait 30 seconds, eight wait 2 minutes, twelve wait 15 minutes), and success creates a Better Auth session. A not-yet-materialized user gets a Better Auth user with a synthetic per-user email (`{userId}@company-users.nidus.local`); the real email stays on the Nidus user and credential. `/sign-in/email` remains limited to the localhost preview admin and operator rules, and platform/operator auth is untouched.
+- `entra.refreshMyAccess` checks `companyUsers.passwordAccess` before any Graph work: a password user keeps their stored grants and no Microsoft token is read. The localhost preview admin and the operator refusal still run first, in that order.
+
+Direct roles:
+
+- Admins manage people at Administration → Users (`companyUsers.listUsers` / `createUser` / `setUserRole` / `resetUserPassword`, all requiring `admin.access`). New grants use the new `userRoleGrants.source` value `direct`. The seeded roles (Admin, Manager, Tech, Inventory, Viewer) are assignable directly, the company owner must keep Admin, and duplicate emails inside one company are rejected. Users created this way are settled immediately (`lastMembershipSyncAt` is stamped at creation; no directory sync is pending).
+- Once SSO is enabled and configured, those mutations refuse: people come from Entra and roles come from group mappings, as before.
+
+SSO-only decision:
+
+- Once the add-on is enabled **and** a directory is configured, non-owner users sign in with Microsoft only: password sign-in and direct user management turn off. Until then — including “add-on requested but not yet configured” — password sign-in stays available so a company is never left without a working sign-in. The owner email+TOTP recovery path is always available regardless, and owner TOTP enrollment is unchanged.
 
 ## Web UI
 

@@ -121,6 +121,7 @@ export const updateSettings = mutation({
     }
     await ctx.db.patch(access.company._id, {
       entraDirectoryId: next.tenantId,
+      ssoAddonEnabled: true,
       updatedAt: now,
     });
 

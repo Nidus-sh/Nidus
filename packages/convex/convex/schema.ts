@@ -60,6 +60,12 @@ export default defineSchema({
     brandName: v.string(),
     status: v.union(v.literal("active"), v.literal("suspended")),
     entraDirectoryId: v.optional(v.string()),
+    /**
+     * Paid Microsoft Entra SSO add-on entitlement. Optional for migration:
+     * undefined on a company that already has an Entra directory is treated
+     * as enabled (see lib/sso.ts), so existing SSO companies are not locked out.
+     */
+    ssoAddonEnabled: v.optional(v.boolean()),
     primaryColor: v.string(),
     accentColor: v.string(),
     logoStorageId: v.optional(v.id("_storage")),
@@ -170,6 +176,7 @@ export default defineSchema({
       v.literal("entra_group"),
       v.literal("local_dev"),
       v.literal("signup_bootstrap"),
+      v.literal("direct"),
     ),
     entraGroupObjectId: v.optional(v.string()),
     locationScope,
@@ -586,6 +593,28 @@ export default defineSchema({
   })
     .index("by_company_and_user", ["tenantId", "userId"])
     .index("by_token", ["expoPushToken"]),
+
+  /**
+   * Company-scoped email/password credentials for non-SSO sign-in. One row
+   * per company user. The same email may exist in another company as a
+   * separate row/user. Password hash is write-only; queries must not return it.
+   * A global Better Auth credential account cannot provide this isolation
+   * (one Better Auth user per email deployment-wide), so the hash lives here
+   * and sign-in exchanges it for a Better Auth session (lib/companySignInPlugin).
+   */
+  companyCredentials: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    email: v.string(),
+    passwordHash: v.string(),
+    passwordSetAt: v.number(),
+    disabledAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_email", ["tenantId", "email"])
+    .index("by_user", ["userId"])
+    .index("by_company", ["tenantId"]),
 
   /**
    * Platform operators are not tenant users and do not receive company grants.

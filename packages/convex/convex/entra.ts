@@ -59,6 +59,23 @@ export const refreshMyAccess = action({
       }
     }
 
+    const passwordAccess = await ctx.runQuery(internal.companyUsers.passwordAccess, {
+      betterAuthUserId: identity.subject,
+    });
+    if (passwordAccess.isPasswordUser) {
+      const touched = await ctx.runMutation(internal.companyUsers.touchPasswordAccess, {
+        betterAuthUserId: identity.subject,
+      });
+      return {
+        status: touched.roleCount > 0 ? ("synced" as const) : ("denied" as const),
+        roleCount: touched.roleCount,
+        message:
+          touched.roleCount > 0
+            ? "Signed in with email and password for this company."
+            : "Signed in, but no role is assigned yet. Ask a company admin to assign one.",
+      };
+    }
+
     const effectiveTenant = await ctx.runQuery(internal.entraConfig.readEffectiveTenant, {
       betterAuthUserId: identity.subject,
     });
