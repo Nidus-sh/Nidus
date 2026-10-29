@@ -216,12 +216,99 @@ async function importCoseKey(coseKey: Map<CborValue, CborValue>) {
   throw new Error("Passkey algorithm is not supported.");
 }
 
+function readDerLength(bytes: Uint8Array, offset: number): { length: number; next: number } | null {
+  const first = bytes[offset];
+  if (first === undefined) {
+    return null;
+  }
+  if ((first & 0x80) === 0) {
+    return { length: first, next: offset + 1 };
+  }
+  const count = first & 0x7f;
+  if (count === 0 || count > 2 || offset + 1 + count > bytes.length) {
+    return null;
+  }
+  let length = 0;
+  for (let i = 0; i < count; i += 1) {
+    length = length * 256 + (bytes[offset + 1 + i] ?? 0);
+  }
+  return { length, next: offset + 1 + count };
+}
+
+function readDerInteger(bytes: Uint8Array, offset: number): { value: Uint8Array; next: number } | null {
+  if (bytes[offset] !== 0x02) {
+    return null;
+  }
+  const lenInfo = readDerLength(bytes, offset + 1);
+  if (!lenInfo || lenInfo.length === 0 || lenInfo.next + lenInfo.length > bytes.length) {
+    return null;
+  }
+  return { value: bytes.subarray(lenInfo.next, lenInfo.next + lenInfo.length), next: lenInfo.next + lenInfo.length };
+}
+
+function derIntegerToRaw32(value: Uint8Array): Uint8Array | null {
+  let start = 0;
+  while (start < value.length && value[start] === 0) {
+    start += 1;
+  }
+  const stripped = value.subarray(start);
+  if (stripped.length > 32) {
+    return null;
+  }
+  const out = new Uint8Array(32);
+  out.set(stripped, 32 - stripped.length);
+  return out;
+}
+
+/**
+ * Convert a DER-encoded ECDSA signature (SEQUENCE of two INTEGERs, as sent
+ * by real authenticators) to the raw r || s form WebCrypto requires.
+ * Returns null when the bytes are not a well-formed P-256 DER signature.
+ */
+export function derEcdsaToRaw(signature: Uint8Array): Uint8Array | null {
+  if (signature[0] !== 0x30) {
+    return null;
+  }
+  const seqLen = readDerLength(signature, 1);
+  if (!seqLen || seqLen.next + seqLen.length !== signature.length) {
+    return null;
+  }
+  const r = readDerInteger(signature, seqLen.next);
+  if (!r) {
+    return null;
+  }
+  const s = readDerInteger(signature, r.next);
+  if (!s || s.next !== signature.length) {
+    return null;
+  }
+  const rRaw = derIntegerToRaw32(r.value);
+  const sRaw = derIntegerToRaw32(s.value);
+  if (!rRaw || !sRaw) {
+    return null;
+  }
+  const out = new Uint8Array(64);
+  out.set(rRaw, 0);
+  out.set(sRaw, 32);
+  return out;
+}
+
 async function verifySignature(key: CryptoKey, algorithm: PasskeyAlgorithm, signature: Uint8Array, data: Uint8Array) {
   const algorithmParams =
     algorithm === "ES256"
       ? { name: "ECDSA", hash: "SHA-256" }
       : { name: "RSASSA-PKCS1-v1_5" };
-  const ok = await crypto.subtle.verify(algorithmParams, key, asBuffer(signature), asBuffer(data));
+  let signatureBytes = signature;
+  if (algorithm === "ES256") {
+    // Real authenticators send DER; WebCrypto needs raw r || s (64 bytes).
+    // Accept an already-raw 64-byte signature unchanged.
+    const raw = derEcdsaToRaw(signature);
+    if (raw) {
+      signatureBytes = raw;
+    } else if (signature.length !== 64 && signature[0] === 0x30) {
+      throw new Error("Passkey signature was rejected.");
+    }
+  }
+  const ok = await crypto.subtle.verify(algorithmParams, key, asBuffer(signatureBytes), asBuffer(data));
   if (!ok) {
     throw new Error("Passkey signature was rejected.");
   }
