@@ -12,6 +12,7 @@ import { Boxes } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
+import { track } from "~/lib/analytics";
 import { OptionSelect } from "~/components/option-select";
 import { SectionPlaceholder } from "~/components/section-placeholder";
 import { Badge } from "~/components/ui/badge";
@@ -200,6 +201,7 @@ function CreateAssetForm() {
           ...(locationId ? { locationId: locationId as never } : {}),
         })
           .then(() => {
+            track("asset_created");
             setAssetTag("");
             setName("");
             setSerial("");

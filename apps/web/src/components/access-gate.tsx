@@ -6,6 +6,7 @@ import { useEffect, useState } from "react";
 import { Navigate, useRouterState } from "@tanstack/react-router";
 import { AppShell } from "~/components/app-shell";
 import { accessGateDecision } from "~/lib/access-gate-state";
+import { identifyAnalyticsUser } from "~/lib/analytics";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -23,6 +24,12 @@ export function AccessGate({ children }: { children: ReactNode }) {
   });
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
+
+  useEffect(() => {
+    if (access?.status === "allowed" && access.user && access.company?.slug) {
+      identifyAnalyticsUser(access.user.id, access.company.slug);
+    }
+  }, [access?.status, access?.user, access?.company]);
 
   useEffect(() => {
     if (access === undefined || access.status === "signed_out" || attempted) {

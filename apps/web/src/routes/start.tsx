@@ -10,6 +10,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/com
 import { Checkbox } from "~/components/ui/checkbox";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { track } from "~/lib/analytics";
 import { setCompanySlug } from "~/lib/company-session";
 
 export const Route = createFileRoute("/start")({
@@ -96,6 +97,7 @@ function StartPage() {
               className="px-6 pb-6"
               onSubmit={(event) => {
                 event.preventDefault();
+                track("signup_started");
                 setPending(true);
                 setError(null);
                 void provision({
@@ -111,6 +113,7 @@ function StartPage() {
                   accentColor: accentColor || undefined,
                 })
                   .then((result) => {
+                    track("signup_completed", { ssoAddon: result.ssoAddonEnabled ?? ssoAddon });
                     setCompanySlug(result.slug);
                     setCreated(result);
                   })
