@@ -11,12 +11,15 @@ import {
   Outlet,
   Scripts,
   useRouteContext,
+  useRouterState,
 } from "@tanstack/react-router";
+import { useEffect } from "react";
 import { companyCookieDomain, type HostResolution } from "@itam/shared";
 import { createServerFn } from "@tanstack/react-start";
 import { themeInitScript } from "~/components/theme-toggle";
 import { Toaster } from "~/components/ui/sonner";
 import { TooltipProvider } from "~/components/ui/tooltip";
+import { capturePageview, initAnalytics } from "~/lib/analytics";
 import { authClient } from "~/lib/auth-client";
 import { getToken } from "~/lib/auth-server";
 import { apexFromEnv } from "~/lib/company-host";
@@ -94,6 +97,10 @@ export const Route = createRootRouteWithContext<{
 
 function RootComponent() {
   const context = useRouteContext({ from: Route.id });
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  useEffect(() => {
+    void initAnalytics().then(() => capturePageview(pathname));
+  }, [pathname]);
   return (
     <ConvexBetterAuthProvider
       client={context.convexQueryClient.convexClient}

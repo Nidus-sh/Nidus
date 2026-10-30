@@ -12,6 +12,7 @@ import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { track } from "~/lib/analytics";
 
 export const Route = createFileRoute("/_app/admin/users")({
   component: UsersPage,
@@ -66,7 +67,7 @@ function UsersPage() {
                 setPending(true);
                 setError(null);
                 void createUser({ displayName, email, password, roleKey })
-                  .then(() => { setDisplayName(""); setEmail(""); setPassword(""); toast.success("User created"); })
+                  .then(() => { track("user_added"); setDisplayName(""); setEmail(""); setPassword(""); toast.success("User created"); })
                   .catch((c: unknown) => setError(c instanceof Error ? c.message : "User could not be created."))
                   .finally(() => setPending(false));
               }}

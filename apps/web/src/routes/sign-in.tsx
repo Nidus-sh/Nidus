@@ -18,6 +18,7 @@ import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { track } from "~/lib/analytics";
 import { brandCssVars } from "~/lib/brand-theme";
 import { authClient } from "~/lib/auth-client";
 import { companySlugFromBrowser } from "~/lib/company-host";
@@ -205,6 +206,7 @@ function SignInPage() {
               })
                 .then(async (response) => {
                   if (!response.ok) throw new Error("Sign-in failed. Check your email and password for this company.");
+                  track("sign_in_succeeded", { method: "password" });
                   window.location.assign(returnTo);
                 })
                 .catch((caught: unknown) => {
@@ -256,6 +258,8 @@ function SignInPage() {
                     message: result.error.message ?? "Microsoft sign-in failed.",
                   });
                   setPending(null);
+                } else {
+                  track("sign_in_succeeded", { method: "microsoft" });
                 }
               })
               .catch((caught: unknown) => {

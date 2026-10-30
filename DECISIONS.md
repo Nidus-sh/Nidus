@@ -322,6 +322,17 @@ Brand-color fixes (2026-10-27): `--sidebar-primary` is both a fill and the brand
 
 Forms stay on the existing submit handlers and `Field` layout. They are not rewritten onto react-hook-form. Selects that used an empty option use a sentinel inside the Radix select, because a Radix item value cannot be `""`. Required selects that can no longer use native constraint validation disable the submit control until a value is chosen. The signature canvas, QR markup, and scan-label text stay as they are. `apps/mobile` is unchanged.
 
+## Analytics (PostHog)
+
+The web app (`apps/web`) may send explicit product analytics to PostHog via `posthog-js`. The mobile app sends none. Analytics is off unless a build sets `VITE_POSTHOG_KEY` (`VITE_POSTHOG_HOST` defaults to `https://us.i.posthog.com`); without the key, every helper in `apps/web/src/lib/analytics.ts` is a complete no-op, and builds, tests, and local development need no key and make no analytics network calls. Initialization happens only in the browser, in an effect, never at module top level, so server and Cloudflare Worker rendering never load the SDK.
+
+Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/src/lib/analytics.ts`:
+
+- Autocapture is off, session recording is off, and Do Not Track is respected (`respect_dnt` plus an explicit check). Only manual `$pageview` events on route changes (pathname only, query and hash stripped) and the allow-listed events are ever sent: `signup_started`, `signup_completed` (only `ssoAddon: boolean`), `sign_in_succeeded` (only `method: "password" | "microsoft" | "passkey"`), `asset_created`, and `user_added`. Unknown events throw; unlisted properties are stripped; invalid values fail closed and are not sent.
+- People are identified by the opaque Nidus user id only — never email or display name — with `person_profiles: "identified_only"`. The only tenant value sent is the company slug as the `company` group key (plus the `ssoAddon` boolean where noted). Asset names, serial numbers, tags, end-user emails, and free text are never event properties. Form field values are never captured.
+- The platform operator console (`/platform` and everything under it) is never tracked: initialization, pageviews, events, and identify all no-op there. Operator (passkey/TOTP) sign-in is therefore never reported as a customer `sign_in_succeeded`.
+- Customer sign-in success is reported only from the company sign-in page (password form and Microsoft button). Owner-recovery and localhost-preview sign-ins are not reported. Signup is reported from `/start` on submit (`signup_started`) and on successful provisioning (`signup_completed`).
+
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.

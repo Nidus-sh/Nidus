@@ -46,6 +46,8 @@ cp apps/mobile/.env.example apps/mobile/.env
 | `VITE_CONVEX_URL` | Convex client URL (`https://….convex.cloud`, or `http://127.0.0.1:3210` for the local backend) |
 | `VITE_CONVEX_SITE_URL` | Convex HTTP actions URL (`https://….convex.site`, or `http://127.0.0.1:3211`) |
 | `VITE_SITE_URL` | Public origin of this web app. Locally `http://127.0.0.1:43123` |
+| `VITE_POSTHOG_KEY` | Optional PostHog project key for web analytics. Unset means analytics is a complete no-op. Never commit a real key |
+| `VITE_POSTHOG_HOST` | Optional PostHog host. Defaults to `https://us.i.posthog.com` |
 
 Vite inlines `VITE_*` at build time. A production Worker build must be produced with the real Convex URLs. Do not expect to swap them only in the Worker dashboard after the bundle is built.
 
