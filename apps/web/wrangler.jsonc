@@ -26,6 +26,8 @@
   ],
   // Vite inlines VITE_* at build time. A production `pnpm build:web` must see
   // the same values. These Worker vars cover any runtime read.
+  // VITE_POSTHOG_KEY / VITE_POSTHOG_HOST are build-time only (see .env.example);
+  // do not put a real PostHog key in this file.
   "vars": {
     "VITE_SITE_URL": "https://nidus.sh",
     "VITE_APEX_DOMAIN": "nidus.sh"

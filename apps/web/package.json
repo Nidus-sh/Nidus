@@ -7,7 +7,7 @@
     "build": "vite build && tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0 --port 43123",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/brand-theme.test.ts src/lib/return-path.test.ts src/lib/sign-in-mode.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/analytics.test.ts src/lib/brand-theme.test.ts src/lib/return-path.test.ts src/lib/sign-in-mode.test.ts",
     "deploy": "pnpm run build && wrangler deploy",
     "cf-typegen": "wrangler types"
   },
@@ -25,6 +25,7 @@
     "clsx": "^2.1.1",
     "convex": "^1.48.0",
     "lucide-react": "^0.545.0",
+    "posthog-js": "^1.443.0",
     "radix-ui": "^1.8.1",
     "react": "19.3.0",
     "react-dom": "19.3.0",
