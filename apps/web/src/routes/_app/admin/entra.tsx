@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { SsoAddonNotice } from "~/components/sso-addon-notice";
 import { Textarea } from "~/components/ui/textarea";
 
 export const Route = createFileRoute("/_app/admin/entra")({
@@ -19,10 +20,15 @@ export const Route = createFileRoute("/_app/admin/entra")({
 function EntraSettingsPage() {
   const access = useQuery(api.authz.getMyAccess, {});
   const allowed = access?.permissions.includes("admin.access") ?? false;
-  const settings = useQuery(api.entraConfig.getSettings, allowed ? {} : "skip");
+  const ssoAddonEnabled = access?.company?.ssoAddonEnabled;
+  const showSsoNotice = access !== undefined && ssoAddonEnabled === false;
+  const settings = useQuery(api.entraConfig.getSettings, allowed && !showSsoNotice ? {} : "skip");
 
-  if (access === undefined || (allowed && settings === undefined)) {
+  if (access === undefined || (allowed && !showSsoNotice && settings === undefined)) {
     return <p className="text-sm text-muted-foreground">Loading Entra settings…</p>;
+  }
+  if (allowed && showSsoNotice) {
+    return <SsoAddonNotice />;
   }
   if (!allowed || !settings) {
     return (
