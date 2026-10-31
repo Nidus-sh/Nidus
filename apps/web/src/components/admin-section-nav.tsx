@@ -1,5 +1,7 @@
+import { api } from "@itam/convex/api";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ADMIN_SECTIONS } from "~/lib/navigation";
+import { useQuery } from "convex/react";
+import { adminLandingPath, adminSectionsForSso } from "~/lib/navigation";
 import {
   Breadcrumb,
   BreadcrumbItem,
@@ -12,9 +14,12 @@ import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export function AdminSectionNav() {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const access = useQuery(api.authz.getMyAccess, {});
+  const ssoAddonEnabled = access?.company?.ssoAddonEnabled;
+  const sections = adminSectionsForSso(ssoAddonEnabled);
   const current =
-    ADMIN_SECTIONS.find((section) => pathname === section.to || pathname.startsWith(`${section.to}/`)) ??
-    ADMIN_SECTIONS[0];
+    sections.find((section) => pathname === section.to || pathname.startsWith(`${section.to}/`)) ??
+    sections[0];
 
   return (
     <div className="flex flex-col gap-3">
@@ -22,7 +27,7 @@ export function AdminSectionNav() {
         <BreadcrumbList>
           <BreadcrumbItem>
             <BreadcrumbLink asChild>
-              <Link to="/admin/groups">Administration</Link>
+              <Link to={adminLandingPath(ssoAddonEnabled)}>Administration</Link>
             </BreadcrumbLink>
           </BreadcrumbItem>
           <BreadcrumbSeparator />
@@ -33,7 +38,7 @@ export function AdminSectionNav() {
       </Breadcrumb>
       <Tabs value={current.to}>
         <TabsList className="h-auto! w-full flex-wrap justify-start gap-1">
-          {ADMIN_SECTIONS.map((section) => (
+          {sections.map((section) => (
             <TabsTrigger key={section.to} value={section.to} asChild className="h-8 flex-none px-3">
               <Link to={section.to} aria-current={pathname === section.to ? "page" : undefined}>
                 {section.sectionLabel}
