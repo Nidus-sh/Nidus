@@ -65,6 +65,7 @@ describe("SSO add-on signup", () => {
     const access = await asOwner.query(api.authz.getMyAccess, {});
     expect(access.status).toBe("allowed");
     expect(access.permissions).toContain("admin.access");
+    expect(access.company?.ssoAddonEnabled).toBe(false);
     // Owner recovery / TOTP path remains available to enroll (not weakened).
     const recovery = await asOwner.query(api.ownerRecovery.getStatus, {});
     expect(recovery.isOwner).toBe(true);
@@ -98,7 +99,9 @@ describe("SSO add-on signup", () => {
       displayName: "Ada Admin", email: "ada@northwind.example", groupIds: [], source: "graph",
     });
     const admin = t.withIdentity({ subject: "ba-admin" });
-    expect((await admin.query(api.authz.getMyAccess, {})).permissions).toContain("admin.access");
+    const adminAccess = await admin.query(api.authz.getMyAccess, {});
+    expect(adminAccess.permissions).toContain("admin.access");
+    expect(adminAccess.company?.ssoAddonEnabled).toBe(true);
   });
 
   test("legacy company with Entra directory but no flag is treated as SSO-enabled", async () => {

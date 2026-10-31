@@ -25,6 +25,7 @@ import { readEnvTenantId } from "./lib/entraSettings";
 import { isLocalAdminEmail, localDevBypassEnabled } from "./lib/localDevBypass";
 import { assertNotPlatformOperator } from "./lib/platformAuth";
 import { seedSystemRoles } from "./lib/seed";
+import { ssoAddonEnabled as resolveSsoAddonEnabled } from "./lib/sso";
 import { membershipSource, roleKey } from "./validators";
 
 const directoryUserArgs = {
@@ -88,7 +89,9 @@ export const getMyAccess = query({
             lastMembershipSyncAt: user.lastMembershipSyncAt ?? null,
           }
         : null,
-      company: company ? await brandingFor(ctx, company) : null,
+      company: company
+        ? { ...(await brandingFor(ctx, company)), ssoAddonEnabled: resolveSsoAddonEnabled(company) }
+        : null,
       roles,
       permissions,
     };
