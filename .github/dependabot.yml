@@ -1,0 +1,15 @@
+version: 2
+updates:
+  - package-ecosystem: "npm"
+    directory: "/"
+    schedule:
+      interval: "weekly"
+    # Version updates are off; only security updates open PRs.
+    open-pull-requests-limit: 0
+    ignore:
+      # Root pnpm.overrides pins better-auth to 1.6.33 and @convex-dev/better-auth
+      # requires <1.7.0. Revisit once the adapter supports 1.7.
+      - dependency-name: "better-auth"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
+      - dependency-name: "@better-auth/*"
+        update-types: ["version-update:semver-minor", "version-update:semver-major"]
