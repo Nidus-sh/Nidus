@@ -1,0 +1,84 @@
+import assert from "node:assert/strict";
+import test from "node:test";
+import {
+  ADMIN_SECTIONS,
+  adminLandingPath,
+  adminSectionsForSso,
+  isSsoOnlyAdminPath,
+  visibleNavItems,
+} from "./navigation.ts";
+
+const ALWAYS_VISIBLE = [
+  "/admin/users",
+  "/admin/integrations",
+  "/admin/alerts",
+  "/admin/audit",
+  "/admin/branding",
+  "/admin/owner-recovery",
+];
+
+test("non-SSO company hides only Group mappings and Entra sign-in sections", () => {
+  const sections = adminSectionsForSso(false);
+  assert.deepEqual(
+    sections.map((s) => s.to),
+    ALWAYS_VISIBLE,
+  );
+  assert.ok(!sections.some((s) => s.to === "/admin/groups"));
+  assert.ok(!sections.some((s) => s.to === "/admin/entra"));
+});
+
+test("SSO company keeps every admin section", () => {
+  assert.deepEqual(
+    adminSectionsForSso(true).map((s) => s.to),
+    ADMIN_SECTIONS.map((s) => s.to),
+  );
+  assert.ok(adminSectionsForSso(true).some((s) => s.to === "/admin/groups"));
+  assert.ok(adminSectionsForSso(true).some((s) => s.to === "/admin/entra"));
+});
+
+test("loading (undefined) hides nothing yet", () => {
+  assert.deepEqual(
+    adminSectionsForSso(undefined).map((s) => s.to),
+    ADMIN_SECTIONS.map((s) => s.to),
+  );
+});
+
+test("admin landing is Users without SSO and Group mappings with SSO", () => {
+  assert.equal(adminLandingPath(false), "/admin/users");
+  assert.equal(adminLandingPath(true), "/admin/groups");
+  assert.equal(adminLandingPath(undefined), "/admin/groups");
+});
+
+test("isSsoOnlyAdminPath flags only the two SSO sections", () => {
+  assert.equal(isSsoOnlyAdminPath("/admin/groups"), true);
+  assert.equal(isSsoOnlyAdminPath("/admin/entra"), true);
+  assert.equal(isSsoOnlyAdminPath("/admin/users"), false);
+  assert.equal(isSsoOnlyAdminPath("/admin/owner-recovery"), false);
+});
+
+test("sidebar Administration children are filtered by SSO state", () => {
+  const nonSso = visibleNavItems(["admin.access"], false);
+  const admin = nonSso.find((item) => item.label === "Administration");
+  assert.ok(admin?.children);
+  assert.deepEqual(
+    admin.children.map((c) => c.to),
+    ["/admin/users", "/admin/integrations", "/admin/alerts", "/admin/audit", "/admin/branding", "/admin/owner-recovery"],
+  );
+
+  const sso = visibleNavItems(["admin.access"], true);
+  const ssoAdmin = sso.find((item) => item.label === "Administration");
+  assert.deepEqual(
+    ssoAdmin?.children?.map((c) => c.to),
+    ADMIN_SECTIONS.map((s) => s.to),
+  );
+});
+
+test("sidebar still requires admin.access and keeps non-admin items", () => {
+  const withoutAdmin = visibleNavItems([], false);
+  assert.ok(!withoutAdmin.some((item) => item.label === "Administration"));
+  assert.ok(withoutAdmin.some((item) => item.to === "/dashboard"));
+
+  const viewer = visibleNavItems(["assets.read"], false);
+  assert.ok(viewer.some((item) => item.to === "/assets"));
+  assert.ok(!viewer.some((item) => item.label === "Administration"));
+});
