@@ -339,9 +339,14 @@ describe("entra settings", () => {
       expect(resolved.tenantId).toBe(STORED_TENANT);
       expect(resolved.clientSecret).not.toBe(ENV_SECRET);
 
-      await expect(
-        loadMicrosoftProviderOptions({ runQuery: async () => null } as never, false),
-      ).rejects.toThrow(/Administration/);
+      // Unconfigured Entra resolves the inert placeholder instead of
+      // throwing, so unrelated auth routes keep working (see authNoEntra).
+      const unconfigured = await loadMicrosoftProviderOptions(
+        { runQuery: async () => null } as never,
+        false,
+      );
+      expect(unconfigured.clientId).toBe("unconfigured");
+      expect(unconfigured.tenantId).toBe("00000000-0000-0000-0000-000000000000");
     } finally {
       restore();
     }
