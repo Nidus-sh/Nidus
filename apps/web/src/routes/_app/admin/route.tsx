@@ -1,17 +1,25 @@
-import { createFileRoute, Outlet, redirect } from "@tanstack/react-router";
+import { api } from "@itam/convex/api";
+import { createFileRoute, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
+import { useQuery } from "convex/react";
 import { AdminSectionNav } from "~/components/admin-section-nav";
+import { adminLandingPath } from "~/lib/navigation";
 
 export const Route = createFileRoute("/_app/admin")({
-  beforeLoad: ({ location }) => {
-    const path = location.pathname.replace(/\/+$/, "") || "/";
-    if (path === "/admin") {
-      throw redirect({ to: "/admin/groups" });
-    }
-  },
   component: AdminLayout,
 });
 
 function AdminLayout() {
+  const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const access = useQuery(api.authz.getMyAccess, {});
+  const isIndex = pathname === "/admin" || pathname === "/admin/";
+
+  if (isIndex) {
+    if (access === undefined) {
+      return <p className="text-sm text-muted-foreground">Loading administration…</p>;
+    }
+    return <Navigate to={adminLandingPath(access.company?.ssoAddonEnabled)} />;
+  }
+
   return (
     <div className="flex flex-col gap-6">
       <AdminSectionNav />

@@ -114,12 +114,39 @@ export const ADMIN_SECTIONS = [
   icon: LucideIcon;
 }>;
 
-const adminChildren: NavItem[] = ADMIN_SECTIONS.map((section) => ({
-  to: section.to,
-  label: section.label,
-  description: section.description,
-  icon: section.icon,
-}));
+/** Admin sections that only make sense with the Entra SSO add-on. */
+export const SSO_ONLY_ADMIN_PATHS: readonly NavPath[] = ["/admin/groups", "/admin/entra"];
+
+export function isSsoOnlyAdminPath(to: string): boolean {
+  return (SSO_ONLY_ADMIN_PATHS as readonly string[]).includes(to);
+}
+
+/**
+ * Sections for the admin tab bar. `undefined` means the company is still
+ * loading, so nothing is hidden yet; only an explicit `false` hides the
+ * SSO-only sections.
+ */
+export function adminSectionsForSso(ssoAddonEnabled: boolean | undefined) {
+  if (ssoAddonEnabled !== false) {
+    return ADMIN_SECTIONS;
+  }
+  return ADMIN_SECTIONS.filter((section) => !isSsoOnlyAdminPath(section.to));
+}
+
+export function adminLandingPath(ssoAddonEnabled: boolean | undefined): NavPath {
+  return ssoAddonEnabled === false ? "/admin/users" : "/admin/groups";
+}
+
+function adminChildrenFor(ssoAddonEnabled: boolean | undefined): NavItem[] {
+  return adminSectionsForSso(ssoAddonEnabled).map((section) => ({
+    to: section.to,
+    label: section.label,
+    description: section.description,
+    icon: section.icon,
+  }));
+}
+
+const adminChildren: NavItem[] = adminChildrenFor(true);
 
 export const NAV_ITEMS: NavItem[] = [
   {
@@ -193,3 +220,18 @@ export const NAV_ITEMS: NavItem[] = [
     children: adminChildren,
   },
 ];
+
+/** Sidebar items visible for the given permissions and SSO add-on state. */
+export function visibleNavItems(
+  permissions: readonly Permission[],
+  ssoAddonEnabled: boolean | undefined,
+): NavItem[] {
+  return NAV_ITEMS.filter((item) => {
+    if (item.anyPermission) {
+      return item.anyPermission.some((permission) => permissions.includes(permission));
+    }
+    return !item.permission || permissions.includes(item.permission);
+  }).map((item) =>
+    item.children ? { ...item, children: adminChildrenFor(ssoAddonEnabled) } : item,
+  );
+}

@@ -33,7 +33,7 @@ import {
 } from "~/components/ui/sidebar";
 import { authClient } from "~/lib/auth-client";
 import { brandCssVars } from "~/lib/brand-theme";
-import { NAV_ITEMS, type NavItem } from "~/lib/navigation";
+import { visibleNavItems, type NavItem } from "~/lib/navigation";
 
 export function AppShell({
   displayName,
@@ -54,17 +54,13 @@ export function AppShell({
     primaryColor: string;
     accentColor: string;
     logoUrl: string | null;
+    ssoAddonEnabled?: boolean;
   } | null;
   onRefreshAccess: () => void;
   children: ReactNode;
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const visible = NAV_ITEMS.filter((item) => {
-    if (item.anyPermission) {
-      return item.anyPermission.some((permission) => permissions.includes(permission));
-    }
-    return !item.permission || permissions.includes(item.permission);
-  });
+  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled);
   const brand = company ? brandCssVars(company.primaryColor, company.accentColor) : null;
 
   useEffect(() => {

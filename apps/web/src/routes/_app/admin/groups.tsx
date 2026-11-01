@@ -15,6 +15,7 @@ import {
   FieldGroup,
   FieldLabel,
 } from "~/components/ui/field";
+import { SsoAddonNotice } from "~/components/sso-addon-notice";
 import { Input } from "~/components/ui/input";
 import {
   Select,
@@ -40,8 +41,10 @@ export const Route = createFileRoute("/_app/admin/groups")({
 function GroupMappingsPage() {
   const access = useQuery(api.authz.getMyAccess, {});
   const allowed = access?.permissions.includes("admin.access") ?? false;
-  const mappings = useQuery(api.authz.listGroupMappings, allowed ? {} : "skip");
-  const catalog = useQuery(api.authz.listRoleCatalog, allowed ? {} : "skip");
+  const ssoAddonEnabled = access?.company?.ssoAddonEnabled;
+  const showSsoNotice = access !== undefined && ssoAddonEnabled === false;
+  const mappings = useQuery(api.authz.listGroupMappings, allowed && !showSsoNotice ? {} : "skip");
+  const catalog = useQuery(api.authz.listRoleCatalog, allowed && !showSsoNotice ? {} : "skip");
   const upsert = useMutation(api.authz.upsertGroupMapping);
   const remove = useMutation(api.authz.removeGroupMapping);
   const [groupId, setGroupId] = useState("");
@@ -50,7 +53,11 @@ function GroupMappingsPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
-  if (access && !allowed) {
+  if (access === undefined) {
+    return <p className="text-sm text-muted-foreground">Loading group mappings…</p>;
+  }
+
+  if (!allowed) {
     return (
       <Alert>
         <AlertTitle>Administration is closed</AlertTitle>
@@ -59,6 +66,10 @@ function GroupMappingsPage() {
         </AlertDescription>
       </Alert>
     );
+  }
+
+  if (showSsoNotice) {
+    return <SsoAddonNotice />;
   }
 
   return (
