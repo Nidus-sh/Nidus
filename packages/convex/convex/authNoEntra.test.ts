@@ -123,6 +123,18 @@ describe("auth without Entra configured", () => {
       expect(microsoft.headers.get("set-cookie") ?? "").not.toContain("session");
       const bodyText = await microsoft.text();
       expect(bodyText).not.toContain("00000000-0000-0000-0000-000000000000");
+
+      const callback = await auth.handler(
+        new Request(
+          "https://acme.nidus.sh/api/auth/callback/microsoft?code=fake-code&state=fake-state",
+        ),
+      );
+      // Callback failures surface as an error redirect, never a session.
+      expect(callback.status).not.toBe(200);
+      expect(callback.headers.get("set-cookie") ?? "").not.toContain("session_token");
+      expect(callback.headers.get("location") ?? "").not.toContain(
+        "00000000-0000-0000-0000-000000000000",
+      );
     } finally {
       restore();
     }
