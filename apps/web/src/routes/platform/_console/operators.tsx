@@ -63,7 +63,7 @@ function OperatorsPage() {
         <Empty className="border">
           <EmptyHeader>
             <EmptyTitle>No operators</EmptyTitle>
-            <EmptyDescription>The first operator is created from ITAM_PLATFORM_ADMIN_EMAIL.</EmptyDescription>
+            <EmptyDescription>Invite the first operator to get started.</EmptyDescription>
           </EmptyHeader>
         </Empty>
       ) : (

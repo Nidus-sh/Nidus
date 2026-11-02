@@ -262,16 +262,6 @@ function PlatformSignInPage() {
               </Button>
             ) : null}
           </div>
-          {!setupOpen && bootstrapStatus?.emailConfigured ? (
-            <p className="text-xs leading-5 text-muted-foreground">
-              The first operator is created only while none exists, and only for the email in ITAM_PLATFORM_ADMIN_EMAIL. Later operators are invited from the console.
-            </p>
-          ) : null}
-          {bootstrapStatus && !bootstrapStatus.emailConfigured ? (
-            <p className="text-sm">
-              Set ITAM_PLATFORM_ADMIN_EMAIL on the Convex deployment before the first operator can be created.
-            </p>
-          ) : null}
         </section>
       )}
       {error ? (
