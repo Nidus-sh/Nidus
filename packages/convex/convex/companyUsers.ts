@@ -6,6 +6,7 @@ import { requirePermission } from "./lib/access";
 import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./lib/attemptWindow";
 import { writeAudit } from "./lib/audit";
 import { companyBySlug } from "./lib/company";
+import { changeUserDisplayName } from "./lib/displayName";
 import { assertUnderUserLimit } from "./lib/companyLimits";
 import { normalizeClientIp } from "./lib/clientIp";
 import { itamError } from "./lib/errors";
@@ -90,6 +91,9 @@ export const listUsers = query({
         accountEnabled: user.accountEnabled,
         isOwner: company.ownerUserId === user._id,
         hasPassword: Boolean(cred && !cred.disabledAt),
+        fromDirectory: Boolean(user.entraObjectId),
+        customName: user.displayNameEditedAt !== undefined,
+        directoryDisplayName: user.directoryDisplayName ?? null,
         roles: await rolesForUser(ctx, user._id),
       });
     }
@@ -184,6 +188,24 @@ export const setUserRole = mutation({
       entityTable: "users", entityId: target._id, afterJson: JSON.stringify({ roleKey: args.roleKey }),
     });
     return { userId: target._id, roleKey: args.roleKey };
+  },
+});
+
+/**
+ * Company admin renames a person in their own company. `displayName: null`
+ * returns an Entra user to their directory name. Works for SSO companies too:
+ * the name is Nidus-owned once edited, so directory sync keeps it.
+ */
+export const setUserDisplayName = mutation({
+  args: { userId: v.id("users"), displayName: v.union(v.string(), v.null()) },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const target = await ctx.db.get(args.userId);
+    if (!target || target.tenantId !== access.company._id || target.isArchived) {
+      throw itamError("NOT_FOUND", "That person was not found.");
+    }
+    const kind = target._id === access.user._id ? "self" : "admin";
+    return await changeUserDisplayName(ctx, target, args.displayName, { kind, userId: access.user._id });
   },
 });
 

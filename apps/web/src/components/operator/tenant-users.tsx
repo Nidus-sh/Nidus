@@ -6,6 +6,7 @@ import { MoreHorizontal } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
+import { EditNameDialog } from "~/components/edit-name-dialog";
 import { ConfirmDialog } from "~/components/operator/confirm-dialog";
 import { formatWhen } from "~/components/operator/format";
 import { Badge } from "~/components/ui/badge";
@@ -31,7 +32,7 @@ export const ROLE_LABELS: Record<RoleKey, string> = {
 };
 
 type TenantUser = NonNullable<ReturnType<typeof useTenantUsers>>["users"][number];
-type Pending = { kind: "role" | "deactivate" | "reactivate" | "owner"; user: TenantUser } | null;
+type Pending = { kind: "role" | "name" | "deactivate" | "reactivate" | "owner"; user: TenantUser } | null;
 
 function useTenantUsers(slug: string) {
   return useQuery(api.operatorTenantUsers.listTenantUsers, { slug });
@@ -57,6 +58,7 @@ export function TenantUsersPanel({
   const data = useTenantUsers(slug);
   const setRole = useMutation(api.operatorTenantUsers.setTenantUserRole);
   const setActive = useMutation(api.operatorTenantUsers.setTenantUserActive);
+  const setName = useMutation(api.operatorTenantUsers.setTenantUserDisplayName);
   const transfer = useMutation(api.platformConsole.transferOwner);
   const [pending, setPending] = useState<Pending>(null);
   const [roleDraft, setRoleDraft] = useState<RoleKey | "none">("viewer");
@@ -148,6 +150,7 @@ export function TenantUsersPanel({
                         >
                           Change role
                         </DropdownMenuItem>
+                        <DropdownMenuItem onSelect={() => setPending({ kind: "name", user: row })}>Edit name</DropdownMenuItem>
                         {!row.isOwner && row.accountEnabled && row.roles.some((role) => role.key === "admin") ? (
                           <DropdownMenuItem onSelect={() => setPending({ kind: "owner", user: row })}>Make owner</DropdownMenuItem>
                         ) : null}
@@ -205,6 +208,20 @@ export function TenantUsersPanel({
           />
         </Field>
       </ConfirmDialog>
+      <EditNameDialog
+        open={pending?.kind === "name"}
+        onOpenChange={(open) => (open ? undefined : setPending(null))}
+        title={`Edit name for ${user?.displayName ?? ""}`}
+        description="The new name shows everywhere in this company, including the top bar for that person. This writes an audit event."
+        currentName={user?.displayName ?? ""}
+        directoryName={user?.signInMethods.includes("microsoft") ? user.directoryDisplayName : null}
+        customName={user?.customName ?? false}
+        onSave={async (name) => {
+          if (!user) return;
+          await setName({ slug, userId: user.id as Id<"users">, displayName: name });
+          toast.success("Name updated.");
+        }}
+      />
       <ConfirmDialog
         open={pending?.kind === "deactivate"}
         title={`Deactivate ${user?.displayName ?? ""}?`}

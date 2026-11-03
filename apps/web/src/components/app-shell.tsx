@@ -1,7 +1,11 @@
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronRight, ChevronsUpDown, LogOut, Menu } from "lucide-react";
+import { api } from "@itam/convex/api";
+import { useMutation } from "convex/react";
+import { ChevronRight, ChevronsUpDown, LogOut, Menu, UserPen } from "lucide-react";
+import { toast } from "sonner";
+import { EditNameDialog } from "~/components/edit-name-dialog";
 import { useEffect, useState } from "react";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -44,11 +48,14 @@ export function AppShell({
   permissions,
   company,
   onRefreshAccess,
+  nameProfile,
   children,
 }: {
   displayName: string;
   email: string | null;
   roles: string[];
+  /** Whether the name was edited in Nidus and the latest Entra name, if any. */
+  nameProfile?: { customName: boolean; directoryDisplayName: string | null };
   permissions: Permission[];
   company: {
     brandName: string;
@@ -114,7 +121,7 @@ export function AppShell({
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <UserMenu displayName={displayName} email={email} roles={roles} />
+          <UserMenu displayName={displayName} email={email} roles={roles} nameProfile={nameProfile} />
         </SidebarFooter>
       </Sidebar>
       <CloseMobileNavOnNavigate pathname={pathname} />
@@ -248,14 +255,31 @@ function UserMenu({
   displayName,
   email,
   roles,
+  nameProfile,
 }: {
   displayName: string;
   email: string | null;
   roles: string[];
+  nameProfile?: { customName: boolean; directoryDisplayName: string | null };
 }) {
   const { choice, setChoice } = useThemeChoice();
+  const [editing, setEditing] = useState(false);
+  const updateName = useMutation(api.profile.updateMyDisplayName);
   return (
     <SidebarMenu>
+      <EditNameDialog
+        open={editing}
+        onOpenChange={setEditing}
+        title="Your profile"
+        description="This name shows in people lists, assignments, and the activity log for this company."
+        currentName={displayName}
+        directoryName={nameProfile?.directoryDisplayName ?? null}
+        customName={nameProfile?.customName ?? false}
+        onSave={async (name) => {
+          await updateName({ displayName: name });
+          toast.success("Name saved.");
+        }}
+      />
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -284,6 +308,11 @@ function UserMenu({
                 {roles.length > 0 ? roles.join(", ") : "No role"}
               </span>
             </DropdownMenuLabel>
+            <DropdownMenuSeparator />
+            <DropdownMenuItem onSelect={() => setEditing(true)}>
+              <UserPen />
+              Edit name
+            </DropdownMenuItem>
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />
             <DropdownMenuSeparator />

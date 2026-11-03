@@ -3,7 +3,9 @@ import { ROLE_KEYS, type RoleKey } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
+import { Pencil } from "lucide-react";
 import { toast } from "sonner";
+import { EditNameDialog } from "~/components/edit-name-dialog";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -25,6 +27,8 @@ function UsersPage() {
   const createUser = useMutation(api.companyUsers.createUser);
   const setRole = useMutation(api.companyUsers.setUserRole);
   const resetPassword = useMutation(api.companyUsers.resetUserPassword);
+  const setName = useMutation(api.companyUsers.setUserDisplayName);
+  const [renaming, setRenaming] = useState<NonNullable<typeof data>["users"][number] | null>(null);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
@@ -99,7 +103,14 @@ function UsersPage() {
               <TableBody>
                 {data.users.map((u) => (
                   <TableRow key={u.id}>
-                    <TableCell>{u.displayName}{u.isOwner ? " (owner)" : ""}</TableCell>
+                    <TableCell>
+                      <span className="flex items-center gap-1">
+                        <span>{u.displayName}{u.isOwner ? " (owner)" : ""}</span>
+                        <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={`Edit name for ${u.displayName}`} onClick={() => setRenaming(u)}>
+                          <Pencil />
+                        </Button>
+                      </span>
+                    </TableCell>
                     <TableCell>{u.email ?? "—"}</TableCell>
                     <TableCell><span className="flex flex-wrap gap-1">{u.roles.map((r) => <Badge key={`${r.key}-${r.source}`} variant="secondary">{r.key}</Badge>)}</span></TableCell>
                     {!sso ? (
@@ -127,6 +138,20 @@ function UsersPage() {
           )}
         </CardContent>
       </Card>
+      <EditNameDialog
+        open={renaming !== null}
+        onOpenChange={(open) => (open ? undefined : setRenaming(null))}
+        title={`Edit name for ${renaming?.displayName ?? ""}`}
+        description="The new name shows everywhere in this company. This writes an audit event."
+        currentName={renaming?.displayName ?? ""}
+        directoryName={renaming?.fromDirectory ? renaming.directoryDisplayName : null}
+        customName={renaming?.customName ?? false}
+        onSave={async (name) => {
+          if (!renaming) return;
+          await setName({ userId: renaming.id, displayName: name });
+          toast.success("Name saved");
+        }}
+      />
     </div>
   );
 }
