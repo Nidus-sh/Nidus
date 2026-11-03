@@ -3,6 +3,7 @@ import test from "node:test";
 import {
   ADMIN_SECTIONS,
   adminLandingPath,
+  activeNavLabel,
   adminSectionsForSso,
   isSsoOnlyAdminPath,
   visibleNavItems,
@@ -81,4 +82,18 @@ test("sidebar still requires admin.access and keeps non-admin items", () => {
   const viewer = visibleNavItems(["assets.read"], false);
   assert.ok(viewer.some((item) => item.to === "/assets"));
   assert.ok(!viewer.some((item) => item.label === "Administration"));
+});
+
+test("activeNavLabel names the current page for the mobile top bar", () => {
+  const items = visibleNavItems(
+    ["assets.read", "inventory.read", "admin.access"],
+    false,
+  );
+  assert.equal(activeNavLabel("/dashboard", items), "Dashboard");
+  assert.equal(activeNavLabel("/assets", items), "Assets");
+  assert.equal(activeNavLabel("/assets/abc123", items), "Assets");
+  assert.equal(activeNavLabel("/admin/alerts", items), "Alerts");
+  assert.equal(activeNavLabel("/admin", items), "Administration");
+  assert.equal(activeNavLabel("/assetsx", items), null);
+  assert.equal(activeNavLabel("/people", items), null);
 });

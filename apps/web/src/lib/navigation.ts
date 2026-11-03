@@ -235,3 +235,28 @@ export function visibleNavItems(
     item.children ? { ...item, children: adminChildrenFor(ssoAddonEnabled) } : item,
   );
 }
+
+function navPathIsActive(pathname: string, to: string) {
+  return pathname === to || pathname.startsWith(`${to}/`);
+}
+
+/**
+ * Label for the page the person is on, shown in the phone-width top bar
+ * where the sidebar is hidden. Admin pages use the section name
+ * ("Alerts"), detail pages use their parent ("Assets").
+ */
+export function activeNavLabel(pathname: string, items: readonly NavItem[]): string | null {
+  for (const item of items) {
+    const child = item.children?.find((entry) => navPathIsActive(pathname, entry.to));
+    if (child) {
+      return child.label;
+    }
+    if (navPathIsActive(pathname, item.to)) {
+      return item.label;
+    }
+  }
+  if (navPathIsActive(pathname, "/admin")) {
+    return "Administration";
+  }
+  return null;
+}
