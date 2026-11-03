@@ -10,7 +10,7 @@ import { cleanCompanyLimit } from "./companyLimits";
 import { companyByDirectory, companyBySlug, requireColor, requireSlug } from "./company";
 import { normalizeEntraWrite } from "./entraSettings";
 import { itamError } from "./errors";
-import { hashPassword } from "./password";
+import { hashPassword, isStoredPasswordHash } from "./password";
 import { seedSystemRoles } from "./seed";
 import { publicCompanyUrl } from "./tenets";
 
@@ -24,6 +24,14 @@ export type ProvisionArgs = {
   ssoAddonEnabled?: boolean;
   /** Initial owner password for non-SSO companies. Required there: it creates the bootstrap owner. */
   ownerPassword?: string;
+  /**
+   * Already-hashed owner password (operator temp-password flow). The
+   * plaintext never reaches a Convex function argument. Not exposed on the
+   * public signup mutation.
+   */
+  ownerPasswordHash?: string;
+  /** Force the bootstrap owner to choose a new password at first sign-in. */
+  mustChangePassword?: boolean;
   primaryColor?: string;
   accentColor?: string;
   primaryContactName?: string;
@@ -72,13 +80,18 @@ export async function provisionCompany(
   } else {
     // A non-SSO company has no directory sync to create its first admin, so
     // provisioning must create the bootstrap owner or nobody could sign in.
-    if (!args.ownerPassword) {
+    if (args.ownerPasswordHash !== undefined) {
+      if (!isStoredPasswordHash(args.ownerPasswordHash)) {
+        throw itamError("BAD_REQUEST", "Owner password hash is not valid.");
+      }
+    } else if (!args.ownerPassword) {
       throw itamError(
         "BAD_REQUEST",
         "An owner password is required when Microsoft Entra single sign-on is not added.",
       );
+    } else {
+      validateOwnerPassword(args.ownerPassword, contact.primaryContactEmail ?? "");
     }
-    validateOwnerPassword(args.ownerPassword, contact.primaryContactEmail ?? "");
   }
 
   const companyId = await ctx.db.insert("tenants", {
@@ -111,8 +124,11 @@ export async function provisionCompany(
   }
 
   let ownerUserId: Id<"users"> | undefined;
-  if (!ssoEnabled && args.ownerPassword) {
-    ownerUserId = await createBootstrapOwner(ctx, companyId, contact, args.ownerPassword, now);
+  if (!ssoEnabled && (args.ownerPasswordHash || args.ownerPassword)) {
+    const passwordHash = args.ownerPasswordHash ?? (await hashPassword(args.ownerPassword ?? ""));
+    ownerUserId = await createBootstrapOwner(ctx, companyId, contact, passwordHash, now, {
+      mustChangePassword: args.mustChangePassword === true,
+    });
     await ctx.db.patch(companyId, { ownerUserId, updatedAt: now });
   }
 
@@ -134,7 +150,13 @@ export async function provisionCompany(
     entityId: companyId,
     afterJson: JSON.stringify(after),
   });
-  return { slug, url: publicCompanyUrl(slug, options.apexDomain), ssoAddonEnabled: ssoEnabled };
+  return {
+    slug,
+    url: publicCompanyUrl(slug, options.apexDomain),
+    ssoAddonEnabled: ssoEnabled,
+    companyId,
+    ownerUserId: ownerUserId ?? null,
+  };
 }
 
 export function validateOwnerPassword(password: string, email: string) {
@@ -150,8 +172,9 @@ async function createBootstrapOwner(
   ctx: MutationCtx,
   companyId: Id<"tenants">,
   contact: { primaryContactName?: string; primaryContactEmail?: string },
-  ownerPassword: string,
+  passwordHash: string,
   now: number,
+  options: { mustChangePassword: boolean },
 ) {
   const email = contact.primaryContactEmail;
   const displayName = contact.primaryContactName;
@@ -181,8 +204,9 @@ async function createBootstrapOwner(
     tenantId: companyId,
     userId,
     email,
-    passwordHash: await hashPassword(ownerPassword),
+    passwordHash,
     passwordSetAt: now,
+    ...(options.mustChangePassword ? { mustChangePassword: true } : {}),
     createdAt: now,
     updatedAt: now,
   });
@@ -200,7 +224,11 @@ async function createBootstrapOwner(
     action: "auth.signup_admin_granted",
     entityTable: "users",
     entityId: userId,
-    metadataJson: JSON.stringify({ source: "signup_bootstrap", signIn: "password" }),
+    metadataJson: JSON.stringify({
+      source: "signup_bootstrap",
+      signIn: "password",
+      ...(options.mustChangePassword ? { temporaryPassword: true } : {}),
+    }),
   });
   await writeAudit(ctx, {
     tenantId: companyId,

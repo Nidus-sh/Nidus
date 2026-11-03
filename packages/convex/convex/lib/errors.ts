@@ -5,7 +5,8 @@ export type ItamErrorCode =
   | "FORBIDDEN"
   | "NOT_FOUND"
   | "BAD_REQUEST"
-  | "MISCONFIGURED";
+  | "MISCONFIGURED"
+  | "PASSWORD_CHANGE_REQUIRED";
 
 export function itamError(code: ItamErrorCode, message: string) {
   return new ConvexError({ code, message });

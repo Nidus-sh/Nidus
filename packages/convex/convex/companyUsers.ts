@@ -272,6 +272,7 @@ export const commitSignIn = internalMutation({
     status: v.union(v.literal("ok"), v.literal("mismatch"), v.literal("unavailable"), v.literal("locked")),
     betterAuthUserId: v.union(v.string(), v.null()), email: v.union(v.string(), v.null()),
     displayName: v.union(v.string(), v.null()), userId: v.union(v.id("users"), v.null()), retryAt: v.union(v.number(), v.null()),
+    mustChangePassword: v.optional(v.boolean()),
   }),
   handler: async (ctx, args) => {
     const now = args.nowMs ?? Date.now();
@@ -300,7 +301,7 @@ export const commitSignIn = internalMutation({
       tenantId: company._id, actorUserId: found.user._id, action: "auth.company_signed_in",
       entityTable: "users", entityId: found.user._id, metadataJson: JSON.stringify({ method: "password" }),
     });
-    return { status: "ok" as const, betterAuthUserId: found.user.betterAuthUserId, email: found.cred.email, displayName: found.user.displayName, userId: found.user._id, retryAt: null };
+    return { status: "ok" as const, betterAuthUserId: found.user.betterAuthUserId, email: found.cred.email, displayName: found.user.displayName, userId: found.user._id, retryAt: null, mustChangePassword: found.cred.mustChangePassword === true };
   },
 });
 
@@ -343,5 +344,91 @@ export const touchPasswordAccess = internalMutation({
     const grants = await ctx.db.query("userRoleGrants").withIndex("by_user", (q) => q.eq("userId", user._id)).take(20);
     await ctx.db.patch(user._id, { lastMembershipSyncAt: Date.now(), membershipSyncError: undefined, updatedAt: Date.now() });
     return { roleCount: grants.length };
+  },
+});
+
+// --- Password change (called only by the Better Auth plugin) ---
+// The plaintext passwords stay in the HTTP endpoint. These functions see a
+// verify result and a new hash only (DECISIONS.md, Temporary owner passwords).
+
+function passwordChangeKey(userId: Id<"users">) {
+  return `company-password-change:${userId}`;
+}
+async function credentialForSession(ctx: Ctx, betterAuthUserId: string) {
+  const user = await ctx.db.query("users").withIndex("by_better_auth_user_id", (q) => q.eq("betterAuthUserId", betterAuthUserId)).unique();
+  if (!user || user.isArchived || !user.accountEnabled) return null;
+  const company = await ctx.db.get(user.tenantId);
+  if (!company || company.status !== "active" || !passwordSignInEnabled(company)) return null;
+  const cred = await ctx.db.query("companyCredentials").withIndex("by_user", (q) => q.eq("userId", user._id)).unique();
+  if (!cred || cred.disabledAt) return null;
+  return { user, company, cred };
+}
+
+export const passwordChangeMaterial = internalQuery({
+  args: { betterAuthUserId: v.string(), nowMs: v.optional(v.number()) },
+  returns: v.object({
+    ready: v.boolean(),
+    email: v.union(v.string(), v.null()),
+    passwordHash: v.union(v.string(), v.null()),
+    retryAt: v.union(v.number(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const found = await credentialForSession(ctx, args.betterAuthUserId);
+    if (!found) return { ready: false, email: null, passwordHash: null, retryAt: null };
+    const retryAt = await attemptLockedUntil(ctx, passwordChangeKey(found.user._id), args.nowMs ?? Date.now());
+    if (retryAt) return { ready: false, email: null, passwordHash: null, retryAt };
+    return { ready: true, email: found.cred.email, passwordHash: found.cred.passwordHash, retryAt: null };
+  },
+});
+
+export const commitPasswordChange = internalMutation({
+  args: {
+    betterAuthUserId: v.string(),
+    matched: v.boolean(),
+    /** The hash that was verified, so a concurrent reset is not overwritten. */
+    expectedPasswordHash: v.string(),
+    newPasswordHash: v.optional(v.string()),
+    nowMs: v.optional(v.number()),
+  },
+  returns: v.object({
+    status: v.union(v.literal("ok"), v.literal("mismatch"), v.literal("unavailable"), v.literal("locked"), v.literal("stale")),
+    retryAt: v.union(v.number(), v.null()),
+  }),
+  handler: async (ctx, args) => {
+    const now = args.nowMs ?? Date.now();
+    const found = await credentialForSession(ctx, args.betterAuthUserId);
+    if (!found) return { status: "unavailable" as const, retryAt: null };
+    const key = passwordChangeKey(found.user._id);
+    const locked = await attemptLockedUntil(ctx, key, now);
+    if (locked) return { status: "locked" as const, retryAt: locked };
+    if (!args.matched) {
+      const noted = await noteAllowedFailure(ctx, key, now);
+      return { status: "mismatch" as const, retryAt: noted.until ?? null };
+    }
+    if (found.cred.passwordHash !== args.expectedPasswordHash) {
+      return { status: "stale" as const, retryAt: null };
+    }
+    if (!args.newPasswordHash || !isStoredPasswordHash(args.newPasswordHash)) {
+      throw itamError("BAD_REQUEST", "Password could not be saved.");
+    }
+    const wasTemporary = found.cred.mustChangePassword === true;
+    // The flag clears only here, after the current password verified and the
+    // new hash is stored.
+    await ctx.db.patch(found.cred._id, {
+      passwordHash: args.newPasswordHash,
+      passwordSetAt: now,
+      mustChangePassword: undefined,
+      updatedAt: now,
+    });
+    await clearAttemptWindow(ctx, key);
+    await writeAudit(ctx, {
+      tenantId: found.company._id,
+      actorUserId: found.user._id,
+      action: "auth.company_password_changed",
+      entityTable: "users",
+      entityId: found.user._id,
+      metadataJson: JSON.stringify({ wasTemporary }),
+    });
+    return { status: "ok" as const, retryAt: null };
   },
 });

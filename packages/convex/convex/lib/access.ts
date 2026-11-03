@@ -61,6 +61,19 @@ export async function loadAccess(ctx: AccessCtx): Promise<AccessSnapshot | null>
   return { user, roles, permissions: [...permissions] };
 }
 
+/**
+ * True while the user still holds an operator-issued temporary password.
+ * DECISIONS.md (Temporary owner passwords): nothing but the password change
+ * works until then.
+ */
+export async function passwordChangeRequired(ctx: AccessCtx, user: Doc<"users">) {
+  const cred = await ctx.db
+    .query("companyCredentials")
+    .withIndex("by_user", (q) => q.eq("userId", user._id))
+    .unique();
+  return Boolean(cred && !cred.disabledAt && cred.mustChangePassword);
+}
+
 export async function requireActor(ctx: AccessCtx) {
   const access = await loadAccess(ctx);
   if (!access?.user) {
@@ -69,6 +82,9 @@ export async function requireActor(ctx: AccessCtx) {
   const company = await ctx.db.get(access.user.tenantId);
   if (!company || company.status !== "active") {
     throw itamError("FORBIDDEN", "This company is suspended.");
+  }
+  if (await passwordChangeRequired(ctx, access.user)) {
+    throw itamError("PASSWORD_CHANGE_REQUIRED", "Choose a new password before continuing.");
   }
   return { ...access, user: access.user, company };
 }

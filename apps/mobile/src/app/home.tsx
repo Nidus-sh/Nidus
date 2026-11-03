@@ -31,14 +31,14 @@ export default function HomeScreen() {
   const [message, setMessage] = useState<string | null>(null);
 
   useEffect(() => {
-    if (!session || attempted) {
+    if (!session || attempted || access === undefined || access.status === "password_change_required") {
       return;
     }
     setAttempted(true);
     void refresh({})
       .then((result) => setMessage(result.message))
       .catch((error: unknown) => setMessage(readConvexError(error, "Access check failed.")));
-  }, [attempted, refresh, session]);
+  }, [access, attempted, refresh, session]);
 
   const pushMode = delivery?.push;
   useEffect(() => {
@@ -56,6 +56,9 @@ export default function HomeScreen() {
 
   if (!isPending && !session) {
     return <Redirect href="/" />;
+  }
+  if (access && access.status === "password_change_required") {
+    return <Redirect href="/change-password" />;
   }
   if (access && access.status === "denied") {
     return <Redirect href="/denied" />;

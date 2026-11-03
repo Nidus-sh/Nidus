@@ -1,4 +1,4 @@
-export type AccessStatus = "signed_out" | "pending" | "denied" | "allowed";
+export type AccessStatus = "signed_out" | "pending" | "denied" | "allowed" | "password_change_required";
 
 export type AccessGateDecision = "loading" | "signed-out" | "continue";
 

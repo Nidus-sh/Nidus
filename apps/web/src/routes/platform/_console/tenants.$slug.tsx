@@ -7,10 +7,20 @@ import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
 import { ConfirmDialog } from "~/components/operator/confirm-dialog";
+import { SsoSetupDialog } from "~/components/operator/sso-setup-dialog";
+import { TempPasswordResult, type TempPasswordOutcome } from "~/components/operator/temp-password-result";
 import { ceiling, formatWhen, StageBadge } from "~/components/operator/format";
 import { TenetFields } from "~/components/operator/tenet-fields";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
+import {
+  Dialog,
+  DialogContent,
+  DialogDescription,
+  DialogFooter,
+  DialogHeader,
+  DialogTitle,
+} from "~/components/ui/dialog";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -30,6 +40,9 @@ function TenantDetailPage() {
   const resetRecovery = useMutation(api.platformConsole.resetOwnerRecovery);
   const transfer = useMutation(api.platformConsole.transferOwner);
   const emailReset = useAction(api.platformNotice.emailOwnerRecoveryReset);
+  const resetTempPassword = useAction(api.platformConsole.resetOwnerTempPassword);
+  const [tempOutcome, setTempOutcome] = useState<TempPasswordOutcome | null>(null);
+  const [ssoOpen, setSsoOpen] = useState(false);
   const updateCompany = useMutation(api.platform.updateCompanyTenets);
   const clearCompany = useMutation(api.platform.clearCompanyTenets);
   const [draft, setDraft] = useState<PlatformTenets | null>(null);
@@ -39,7 +52,7 @@ function TenantDetailPage() {
   const [assetLimit, setAssetLimit] = useState("");
   const [ownerId, setOwnerId] = useState("");
   const [pending, setPending] = useState(false);
-  const [dialog, setDialog] = useState<"suspend" | "limits" | "reset" | "transfer" | "tenets" | "clear" | null>(null);
+  const [dialog, setDialog] = useState<"suspend" | "limits" | "reset" | "tempPassword" | "transfer" | "tenets" | "clear" | null>(null);
 
   useEffect(() => {
     if (!tenets) {
@@ -73,6 +86,9 @@ function TenantDetailPage() {
   const managed = detail.stage !== "preview";
   const nextStatus = detail.status === "active" ? "suspended" : "active";
   const candidates = detail.admins.filter((admin) => !admin.isOwner);
+  // Mirrors lib/sso.ts passwordSignInEnabled: password sign-in is off once the
+  // SSO add-on is on and the Entra app is configured.
+  const passwordSignIn = !(detail.ssoAddonEnabled && detail.entra.configured);
 
   async function run(work: () => Promise<void>) {
     setPending(true);
@@ -133,11 +149,21 @@ function TenantDetailPage() {
             </Card>
             <Card>
               <CardHeader>
-                <CardTitle>Entra app</CardTitle>
-                <CardDescription>The client secret is not shown. Last four characters only.</CardDescription>
+                <CardTitle className="flex items-center gap-2">
+                  Single sign-on
+                  <Badge variant="outline">Paid add-on</Badge>
+                </CardTitle>
+                <CardDescription>
+                  {detail.ssoAddonEnabled
+                    ? "Microsoft Entra app. The client secret is not shown. Last four characters only."
+                    : "Off. People sign in with email and password. Use Set up SSO to turn on Microsoft sign-in."}
+                </CardDescription>
               </CardHeader>
               <CardContent className="grid gap-2 text-sm">
-                <div>
+                <div className="flex gap-2">
+                  <Badge variant={detail.ssoAddonEnabled ? "secondary" : "outline"}>
+                    {detail.ssoAddonEnabled ? "Add-on on" : "Add-on off"}
+                  </Badge>
                   <Badge variant={detail.entra.configured ? "secondary" : "outline"}>
                     {detail.entra.configured ? "Configured" : detail.entra.status}
                   </Badge>
@@ -186,6 +212,18 @@ function TenantDetailPage() {
               </Button>
               <Button type="button" variant="outline" onClick={() => setDialog("reset")}>
                 Reset owner recovery
+              </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={!detail.owner || !passwordSignIn}
+                title={!passwordSignIn ? "Password sign-in is off while SSO is configured." : undefined}
+                onClick={() => setDialog("tempPassword")}
+              >
+                Reset owner temp password
+              </Button>
+              <Button type="button" variant="outline" onClick={() => setSsoOpen(true)}>
+                {detail.ssoAddonEnabled ? "Edit SSO" : "Set up SSO"}
               </Button>
               <Button type="button" variant="outline" onClick={() => setDialog("transfer")}>
                 Transfer owner
@@ -295,6 +333,49 @@ function TenantDetailPage() {
           })
         }
       />
+      <ConfirmDialog
+        open={dialog === "tempPassword"}
+        title="Issue a new owner temporary password?"
+        description="This replaces the owner's current password with a new temporary one. They must change it after signing in. It is emailed when outbound email is set up; otherwise it is shown once here. The password is never logged or stored in plain text. This writes an audit event."
+        confirmLabel="Issue temporary password"
+        destructive
+        pending={pending}
+        onOpenChange={(open) => setDialog(open ? "tempPassword" : null)}
+        onConfirm={() =>
+          void run(async () => {
+            const result = await resetTempPassword({ slug: detail.slug });
+            setTempOutcome(result);
+          })
+        }
+      />
+      <Dialog open={tempOutcome !== null} onOpenChange={(open) => (open ? undefined : setTempOutcome(null))}>
+        <DialogContent className="sm:max-w-lg">
+          <DialogHeader>
+            <DialogTitle>Owner temporary password</DialogTitle>
+            <DialogDescription>Closing this window clears the password from the page.</DialogDescription>
+          </DialogHeader>
+          {tempOutcome ? <TempPasswordResult outcome={tempOutcome} signInUrl={detail.url ?? undefined} /> : null}
+          <DialogFooter>
+            <Button type="button" onClick={() => setTempOutcome(null)}>
+              Done
+            </Button>
+          </DialogFooter>
+        </DialogContent>
+      </Dialog>
+      {ssoOpen ? (
+        <SsoSetupDialog
+          open={ssoOpen}
+          onOpenChange={setSsoOpen}
+          slug={detail.slug}
+          companyName={detail.name}
+          current={{
+            ssoAddonEnabled: detail.ssoAddonEnabled,
+            entraDirectoryId: detail.entraDirectoryId,
+            clientId: detail.entra.clientId,
+            clientSecretConfigured: detail.entra.clientSecretConfigured,
+          }}
+        />
+      ) : null}
       <ConfirmDialog
         open={dialog === "transfer"}
         title="Transfer ownership"

@@ -181,6 +181,8 @@ The app listens on [http://127.0.0.1:43123](http://127.0.0.1:43123).
 - `/reports` runs the six report families, saves your own filters, and downloads Excel (SpreadsheetML) or PDF. Financial rows need a purchase date and cost.
 - `/admin/alerts` edits alert rules and the Teams webhook. `/admin/audit` shows this company's audit log and a recovery posture check.
 - `/` on `nidus.sh` is the marketing site. `/start` reserves a company. `/sign-in` finds one by slug.
+- Platform → Tenants → **Provision** takes company name, slug, owner name, and owner email (no Entra). The owner gets a temporary password and must change it after the first sign-in. With `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` set it is emailed; until then it is shown once in the portal. **TODO: set up outbound email.** The tenant page has **Reset owner temp password** (shown once the same way) and a separate **Set up SSO** dialog for the paid Entra add-on. See [DECISIONS.md](DECISIONS.md) (Temporary owner passwords and operator SSO setup).
+- A user signed in with a temporary password sees only “Choose a new password” until they change it (`POST /api/auth/company/change-password`).
 - `/platform` on the apex is the operator console (overview, tenants, tenets, operators, audit). `admin.nidus.sh` and `platform.nidus.sh` redirect `/` to that console. `/platform/sign-in` is email, password, and a verification app or a passkey. The first operator still comes from `ITAM_PLATFORM_ADMIN_EMAIL`. A ready operator invites the rest.
 
 Production build and Worker deploy:
@@ -200,7 +202,7 @@ Before the first deploy, the `nidus.sh` zone has to be on the same Cloudflare ac
 pnpm dev:mobile
 ```
 
-The Expo app signs in with the same Entra app and stores the session in `expo-secure-store`. Scan looks up an asset tag, serial, `SKU:` code, or `LOC:` code in the signed-in company and does not create a record. Counts keep lines on the device until sync. A typed code works when the camera is unavailable. Transfer confirmation compares expected and actual quantities. Sync and a shortfall do not change on-hand by themselves; an approved adjustment does.
+The Expo app asks for the company slug, then signs in with company email and password (`POST /api/auth/company/sign-in` through the Better Auth Expo client). “Continue with Microsoft” appears only when that company has the SSO add-on configured (`companyUsers.signInOptions`). The session is stored in `expo-secure-store`. After a temporary password the app opens the change-password screen first. Scan looks up an asset tag, serial, `SKU:` code, or `LOC:` code in the signed-in company and does not create a record. Counts keep lines on the device until sync. A typed code works when the camera is unavailable. Transfer confirmation compares expected and actual quantities. Sync and a shortfall do not change on-hand by themselves; an approved adjustment does.
 
 `/inventory` on the web is the same flow without a phone: type a code into the offline count, sync it, and review the discrepancy list. Stock and location labels show the payload a scanner reads.
 

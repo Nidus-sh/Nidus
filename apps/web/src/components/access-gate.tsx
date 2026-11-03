@@ -5,6 +5,7 @@ import { useAction, useConvexAuth, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { Navigate, useRouterState } from "@tanstack/react-router";
 import { AppShell } from "~/components/app-shell";
+import { ChangePasswordScreen } from "~/components/change-password-screen";
 import { accessGateDecision } from "~/lib/access-gate-state";
 import { identifyAnalyticsUser } from "~/lib/analytics";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -32,7 +33,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
   }, [access?.status, access?.user, access?.company]);
 
   useEffect(() => {
-    if (access === undefined || access.status === "signed_out" || attempted) {
+    if (access === undefined || access.status === "signed_out" || access.status === "password_change_required" || attempted) {
       return;
     }
     setAttempted(true);
@@ -61,6 +62,11 @@ export function AccessGate({ children }: { children: ReactNode }) {
 
   if (decision === "signed-out") {
     return <Navigate to="/sign-in" search={{ company: "", redirect: returnTo }} />;
+  }
+
+  if (access.status === "password_change_required") {
+    // Temporary password: nothing else loads until it is replaced.
+    return <ChangePasswordScreen email={access.user?.email ?? null} />;
   }
 
   if (access.status !== "allowed" || !access.user) {
