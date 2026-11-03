@@ -260,6 +260,12 @@ export default defineSchema({
      * The default tenet flags this and does not retire or archive.
      */
     sourceAbsentSince: v.optional(v.number()),
+    /**
+     * Photo attachment chosen as the asset's preview. Optional: when unset,
+     * or when it no longer points at one of this asset's photos, the newest
+     * photo is the preview.
+     */
+    previewAttachmentId: v.optional(v.id("attachments")),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id("users")),

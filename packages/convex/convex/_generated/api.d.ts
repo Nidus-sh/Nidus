@@ -59,6 +59,7 @@ import type * as lib_operatorSignInPlugin from "../lib/operatorSignInPlugin.js";
 import type * as lib_ownerRecoveryPlugin from "../lib/ownerRecoveryPlugin.js";
 import type * as lib_ownerRecoveryVerify from "../lib/ownerRecoveryVerify.js";
 import type * as lib_password from "../lib/password.js";
+import type * as lib_photos from "../lib/photos.js";
 import type * as lib_platformAuth from "../lib/platformAuth.js";
 import type * as lib_provisionCompany from "../lib/provisionCompany.js";
 import type * as lib_reportBuild from "../lib/reportBuild.js";
@@ -145,6 +146,7 @@ declare const fullApi: ApiFromModules<{
   "lib/ownerRecoveryPlugin": typeof lib_ownerRecoveryPlugin;
   "lib/ownerRecoveryVerify": typeof lib_ownerRecoveryVerify;
   "lib/password": typeof lib_password;
+  "lib/photos": typeof lib_photos;
   "lib/platformAuth": typeof lib_platformAuth;
   "lib/provisionCompany": typeof lib_provisionCompany;
   "lib/reportBuild": typeof lib_reportBuild;

@@ -1,0 +1,232 @@
+/// <reference types="vite/client" />
+import { convexTest } from "convex-test";
+import { describe, expect, test } from "vitest";
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import schema from "./schema";
+
+const modules = import.meta.glob([
+  "./**/*.ts",
+  "!./**/*.test.ts",
+  "!./auth.ts",
+  "!./auth.config.ts",
+  "!./convex.config.ts",
+  "!./http.ts",
+  "!./entra.ts",
+]);
+
+const TENANT_A = "11111111-1111-4111-8111-111111111111";
+const TENANT_B = "22222222-2222-4222-8222-222222222222";
+const CLIENT_B = "33333333-3333-4333-8333-333333333333";
+const ADMIN_GROUP = "aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa";
+const VIEWER_GROUP = "cccccccc-cccc-4ccc-8ccc-cccccccccccc";
+const ADMIN_OID = "eeeeeeee-eeee-4eee-8eee-eeeeeeeeeeee";
+const VIEWER_OID = "12121212-1212-4212-8212-121212121212";
+const OTHER_OID = "56565656-5656-4565-8565-565656565656";
+
+async function boot() {
+  process.env.MICROSOFT_TENANT_ID = TENANT_A;
+  process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID = ADMIN_GROUP;
+  process.env.ITAM_SIGNUP_ENABLED = "true";
+  const t = convexTest(schema, modules);
+  await t.mutation(api.authz.ensureSystemRoles, {});
+  await t.mutation(internal.authz.applyDirectorySync, {
+    betterAuthUserId: "ba-admin",
+    entraObjectId: ADMIN_OID,
+    entraTenantId: TENANT_A,
+    displayName: "Ada Admin",
+    groupIds: [ADMIN_GROUP],
+    source: "graph",
+  });
+  await t.mutation(api.tenants.provision, {
+    name: "Northwind",
+    slug: "northwind",
+    entraDirectoryId: TENANT_B,
+    clientId: CLIENT_B,
+    clientSecret: "northwind-secret",
+  });
+  await t.mutation(internal.authz.applyDirectorySync, {
+    betterAuthUserId: "ba-other",
+    entraObjectId: OTHER_OID,
+    entraTenantId: TENANT_B,
+    displayName: "Bea North",
+    groupIds: [],
+    source: "graph",
+  });
+  return {
+    t,
+    admin: t.withIdentity({ subject: "ba-admin" }),
+    other: t.withIdentity({ subject: "ba-other" }),
+  };
+}
+
+async function syncRole(
+  t: Awaited<ReturnType<typeof boot>>["t"],
+  args: {
+    betterAuthUserId: string;
+    entraObjectId: string;
+    groupIds: string[];
+    displayName: string;
+  },
+) {
+  await t.mutation(internal.authz.applyDirectorySync, {
+    ...args,
+    entraTenantId: TENANT_A,
+    source: "graph",
+  });
+  return t.withIdentity({ subject: args.betterAuthUserId });
+}
+
+type Boot = Awaited<ReturnType<typeof boot>>;
+type Client = Boot["admin"];
+
+async function makeAsset(client: Client, tag: string) {
+  const category = await client.mutation(api.categories.create, { name: `Cat ${tag}`, kind: "asset" });
+  const created = await client.mutation(api.assets.create, {
+    assetTag: tag,
+    categoryId: category.categoryId,
+    name: `Asset ${tag}`,
+    condition: "good",
+    status: "in_stock",
+    serials: [],
+    customFields: [],
+  });
+  return created.assetId;
+}
+
+async function addAttachment(
+  t: Boot["t"],
+  client: Client,
+  assetId: Id<"assets">,
+  fileName: string,
+  kind: "photo" | "document" = "photo",
+) {
+  const storageId = await t.run(async (ctx) =>
+    ctx.storage.store(new Blob([fileName], { type: kind === "photo" ? "image/jpeg" : "application/pdf" })),
+  );
+  const { attachmentId } = await client.mutation(api.attachments.record, {
+    ownerTable: "assets",
+    assetId,
+    storageId,
+    kind,
+    fileName,
+    contentType: kind === "photo" ? "image/jpeg" : "application/pdf",
+  });
+  return attachmentId;
+}
+
+describe("asset photo preview", () => {
+  test("defaults to the newest photo and follows the chosen one", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "CAM-1");
+    const first = await addAttachment(t, admin, assetId, "first.jpg");
+    const second = await addAttachment(t, admin, assetId, "second.jpg");
+
+    let listed = await admin.query(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+    expect(listed.attachments.map((row) => row.fileName)).toEqual(["second.jpg", "first.jpg"]);
+    expect(listed.previewAttachmentId).toBe(second);
+    expect(listed.attachments.filter((row) => row.isPreview).map((row) => row.id)).toEqual([second]);
+    expect((await admin.query(api.assets.get, { assetId })).previewPhotoUrl).toBeTruthy();
+
+    await admin.mutation(api.attachments.setPreview, { assetId, attachmentId: first });
+    listed = await admin.query(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+    expect(listed.previewAttachmentId).toBe(first);
+    expect(listed.attachments.find((row) => row.isPreview)?.fileName).toBe("first.jpg");
+
+    const audits = await t.run(async (ctx) =>
+      (await ctx.db.query("auditEvents").collect()).filter(
+        (event) => event.action === "catalog.attachment_preview_set",
+      ),
+    );
+    expect(audits).toHaveLength(1);
+    expect(audits[0].entityId).toBe(assetId);
+  });
+
+  test("an asset with no photos has no preview", async () => {
+    const { admin } = await boot();
+    const assetId = await makeAsset(admin, "CAM-2");
+    const listed = await admin.query(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+    expect(listed.attachments).toEqual([]);
+    expect(listed.previewAttachmentId).toBeNull();
+    expect((await admin.query(api.assets.get, { assetId })).previewPhotoUrl).toBeNull();
+  });
+
+  test("a viewer cannot set the preview", async () => {
+    const { t, admin } = await boot();
+    await admin.mutation(api.authz.upsertGroupMapping, {
+      entraGroupObjectId: VIEWER_GROUP,
+      roleKey: "viewer",
+    });
+    const viewer = await syncRole(t, {
+      betterAuthUserId: "ba-viewer",
+      entraObjectId: VIEWER_OID,
+      displayName: "Vera",
+      groupIds: [VIEWER_GROUP],
+    });
+    const assetId = await makeAsset(admin, "CAM-3");
+    const photo = await addAttachment(t, admin, assetId, "a.jpg");
+    await expect(viewer.mutation(api.attachments.setPreview, { assetId, attachmentId: photo })).rejects.toThrow(
+      /Missing permission/,
+    );
+    // Viewers can still see the gallery.
+    const listed = await viewer.query(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+    expect(listed.attachments).toHaveLength(1);
+  });
+
+  test("another company cannot read or set this asset's preview", async () => {
+    const { t, admin, other } = await boot();
+    const assetId = await makeAsset(admin, "CAM-4");
+    const photo = await addAttachment(t, admin, assetId, "a.jpg");
+    const otherAsset = await makeAsset(other, "CAM-4");
+    const otherPhoto = await addAttachment(t, other, otherAsset, "b.jpg");
+
+    await expect(other.mutation(api.attachments.setPreview, { assetId, attachmentId: photo })).rejects.toThrow(
+      /not found/i,
+    );
+    await expect(
+      other.mutation(api.attachments.setPreview, { assetId: otherAsset, attachmentId: photo }),
+    ).rejects.toThrow(/not found/i);
+    await expect(
+      admin.mutation(api.attachments.setPreview, { assetId, attachmentId: otherPhoto }),
+    ).rejects.toThrow(/not found/i);
+    await expect(other.query(api.attachments.listForOwner, { ownerTable: "assets", assetId })).rejects.toThrow(
+      /not found/i,
+    );
+  });
+
+  test("rejects a photo from another asset and a non-photo attachment", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "CAM-5");
+    const otherAssetId = await makeAsset(admin, "CAM-6");
+    const ownPhoto = await addAttachment(t, admin, assetId, "own.jpg");
+    const foreignPhoto = await addAttachment(t, admin, otherAssetId, "foreign.jpg");
+    const document = await addAttachment(t, admin, assetId, "manual.pdf", "document");
+
+    await expect(
+      admin.mutation(api.attachments.setPreview, { assetId, attachmentId: foreignPhoto }),
+    ).rejects.toThrow(/different record/);
+    await expect(admin.mutation(api.attachments.setPreview, { assetId, attachmentId: document })).rejects.toThrow(
+      /Only a photo/,
+    );
+
+    const listed = await admin.query(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+    expect(listed.previewAttachmentId).toBe(ownPhoto);
+    expect(listed.attachments.find((row) => row.id === document)?.isPreview).toBe(false);
+  });
+
+  test("record rejects a photo that is not an image", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "CAM-7");
+    const storageId = await t.run(async (ctx) => ctx.storage.store(new Blob(["x"], { type: "text/plain" })));
+    await expect(
+      admin.mutation(api.attachments.record, {
+        ownerTable: "assets",
+        assetId,
+        storageId,
+        kind: "photo",
+        fileName: "notes.txt",
+        contentType: "text/plain",
+      }),
+    ).rejects.toThrow(/Photos must be images/);
+  });
+});
