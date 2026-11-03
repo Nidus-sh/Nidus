@@ -283,3 +283,140 @@ export function accentSuggestions(primary: string): string[] | null {
   }
   return out.length > 0 ? out : null;
 }
+
+export type Oklch = { l: number; c: number; h: number };
+
+function linearToSrgb(value: number) {
+  const v = value <= 0.0031308 ? value * 12.92 : 1.055 * value ** (1 / 2.4) - 0.055;
+  return v * 255;
+}
+
+export function rgbToOklch(rgb: Rgb): Oklch {
+  const r = srgbToLinear(rgb.r);
+  const g = srgbToLinear(rgb.g);
+  const b = srgbToLinear(rgb.b);
+  const l = Math.cbrt(0.4122214708 * r + 0.5363325363 * g + 0.0514459929 * b);
+  const m = Math.cbrt(0.2119034982 * r + 0.6806995451 * g + 0.1073969566 * b);
+  const s = Math.cbrt(0.0883024619 * r + 0.2817188376 * g + 0.6299787005 * b);
+  const L = 0.2104542553 * l + 0.793617785 * m - 0.0040720468 * s;
+  const A = 1.9779984951 * l - 2.428592205 * m + 0.4505937099 * s;
+  const B = 0.0259040371 * l + 0.7827717662 * m - 0.808675766 * s;
+  const c = Math.sqrt(A * A + B * B);
+  let h = (Math.atan2(B, A) * 180) / Math.PI;
+  if (h < 0) {
+    h += 360;
+  }
+  return { l: L, c, h };
+}
+
+function oklchToLinear({ l: L, c, h }: Oklch) {
+  const rad = (h * Math.PI) / 180;
+  const A = c * Math.cos(rad);
+  const B = c * Math.sin(rad);
+  const l = (L + 0.3963377774 * A + 0.2158037573 * B) ** 3;
+  const m = (L - 0.1055613458 * A - 0.0638541728 * B) ** 3;
+  const s = (L - 0.0894841775 * A - 1.291485548 * B) ** 3;
+  return [
+    4.0767416621 * l - 3.3077115913 * m + 0.2309699292 * s,
+    -1.2684380046 * l + 2.6097574011 * m - 0.3413193965 * s,
+    -0.0041960863 * l - 0.7034186147 * m + 1.707614701 * s,
+  ];
+}
+
+/** OKLCH to sRGB, lowering chroma until the color fits the sRGB gamut. */
+export function oklchToRgb(color: Oklch): Rgb {
+  let c = color.c;
+  for (let step = 0; step < 40; step += 1) {
+    const [r, g, b] = oklchToLinear({ ...color, c });
+    if ([r, g, b].every((channel) => channel >= -0.0005 && channel <= 1.0005)) {
+      return { r: linearToSrgb(Math.max(0, r)), g: linearToSrgb(Math.max(0, g)), b: linearToSrgb(Math.max(0, b)) };
+    }
+    c *= 0.9;
+  }
+  const [r, g, b] = oklchToLinear({ ...color, c: 0 });
+  return { r: linearToSrgb(r), g: linearToSrgb(g), b: linearToSrgb(b) };
+}
+
+/** Below this OKLCH chroma an accent reads as gray, so dark mode stays neutral. */
+export const NEUTRAL_ACCENT_CHROMA = 0.03;
+/** Accent chroma at which the tint reaches its full (still subtle) strength. */
+const FULL_TINT_ACCENT_CHROMA = 0.1;
+
+/**
+ * Dark surfaces keyed to the default `.dark` palette in app.css: the same
+ * OKLCH lightness, with chroma at most these (low) values. Only the hue comes
+ * from the company accent.
+ */
+const DARK_SURFACES = {
+  "--background": { l: 0.18, c: 0.02 },
+  "--foreground": { l: 0.96, c: 0.01 },
+  "--card": { l: 0.22, c: 0.022 },
+  "--card-foreground": { l: 0.96, c: 0.01 },
+  "--popover": { l: 0.22, c: 0.022 },
+  "--popover-foreground": { l: 0.96, c: 0.01 },
+  "--secondary": { l: 0.28, c: 0.02 },
+  "--secondary-foreground": { l: 0.96, c: 0.01 },
+  "--muted": { l: 0.28, c: 0.02 },
+  "--muted-foreground": { l: 0.75, c: 0.02 },
+  "--accent": { l: 0.32, c: 0.03 },
+  "--accent-foreground": { l: 0.96, c: 0.01 },
+} as const;
+
+export type DarkSurfaceVar = keyof typeof DARK_SURFACES;
+/** Emitted as `--tint-*`; app.css maps them onto the real variables under `.dark`. */
+export type DarkTintVars = Record<`--tint-${string}`, string>;
+
+/** How strongly an accent tints dark surfaces: 0 for gray, up to 1 for vivid. */
+export function darkTintStrength(accent: Rgb) {
+  const { c } = rgbToOklch(accent);
+  if (c < NEUTRAL_ACCENT_CHROMA) {
+    return 0;
+  }
+  return Math.min(1, c / FULL_TINT_ACCENT_CHROMA);
+}
+
+/** The dark-mode surfaces for one accent, as hex values (no `--tint-` prefix). */
+export function darkSurfaces(accent: string): Record<DarkSurfaceVar, string> | null {
+  const accentRgb = parseHexColor(accent);
+  if (!accentRgb) {
+    return null;
+  }
+  const { h } = rgbToOklch(accentRgb);
+  const strength = darkTintStrength(accentRgb);
+  const out = {} as Record<DarkSurfaceVar, string>;
+  for (const [name, surface] of Object.entries(DARK_SURFACES) as Array<[DarkSurfaceVar, { l: number; c: number }]>) {
+    out[name] = toHex(oklchToRgb({ l: surface.l, c: surface.c * strength, h }));
+  }
+  return out;
+}
+
+/** `--tint-*` variables for a company accent; null when the accent is invalid. */
+export function darkTintCssVars(accent: string): DarkTintVars | null {
+  const surfaces = darkSurfaces(accent);
+  if (!surfaces) {
+    return null;
+  }
+  const out: DarkTintVars = {};
+  for (const [name, value] of Object.entries(surfaces)) {
+    out[`--tint-${name.slice(2)}`] = value;
+  }
+  return out;
+}
+
+/** Every company theme variable: brand fills plus the dark-mode tint. */
+export function companyThemeVars(primary: string, accent: string): Record<string, string> | null {
+  const brand = brandCssVars(primary, accent);
+  if (!brand) {
+    return null;
+  }
+  return { ...brand, ...(darkTintCssVars(accent) ?? {}) };
+}
+
+/** Background for a logo container, or null for the default transparent one. */
+export function logoBackground(color: string | null | undefined): string | null {
+  if (!color) {
+    return null;
+  }
+  const rgb = parseHexColor(color);
+  return rgb ? toHex(rgb) : null;
+}

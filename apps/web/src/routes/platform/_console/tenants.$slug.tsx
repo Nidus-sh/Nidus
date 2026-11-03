@@ -174,7 +174,14 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
                 <CardDescription>{detail.brandName}</CardDescription>
               </CardHeader>
               <CardContent className="flex items-center gap-4">
-                {detail.logoUrl ? <img src={detail.logoUrl} alt="" className="size-12 rounded-md border object-contain" /> : null}
+                {detail.logoUrl ? (
+                  <img
+                    src={detail.logoUrl}
+                    alt=""
+                    className={detail.logoBackgroundColor ? "size-12 rounded-md border object-contain p-1" : "size-12 rounded-md border object-contain"}
+                    style={detail.logoBackgroundColor ? { backgroundColor: detail.logoBackgroundColor } : undefined}
+                  />
+                ) : null}
                 <Swatch label="Primary" color={detail.primaryColor} />
                 <Swatch label="Accent" color={detail.accentColor} />
               </CardContent>

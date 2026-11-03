@@ -4,7 +4,8 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState, type CSSProperties } from "react";
 import { toast } from "sonner";
-import { accentSuggestions, brandCssVars, parseHexColor, toHex } from "~/lib/brand-theme";
+import { accentSuggestions, brandCssVars, darkTintCssVars, parseHexColor, toHex } from "~/lib/brand-theme";
+import { CompanyLogo } from "~/components/company-logo";
 import { cn } from "~/lib/utils";
 import {
   AlertDialog,
@@ -62,12 +63,13 @@ function BrandingPage() {
         </p>
       </div>
       <BrandingForm
-        key={`${access.company.name}:${access.company.brandName}:${access.company.primaryColor}:${access.company.accentColor}`}
+        key={`${access.company.name}:${access.company.brandName}:${access.company.primaryColor}:${access.company.accentColor}:${access.company.logoBackgroundColor ?? ""}`}
         name={access.company.name}
         brandName={access.company.brandName}
         primaryColor={access.company.primaryColor}
         accentColor={access.company.accentColor}
         logoUrl={access.company.logoUrl}
+        logoBackgroundColor={access.company.logoBackgroundColor ?? null}
       />
     </div>
   );
@@ -79,17 +81,21 @@ function BrandingForm({
   primaryColor,
   accentColor,
   logoUrl,
+  logoBackgroundColor,
 }: {
   name: string;
   brandName: string;
   primaryColor: string;
   accentColor: string;
   logoUrl: string | null;
+  logoBackgroundColor: string | null;
 }) {
   const update = useMutation(api.tenants.updateBranding);
   const uploadUrl = useMutation(api.tenants.generateLogoUploadUrl);
   const setLogo = useMutation(api.tenants.setLogo);
   const removeLogo = useMutation(api.tenants.removeLogo);
+  const saveLogoBackground = useMutation(api.tenants.setLogoBackground);
+  const [logoBg, setLogoBg] = useState(logoBackgroundColor ?? "");
   const [draftName, setName] = useState(name);
   const [draftBrand, setBrand] = useState(brandName);
   const [primary, setPrimary] = useState(primaryColor);
@@ -101,6 +107,16 @@ function BrandingForm({
   const accentValid = accentRgb !== null || accent.trim() === "";
   const accentPresets = accentSuggestions(primary) ?? ACCENT_PRESETS;
   const colorsValid = primaryValid && accentValid;
+  const logoBgRgb = parseHexColor(logoBg);
+  const logoBgTransparent = logoBg.trim() === "";
+  const logoBgValid = logoBgTransparent || logoBgRgb !== null;
+  const logoBgNormalized = logoBgRgb ? toHex(logoBgRgb) : null;
+  const logoBgDirty = (logoBgNormalized ?? null) !== (logoBackgroundColor ?? null);
+  const logoBgPresets = Array.from(
+    new Set(["#ffffff", "#f4f4f5", "#18181b", "#000000", primaryRgb ? toHex(primaryRgb) : null, accentRgb ? toHex(accentRgb) : null].filter(
+      (value): value is string => value !== null,
+    )),
+  );
 
   return (
     <div className="grid items-start gap-6 lg:grid-cols-[minmax(0,1fr)_360px]">
@@ -194,6 +210,8 @@ function BrandingForm({
           accent={accent.trim() === "" ? ACCENT_PRESETS[0] : accent}
           name={draftName}
           brandName={draftBrand}
+          logoUrl={logoUrl}
+          logoBackground={logoBgNormalized}
         />
         <Card>
           <CardHeader>
@@ -203,7 +221,14 @@ function BrandingForm({
           <CardContent className="flex flex-col gap-3">
             {logoUrl ? (
               <div className="flex items-start justify-between gap-3">
-                <img src={logoUrl} alt="" className="size-16 rounded-md border object-contain" />
+                <div className="flex items-center gap-2" data-testid="logo-preview">
+                  <div className="rounded-lg border bg-white p-2" title="On a light page">
+                    <CompanyLogo className="size-14" logoUrl={logoUrl} backgroundColor={logoBgNormalized} fallback="" />
+                  </div>
+                  <div className="rounded-lg border bg-zinc-900 p-2" title="On a dark page">
+                    <CompanyLogo className="size-14" logoUrl={logoUrl} backgroundColor={logoBgNormalized} fallback="" />
+                  </div>
+                </div>
                 <AlertDialog>
                   <AlertDialogTrigger asChild>
                     <Button type="button" variant="outline" size="sm">
@@ -239,6 +264,95 @@ function BrandingForm({
             ) : (
               <p className="text-sm text-muted-foreground">No logo yet. The default Nidus mark is used.</p>
             )}
+            <Field>
+              <FieldLabel htmlFor="logo-background">Logo background</FieldLabel>
+              <div className="flex items-center gap-2">
+                <label
+                  className="relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border shadow-xs"
+                  style={
+                    logoBgNormalized
+                      ? { backgroundColor: logoBgNormalized }
+                      : {
+                          backgroundImage:
+                            "linear-gradient(45deg, #d4d4d8 25%, transparent 25%, transparent 75%, #d4d4d8 75%), linear-gradient(45deg, #d4d4d8 25%, transparent 25%, transparent 75%, #d4d4d8 75%)",
+                          backgroundSize: "10px 10px",
+                          backgroundPosition: "0 0, 5px 5px",
+                        }
+                  }
+                  title="Pick logo background"
+                >
+                  <span className="sr-only">Pick logo background</span>
+                  <input
+                    type="color"
+                    aria-label="Pick logo background"
+                    className="absolute inset-0 cursor-pointer opacity-0"
+                    value={logoBgNormalized ?? "#ffffff"}
+                    onChange={(event) => setLogoBg(event.target.value)}
+                  />
+                </label>
+                <Input
+                  id="logo-background"
+                  value={logoBg}
+                  placeholder="Transparent"
+                  onChange={(event) => setLogoBg(event.target.value)}
+                  className="font-mono uppercase placeholder:normal-case"
+                  aria-invalid={!logoBgValid}
+                  spellCheck={false}
+                />
+              </div>
+              <div className="flex flex-wrap items-center gap-1.5" role="group" aria-label="Logo background presets">
+                <Button
+                  type="button"
+                  variant={logoBgTransparent ? "secondary" : "outline"}
+                  size="sm"
+                  aria-pressed={logoBgTransparent}
+                  onClick={() => setLogoBg("")}
+                >
+                  Transparent
+                </Button>
+                {logoBgPresets.map((preset) => {
+                  const selected = logoBgNormalized === preset;
+                  return (
+                    <button
+                      key={preset}
+                      type="button"
+                      title={preset}
+                      aria-label={`Logo background ${preset}`}
+                      aria-pressed={selected}
+                      onClick={() => setLogoBg(preset)}
+                      className={cn(
+                        "size-6 rounded-md border transition-transform hover:scale-110",
+                        selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
+                      )}
+                      style={{ backgroundColor: preset }}
+                    />
+                  );
+                })}
+              </div>
+              {logoBgValid ? (
+                <p className="text-xs text-muted-foreground">
+                  Fills the rounded tile behind the logo in the sidebar and on sign-in. Transparent keeps the logo as
+                  uploaded.
+                </p>
+              ) : (
+                <p className="text-xs text-destructive">Use a hex color like #ffffff, or Transparent.</p>
+              )}
+              <Button
+                type="button"
+                size="sm"
+                className="w-fit"
+                disabled={!logoBgValid || !logoBgDirty}
+                onClick={() => {
+                  void saveLogoBackground({ color: logoBgNormalized })
+                    .then(() => toast.success(logoBgNormalized ? "Logo background saved" : "Logo background cleared"))
+                    .catch((error: unknown) =>
+                      toast.error(readConvexError(error, "Could not save the logo background.")),
+                    );
+                }}
+              >
+                Save logo background
+              </Button>
+            </Field>
             <Field>
               <FieldLabel htmlFor="logo">Upload logo</FieldLabel>
               <Input
@@ -352,13 +466,18 @@ function BrandPreview({
   accent,
   name,
   brandName,
+  logoUrl,
+  logoBackground,
 }: {
   primary: string;
   accent: string;
   name: string;
   brandName: string;
+  logoUrl: string | null;
+  logoBackground: string | null;
 }) {
   const brand = brandCssVars(primary, accent);
+  const tint = darkTintCssVars(accent);
   if (!brand) {
     return (
       <Card>
@@ -380,6 +499,9 @@ function BrandPreview({
       </CardHeader>
       <CardContent className="flex flex-col gap-3">
         <div className="flex items-center gap-3 rounded-md bg-sidebar px-3 py-3 text-sidebar-foreground">
+          {logoUrl ? (
+            <CompanyLogo className="size-8" logoUrl={logoUrl} backgroundColor={logoBackground} fallback="" />
+          ) : null}
           <span className="font-mono text-xs tracking-[0.16em] text-sidebar-primary uppercase">
             {brandName || "Nidus"}
           </span>
@@ -397,6 +519,25 @@ function BrandPreview({
             <span className="size-3.5 rounded-sm border bg-[var(--sidebar-primary)]" aria-hidden="true" />
             {accent.toUpperCase()}
           </span>
+        </div>
+        <div className="dark" data-testid="dark-preview">
+          <div
+            className="brand-tint flex flex-col gap-2 rounded-md border bg-background p-3 text-foreground"
+            style={{ ...(tint ?? {}), ...brand } as CSSProperties}
+          >
+            <p className="text-xs font-medium text-muted-foreground">Dark mode, tinted toward the accent</p>
+            <div className="rounded-md border bg-card p-3 text-card-foreground">
+              <p className="text-sm font-medium">Card</p>
+              <p className="text-xs text-muted-foreground">Muted text on a card</p>
+            </div>
+            <div className="flex items-center gap-2">
+              <span className="rounded-md bg-muted px-2 py-1 text-xs text-muted-foreground">Muted</span>
+              <span className="rounded-md bg-accent px-2 py-1 text-xs text-accent-foreground">Hover</span>
+              <Button type="button" size="sm" className="ml-auto">
+                Action
+              </Button>
+            </div>
+          </div>
         </div>
       </CardContent>
     </Card>

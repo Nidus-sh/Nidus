@@ -42,6 +42,7 @@ export async function brandingFor(ctx: Reader, company: Doc<"tenants">) {
     primaryColor: company.primaryColor,
     accentColor: company.accentColor,
     logoUrl,
+    logoBackgroundColor: company.logoBackgroundColor ?? null,
   };
 }
 
@@ -57,6 +58,18 @@ export function requireSlug(value: string) {
     );
   }
   return slug;
+}
+
+/** A logo background: null/empty clears it (transparent); otherwise strict hex. */
+export function requireLogoBackground(value: string | null): string | null {
+  const trimmed = value?.trim() ?? "";
+  if (!trimmed) {
+    return null;
+  }
+  if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
+    throw itamError("BAD_REQUEST", "Logo background must be a hex color like #ffffff or #fff.");
+  }
+  return normalizeHexColor(trimmed);
 }
 
 export function requireColor(value: string | undefined, fallback: string) {

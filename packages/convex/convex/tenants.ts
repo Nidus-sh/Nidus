@@ -11,7 +11,7 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
-import { brandingFor, companyBySlug, requireColor } from "./lib/company";
+import { brandingFor, companyBySlug, requireColor, requireLogoBackground } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { provisionCompany } from "./lib/provisionCompany";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
@@ -24,6 +24,7 @@ const brandingValidator = v.object({
   primaryColor: v.string(),
   accentColor: v.string(),
   logoUrl: v.union(v.string(), v.null()),
+  logoBackgroundColor: v.union(v.string(), v.null()),
 });
 
 export const previewBySlug = query({
@@ -102,6 +103,34 @@ export const setLogo = mutation({
       entityId: access.company._id,
     });
     return { logoUrl: await ctx.storage.getUrl(args.storageId) };
+  },
+});
+
+/** Fill behind the logo tile. `null` (or empty) restores the transparent default. */
+export const setLogoBackground = mutation({
+  args: { color: v.union(v.string(), v.null()) },
+  returns: v.object({ logoBackgroundColor: v.union(v.string(), v.null()) }),
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const color = requireLogoBackground(args.color);
+    const previous = access.company.logoBackgroundColor ?? null;
+    if (color === previous) {
+      return { logoBackgroundColor: color };
+    }
+    await ctx.db.patch(access.company._id, {
+      logoBackgroundColor: color ?? undefined,
+      updatedAt: Date.now(),
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.logo_background_updated",
+      entityTable: "tenants",
+      entityId: access.company._id,
+      beforeJson: JSON.stringify({ logoBackgroundColor: previous }),
+      afterJson: JSON.stringify({ logoBackgroundColor: color }),
+    });
+    return { logoBackgroundColor: color };
   },
 });
 

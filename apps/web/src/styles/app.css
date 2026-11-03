@@ -97,6 +97,28 @@
   --sidebar-ring: oklch(0.78 0.09 175);
 }
 
+/*
+ * Company dark tint. `companyThemeVars` (lib/brand-theme.ts) emits `--tint-*`
+ * surfaces in the accent's hue on a `.brand-tint` element (and on `html` while
+ * a company shell or sign-in is mounted). Only dark mode reads them; without a
+ * company the default Nidus dark palette above is untouched.
+ */
+.dark .brand-tint,
+.dark.brand-tint {
+  --background: var(--tint-background);
+  --foreground: var(--tint-foreground);
+  --card: var(--tint-card);
+  --card-foreground: var(--tint-card-foreground);
+  --popover: var(--tint-popover);
+  --popover-foreground: var(--tint-popover-foreground);
+  --secondary: var(--tint-secondary);
+  --secondary-foreground: var(--tint-secondary-foreground);
+  --muted: var(--tint-muted);
+  --muted-foreground: var(--tint-muted-foreground);
+  --accent: var(--tint-accent);
+  --accent-foreground: var(--tint-accent-foreground);
+}
+
 @layer base {
   * {
     @apply border-border outline-ring/50;

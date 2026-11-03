@@ -100,3 +100,55 @@ describe("company logo", () => {
     await expect(t.mutation(api.tenants.removeLogo, {})).rejects.toThrow(/sign in/i);
   });
 });
+
+describe("company logo background", () => {
+  test("defaults to transparent, normalizes hex, clears, and audits", async () => {
+    const { t, admin } = await boot();
+    const storageId = await t.run(async (ctx) => await ctx.storage.store(new Blob(["fake-logo"], { type: "image/png" })));
+    await admin.mutation(api.tenants.setLogo, { storageId });
+    const before = (await admin.query(api.authz.getMyAccess, {})).company;
+    expect(before?.logoBackgroundColor).toBeNull();
+
+    await expect(admin.mutation(api.tenants.setLogoBackground, { color: "#FFF" })).resolves.toEqual({
+      logoBackgroundColor: "#ffffff",
+    });
+    const saved = (await admin.query(api.authz.getMyAccess, {})).company;
+    expect(saved?.logoBackgroundColor).toBe("#ffffff");
+    expect(saved?.logoUrl).toBe(before?.logoUrl);
+    const preview = await t.query(api.tenants.previewBySlug, { slug: saved?.slug as string });
+    expect(preview?.logoBackgroundColor).toBe("#ffffff");
+
+    // Saving colors and names leaves the logo background alone.
+    await admin.mutation(api.tenants.updateBranding, {
+      name: "Acme Corp",
+      brandName: "Acme",
+      primaryColor: "#143531",
+      accentColor: "#1d6fb8",
+    });
+    expect((await admin.query(api.authz.getMyAccess, {})).company?.logoBackgroundColor).toBe("#ffffff");
+
+    await admin.mutation(api.tenants.setLogoBackground, { color: "#1D6FB8" });
+    await admin.mutation(api.tenants.setLogoBackground, { color: null });
+    expect((await admin.query(api.authz.getMyAccess, {})).company?.logoBackgroundColor).toBeNull();
+    await admin.mutation(api.tenants.setLogoBackground, { color: "  " });
+
+    const audits = await t.run(async (ctx) =>
+      (await ctx.db.query("auditEvents").collect()).filter((row) => row.action === "admin.logo_background_updated"),
+    );
+    expect(audits.map((row) => JSON.parse(row.afterJson ?? "{}").logoBackgroundColor)).toEqual([
+      "#ffffff",
+      "#1d6fb8",
+      null,
+    ]);
+    expect(JSON.parse(audits[1].beforeJson ?? "{}").logoBackgroundColor).toBe("#ffffff");
+  });
+
+  test("rejects anything but #rgb or #rrggbb and requires an admin", async () => {
+    const { t, admin } = await boot();
+    for (const bad of ["white", "ffffff", "#ffff", "#gggggg", "#ffffff00", "rgb(0,0,0)", "url(x)"]) {
+      await expect(admin.mutation(api.tenants.setLogoBackground, { color: bad })).rejects.toThrow(/hex/i);
+    }
+    expect((await admin.query(api.authz.getMyAccess, {})).company?.logoBackgroundColor).toBeNull();
+    await expect(t.mutation(api.tenants.setLogoBackground, { color: "#ffffff" })).rejects.toThrow(/sign in/i);
+  });
+});

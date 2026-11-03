@@ -13,18 +13,18 @@ import { useEffect, useState, type CSSProperties } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { track } from "~/lib/analytics";
-import { brandCssVars } from "~/lib/brand-theme";
+import { CompanyLogo } from "~/components/company-logo";
+import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { authClient } from "~/lib/auth-client";
 import { companySlugFromBrowser } from "~/lib/company-host";
 import { setCompanySlug } from "~/lib/company-session";
 import { signInMode } from "~/lib/sign-in-mode";
-import { convexIsPlaceholder } from "~/lib/utils";
+import { cn, convexIsPlaceholder } from "~/lib/utils";
 
 export const Route = createFileRoute("/sign-in")({
   validateSearch: (search: Record<string, unknown>): { company: string; redirect?: string } => ({
@@ -104,7 +104,7 @@ function SignInPage() {
   );
   const mode = signInMode(signInOptions);
   const localPreview = localDev?.enabled === true;
-  const brand = branding ? brandCssVars(branding.primaryColor, branding.accentColor) : null;
+  const brand = useCompanyTheme(branding);
 
   useEffect(() => {
     if (!search.company) {
@@ -121,19 +121,19 @@ function SignInPage() {
 
   return (
     <main
-      className="grid min-h-screen lg:grid-cols-[1.1fr_0.9fr]"
+      className={cn("grid min-h-screen bg-background text-foreground lg:grid-cols-[1.1fr_0.9fr]", brand && "brand-tint")}
       style={brand ? (brand as CSSProperties) : undefined}
     >
       <section className="flex flex-col justify-between bg-sidebar px-6 py-8 text-sidebar-foreground md:px-10">
         <div>
           <div className="flex items-center gap-3">
             {branding?.logoUrl ? (
-              <Avatar className="size-10 rounded-md">
-                <AvatarImage src={branding.logoUrl} alt="" className="object-contain" />
-                <AvatarFallback className="rounded-md">
-                  {branding.brandName.slice(0, 2).toUpperCase()}
-                </AvatarFallback>
-              </Avatar>
+              <CompanyLogo
+                className="size-10"
+                logoUrl={branding.logoUrl}
+                backgroundColor={branding.logoBackgroundColor}
+                fallback={branding.brandName.slice(0, 2).toUpperCase()}
+              />
             ) : (
               <BrandMark className="size-8 text-sidebar-primary" />
             )}
