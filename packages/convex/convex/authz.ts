@@ -83,6 +83,18 @@ export const getMyAccess = query({
     }
 
     const company = user ? await ctx.db.get(user.tenantId) : null;
+    if (company && company.status === "archived") {
+      // An archived company may have released its subdomain to someone else,
+      // so never hand its old branding or identity back to a stale session.
+      return {
+        status: "denied" as const,
+        user: null,
+        company: null,
+        roles: [],
+        permissions: [] as Permission[],
+        mustChangePassword: false,
+      };
+    }
     return {
       status,
       user: user

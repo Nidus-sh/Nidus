@@ -29,6 +29,7 @@ import type * as lib_access from "../lib/access.js";
 import type * as lib_alertEval from "../lib/alertEval.js";
 import type * as lib_attemptWindow from "../lib/attemptWindow.js";
 import type * as lib_audit from "../lib/audit.js";
+import type * as lib_authCleanup from "../lib/authCleanup.js";
 import type * as lib_cbor from "../lib/cbor.js";
 import type * as lib_clientIp from "../lib/clientIp.js";
 import type * as lib_company from "../lib/company.js";
@@ -80,6 +81,7 @@ import type * as notifications from "../notifications.js";
 import type * as notificationsPush from "../notificationsPush.js";
 import type * as operations from "../operations.js";
 import type * as operatorSignIn from "../operatorSignIn.js";
+import type * as operatorTenantUsers from "../operatorTenantUsers.js";
 import type * as ownerRecovery from "../ownerRecovery.js";
 import type * as people from "../people.js";
 import type * as platform from "../platform.js";
@@ -90,6 +92,7 @@ import type * as scan from "../scan.js";
 import type * as stock from "../stock.js";
 import type * as support from "../support.js";
 import type * as system from "../system.js";
+import type * as tenantLifecycle from "../tenantLifecycle.js";
 import type * as tenants from "../tenants.js";
 import type * as validators from "../validators.js";
 
@@ -121,6 +124,7 @@ declare const fullApi: ApiFromModules<{
   "lib/alertEval": typeof lib_alertEval;
   "lib/attemptWindow": typeof lib_attemptWindow;
   "lib/audit": typeof lib_audit;
+  "lib/authCleanup": typeof lib_authCleanup;
   "lib/cbor": typeof lib_cbor;
   "lib/clientIp": typeof lib_clientIp;
   "lib/company": typeof lib_company;
@@ -172,6 +176,7 @@ declare const fullApi: ApiFromModules<{
   notificationsPush: typeof notificationsPush;
   operations: typeof operations;
   operatorSignIn: typeof operatorSignIn;
+  operatorTenantUsers: typeof operatorTenantUsers;
   ownerRecovery: typeof ownerRecovery;
   people: typeof people;
   platform: typeof platform;
@@ -182,6 +187,7 @@ declare const fullApi: ApiFromModules<{
   stock: typeof stock;
   support: typeof support;
   system: typeof system;
+  tenantLifecycle: typeof tenantLifecycle;
   tenants: typeof tenants;
   validators: typeof validators;
 }>;

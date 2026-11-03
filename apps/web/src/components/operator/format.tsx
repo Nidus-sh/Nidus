@@ -14,9 +14,17 @@ export function StageBadge({ stage }: { stage: string }) {
           ? "Pending"
           : stage === "preview"
             ? "Preview"
-            : stage;
+            : stage === "archived"
+              ? "Archived"
+              : stage === "deleting"
+                ? "Deleting"
+                : stage;
   const variant =
-    stage === "suspended" ? "destructive" : stage === "active" ? "secondary" : "outline";
+    stage === "suspended" || stage === "deleting"
+      ? "destructive"
+      : stage === "active"
+        ? "secondary"
+        : "outline";
   return <Badge variant={variant}>{label}</Badge>;
 }
 

@@ -23,11 +23,17 @@ const GLOBAL_SCAN = 500;
 const PAGE_MAX = 50;
 
 type DbCtx = QueryCtx | MutationCtx;
-type Stage = "active" | "suspended" | "pending" | "preview";
+type Stage = "active" | "suspended" | "pending" | "preview" | "archived" | "deleting";
 
 function stageOf(company: Doc<"tenants">, userCount: number): Stage {
   if (company.slug === LOCAL_PREVIEW_SLUG) {
     return "preview";
+  }
+  if (company.deletionStartedAt) {
+    return "deleting";
+  }
+  if (company.status === "archived") {
+    return "archived";
   }
   if (company.status === "suspended") {
     return "suspended";
@@ -53,6 +59,10 @@ async function usage(ctx: DbCtx, tenantId: Id<"tenants">) {
     assetCount: assets.length,
     assetCountCapped: assets.length >= GLOBAL_SCAN,
   };
+}
+
+function routable(company: Doc<"tenants">) {
+  return company.slug !== LOCAL_PREVIEW_SLUG && !company.slugReleasedAt;
 }
 
 async function companyOrThrow(ctx: DbCtx, slug: string) {
@@ -152,6 +162,7 @@ export const overview = query({
         active: customers.filter((row) => row.stage === "active").length,
         suspended: customers.filter((row) => row.stage === "suspended").length,
         pending: customers.filter((row) => row.stage === "pending").length,
+        archived: customers.filter((row) => row.stage === "archived" || row.stage === "deleting").length,
         users: users.filter((user) => !user.isArchived).length,
         usersCapped: users.length >= GLOBAL_SCAN,
         assets: assets.filter((asset) => !asset.isArchived).length,
@@ -174,16 +185,27 @@ export const listTenants = query({
     direction: v.optional(v.union(v.literal("asc"), v.literal("desc"))),
     page: v.optional(v.number()),
     pageSize: v.optional(v.number()),
+    /** "current" (default) hides archived tenants; "archived" shows only them. */
+    lifecycle: v.optional(v.union(v.literal("current"), v.literal("archived"), v.literal("all"))),
   },
   handler: async (ctx, args) => {
     await requireReadyOperator(ctx);
     const policy = await signupPolicy(ctx);
     const companies = await ctx.db.query("tenants").take(COMPANY_SCAN);
     const search = args.search?.trim().toLowerCase() ?? "";
+    const lifecycle = args.lifecycle ?? "current";
     const rows = [];
+    let archivedCount = 0;
     for (const company of companies) {
+      const archived = company.status === "archived";
+      if (archived) {
+        archivedCount += 1;
+      }
+      if ((lifecycle === "current" && archived) || (lifecycle === "archived" && !archived)) {
+        continue;
+      }
       const counts = await usage(ctx, company._id);
-      const haystack = [company.name, company.slug, company.brandName, company.primaryContactEmail ?? ""]
+      const haystack = [company.name, company.slug, company.originalSlug ?? "", company.brandName, company.primaryContactEmail ?? ""]
         .join(" ")
         .toLowerCase();
       if (search && !haystack.includes(search)) {
@@ -200,7 +222,10 @@ export const listTenants = query({
         primaryColor: company.primaryColor,
         accentColor: company.accentColor,
         createdAt: company.createdAt,
-        url: company.slug === LOCAL_PREVIEW_SLUG ? null : publicCompanyUrl(company.slug, policy.apexDomain),
+        url: routable(company) ? publicCompanyUrl(company.slug, policy.apexDomain) : null,
+        originalSlug: company.originalSlug ?? null,
+        slugReleased: Boolean(company.slugReleasedAt),
+        archivedAt: company.archivedAt ?? null,
         ...counts,
       });
     }
@@ -225,6 +250,7 @@ export const listTenants = query({
       total: rows.length,
       page,
       pageSize,
+      archivedCount,
       capped: companies.length >= COMPANY_SCAN,
     };
   },
@@ -280,7 +306,16 @@ export const companyDetail = query({
       logoUrl,
       createdAt: company.createdAt,
       updatedAt: company.updatedAt,
-      url: company.slug === LOCAL_PREVIEW_SLUG ? null : publicCompanyUrl(company.slug, policy.apexDomain),
+      url: routable(company) ? publicCompanyUrl(company.slug, policy.apexDomain) : null,
+      lifecycle: {
+        archivedAt: company.archivedAt ?? null,
+        archivedFromStatus: company.archivedFromStatus ?? null,
+        originalSlug: company.originalSlug ?? null,
+        slugReleasedAt: company.slugReleasedAt ?? null,
+        deletionStartedAt: company.deletionStartedAt ?? null,
+        deletionTable: company.deletionTable ?? null,
+        deletionDeletedRows: company.deletionDeletedRows ?? 0,
+      },
       primaryContactName: company.primaryContactName ?? null,
       primaryContactEmail: company.primaryContactEmail ?? null,
       entraDirectoryId: company.entraDirectoryId ?? null,
