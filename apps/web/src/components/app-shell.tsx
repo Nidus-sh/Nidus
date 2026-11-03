@@ -1,7 +1,7 @@
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
-import { ChevronRight, ChevronsUpDown, LogOut } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, LogOut, Menu } from "lucide-react";
 import { useEffect, useState } from "react";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -14,6 +14,7 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { Avatar, AvatarFallback, AvatarImage } from "~/components/ui/avatar";
+import { Button } from "~/components/ui/button";
 import {
   Sidebar,
   SidebarContent,
@@ -30,10 +31,11 @@ import {
   SidebarMenuSubItem,
   SidebarProvider,
   SidebarTrigger,
+  useSidebar,
 } from "~/components/ui/sidebar";
 import { authClient } from "~/lib/auth-client";
 import { brandCssVars } from "~/lib/brand-theme";
-import { visibleNavItems, type NavItem } from "~/lib/navigation";
+import { activeNavLabel, visibleNavItems, type NavItem } from "~/lib/navigation";
 
 export function AppShell({
   displayName,
@@ -93,7 +95,7 @@ export function AppShell({
               </SidebarMenuButton>
             </SidebarMenuItem>
             </SidebarMenu>
-            <SidebarTrigger className="shrink-0" />
+            <SidebarTrigger className="shrink-0 max-md:size-10" aria-label="Toggle navigation" />
           </div>
         </SidebarHeader>
         <SidebarContent>
@@ -115,8 +117,13 @@ export function AppShell({
           <UserMenu displayName={displayName} email={email} roles={roles} />
         </SidebarFooter>
       </Sidebar>
-      <SidebarInset>
-        <div className="px-4 pt-4 md:px-6">
+      <CloseMobileNavOnNavigate pathname={pathname} />
+      <SidebarInset className="min-w-0">
+        <MobileTopBar
+          title={activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus"}
+          companyName={company ? company.name : "Organization sign-in"}
+        />
+        <div className="hidden px-4 pt-4 md:block md:px-6">
           <p className="truncate text-xs text-muted-foreground">
             {company ? company.name : "Organization sign-in"}
           </p>
@@ -125,6 +132,52 @@ export function AppShell({
       </SidebarInset>
     </SidebarProvider>
   );
+}
+
+/**
+ * Phone-width bar. Below `md` the sidebar is an off-canvas sheet, and the
+ * trigger inside the sidebar header is hidden with it, so without this bar
+ * there is no way to open navigation on a phone.
+ */
+function MobileTopBar({ title, companyName }: { title: string; companyName: string }) {
+  return (
+    <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/95 px-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
+      <OpenNavButton />
+      <div className="grid min-w-0 leading-tight">
+        <span className="truncate text-sm font-semibold">{title}</span>
+        <span className="truncate text-xs text-muted-foreground">{companyName}</span>
+      </div>
+    </header>
+  );
+}
+
+function OpenNavButton() {
+  const { openMobile, setOpenMobile } = useSidebar();
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      data-sidebar="trigger"
+      className="size-10 shrink-0 [&_svg]:size-5!"
+      aria-label="Open navigation"
+      aria-expanded={openMobile}
+      onClick={() => setOpenMobile(true)}
+    >
+      <Menu />
+    </Button>
+  );
+}
+
+/** Close the mobile navigation sheet after a link in it is followed. */
+function CloseMobileNavOnNavigate({ pathname }: { pathname: string }) {
+  const { isMobile, setOpenMobile } = useSidebar();
+  useEffect(() => {
+    if (isMobile) {
+      setOpenMobile(false);
+    }
+  }, [pathname, isMobile, setOpenMobile]);
+  return null;
 }
 
 function pathIsActive(pathname: string, to: string) {
@@ -136,7 +189,7 @@ function NavLeaf({ item, pathname }: { item: NavItem; pathname: string }) {
   const Icon = item.icon;
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active} tooltip={item.label}>
+      <SidebarMenuButton asChild isActive={active} tooltip={item.label} className="max-md:h-10">
         <Link to={item.to} aria-current={active ? "page" : undefined}>
           <Icon />
           <span>{item.label}</span>
@@ -160,7 +213,7 @@ function AdminNavGroup({ item, pathname }: { item: NavItem; pathname: string }) 
     <Collapsible asChild open={open} onOpenChange={setOpen}>
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton isActive={sectionActive} tooltip={item.label}>
+          <SidebarMenuButton isActive={sectionActive} tooltip={item.label} className="max-md:h-10">
             <Icon />
             <span>{item.label}</span>
             <ChevronRight
@@ -175,7 +228,7 @@ function AdminNavGroup({ item, pathname }: { item: NavItem; pathname: string }) 
               const ChildIcon = child.icon;
               return (
                 <SidebarMenuSubItem key={child.to}>
-                  <SidebarMenuSubButton asChild isActive={active}>
+                  <SidebarMenuSubButton asChild isActive={active} className="max-md:h-9">
                     <Link to={child.to} aria-current={active ? "page" : undefined}>
                       <ChildIcon />
                       <span>{child.label}</span>
