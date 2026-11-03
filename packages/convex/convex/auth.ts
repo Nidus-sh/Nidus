@@ -27,6 +27,7 @@ import {
 } from "./lib/entraSettings";
 import { currentCompanySlug } from "./lib/companyRequest";
 import { ssoAddonEnabled } from "./lib/sso";
+import { extraTrustedOriginsFromEnv } from "./lib/extraTrustedOrigins";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
 import { operatorSignInPlugin } from "./lib/operatorSignInPlugin";
@@ -270,6 +271,8 @@ function staticTrustedOrigins(url: string) {
   if (trustExpoDev) {
     origins.push("exp://", "exp://**");
   }
+  // Exact Expo Go origins only (no wildcards, never http/https). Dev-only, for testing Expo Go against prod.
+  origins.push(...extraTrustedOriginsFromEnv());
   return origins;
 }
 
