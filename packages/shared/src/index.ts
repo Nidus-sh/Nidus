@@ -294,3 +294,11 @@ export {
   type ContactValidation,
 } from "./contact";
 export { checkDisplayName, DISPLAY_NAME_MAX, type DisplayNameCheck } from "./displayName";
+export {
+  FAVICON_CONTENT_TYPES,
+  FAVICON_MAX_BYTES,
+  FAVICON_RECOMMENDED_MIN_PX,
+  checkFaviconFile,
+  type FaviconContentType,
+  type FaviconFileCheck,
+} from "./favicon";

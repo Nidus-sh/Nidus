@@ -1,4 +1,5 @@
 import {
+  checkFaviconFile,
   DEFAULT_ACCENT_COLOR,
   DEFAULT_PRIMARY_COLOR,
   LOCAL_PREVIEW_SLUG,
@@ -25,6 +26,9 @@ const brandingValidator = v.object({
   accentColor: v.string(),
   logoUrl: v.union(v.string(), v.null()),
   logoBackgroundColor: v.union(v.string(), v.null()),
+  faviconUrl: v.union(v.string(), v.null()),
+  faviconBackgroundColor: v.union(v.string(), v.null()),
+  faviconUseLogo: v.boolean(),
 });
 
 export const previewBySlug = query({
@@ -156,6 +160,153 @@ export const removeLogo = mutation({
       entityId: access.company._id,
     });
     return { logoUrl: null };
+  },
+});
+
+/**
+ * Sets the uploaded tab icon. The stored file's type and size are checked
+ * against the same rules as the Branding form; a rejected upload is deleted.
+ */
+export const setFavicon = mutation({
+  args: { storageId: v.id("_storage") },
+  returns: v.union(
+    v.object({ ok: v.literal(true), faviconUrl: v.union(v.string(), v.null()) }),
+    v.object({ ok: v.literal(false), message: v.string() }),
+  ),
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const file = await ctx.db.system.get(args.storageId);
+    if (!file) {
+      return { ok: false as const, message: "That upload was not found. Try again." };
+    }
+    const check = checkFaviconFile({ contentType: file.contentType, size: file.size });
+    if (!check.ok) {
+      // Return instead of throwing so the rejected file is actually removed.
+      await ctx.storage.delete(args.storageId);
+      return { ok: false as const, message: check.message };
+    }
+    const previous = access.company.faviconStorageId;
+    if (previous === args.storageId) {
+      return { ok: true as const, faviconUrl: await ctx.storage.getUrl(args.storageId) };
+    }
+    await ctx.db.patch(access.company._id, {
+      faviconStorageId: args.storageId,
+      updatedAt: Date.now(),
+    });
+    if (previous) {
+      await ctx.storage.delete(previous);
+    }
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.favicon_updated",
+      entityTable: "tenants",
+      entityId: access.company._id,
+      afterJson: JSON.stringify({ contentType: check.contentType, size: file.size }),
+    });
+    return { ok: true as const, faviconUrl: await ctx.storage.getUrl(args.storageId) };
+  },
+});
+
+export const removeFavicon = mutation({
+  args: {},
+  returns: v.object({ faviconUrl: v.null() }),
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const previous = access.company.faviconStorageId;
+    if (!previous) {
+      return { faviconUrl: null };
+    }
+    await ctx.db.patch(access.company._id, {
+      faviconStorageId: undefined,
+      updatedAt: Date.now(),
+    });
+    await ctx.storage.delete(previous);
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.favicon_removed",
+      entityTable: "tenants",
+      entityId: access.company._id,
+    });
+    return { faviconUrl: null };
+  },
+});
+
+/** Favicon fill (null = transparent) and whether the logo stands in when no favicon is uploaded. */
+export const setFaviconOptions = mutation({
+  args: { backgroundColor: v.union(v.string(), v.null()), useLogo: v.boolean() },
+  returns: v.object({ faviconBackgroundColor: v.union(v.string(), v.null()), faviconUseLogo: v.boolean() }),
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const color = requireLogoBackground(args.backgroundColor, "Favicon background");
+    const before = {
+      faviconBackgroundColor: access.company.faviconBackgroundColor ?? null,
+      faviconUseLogo: access.company.faviconUseLogo ?? true,
+    };
+    const after = { faviconBackgroundColor: color, faviconUseLogo: args.useLogo };
+    if (before.faviconBackgroundColor === after.faviconBackgroundColor && before.faviconUseLogo === after.faviconUseLogo) {
+      return after;
+    }
+    await ctx.db.patch(access.company._id, {
+      faviconBackgroundColor: color ?? undefined,
+      faviconUseLogo: args.useLogo,
+      updatedAt: Date.now(),
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.favicon_options_updated",
+      entityTable: "tenants",
+      entityId: access.company._id,
+      beforeJson: JSON.stringify(before),
+      afterJson: JSON.stringify(after),
+    });
+    return after;
+  },
+});
+
+/**
+ * What the web app's `/company-icon/<slug>` route serves as the tab icon for
+ * a company host: the favicon, else the logo (when allowed), else nothing (the
+ * route falls back to the Nidus icon). Public like `previewBySlug`, and it
+ * also answers for the local preview company so local dev shows the icon.
+ */
+export const iconBySlug = query({
+  args: { slug: v.string() },
+  returns: v.union(
+    v.object({
+      url: v.string(),
+      contentType: v.union(v.string(), v.null()),
+      source: v.union(v.literal("favicon"), v.literal("logo")),
+      backgroundColor: v.union(v.string(), v.null()),
+      version: v.number(),
+    }),
+    v.null(),
+  ),
+  handler: async (ctx, args) => {
+    const company = await companyBySlug(ctx, args.slug);
+    if (!company || company.status !== "active") {
+      return null;
+    }
+    const useLogo = company.faviconUseLogo ?? true;
+    const storageId = company.faviconStorageId ?? (useLogo ? company.logoStorageId : undefined);
+    if (!storageId) {
+      return null;
+    }
+    const url = await ctx.storage.getUrl(storageId);
+    if (!url) {
+      return null;
+    }
+    const file = await ctx.db.system.get(storageId);
+    const source = company.faviconStorageId ? ("favicon" as const) : ("logo" as const);
+    return {
+      url,
+      contentType: file?.contentType ?? null,
+      source,
+      backgroundColor: company.faviconBackgroundColor ?? null,
+      version: company.updatedAt,
+    };
   },
 });
 

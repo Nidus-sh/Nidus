@@ -210,7 +210,7 @@ export function organizationJsonLd(origin: string) {
     "@id": `${absoluteUrl(origin, "/")}#organization`,
     name: SITE_NAME,
     url: absoluteUrl(origin, "/"),
-    logo: `${normalizeOrigin(origin)}/icon-512.png`,
+    logo: `${normalizeOrigin(origin)}/android-chrome-512.png`,
     slogan: TAGLINE,
     email: CONTACT_EMAIL,
   };

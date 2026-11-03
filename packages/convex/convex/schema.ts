@@ -78,6 +78,12 @@ export default defineSchema({
      * Unset means transparent, the original look.
      */
     logoBackgroundColor: v.optional(v.string()),
+    /** Uploaded tab icon (PNG, SVG, or ICO, 256 KB max). Unset falls back to the logo, then the Nidus icon. */
+    faviconStorageId: v.optional(v.id("_storage")),
+    /** Fill (lowercase `#rrggbb`) behind the favicon, with padding. Unset means transparent. */
+    faviconBackgroundColor: v.optional(v.string()),
+    /** Whether the logo stands in for a missing favicon. Unset means yes. */
+    faviconUseLogo: v.optional(v.boolean()),
     primaryContactName: v.optional(v.string()),
     primaryContactEmail: v.optional(v.string()),
     /**

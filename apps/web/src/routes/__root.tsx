@@ -23,6 +23,7 @@ import { capturePageview, initAnalytics } from "~/lib/analytics";
 import { authClient } from "~/lib/auth-client";
 import { getToken } from "~/lib/auth-server";
 import { apexFromEnv } from "~/lib/company-host";
+import { DEFAULT_ICON_LINKS, companyIconLinks } from "~/lib/favicon";
 import { SITE_NAME, shouldIndex } from "~/lib/seo";
 import appCss from "~/styles/app.css?url";
 
@@ -59,11 +60,17 @@ const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<Hos
   return resolved;
 });
 
+function iconLinksFor(host: HostResolution | undefined) {
+  return host?.kind === "company" ? companyIconLinks(host.slug) : DEFAULT_ICON_LINKS.map((link) => ({ ...link }));
+}
+
 export const Route = createRootRouteWithContext<{
   queryClient: QueryClient;
   convexQueryClient: ConvexQueryClient;
 }>()({
-  head: () => ({
+  // Typed loosely on purpose: reading the inferred root context here makes the
+  // root route's own context type circular.
+  head: ({ match }: { match: { context: unknown } }) => ({
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1" },
@@ -78,9 +85,9 @@ export const Route = createRootRouteWithContext<{
     ],
     links: [
       { rel: "stylesheet", href: appCss },
-      { rel: "icon", href: "/favicon.svg", type: "image/svg+xml" },
-      { rel: "icon", href: "/icon-192.png", type: "image/png", sizes: "192x192" },
-      { rel: "apple-touch-icon", href: "/apple-touch-icon.png", sizes: "180x180" },
+      // Company hosts get their own tab icon on the first server render (the
+      // route falls back to the Nidus icon); everything else uses the defaults.
+      ...iconLinksFor((match.context as { hostResolution?: HostResolution } | undefined)?.hostResolution),
       { rel: "manifest", href: "/site.webmanifest" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
