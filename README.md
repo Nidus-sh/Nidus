@@ -204,6 +204,17 @@ The Expo app signs in with the same Entra app and stores the session in `expo-se
 
 `/inventory` on the web is the same flow without a phone: type a code into the offline count, sync it, and review the discrepancy list. Stock and location labels show the payload a scanner reads.
 
+### Labels and scanning
+
+The phone scanner reads QR, Code 128, Code 39, EAN-13, EAN-8, UPC-A, UPC-E, Data Matrix, and PDF417. Every scanned or typed code goes through the shared `normalizeScanCode` (trims, strips control characters and AIM prefixes, uppercases, canonicalizes `LOC:` and `SKU:`). A code held in view is read once; it is read again after it leaves view for two seconds or after **Scan again**. The scanner has a torch toggle, and it explains a denied camera permission (with a Settings link when the phone will not ask again) or a camera that fails to start. Typing a code always works.
+
+**Print label** prints a QR label for Dymo LabelWriter stock. Sizes: `30334` (2-1/4" x 1-1/4", default), `30336` (1" x 2-1/8"), `30252` (1-1/8" x 3-1/2"), and `30347` (1" x 1-1/2"). The QR is on the left; the tag, `SKU:`, or `LOC:` code, the name, and the company brand are on the right.
+
+- Web: asset detail, `/inventory`, and `/locations` (one location or all of them). Pick the size and copies, then in the browser print dialog choose the Dymo printer, set the paper size to the same label, margins **None**, scale **100%**, and turn off **Fit to page**. The size choice is remembered in the browser.
+- Phone: the asset screen and stock or location scan results. **Print label** opens AirPrint (iOS) or the Android print service, which needs a printer or print plugin that can reach the Dymo. Otherwise use **Share PDF** and open the PDF in Dymo Connect. The size choice is remembered on the device.
+
+No cloud print service or Dymo SDK is used. See [DECISIONS.md](DECISIONS.md#labels-and-scanning).
+
 ## Checks
 
 ```bash

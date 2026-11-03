@@ -333,6 +333,24 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - The platform operator console (`/platform` and everything under it) is never tracked: initialization, pageviews, events, and identify all no-op there. Operator (passkey/TOTP) sign-in is therefore never reported as a customer `sign_in_succeeded`.
 - Customer sign-in success is reported only from the company sign-in page (password form and Microsoft button). Owner-recovery and localhost-preview sign-ins are not reported. Signup is reported from `/start` on submit (`signup_started`) and on successful provisioning (`signup_completed`).
 
+## Labels and scanning
+
+- One camera component, `apps/mobile/src/scan/barcode-scanner.tsx`, serves Scan and Counts (`ScannerScaffold` now just renders it). Move has no camera; it takes typed codes. Barcode types: `qr`, `code128`, `code39`, `ean13`, `ean8`, `upc_a`, `upc_e`, `datamatrix`, `pdf417` (`SCAN_BARCODE_TYPES` in `packages/shared/src/scan.ts`).
+- `normalizeScanCode` is shared and pure. The phone runs it before lookup and Convex `identifyInCompany` runs it again, so a keyboard-wedge or typed code gets the same treatment. Codes longer than 80 characters are rejected.
+- Repeat reads: `gateScan` reports a code once while it stays in view and again after it has been out of view for `SCAN_REPEAT_GAP_MS` (2 s), or immediately after **Scan again**. A different code is reported right away. This lets Counts scan the same SKU for each unit without a camera held still adding dozens.
+- Labels are generated in shared code (`packages/shared/src/labelPrint.ts`) as one HTML document with one label per page and an `@page` rule of the exact label size with zero margin. The QR is an inline SVG from `uqr`. Only payloads matching `/^[A-Za-z0-9:._/-]{1,80}$/` are encoded; every text field is HTML-escaped. Sizes, laid out landscape with the QR on the left:
+
+  | Stock | Dymo size | Page |
+  | --- | --- | --- |
+  | 30334 (default) | 2-1/4" x 1-1/4" | 2.25in x 1.25in |
+  | 30336 | 1" x 2-1/8" | 2.125in x 1in |
+  | 30252 | 1-1/8" x 3-1/2" | 3.5in x 1.125in |
+  | 30347 | 1" x 1-1/2" | 1.5in x 1in |
+
+- Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages.
+- Phone printing uses `expo-print`: `printAsync` with the page size in points (inches x 72) for AirPrint or the Android print service, and `printToFileAsync` plus `expo-sharing` (`application/pdf`, `com.adobe.pdf`) to hand a PDF to Dymo Connect when the Dymo is not reachable by AirPrint. Most LabelWriters are USB or Dymo-app only, so Share PDF is the usual path.
+- No cloud print service and no Dymo SDK or Dymo web service. Nothing leaves the device except through the OS print or share sheet.
+
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.
