@@ -15,7 +15,9 @@ import { useMutation } from "convex/react";
 import { useEffect, useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { FieldNav } from "../components/field-nav";
-import { loadCountDraft, saveCountDraft } from "../lib/offline-counts";
+import type { Id } from "@itam/convex/dataModel";
+import { CountLinePhotos } from "../components/count-line-photos";
+import { loadCountDraft, loadLastSyncedSession, saveCountDraft, saveLastSyncedSession } from "../lib/offline-counts";
 import { BarcodeScanner } from "../scan/barcode-scanner";
 
 export default function CountsScreen() {
@@ -24,9 +26,11 @@ export default function CountsScreen() {
   const [typed, setTyped] = useState("");
   const [message, setMessage] = useState<string | null>(null);
   const [syncing, setSyncing] = useState(false);
+  const [lastSessionId, setLastSessionId] = useState<string | null>(null);
 
   useEffect(() => {
     void loadCountDraft().then(setDraft);
+    void loadLastSyncedSession().then(setLastSessionId);
   }, []);
 
   async function update(next: OfflineCountDraft) {
@@ -67,6 +71,10 @@ export default function CountsScreen() {
       const next = createOfflineCountDraft();
       await update(next);
       const { totals } = outcome;
+      if (totals.sessionId) {
+        await saveLastSyncedSession(totals.sessionId);
+        setLastSessionId(totals.sessionId);
+      }
       setMessage(
         totals.applied === 0
           ? "Those lines were already synced. On-hand was not changed."
@@ -166,6 +174,7 @@ export default function CountsScreen() {
           {syncing ? "Syncing…" : draft.syncedLineKeys.length > 0 ? "Resume sync" : "Sync count"}
         </Text>
       </Pressable>
+      {lastSessionId ? <CountLinePhotos sessionId={lastSessionId as Id<"countSessions">} /> : null}
       <FieldNav />
     </ScrollView>
   );

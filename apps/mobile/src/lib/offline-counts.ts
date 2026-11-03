@@ -21,3 +21,14 @@ export async function clearCountDraft() {
 }
 
 export { createOfflineCountDraft };
+
+const LAST_SESSION_KEY = "itam.lastSyncedCountSession.v1";
+
+/** The server id of the count this device synced last, for adding photos after sync. */
+export async function loadLastSyncedSession(): Promise<string | null> {
+  return AsyncStorage.getItem(LAST_SESSION_KEY);
+}
+
+export async function saveLastSyncedSession(sessionId: string) {
+  await AsyncStorage.setItem(LAST_SESSION_KEY, sessionId);
+}

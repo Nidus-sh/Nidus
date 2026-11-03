@@ -58,6 +58,64 @@ export const list = query({
   },
 });
 
+/** Most lines `reviewLines` returns; enough for a large count's discrepancies. */
+const REVIEW_LINE_CAP = 200;
+
+/**
+ * Lines of one synced count for photo capture on the phone. `get` stops at
+ * LIST_CAP lines; a batched count can be much larger, so this reads the
+ * whole session and returns discrepancies first (or only them).
+ */
+export const reviewLines = query({
+  args: {
+    sessionId: v.id("countSessions"),
+    onlyDiscrepancies: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["inventory.read", "assets.read"]);
+    const session = await requireCompanyDoc(
+      await ctx.db.get(args.sessionId),
+      access.company._id,
+      "Count session was not found.",
+    );
+    const rows = [];
+    let total = 0;
+    let discrepancies = 0;
+    for await (const line of ctx.db
+      .query("countLines")
+      .withIndex("by_session", (q) => q.eq("sessionId", session._id))) {
+      if (line.tenantId !== session.tenantId) {
+        continue;
+      }
+      total += 1;
+      if (line.discrepancy) {
+        discrepancies += 1;
+      }
+      if (args.onlyDiscrepancies && !line.discrepancy) {
+        continue;
+      }
+      rows.push(line);
+    }
+    rows.sort((a, b) => Number(b.discrepancy) - Number(a.discrepancy) || a.createdAt - b.createdAt);
+    return {
+      id: session._id,
+      syncedAt: session.syncedAt ?? null,
+      total,
+      discrepancies,
+      truncated: rows.length > REVIEW_LINE_CAP,
+      lines: rows.slice(0, REVIEW_LINE_CAP).map((line) => ({
+        id: line._id,
+        scannedCode: line.scannedCode,
+        kind: line.kind,
+        countedQuantity: line.countedQuantity,
+        expectedQuantity: line.expectedQuantity ?? null,
+        discrepancy: line.discrepancy,
+        reviewStatus: line.reviewStatus ?? (line.discrepancy ? "open" : "matched"),
+      })),
+    };
+  },
+});
+
 export const get = query({
   args: { sessionId: v.id("countSessions") },
   handler: async (ctx, args) => {

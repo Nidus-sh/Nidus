@@ -230,3 +230,98 @@ describe("asset photo preview", () => {
     ).rejects.toThrow(/Photos must be images/);
   });
 });
+
+async function syncedCount(client: Client, key: string) {
+  const location = await client.mutation(api.locations.create, { name: `Bin ${key}`, kind: "bin", code: `BIN-${key}` });
+  const synced = await client.mutation(api.counts.sync, {
+    clientSessionKey: `count-${key}`,
+    locationId: location.locationId,
+    lines: [
+      { clientLineKey: `${key}-missing`, scannedCode: `UNKNOWN-${key}`, countedQuantity: 1 },
+      { clientLineKey: `${key}-two`, scannedCode: `UNKNOWN2-${key}`, countedQuantity: 3 },
+    ],
+  });
+  return synced.sessionId;
+}
+
+describe("count line photos", () => {
+  test("records and lists photos on a count discrepancy line, with no preview", async () => {
+    const { t, admin } = await boot();
+    const sessionId = await syncedCount(admin, "P1");
+    const review = await admin.query(api.counts.reviewLines, { sessionId, onlyDiscrepancies: true });
+    expect(review.total).toBe(2);
+    expect(review.lines.length).toBeGreaterThan(0);
+    expect(review.lines.every((line) => line.discrepancy)).toBe(true);
+    const countLineId = review.lines[0]!.id;
+
+    const storageId = await t.run(async (ctx) => ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })));
+    const { attachmentId } = await admin.mutation(api.attachments.record, {
+      ownerTable: "countLines",
+      countLineId,
+      storageId,
+      kind: "photo",
+      fileName: "damage.jpg",
+      contentType: "image/jpeg",
+    });
+    const listed = await admin.query(api.attachments.listForOwner, { ownerTable: "countLines", countLineId });
+    expect(listed.attachments.map((row) => row.id)).toEqual([attachmentId]);
+    expect(listed.attachments[0]!.url).toBeTruthy();
+    expect(listed.attachments[0]!.isPreview).toBe(false);
+    expect(listed.previewAttachmentId).toBeNull();
+
+    const audit = await t.run(async (ctx) =>
+      (await ctx.db.query("auditEvents").collect()).find(
+        (event) => event.action === "catalog.attachment_recorded" && event.entityTable === "countLines",
+      ),
+    );
+    expect(audit?.entityId).toBe(countLineId);
+  });
+
+  test("another company cannot read, attach to, or review this count", async () => {
+    const { t, admin, other } = await boot();
+    const sessionId = await syncedCount(admin, "P2");
+    const review = await admin.query(api.counts.reviewLines, { sessionId });
+    const countLineId = review.lines[0]!.id;
+    const storageId = await t.run(async (ctx) => ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })));
+    await expect(
+      other.mutation(api.attachments.record, {
+        ownerTable: "countLines",
+        countLineId,
+        storageId,
+        kind: "photo",
+        fileName: "x.jpg",
+        contentType: "image/jpeg",
+      }),
+    ).rejects.toThrow(/not found/i);
+    await expect(
+      other.query(api.attachments.listForOwner, { ownerTable: "countLines", countLineId }),
+    ).rejects.toThrow(/not found/i);
+    await expect(other.query(api.counts.reviewLines, { sessionId })).rejects.toThrow(/not found/i);
+  });
+
+  test("a viewer can see count line photos but cannot add one", async () => {
+    const { t, admin } = await boot();
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: VIEWER_GROUP, roleKey: "viewer" });
+    const viewer = await syncRole(t, {
+      betterAuthUserId: "ba-viewer",
+      entraObjectId: VIEWER_OID,
+      displayName: "Vera",
+      groupIds: [VIEWER_GROUP],
+    });
+    const sessionId = await syncedCount(admin, "P3");
+    const countLineId = (await admin.query(api.counts.reviewLines, { sessionId })).lines[0]!.id;
+    const storageId = await t.run(async (ctx) => ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })));
+    await expect(
+      viewer.mutation(api.attachments.record, {
+        ownerTable: "countLines",
+        countLineId,
+        storageId,
+        kind: "photo",
+        fileName: "x.jpg",
+        contentType: "image/jpeg",
+      }),
+    ).rejects.toThrow(/Missing permission/);
+    const listed = await viewer.query(api.attachments.listForOwner, { ownerTable: "countLines", countLineId });
+    expect(listed.attachments).toEqual([]);
+  });
+});

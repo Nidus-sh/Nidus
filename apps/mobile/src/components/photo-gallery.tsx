@@ -14,16 +14,24 @@ import {
   type PhotoSource,
 } from "../lib/photos";
 
-const OFFLINE_UPLOAD = "You're offline. Photos need a connection to upload; try again when you're back online.";
+export const OFFLINE_UPLOAD = "You're offline. Photos need a connection to upload; try again when you're back online.";
+
+export type PhotoOwner =
+  | { ownerTable: "assets"; assetId: Id<"assets"> }
+  | { ownerTable: "countLines"; countLineId: Id<"countLines"> };
 
 /**
- * Photos on one asset: the preview first and large, the rest as thumbnails.
- * Anyone who can record photos can take one, choose one, or set the preview.
- * There is no delete API yet, so photos cannot be removed here.
+ * Photos on one asset or one count line: the preview first and large, the
+ * rest as thumbnails. Anyone who can record photos can take one or choose
+ * one. Only assets have a preview. There is no delete API yet, so photos
+ * cannot be removed here.
  */
-export function PhotoGallery({ assetId }: { assetId: Id<"assets"> }) {
+export function PhotoGallery(props: { assetId: Id<"assets"> } | { owner: PhotoOwner; title?: string }) {
+  const owner: PhotoOwner = "owner" in props ? props.owner : { ownerTable: "assets", assetId: props.assetId };
+  const assetId = owner.ownerTable === "assets" ? owner.assetId : null;
+  const title = "title" in props && props.title ? props.title : "Photos";
   const access = useQuery(api.authz.getMyAccess, {});
-  const listed = useQuery(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+  const listed = useQuery(api.attachments.listForOwner, owner);
   const generateUploadUrl = useMutation(api.attachments.generateUploadUrl);
   const record = useMutation(api.attachments.record);
   const setPreview = useMutation(api.attachments.setPreview);
@@ -60,14 +68,13 @@ export function PhotoGallery({ assetId }: { assetId: Id<"assets"> }) {
       const { uploadUrl } = await generateUploadUrl({});
       const storageId = await uploadPhoto(uploadUrl, result.photo);
       await record({
-        ownerTable: "assets",
-        assetId,
+        ...owner,
         storageId: storageId as Id<"_storage">,
         kind: "photo",
         fileName: result.photo.fileName,
         contentType: result.photo.mimeType,
       });
-      setMessage("Photo saved on this asset.");
+      setMessage(assetId ? "Photo saved on this asset." : "Photo saved on this count line.");
     } catch (error) {
       setMessage(
         isOfflineError(error)
@@ -80,6 +87,9 @@ export function PhotoGallery({ assetId }: { assetId: Id<"assets"> }) {
   }
 
   async function choosePreview(attachmentId: Id<"attachments">) {
+    if (!assetId) {
+      return;
+    }
     setBusy(true);
     setMessage(null);
     try {
@@ -98,7 +108,7 @@ export function PhotoGallery({ assetId }: { assetId: Id<"assets"> }) {
 
   return (
     <View style={styles.card}>
-      <Text style={styles.heading}>Photos</Text>
+      <Text style={styles.heading}>{title}</Text>
       {listed === undefined ? (
         <Text style={styles.meta}>Loading photos…</Text>
       ) : photos.length === 0 ? (
@@ -125,7 +135,7 @@ export function PhotoGallery({ assetId }: { assetId: Id<"assets"> }) {
               </Pressable>
             ))}
           </View>
-          {canWrite && selected && !selected.isPreview ? (
+          {canWrite && assetId && selected && !selected.isPreview ? (
             <Pressable
               style={[styles.secondary, busy ? styles.disabled : null]}
               disabled={busy}
