@@ -1,17 +1,20 @@
 import { api } from "@itam/convex/api";
+import { locationLabelPayload, normalizeScanCode, stockLabelPayload } from "@itam/shared";
 import { useQuery } from "convex/react";
 import { Link } from "expo-router";
 import { useState } from "react";
-import { StyleSheet, Text, TextInput, View } from "react-native";
+import { ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { FieldNav } from "../components/field-nav";
+import { LabelActions } from "../components/label-actions";
 import { BarcodeScanner } from "../scan/barcode-scanner";
 
 export default function ScanScreen() {
   const [code, setCode] = useState("");
-  const result = useQuery(api.scan.identify, code.trim() ? { code } : "skip");
+  const normalized = normalizeScanCode(code);
+  const result = useQuery(api.scan.identify, normalized ? { code: normalized } : "skip");
 
   return (
-    <View style={styles.page}>
+    <ScrollView contentContainerStyle={styles.page} keyboardShouldPersistTaps="handled">
       <Text style={styles.title}>Scan</Text>
       <Text style={styles.body}>
         Looks up an asset tag, serial, SKU, or LOC: code in your company. A scan never creates a record.
@@ -22,6 +25,7 @@ export default function ScanScreen() {
         placeholder="Or type a tag, serial, or SKU"
         style={styles.input}
         autoCapitalize="characters"
+        autoCorrect={false}
         onChangeText={setCode}
       />
       {(result?.matches ?? []).map((match) => {
@@ -38,6 +42,7 @@ export default function ScanScreen() {
             <View key={match.stockItemId} style={styles.card}>
               <Text style={styles.name}>{match.sku}</Text>
               <Text>{match.name}</Text>
+              <LabelActions labels={[{ payload: stockLabelPayload(match.sku), name: match.name }]} />
             </View>
           );
         }
@@ -45,6 +50,7 @@ export default function ScanScreen() {
           <View key={match.locationId} style={styles.card}>
             <Text style={styles.name}>LOC:{match.code}</Text>
             <Text>{match.name}</Text>
+            <LabelActions labels={[{ payload: locationLabelPayload(match.code), name: match.name }]} />
           </View>
         );
       })}
@@ -52,15 +58,15 @@ export default function ScanScreen() {
         <Text style={styles.body}>No match in this company. Nothing was created.</Text>
       ) : null}
       <FieldNav />
-    </View>
+    </ScrollView>
   );
 }
 
 const styles = StyleSheet.create({
-  page: { flex: 1, gap: 12, padding: 20 },
+  page: { gap: 12, padding: 20 },
   title: { color: "#14221f", fontSize: 22, fontWeight: "700" },
   body: { color: "#3d4f4c", fontSize: 16, lineHeight: 23 },
   input: { backgroundColor: "#ffffff", borderRadius: 12, paddingHorizontal: 12, paddingVertical: 10 },
-  card: { backgroundColor: "#ffffff", borderRadius: 12, padding: 14 },
+  card: { backgroundColor: "#ffffff", borderRadius: 12, gap: 6, padding: 14 },
   name: { color: "#14221f", fontSize: 16, fontWeight: "700" },
 });

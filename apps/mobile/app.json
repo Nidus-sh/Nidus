@@ -37,14 +37,21 @@
       "expo-web-browser",
       "expo-secure-store",
       "expo-status-bar",
-      "expo-image-picker",
+      [
+        "expo-image-picker",
+        {
+          "photosPermission": "Allow Nidus Field to attach photos from your library to assets.",
+          "cameraPermission": "Allow Nidus Field to scan asset tags, stock barcodes, and location labels."
+        }
+      ],
       [
         "expo-notifications",
         {
           "icon": "./assets/icon.png",
           "color": "#143531"
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": false

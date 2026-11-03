@@ -56,7 +56,7 @@ Suggested tables were all created. These extra tables were added:
 | `userRoleGrants` | The calculated role set. Source is `entra_group`, `local_dev` for the localhost preview admin, or `signup_bootstrap` for the first signer of a new company |
 | `assetSourceRecords` | Intune/Datto payload and stable external id, kept off the Nidus-owned asset |
 | `reliabilityReviews` | The five-in-90 review from §1, plus an optional recurring-incident count |
-| `attachments` | Condition photos and documents. Bytes go to Convex `_storage` later |
+| `attachments` | Asset and count-line photos and documents. Bytes are in Convex `_storage` |
 | `companyCredentials` | Company-scoped email/password hash for non-SSO sign-in, one row per company user. See Entra SSO add-on and company password sign-in |
 
 Field choices:
@@ -156,7 +156,7 @@ A genuinely signed-out user is sent to `/sign-in?redirect=<path>` carrying the c
 
 Better Auth's Expo guide sets `baseURL` to the Expo dev server. That would require a second Entra redirect URI and a second Better Auth origin. Here `SITE_URL` is the only Better Auth `baseURL`. The Expo client's `baseURL` is that same web origin (`EXPO_PUBLIC_AUTH_BASE_URL`). OAuth finishes at the browser host’s `/api/auth/callback/microsoft` when that host is the apex or one label under it, and otherwise at `{SITE_URL}/api/auth/callback/microsoft`. The Expo plugin still returns through `itam://`. Trusted origins are the site, `https://*.nidus.sh` (or the configured apex), `itam://`, `itam://*`, and `exp://` when the site is local or `ITAM_TRUST_EXPO_DEV=true`. The session cookie domain is the public apex. See Product name and domain.
 
-Session storage is `expo-secure-store` with prefix `itam`. The field app scans `qr`, `code128`, and `ean13`, looks the code up in the signed-in company, keeps count lines in on-device storage until sync, and can attach a condition photo. Push registration is skipped until `EXPO_PUBLIC_EAS_PROJECT_ID` is set. Sending a push still requires `EXPO_ACCESS_TOKEN` on Convex.
+Session storage is `expo-secure-store` with prefix `itam`. The field app scans the barcode types listed under [Labels and scanning](#labels-and-scanning), looks the code up in the signed-in company, keeps count lines in on-device storage until sync, and keeps a photo gallery on each asset (see [Photos](#photos)). Push registration is skipped until `EXPO_PUBLIC_EAS_PROJECT_ID` is set. Sending a push still requires `EXPO_ACCESS_TOKEN` on Convex.
 
 ## Cloudflare Workers
 
@@ -332,6 +332,41 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - People are identified by the opaque Nidus user id only — never email or display name — with `person_profiles: "identified_only"`. The only tenant value sent is the company slug as the `company` group key (plus the `ssoAddon` boolean where noted). Asset names, serial numbers, tags, end-user emails, and free text are never event properties. Form field values are never captured.
 - The platform operator console (`/platform` and everything under it) is never tracked: initialization, pageviews, events, and identify all no-op there. Operator (passkey/TOTP) sign-in is therefore never reported as a customer `sign_in_succeeded`.
 - Customer sign-in success is reported only from the company sign-in page (password form and Microsoft button). Owner-recovery and localhost-preview sign-ins are not reported. Signup is reported from `/start` on submit (`signup_started`) and on successful provisioning (`signup_completed`).
+
+## Labels and scanning
+
+- One camera component, `apps/mobile/src/scan/barcode-scanner.tsx`, serves Scan and Counts (`ScannerScaffold` now just renders it). Move uses it through `ScanField` (one Scan button per field); `scanValueForField` unwraps `SKU:`/`LOC:` for their own field and refuses them elsewhere. Barcode types: `qr`, `code128`, `code39`, `ean13`, `ean8`, `upc_a`, `upc_e`, `datamatrix`, `pdf417` (`SCAN_BARCODE_TYPES` in `packages/shared/src/scan.ts`).
+- `normalizeScanCode` is shared and pure. The phone runs it before lookup and Convex `identifyInCompany` runs it again, so a keyboard-wedge or typed code gets the same treatment. Codes longer than 80 characters are rejected.
+- Repeat reads: `gateScan` reports a code once while it stays in view and again after it has been out of view for `SCAN_REPEAT_GAP_MS` (2 s), or immediately after **Scan again**. A different code is reported right away. This lets Counts scan the same SKU for each unit without a camera held still adding dozens.
+- Labels are generated in shared code (`packages/shared/src/labelPrint.ts`) as one HTML document with one label per page and an `@page` rule of the exact label size with zero margin. The QR is an inline SVG from `uqr`. Only payloads matching `/^[A-Za-z0-9:._/-]{1,80}$/` are encoded; every text field is HTML-escaped. Sizes, laid out landscape with the QR on the left:
+
+  | Stock | Dymo size | Page |
+  | --- | --- | --- |
+  | 30334 (default) | 2-1/4" x 1-1/4" | 2.25in x 1.25in |
+  | 30336 | 1" x 2-1/8" | 2.125in x 1in |
+  | 30252 | 1-1/8" x 3-1/2" | 3.5in x 1.125in |
+  | 30347 | 1" x 1-1/2" | 1.5in x 1in |
+
+- Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages.
+- Phone printing uses `expo-print`: `printAsync` with the page size in points (inches x 72) for AirPrint or the Android print service, and `printToFileAsync` plus `expo-sharing` (`application/pdf`, `com.adobe.pdf`) to hand a PDF to Dymo Connect when the Dymo is not reachable by AirPrint. Most LabelWriters are USB or Dymo-app only, so Share PDF is the usual path.
+- No cloud print service and no Dymo SDK or Dymo web service. Nothing leaves the device except through the OS print or share sheet.
+
+## Photos
+
+- One attachment kind, `photo`, covers what used to be called condition photos. The UI says **Photos**, **Take photo**, and **Choose from library**.
+- `assets.previewAttachmentId` is optional, so existing assets need no migration. `attachments.setPreview` uses the same permissions (`assets.write`, `inventory.write`, or `assets.assign`), company check, and audit trail as `attachments.record`, and writes `catalog.attachment_preview_set`. It accepts only a `photo` attachment owned by the same asset in the same company.
+- The preview resolves in one place (`convex/lib/photos.ts`): the chosen photo if it still belongs to the asset, otherwise the newest photo, otherwise none. `attachments.listForOwner` returns newest first with `isPreview` on each row, and includes a chosen preview even when it is older than the newest 20. `assets.get` returns `previewPhotoUrl`.
+- Phone and browser both resize to 1600 px on the long edge, JPEG 0.8, before upload. The phone checks `expo-network` first and reports offline instead of a raw network error. Uploads are not queued offline.
+- There is no delete or replace API, so the gallery cannot remove a photo. The asset list and scan results do not show thumbnails yet; that would cost a storage URL per row.
+
+## Mobile field app (counts, count photos, push)
+
+- The mobile app has field work only: scan, counts, move, assets, photos, alerts, labels. No platform operator or admin screens, and push taps never open admin or platform routes.
+- Offline count sync is batched at 40 lines (`planCountSyncBatches`, `runCountSyncBatches` in `packages/shared/src/offlineCount.ts`). Batch keys are `{sessionKey}:{firstLineKey}:{count}`, so a resent batch has the same key, and the server dedupes on `clientLineKey` per session. The draft records `syncedLineKeys` after each batch and is saved before the next, which makes sync resumable after an app kill. Synced lines are locked so the device never disagrees with the server about a sent line. Drafts saved before this change load with no synced lines. The web offline count uses the same functions.
+- `counts.sync` keeps the session's location when a later batch omits it, so discrepancies from later batches carry the location.
+- Count photos attach to `countLines` through the existing attachments API (owner table `countLines`). They are taken after sync because a line needs a server id; there is no offline photo queue. `counts.reviewLines` lists the whole session for review, discrepancies first, capped at 200 rows (`truncated` is returned).
+- Push messages are built in one place, `buildFieldPushMessages` in `packages/shared/src/pushRoute.ts`, used by alert dispatch and assignment push. They use channel `alerts`, high priority, default sound, and `data: {href, notificationId}`. `fieldRouteForPush` maps only `/asset(s)/<id>` to the asset screen and everything else to the inbox.
+- The app reads the EAS project id from `extra.eas.projectId`, then `EXPO_PUBLIC_EAS_PROJECT_ID`. No id is committed; the slug and scheme are unchanged until the owner decides on the rename.
 
 ## What this milestone does not do
 

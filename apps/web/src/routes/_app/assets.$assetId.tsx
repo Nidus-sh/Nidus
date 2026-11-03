@@ -15,8 +15,10 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
+import { AssetPhotos } from "~/components/asset-photos";
 import { OptionSelect } from "~/components/option-select";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
+import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -54,6 +56,9 @@ function AssetDetailPage() {
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
   const canTransfer = access?.permissions.includes("assets.write") ?? false;
+  const canRecordPhotos = (access?.permissions ?? []).some((permission) =>
+    ["assets.write", "inventory.write", "assets.assign"].includes(permission),
+  );
   const canReadSupport = access?.permissions.includes("support.read") ?? false;
   const support = useQuery(api.support.forAsset, asset && canReadSupport ? { assetId: asset.id } : "skip");
 
@@ -95,6 +100,7 @@ function AssetDetailPage() {
       <AcknowledgmentSigner acknowledgments={mine} />
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex flex-col gap-4">
+          <AssetPhotos assetId={asset.id} canWrite={canRecordPhotos} />
           <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
@@ -104,6 +110,9 @@ function AssetDetailPage() {
             <p>Category: {asset.categoryName}</p>
             <p>Location: {asset.locationName ?? "—"}</p>
             <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />
+            <div>
+              <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
+            </div>
             <p>Serials: {asset.serials.length === 0 ? "None" : asset.serials.map((serial) => serial.serialRaw).join(", ")}</p>
             <p className="text-muted-foreground">
               The permanent id is the database id. The tag can change. A serial is optional.

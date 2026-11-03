@@ -1,3 +1,4 @@
+import { buildFieldPushMessages } from "@itam/shared";
 import { makeFunctionReference } from "convex/server";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
@@ -47,12 +48,13 @@ export const dispatchPush = internalAction({
         authorization: `Bearer ${token}`,
       },
       body: JSON.stringify(
-        tokens.map((row) => ({
-          to: row.expoPushToken,
+        buildFieldPushMessages({
+          tokens: tokens.map((row) => row.expoPushToken),
           title: notification.title,
           body: notification.body,
-          data: { href: notification.href ?? "" },
-        })),
+          href: notification.href,
+          notificationId: args.notificationId,
+        }),
       ),
     });
     return { sent: response.ok ? tokens.length : 0, ok: response.ok };

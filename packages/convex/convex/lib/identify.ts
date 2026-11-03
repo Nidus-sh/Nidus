@@ -1,4 +1,4 @@
-import { canonicalAssetTag, canonicalSku, normalizeSerial } from "@itam/shared";
+import { canonicalAssetTag, canonicalSku, normalizeScanCode, normalizeSerial } from "@itam/shared";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
@@ -13,8 +13,10 @@ export type ScanHit =
  * Read-only lookup. A scan never inserts an asset, stock item, or location.
  */
 export async function identifyInCompany(ctx: Reader, tenantId: Id<"tenants">, raw: string) {
-  const trimmed = raw.trim();
-  if (!trimmed || trimmed.length > 80) {
+  // Same normalizer the mobile scanner uses: strips control characters,
+  // AIM prefixes, and wrapping quotes; uppercases; rejects > 80 chars.
+  const trimmed = normalizeScanCode(raw);
+  if (!trimmed) {
     return [] as ScanHit[];
   }
   const upper = trimmed.toUpperCase();

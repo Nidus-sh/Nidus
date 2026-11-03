@@ -4,7 +4,7 @@ Multi-tenant IT asset management for tagged devices and quantity-based stock. Th
 
 Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
 
-The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, attaches condition photos, and registers for push alerts. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
+The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, takes or chooses asset photos, prints Dymo labels, and registers for push alerts. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
 
 ## Layout
 
@@ -58,7 +58,7 @@ Vite inlines `VITE_*` at build time. A production Worker build must be produced 
 | `EXPO_PUBLIC_CONVEX_URL` | Same value as `VITE_CONVEX_URL` |
 | `EXPO_PUBLIC_CONVEX_SITE_URL` | Same value as `VITE_CONVEX_SITE_URL` |
 | `EXPO_PUBLIC_AUTH_BASE_URL` | The **web** origin (`VITE_SITE_URL`), not the Convex site URL |
-| `EXPO_PUBLIC_EAS_PROJECT_ID` | Optional. Expo project id for push token registration. Without it, the field app still stores in-app alerts |
+| `EXPO_PUBLIC_EAS_PROJECT_ID` | Optional. EAS project id for push token registration, used when `app.json` has no `extra.eas.projectId`. Without either, the Alerts screen says push is off and in-app alerts still work. See [Push](#push) |
 
 A phone cannot reach `127.0.0.1` on your computer. Use a tunnel or the machine's LAN address for `SITE_URL` and `EXPO_PUBLIC_AUTH_BASE_URL` together. The Android emulator reaches the host at `10.0.2.2`.
 
@@ -75,7 +75,7 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `ITAM_SIGNUP_ENABLED` | Optional. `true` keeps the public company signup form open after the first company exists. While unset, signup stays open only until a customer company exists. A saved platform tenet overrides this |
 | `ITAM_PLATFORM_ADMIN_EMAIL` | Email allowed to create the first platform operator, and only while none exists. Later operators are invited from the console. Leave unset to keep that bootstrap closed |
 | `ITAM_APEX_DOMAIN` | Apex for `{slug}.{apex}` links and host matching in Convex. Empty settings use this, then `nidus.sh`. For local company hosts set `nidus.localhost`. Match `VITE_APEX_DOMAIN` on the web app |
-| `EXPO_ACCESS_TOKEN` | Optional. When set, urgent and assignment alerts are also sent through the Expo push API. The in-app notification is written either way |
+| `EXPO_ACCESS_TOKEN` | Optional. Expo access token for the account that owns the EAS project. When set, urgent and assignment alerts are also sent through the Expo push API. The in-app notification is written either way. See [Push](#push) |
 | `INTUNE_DIRECTORY_ID`, `INTUNE_CLIENT_ID`, `INTUNE_CLIENT_SECRET` | Optional bootstrap for Intune, only for the company whose Entra directory matches `INTUNE_DIRECTORY_ID` (or `MICROSOFT_TENANT_ID` when the directory var is unset). A saved Intune row replaces them |
 | `DATTO_API_URL`, `DATTO_API_KEY`, `DATTO_API_SECRET`, `DATTO_USERNAME`, `DATTO_PASSWORD`, `DATTO_COMPANY_SLUG` | Optional Datto bootstrap for the one company slug in `DATTO_COMPANY_SLUG`. Ignored when that slug is unset |
 | `ITAM_DISCOVERY_DRY_RUN` | Optional. `fixtures` syncs sample devices. `fail` records a failed sync. Unset calls Graph and Datto. Localhost preview (`ITAM_LOCAL_DEV_BYPASS`) also uses sample devices |
@@ -203,6 +203,41 @@ pnpm dev:mobile
 The Expo app signs in with the same Entra app and stores the session in `expo-secure-store`. Scan looks up an asset tag, serial, `SKU:` code, or `LOC:` code in the signed-in company and does not create a record. Counts keep lines on the device until sync. A typed code works when the camera is unavailable. Transfer confirmation compares expected and actual quantities. Sync and a shortfall do not change on-hand by themselves; an approved adjustment does.
 
 `/inventory` on the web is the same flow without a phone: type a code into the offline count, sync it, and review the discrepancy list. Stock and location labels show the payload a scanner reads.
+
+### Counts
+
+A count stays on the device until **Sync**. Sync sends lines in batches of 40 (`COUNT_SYNC_BATCH_SIZE`). The draft is saved after every batch, so if the connection drops the screen shows how many lines are left and **Resume sync** sends only the rest. Resending a batch is safe: the server skips lines it already has. A synced line is locked; scanning that code again adds a new line. A draft holds up to 2,000 lines.
+
+After a full sync, the counts screen lists the session's discrepancies (or **Show all lines**) and each line has **Photos** for condition or discrepancy photos. Photos need a connection, because the line must exist on the server first; offline, the screen says so instead of trying.
+
+### Move
+
+**Move** has a **Scan** button next to the SKU, from and to location, asset tag, and found-at fields. It uses the same scanner as Scan. A `SKU:` or `LOC:` label fills its own field without the prefix; a label scanned into the wrong field (for example a location label into SKU) is refused with a message. Typing still works.
+
+### Push
+
+Push needs a development or store build; Expo Go on Android does not receive remote push. Three things must be set, and none are set in this repo:
+
+1. An EAS project id: `extra.eas.projectId` in `apps/mobile/app.json` (written by `eas init`) or `EXPO_PUBLIC_EAS_PROJECT_ID`. Without it the Alerts screen says push is off.
+2. `EXPO_ACCESS_TOKEN` on the Convex deployment, for the Expo account that owns that project.
+3. FCM credentials (Android) and an APNs key (iOS) uploaded to EAS for that project.
+
+The app shows alerts while it is open (banner and sound, no badge) and creates an Android `alerts` channel before asking for the token. Each push carries `data.href` and `data.notificationId`. Tapping a push, including one that launched the app, opens the asset when `href` is `/asset/<id>` or `/assets/<id>`, and the in-app **Alerts** inbox for anything else. Admin and platform links never open in the phone app.
+
+### Labels and scanning
+
+The phone scanner reads QR, Code 128, Code 39, EAN-13, EAN-8, UPC-A, UPC-E, Data Matrix, and PDF417. Every scanned or typed code goes through the shared `normalizeScanCode` (trims, strips control characters and AIM prefixes, uppercases, canonicalizes `LOC:` and `SKU:`). A code held in view is read once; it is read again after it leaves view for two seconds or after **Scan again**. The scanner has a torch toggle, and it explains a denied camera permission (with a Settings link when the phone will not ask again) or a camera that fails to start. Typing a code always works.
+
+**Print label** prints a QR label for Dymo LabelWriter stock. Sizes: `30334` (2-1/4" x 1-1/4", default), `30336` (1" x 2-1/8"), `30252` (1-1/8" x 3-1/2"), and `30347` (1" x 1-1/2"). The QR is on the left; the tag, `SKU:`, or `LOC:` code, the name, and the company brand are on the right.
+
+- Web: asset detail, `/inventory`, and `/locations` (one location or all of them). Pick the size and copies, then in the browser print dialog choose the Dymo printer, set the paper size to the same label, margins **None**, scale **100%**, and turn off **Fit to page**. The size choice is remembered in the browser.
+- Phone: the asset screen and stock or location scan results. **Print label** opens AirPrint (iOS) or the Android print service, which needs a printer or print plugin that can reach the Dymo. Otherwise use **Share PDF** and open the PDF in Dymo Connect. The size choice is remembered on the device.
+
+No cloud print service or Dymo SDK is used. See [DECISIONS.md](DECISIONS.md#labels-and-scanning).
+
+### Photos
+
+Each asset has one **Photos** gallery on the phone and on the web asset page. On the phone use **Take photo** or **Choose from library**; on the web use **Add photo**. Photos are resized to at most 1600 px on the long edge as JPEG (quality 0.8) before upload, and uploads need a connection. The preview is the photo marked **Preview**: the newest photo unless someone picked one with **Set as preview**. Anyone who can record photos (`assets.write`, `inventory.write`, or `assets.assign`) can add photos or set the preview; viewers see the gallery. Photos cannot be deleted yet.
 
 ## Checks
 

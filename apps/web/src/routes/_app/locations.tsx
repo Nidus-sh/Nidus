@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
 import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
@@ -95,32 +96,47 @@ function LocationsPage() {
       {locations === undefined ? (
         <p className="text-sm text-muted-foreground">Loading locations…</p>
       ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Path</TableHead>
-              <TableHead>Code</TableHead>
-              <TableHead>Kind</TableHead>
-              <TableHead>Label</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {locations.locations.map((location) => (
-              <TableRow key={location.id}>
-                <TableCell>{location.path}</TableCell>
-                <TableCell className="font-mono text-xs">{location.code ?? "—"}</TableCell>
-                <TableCell>{LOCATION_KIND_LABELS[location.kind]}</TableCell>
-                <TableCell>
-                  {location.code ? (
-                    <ScanLabel title="Location label" payload={locationLabelPayload(location.code)} />
-                  ) : (
-                    <span className="text-muted-foreground">Add a code to print a label.</span>
-                  )}
-                </TableCell>
+        <div className="flex flex-col gap-3">
+          <div>
+            <PrintLabelButton
+              label="Print all location labels"
+              labels={locations.locations.flatMap((location) =>
+                location.code ? [{ payload: locationLabelPayload(location.code), name: location.name }] : [],
+              )}
+            />
+          </div>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Path</TableHead>
+                <TableHead>Code</TableHead>
+                <TableHead>Kind</TableHead>
+                <TableHead>Label</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
+            </TableHeader>
+            <TableBody>
+              {locations.locations.map((location) => (
+                <TableRow key={location.id}>
+                  <TableCell>{location.path}</TableCell>
+                  <TableCell className="font-mono text-xs">{location.code ?? "—"}</TableCell>
+                  <TableCell>{LOCATION_KIND_LABELS[location.kind]}</TableCell>
+                  <TableCell>
+                    {location.code ? (
+                      <div className="flex flex-col items-start gap-2">
+                        <ScanLabel title="Location label" payload={locationLabelPayload(location.code)} />
+                        <PrintLabelButton
+                          labels={[{ payload: locationLabelPayload(location.code), name: location.name }]}
+                        />
+                      </div>
+                    ) : (
+                      <span className="text-muted-foreground">Add a code to print a label.</span>
+                    )}
+                  </TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </div>
       )}
     </div>
   );

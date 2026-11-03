@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { DiscrepancyReview } from "~/components/discrepancy-review";
 import { OfflineCountPanel } from "~/components/offline-count-panel";
+import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
 import { StockTransferForm } from "~/components/stock-transfer-form";
 import { OptionSelect } from "~/components/option-select";
@@ -87,6 +88,9 @@ function InventoryPage() {
         <div className="flex flex-col gap-3">
           <h2 className="font-medium">{detail.sku}</h2>
           <ScanLabel title="Stock label" payload={stockLabelPayload(detail.sku)} />
+          <div>
+            <PrintLabelButton labels={[{ payload: stockLabelPayload(detail.sku), name: detail.name }]} />
+          </div>
           <p className="text-sm">
             On hand:{" "}
             {detail.balances.length === 0

@@ -1,11 +1,12 @@
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requireAnyPermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
+import { ASSET_PHOTO_LIMIT, isAssetPhoto, resolveAssetPreview } from "./lib/photos";
 import { attachmentKind } from "./validators";
 
 export const generateUploadUrl = mutation({
@@ -34,7 +35,7 @@ export const record = mutation({
       throw itamError("BAD_REQUEST", "A file name and content type are required.");
     }
     if (args.kind === "photo" && !contentType.startsWith("image/")) {
-      throw itamError("BAD_REQUEST", "Condition photos must be images.");
+      throw itamError("BAD_REQUEST", "Photos must be images.");
     }
     const ownerId = await ownerInCompany(ctx, access.company._id, args);
     const url = await ctx.storage.getUrl(args.storageId);
@@ -73,12 +74,23 @@ export const listForOwner = query({
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
     const ownerId = await ownerInCompany(ctx, access.company._id, args);
+    // Newest first, so the gallery and the default preview agree.
     const rows = await ctx.db
       .query("attachments")
       .withIndex("by_company_and_owner", (q) =>
         q.eq("tenantId", access.company._id).eq("ownerTable", args.ownerTable).eq("ownerId", ownerId),
       )
-      .take(20);
+      .order("desc")
+      .take(ASSET_PHOTO_LIMIT);
+    let preview: Doc<"attachments"> | null = null;
+    if (args.ownerTable === "assets" && args.assetId) {
+      const asset = await ctx.db.get(args.assetId);
+      preview = asset ? await resolveAssetPreview(ctx, asset) : null;
+      if (preview && !rows.some((row) => row._id === preview?._id)) {
+        // A chosen preview older than the newest page still shows first.
+        rows.unshift(preview);
+      }
+    }
     const attachments = [];
     for (const row of rows) {
       attachments.push({
@@ -88,9 +100,50 @@ export const listForOwner = query({
         contentType: row.contentType,
         url: row.storageId ? await ctx.storage.getUrl(row.storageId) : null,
         createdAt: row.createdAt,
+        isPreview: preview !== null && row._id === preview._id,
       });
     }
-    return { attachments };
+    return { attachments, previewAttachmentId: preview?._id ?? null };
+  },
+});
+
+/**
+ * Choose which of an asset's photos is its preview. Same permissions,
+ * tenant check, and audit as `record`.
+ */
+export const setPreview = mutation({
+  args: {
+    assetId: v.id("assets"),
+    attachmentId: v.id("attachments"),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write", "assets.assign"]);
+    const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), access.company._id, "Asset was not found.");
+    const attachment = await requireCompanyDoc(
+      await ctx.db.get(args.attachmentId),
+      access.company._id,
+      "Photo was not found.",
+    );
+    if (attachment.ownerTable !== "assets" || attachment.ownerId !== asset._id) {
+      throw itamError("BAD_REQUEST", "That photo belongs to a different record.");
+    }
+    if (!isAssetPhoto(attachment, asset)) {
+      throw itamError("BAD_REQUEST", "Only a photo can be the preview.");
+    }
+    const before = asset.previewAttachmentId ?? null;
+    if (before !== attachment._id) {
+      await ctx.db.patch(asset._id, { previewAttachmentId: attachment._id, updatedAt: Date.now() });
+    }
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.attachment_preview_set",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({ previewAttachmentId: before }),
+      afterJson: JSON.stringify({ previewAttachmentId: attachment._id }),
+    });
+    return { previewAttachmentId: attachment._id };
   },
 });
 

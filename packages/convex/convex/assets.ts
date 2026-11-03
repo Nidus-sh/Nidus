@@ -22,6 +22,7 @@ import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
 import { assetCondition, assetStatus, customFieldValue } from "./validators";
+import { resolveAssetPreview } from "./lib/photos";
 
 const EDITABLE_STATUSES = ["in_stock", "in_repair", "retired", "lost", "pending"] as const;
 
@@ -661,6 +662,7 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     )
     .order("desc")
     .take(15);
+  const preview = await resolveAssetPreview(ctx, asset);
   return {
     ...(await toListItem(ctx, asset)),
     categoryId: asset.categoryId,
@@ -675,6 +677,7 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     warrantyExpiresAt: asset.warrantyExpiresAt ?? null,
     customFields: asset.customFields,
     sourceAbsentSince: asset.sourceAbsentSince ?? null,
+    previewPhotoUrl: preview?.storageId ? await ctx.storage.getUrl(preview.storageId) : null,
     serials: serials
       .filter((serial) => serial.tenantId === asset.tenantId)
       .map((serial) => ({

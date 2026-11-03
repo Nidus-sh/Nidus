@@ -149,11 +149,52 @@ export {
 } from "./tenets";
 export { assetLabelPayload, locationLabelPayload, stockLabelPayload } from "./labels";
 export {
+  DEFAULT_LABEL_SIZE_ID,
+  LABEL_COPIES_MAX,
+  LABEL_SHEET_MAX,
+  LABEL_SIZE_IDS,
+  LABEL_SIZES,
+  SAFE_LABEL_PAYLOAD,
+  buildLabelSheet,
+  escapeLabelText,
+  isLabelSizeId,
+  isSafeLabelPayload,
+  labelQrSvg,
+  labelSizeLabel,
+  labelSizePoints,
+  type LabelContent,
+  type LabelSheet,
+  type LabelSheetInput,
+  type LabelSize,
+  type LabelSizeId,
+} from "./labelPrint";
+export {
+  INITIAL_SCAN_GATE,
+  SCAN_BARCODE_TYPES,
+  SCAN_CODE_MAX_LENGTH,
+  SCAN_REPEAT_GAP_MS,
+  gateScan,
+  normalizeScanCode,
+  scanValueForField,
+  type ScanBarcodeType,
+  type ScanFieldKind,
+  type ScanGateState,
+} from "./scan";
+export {
+  COUNT_SYNC_BATCH_SIZE,
+  OFFLINE_COUNT_MAX_LINES,
   applyScanToDraft,
   createOfflineCountDraft,
+  isCountFullySynced,
+  markCountLinesSynced,
   parseOfflineCountDraft,
+  planCountSyncBatches,
   removeCountLine,
+  runCountSyncBatches,
   setLineQuantity,
+  type CountSyncBatch,
+  type CountSyncOutcome,
+  type CountSyncTotals,
   type OfflineCountDraft,
   type OfflineCountLine,
 } from "./offlineCount";
@@ -233,3 +274,10 @@ export {
   type Permission,
   type RoleKey,
 } from "./roles";
+export {
+  FIELD_PUSH_CHANNEL_ID,
+  buildFieldPushMessages,
+  fieldPushData,
+  fieldRouteForPush,
+  type FieldPushRoute,
+} from "./pushRoute";
