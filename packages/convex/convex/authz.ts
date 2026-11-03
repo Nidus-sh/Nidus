@@ -413,6 +413,9 @@ export const applyDirectorySync = internalMutation({
     if (company.status !== "active") {
       throw itamError("FORBIDDEN", "This company is suspended.");
     }
+    if (!resolveSsoAddonEnabled(company)) {
+      throw itamError("FORBIDDEN", "Microsoft sign-in is not enabled for this company.");
+    }
     const groupIds = args.groupIds.filter((groupId) => isEntraGuid(groupId));
     await seedSystemRoles(ctx);
     const priorUsers = await ctx.db
@@ -463,6 +466,13 @@ export const recordDirectoryFailure = internalMutation({
         lastMembershipSyncAt: now,
         updatedAt: now,
       });
+    }
+    if (!user) {
+      // No Nidus user row (for example a first sign-in that was refused), so
+      // there is nothing to patch or audit. Log so the failure is visible.
+      console.warn(
+        `Directory sync failed before a user row existed (revoke=${args.revoke}): ${args.message.slice(0, 300)}`,
+      );
     }
     if (user && args.revoke) {
       await replaceEntraAccess(ctx, user, [], "graph");

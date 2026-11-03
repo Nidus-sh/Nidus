@@ -7,6 +7,7 @@ import { INVALID_ENTRA_SETTINGS_MESSAGE } from "./lib/entraSettings";
 import { localAdminRefreshPlan } from "./lib/localDevBypass";
 
 const GRAPH_MEMBER_OBJECTS = "https://graph.microsoft.com/v1.0/me/getMemberObjects";
+const NO_TENANT_MESSAGE = "This deployment has no organization tenant id configured.";
 const GRAPH_ME = "https://graph.microsoft.com/v1.0/me?$select=id,displayName,userPrincipalName,mail";
 
 export const refreshMyAccess = action({
@@ -93,20 +94,15 @@ export const refreshMyAccess = action({
         message: INVALID_ENTRA_SETTINGS_MESSAGE,
       };
     }
-    const tenantId = effectiveTenant.tenantId ?? "";
-    if (effectiveTenant.status !== "ready" || !isOrganizationTenantId(tenantId)) {
+    if (effectiveTenant.status === "missing") {
       await ctx.runMutation(internal.authz.recordDirectoryFailure, {
         betterAuthUserId: identity.subject,
         displayName: identity.name,
         email: identity.email,
-        message: "This deployment has no organization tenant id configured.",
+        message: NO_TENANT_MESSAGE,
         revoke: false,
       });
-      return {
-        status: "error" as const,
-        roleCount: 0,
-        message: "This deployment has no organization tenant id configured.",
-      };
+      return { status: "error" as const, roleCount: 0, message: NO_TENANT_MESSAGE };
     }
 
     try {
@@ -122,6 +118,36 @@ export const refreshMyAccess = action({
       const idToken = readIdToken(tokenResult);
       const accessClaims = decodeJwtPayload(accessToken);
       const profileClaims = idToken ? decodeJwtPayload(idToken) : accessClaims;
+
+      let tenantId = effectiveTenant.tenantId ?? "";
+      if (effectiveTenant.status === "unlinked") {
+        // First Microsoft sign-in: find the company from the token directory.
+        const resolved = await ctx.runQuery(internal.entraConfig.resolveSignInDirectory, {
+          tid: readString(accessClaims.tid) ?? "",
+        });
+        if (resolved.status !== "ready") {
+          await ctx.runMutation(internal.authz.recordDirectoryFailure, {
+            betterAuthUserId: identity.subject,
+            displayName: readString(profileClaims.name) ?? identity.name,
+            email: readString(profileClaims.email) ?? identity.email,
+            message: resolved.message,
+            revoke: false,
+          });
+          return { status: "denied" as const, roleCount: 0, message: resolved.message };
+        }
+        tenantId = resolved.tenantId;
+      }
+      if (!isOrganizationTenantId(tenantId)) {
+        await ctx.runMutation(internal.authz.recordDirectoryFailure, {
+          betterAuthUserId: identity.subject,
+          displayName: identity.name,
+          email: identity.email,
+          message: NO_TENANT_MESSAGE,
+          revoke: false,
+        });
+        return { status: "error" as const, roleCount: 0, message: NO_TENANT_MESSAGE };
+      }
+
       const rejection = rejectToken(accessClaims, tenantId);
       if (rejection) {
         await ctx.runMutation(internal.authz.recordDirectoryFailure, {

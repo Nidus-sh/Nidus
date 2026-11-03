@@ -114,6 +114,8 @@ The JWT is decoded and not signature-checked again. Better Auth already exchange
 
 Tokens are not returned to the client.
 
+The configured tenant comes from the signed-in user's company (`users.tenantId` → `tenants.entraDirectoryId`). On a first Microsoft sign-in there is no Nidus `users` row yet, so `entraConfig.readEffectiveTenant` returns `unlinked` and `refreshMyAccess` reads the access token first, then finds the company by the token's `tid` (`entraConfig.resolveSignInDirectory`). That company must be active (not suspended or archived) and have the SSO add-on enabled and a directory saved; otherwise the sign-in is denied with no user row written. The tenant/issuer check and `applyDirectorySync` then run as usual, create the user, and apply group-mapped roles (or `signup_bootstrap` when the company has no users and no mappings). `applyDirectorySync` also refuses a company without the SSO add-on. "No organization tenant id configured" now means only that the user's company has no directory saved. `recordDirectoryFailure` logs to the Convex console when there is no user row to annotate.
+
 ## Authentication packages
 
 Pinned because `@convex-dev/better-auth@0.12.5` accepts `better-auth` `>=1.6.11 <1.7.0`:
