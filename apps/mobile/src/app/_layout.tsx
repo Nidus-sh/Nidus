@@ -35,6 +35,7 @@ export default function RootLayout() {
         <Stack.Screen name="move" options={{ title: "Move" }} />
         <Stack.Screen name="inbox" options={{ title: "Inbox" }} />
         <Stack.Screen name="asset/[id]" options={{ title: "Asset" }} />
+        <Stack.Screen name="change-password" options={{ title: "New password", headerBackVisible: false, gestureEnabled: false }} />
         <Stack.Screen name="denied" options={{ title: "Access denied" }} />
       </Stack>
     </ConvexBetterAuthProvider>

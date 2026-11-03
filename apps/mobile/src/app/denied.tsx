@@ -14,10 +14,10 @@ export default function DeniedScreen() {
 
   return (
     <View style={styles.page}>
-      <Text style={styles.title}>No Nidus role is mapped to this account.</Text>
+      <Text style={styles.title}>No Nidus role is assigned to this account.</Text>
       <Text style={styles.body}>
         {access?.user?.membershipSyncError ??
-          "Sign-in succeeded. Access stays closed until an administrator maps one of your Entra security groups."}
+          "Sign-in succeeded. Access stays closed until a company admin assigns you a role (or maps one of your Entra groups, if your company uses single sign-on)."}
       </Text>
       <Pressable onPress={() => void authClient.signOut()}>
         <Text style={styles.link}>Sign out</Text>
