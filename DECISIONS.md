@@ -56,7 +56,7 @@ Suggested tables were all created. These extra tables were added:
 | `userRoleGrants` | The calculated role set. Source is `entra_group`, `local_dev` for the localhost preview admin, or `signup_bootstrap` for the first signer of a new company |
 | `assetSourceRecords` | Intune/Datto payload and stable external id, kept off the Nidus-owned asset |
 | `reliabilityReviews` | The five-in-90 review from §1, plus an optional recurring-incident count |
-| `attachments` | Condition photos and documents. Bytes go to Convex `_storage` later |
+| `attachments` | Asset and count-line photos and documents. Bytes are in Convex `_storage` |
 | `companyCredentials` | Company-scoped email/password hash for non-SSO sign-in, one row per company user. See Entra SSO add-on and company password sign-in |
 
 Field choices:
@@ -156,7 +156,7 @@ A genuinely signed-out user is sent to `/sign-in?redirect=<path>` carrying the c
 
 Better Auth's Expo guide sets `baseURL` to the Expo dev server. That would require a second Entra redirect URI and a second Better Auth origin. Here `SITE_URL` is the only Better Auth `baseURL`. The Expo client's `baseURL` is that same web origin (`EXPO_PUBLIC_AUTH_BASE_URL`). OAuth finishes at the browser host’s `/api/auth/callback/microsoft` when that host is the apex or one label under it, and otherwise at `{SITE_URL}/api/auth/callback/microsoft`. The Expo plugin still returns through `itam://`. Trusted origins are the site, `https://*.nidus.sh` (or the configured apex), `itam://`, `itam://*`, and `exp://` when the site is local or `ITAM_TRUST_EXPO_DEV=true`. The session cookie domain is the public apex. See Product name and domain.
 
-Session storage is `expo-secure-store` with prefix `itam`. The field app scans `qr`, `code128`, and `ean13`, looks the code up in the signed-in company, keeps count lines in on-device storage until sync, and can attach a condition photo. Push registration is skipped until `EXPO_PUBLIC_EAS_PROJECT_ID` is set. Sending a push still requires `EXPO_ACCESS_TOKEN` on Convex.
+Session storage is `expo-secure-store` with prefix `itam`. The field app scans the barcode types listed under [Labels and scanning](#labels-and-scanning), looks the code up in the signed-in company, keeps count lines in on-device storage until sync, and keeps a photo gallery on each asset (see [Photos](#photos)). Push registration is skipped until `EXPO_PUBLIC_EAS_PROJECT_ID` is set. Sending a push still requires `EXPO_ACCESS_TOKEN` on Convex.
 
 ## Cloudflare Workers
 
@@ -350,6 +350,14 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages.
 - Phone printing uses `expo-print`: `printAsync` with the page size in points (inches x 72) for AirPrint or the Android print service, and `printToFileAsync` plus `expo-sharing` (`application/pdf`, `com.adobe.pdf`) to hand a PDF to Dymo Connect when the Dymo is not reachable by AirPrint. Most LabelWriters are USB or Dymo-app only, so Share PDF is the usual path.
 - No cloud print service and no Dymo SDK or Dymo web service. Nothing leaves the device except through the OS print or share sheet.
+
+## Photos
+
+- One attachment kind, `photo`, covers what used to be called condition photos. The UI says **Photos**, **Take photo**, and **Choose from library**.
+- `assets.previewAttachmentId` is optional, so existing assets need no migration. `attachments.setPreview` uses the same permissions (`assets.write`, `inventory.write`, or `assets.assign`), company check, and audit trail as `attachments.record`, and writes `catalog.attachment_preview_set`. It accepts only a `photo` attachment owned by the same asset in the same company.
+- The preview resolves in one place (`convex/lib/photos.ts`): the chosen photo if it still belongs to the asset, otherwise the newest photo, otherwise none. `attachments.listForOwner` returns newest first with `isPreview` on each row, and includes a chosen preview even when it is older than the newest 20. `assets.get` returns `previewPhotoUrl`.
+- Phone and browser both resize to 1600 px on the long edge, JPEG 0.8, before upload. The phone checks `expo-network` first and reports offline instead of a raw network error. Uploads are not queued offline.
+- There is no delete or replace API, so the gallery cannot remove a photo. The asset list and scan results do not show thumbnails yet; that would cost a storage URL per row.
 
 ## What this milestone does not do
 

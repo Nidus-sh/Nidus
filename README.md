@@ -4,7 +4,7 @@ Multi-tenant IT asset management for tagged devices and quantity-based stock. Th
 
 Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
 
-The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, attaches condition photos, and registers for push alerts. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
+The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, takes or chooses asset photos, prints Dymo labels, and registers for push alerts. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
 
 ## Layout
 
@@ -214,6 +214,10 @@ The phone scanner reads QR, Code 128, Code 39, EAN-13, EAN-8, UPC-A, UPC-E, Data
 - Phone: the asset screen and stock or location scan results. **Print label** opens AirPrint (iOS) or the Android print service, which needs a printer or print plugin that can reach the Dymo. Otherwise use **Share PDF** and open the PDF in Dymo Connect. The size choice is remembered on the device.
 
 No cloud print service or Dymo SDK is used. See [DECISIONS.md](DECISIONS.md#labels-and-scanning).
+
+### Photos
+
+Each asset has one **Photos** gallery on the phone and on the web asset page. On the phone use **Take photo** or **Choose from library**; on the web use **Add photo**. Photos are resized to at most 1600 px on the long edge as JPEG (quality 0.8) before upload, and uploads need a connection. The preview is the photo marked **Preview**: the newest photo unless someone picked one with **Set as preview**. Anyone who can record photos (`assets.write`, `inventory.write`, or `assets.assign`) can add photos or set the preview; viewers see the gallery. Photos cannot be deleted yet.
 
 ## Checks
 
