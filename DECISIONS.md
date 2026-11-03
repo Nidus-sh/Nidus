@@ -335,7 +335,7 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 
 ## Labels and scanning
 
-- One camera component, `apps/mobile/src/scan/barcode-scanner.tsx`, serves Scan and Counts (`ScannerScaffold` now just renders it). Move has no camera; it takes typed codes. Barcode types: `qr`, `code128`, `code39`, `ean13`, `ean8`, `upc_a`, `upc_e`, `datamatrix`, `pdf417` (`SCAN_BARCODE_TYPES` in `packages/shared/src/scan.ts`).
+- One camera component, `apps/mobile/src/scan/barcode-scanner.tsx`, serves Scan and Counts (`ScannerScaffold` now just renders it). Move uses it through `ScanField` (one Scan button per field); `scanValueForField` unwraps `SKU:`/`LOC:` for their own field and refuses them elsewhere. Barcode types: `qr`, `code128`, `code39`, `ean13`, `ean8`, `upc_a`, `upc_e`, `datamatrix`, `pdf417` (`SCAN_BARCODE_TYPES` in `packages/shared/src/scan.ts`).
 - `normalizeScanCode` is shared and pure. The phone runs it before lookup and Convex `identifyInCompany` runs it again, so a keyboard-wedge or typed code gets the same treatment. Codes longer than 80 characters are rejected.
 - Repeat reads: `gateScan` reports a code once while it stays in view and again after it has been out of view for `SCAN_REPEAT_GAP_MS` (2 s), or immediately after **Scan again**. A different code is reported right away. This lets Counts scan the same SKU for each unit without a camera held still adding dozens.
 - Labels are generated in shared code (`packages/shared/src/labelPrint.ts`) as one HTML document with one label per page and an `@page` rule of the exact label size with zero margin. The QR is an inline SVG from `uqr`. Only payloads matching `/^[A-Za-z0-9:._/-]{1,80}$/` are encoded; every text field is HTML-escaped. Sizes, laid out landscape with the QR on the left:
@@ -358,6 +358,15 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - The preview resolves in one place (`convex/lib/photos.ts`): the chosen photo if it still belongs to the asset, otherwise the newest photo, otherwise none. `attachments.listForOwner` returns newest first with `isPreview` on each row, and includes a chosen preview even when it is older than the newest 20. `assets.get` returns `previewPhotoUrl`.
 - Phone and browser both resize to 1600 px on the long edge, JPEG 0.8, before upload. The phone checks `expo-network` first and reports offline instead of a raw network error. Uploads are not queued offline.
 - There is no delete or replace API, so the gallery cannot remove a photo. The asset list and scan results do not show thumbnails yet; that would cost a storage URL per row.
+
+## Mobile field app (counts, count photos, push)
+
+- The mobile app has field work only: scan, counts, move, assets, photos, alerts, labels. No platform operator or admin screens, and push taps never open admin or platform routes.
+- Offline count sync is batched at 40 lines (`planCountSyncBatches`, `runCountSyncBatches` in `packages/shared/src/offlineCount.ts`). Batch keys are `{sessionKey}:{firstLineKey}:{count}`, so a resent batch has the same key, and the server dedupes on `clientLineKey` per session. The draft records `syncedLineKeys` after each batch and is saved before the next, which makes sync resumable after an app kill. Synced lines are locked so the device never disagrees with the server about a sent line. Drafts saved before this change load with no synced lines. The web offline count uses the same functions.
+- `counts.sync` keeps the session's location when a later batch omits it, so discrepancies from later batches carry the location.
+- Count photos attach to `countLines` through the existing attachments API (owner table `countLines`). They are taken after sync because a line needs a server id; there is no offline photo queue. `counts.reviewLines` lists the whole session for review, discrepancies first, capped at 200 rows (`truncated` is returned).
+- Push messages are built in one place, `buildFieldPushMessages` in `packages/shared/src/pushRoute.ts`, used by alert dispatch and assignment push. They use channel `alerts`, high priority, default sound, and `data: {href, notificationId}`. `fieldRouteForPush` maps only `/asset(s)/<id>` to the asset screen and everything else to the inbox.
+- The app reads the EAS project id from `extra.eas.projectId`, then `EXPO_PUBLIC_EAS_PROJECT_ID`. No id is committed; the slug and scheme are unchanged until the owner decides on the rename.
 
 ## What this milestone does not do
 
