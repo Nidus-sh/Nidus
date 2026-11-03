@@ -3,6 +3,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Link } from "expo-router";
 import { ScrollView, StyleSheet, Text, View } from "react-native";
 import { FieldNav } from "../components/field-nav";
+import { PUSH_PROJECT_MISSING, fieldPushProjectId } from "../lib/push";
 
 export default function InboxScreen() {
   const inbox = useQuery(api.notifications.listMine, {});
@@ -11,8 +12,10 @@ export default function InboxScreen() {
     <ScrollView contentContainerStyle={styles.page}>
       <Text style={styles.title}>Alerts</Text>
       <Text style={styles.body}>
-        Urgent alerts and acknowledgment reminders land here. A local dry run stores the push token without calling Expo.
+        Urgent alerts and acknowledgment reminders land here. Tapping a push opens the asset it is about, or this
+        Inbox. A local dry run stores the push token without calling Expo.
       </Text>
+      {fieldPushProjectId() ? null : <Text style={styles.body}>{PUSH_PROJECT_MISSING}</Text>}
       {(inbox?.notifications ?? []).map((row) => (
         <View key={row.id} style={styles.card}>
           <Text style={styles.name}>

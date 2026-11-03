@@ -1,3 +1,4 @@
+import { buildFieldPushMessages } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
@@ -31,6 +32,8 @@ export const dispatchDeliveries = internalAction({
 
 async function sendChannel(
   bundle: {
+    notificationId: string;
+    href: string | null;
     title: string;
     body: string;
     email: string | null;
@@ -110,7 +113,13 @@ async function sendTeams(bundle: { title: string; body: string; teamsWebhook: st
   }
 }
 
-async function sendPush(bundle: { title: string; body: string; tokens: string[] }) {
+async function sendPush(bundle: {
+  notificationId: string;
+  href: string | null;
+  title: string;
+  body: string;
+  tokens: string[];
+}) {
   const token = process.env.EXPO_ACCESS_TOKEN?.trim() ?? "";
   if (!pushConfigured() || !token) {
     return { status: "not_configured" as const, detail: "push" };
@@ -125,13 +134,9 @@ async function sendPush(bundle: { title: string; body: string; tokens: string[] 
         "content-type": "application/json",
         authorization: `Bearer ${token}`,
       },
-      body: JSON.stringify(
-        bundle.tokens.map((to) => ({
-          to,
-          title: bundle.title,
-          body: bundle.body,
-        })),
-      ),
+      // data.href tells the field app what to open on tap: an asset link
+      // opens that asset, anything else opens the inbox.
+      body: JSON.stringify(buildFieldPushMessages(bundle)),
     });
     return response.ok
       ? { status: "sent" as const, detail: "accepted" }

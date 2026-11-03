@@ -271,6 +271,8 @@ export const deliveryBundle = internalQuery({
       )
       .take(5);
     return {
+      notificationId: notification._id as string,
+      href: notification.href ?? null,
       title: notification.title,
       body: notification.body,
       email: user.email ?? null,

@@ -6,8 +6,13 @@ import { Stack } from "expo-router";
 import { StatusBar } from "expo-status-bar";
 import { authClient } from "../lib/auth-client";
 import { convex } from "../lib/convex";
+import { configureForegroundAlerts, useFieldPushTaps } from "../lib/push";
+
+// Alerts show as banners even while the app is open.
+configureForegroundAlerts();
 
 export default function RootLayout() {
+  useFieldPushTaps();
   return (
     <ConvexBetterAuthProvider
       client={convex}
