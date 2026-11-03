@@ -382,6 +382,15 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - Push messages are built in one place, `buildFieldPushMessages` in `packages/shared/src/pushRoute.ts`, used by alert dispatch and assignment push. They use channel `alerts`, high priority, default sound, and `data: {href, notificationId}`. `fieldRouteForPush` maps only `/asset(s)/<id>` to the asset screen and everything else to the inbox.
 - The app reads the EAS project id from `extra.eas.projectId`, then `EXPO_PUBLIC_EAS_PROJECT_ID`. No id is committed; the slug and scheme are unchanged until the owner decides on the rename.
 
+## Marketing site and SEO
+
+- The marketing site is ten SSR pages on the apex only, and `apexOnly` (`apps/web/src/lib/marketing-route.ts`) redirects them on a company host (to its sign-in) or the platform host (to `/platform`). Positioning: Nidus is a platform for IT teams that starts with asset and inventory management. Tagline "Built by IT, for IT".
+- Copy states only what the product does today. No customer names, logos, testimonials, or prices. Pricing is "Contact us", with Microsoft Entra SSO as a paid add-on and email and password as the default sign-in. Mock UI on the pages uses made-up sample records.
+- Every page gets its title, description, canonical, Open Graph, and Twitter tags from `marketingHead()` (`apps/web/src/lib/seo-head.ts`). JSON-LD: Organization, WebSite, and SoftwareApplication on `/`; BreadcrumbList on every other page; FAQPage where a page shows an FAQ. One static `og-image.png` (1200x630) serves all pages.
+- Indexing: only apex marketing paths are indexable (`shouldIndex` in `seo.ts`). Everything else, including every company and platform host, `/platform`, `/sign-in`, `/start`, and app shells, sends `X-Robots-Tag: noindex, nofollow`. `robots.txt` disallows everything on non-apex hosts, and `sitemap.xml` returns 404 there. Unknown paths return a real 404 status.
+- "Request access" is a `mailto:` to `CONTACT_EMAIL` (`hello@nidus.sh`). There is no form backend and nothing is stored. The mailbox (for example through Cloudflare Email Routing) has to exist before launch.
+- PostHog is unchanged.
+
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.

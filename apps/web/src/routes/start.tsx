@@ -17,6 +17,7 @@ export const Route = createFileRoute("/start")({
   head: () => ({
     meta: [
       { title: "Start a company · Nidus" },
+      { name: "robots", content: "noindex, nofollow" },
       {
         name: "description",
         content: "Reserve a company subdomain and sign in with email and password. Microsoft Entra single sign-on is an optional paid add-on.",
@@ -252,7 +253,13 @@ function StartPage() {
                   <p className="text-xs text-muted-foreground">Optional. The marketing site stays on the Nidus brand.</p>
                 </fieldset>
                 {preview && !preview.signupEnabled ? (
-                  <p className="text-sm">Public signup is closed. The address above is a dry run and will not be reserved.</p>
+                  <p className="text-sm">
+                    Public signup is closed. The address above is a dry run and will not be reserved.{" "}
+                    <Link to="/contact" className="font-medium text-primary underline-offset-4 hover:underline">
+                      Request access
+                    </Link>{" "}
+                    and we will set up your company.
+                  </p>
                 ) : null}
                 {error ? (
                   <Alert variant="destructive">
