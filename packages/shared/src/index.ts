@@ -149,6 +149,36 @@ export {
 } from "./tenets";
 export { assetLabelPayload, locationLabelPayload, stockLabelPayload } from "./labels";
 export {
+  DEFAULT_LABEL_SIZE_ID,
+  LABEL_COPIES_MAX,
+  LABEL_SHEET_MAX,
+  LABEL_SIZE_IDS,
+  LABEL_SIZES,
+  SAFE_LABEL_PAYLOAD,
+  buildLabelSheet,
+  escapeLabelText,
+  isLabelSizeId,
+  isSafeLabelPayload,
+  labelQrSvg,
+  labelSizeLabel,
+  labelSizePoints,
+  type LabelContent,
+  type LabelSheet,
+  type LabelSheetInput,
+  type LabelSize,
+  type LabelSizeId,
+} from "./labelPrint";
+export {
+  INITIAL_SCAN_GATE,
+  SCAN_BARCODE_TYPES,
+  SCAN_CODE_MAX_LENGTH,
+  SCAN_REPEAT_GAP_MS,
+  gateScan,
+  normalizeScanCode,
+  type ScanBarcodeType,
+  type ScanGateState,
+} from "./scan";
+export {
   applyScanToDraft,
   createOfflineCountDraft,
   parseOfflineCountDraft,
