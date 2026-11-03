@@ -149,8 +149,14 @@ export {
 } from "./tenets";
 export { assetLabelPayload, locationLabelPayload, stockLabelPayload } from "./labels";
 export {
+  COMPACT_CODE_LINES,
+  COMPACT_CODE_MAX_PT,
+  COMPACT_CODE_MIN_PT,
+  COMPACT_LABEL_QR_BORDER,
   DEFAULT_LABEL_SIZE_ID,
   LABEL_COPIES_MAX,
+  LABEL_QR_BORDER,
+  LABEL_QR_ECC,
   LABEL_SHEET_MAX,
   LABEL_SIZE_IDS,
   LABEL_SIZES,
@@ -159,9 +165,22 @@ export {
   escapeLabelText,
   isLabelSizeId,
   isSafeLabelPayload,
+  compactCodePt,
+  labelLayout,
+  labelPageInches,
+  labelQrModules,
   labelQrSvg,
   labelSizeLabel,
   labelSizePoints,
+  labelsPerPage,
+  isPairedLabelSize,
+  labelSheetCounts,
+  fitPairName,
+  pairTextBoxPt,
+  wrapLabelText,
+  PAIR_NAME_LINES,
+  PAIR_NAME_MAX_PT,
+  PAIR_NAME_MIN_PT,
   type LabelContent,
   type LabelSheet,
   type LabelSheetInput,
@@ -294,3 +313,11 @@ export {
   type ContactValidation,
 } from "./contact";
 export { checkDisplayName, DISPLAY_NAME_MAX, type DisplayNameCheck } from "./displayName";
+export {
+  FAVICON_CONTENT_TYPES,
+  FAVICON_MAX_BYTES,
+  FAVICON_RECOMMENDED_MIN_PX,
+  checkFaviconFile,
+  type FaviconContentType,
+  type FaviconFileCheck,
+} from "./favicon";

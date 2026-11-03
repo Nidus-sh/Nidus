@@ -32,6 +32,7 @@ import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
+import { Route as CompanyIconSlugRouteImport } from './routes/company-icon.$slug'
 import { Route as FeaturesIndexRouteImport } from './routes/features.index'
 import { Route as FeaturesAssetInventoryRouteImport } from './routes/features.asset-inventory'
 import { Route as FeaturesCustodyAuditRouteImport } from './routes/features.custody-audit'
@@ -170,6 +171,11 @@ const AppSupportRoute = AppSupportRouteImport.update({
 const ApiContactRoute = ApiContactRouteImport.update({
   id: '/api/contact',
   path: '/api/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const CompanyIconSlugRoute = CompanyIconSlugRouteImport.update({
+  id: '/company-icon/$slug',
+  path: '/company-icon/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FeaturesIndexRoute = FeaturesIndexRouteImport.update({
@@ -323,6 +329,7 @@ export interface FileRoutesByFullPath {
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
   '/api/contact': typeof ApiContactRoute
+  '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -372,6 +379,7 @@ export interface FileRoutesByTo {
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
   '/api/contact': typeof ApiContactRoute
+  '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -422,6 +430,7 @@ export interface FileRoutesById {
   '/_app/reports': typeof AppReportsRoute
   '/_app/support': typeof AppSupportRoute
   '/api/contact': typeof ApiContactRoute
+  '/company-icon/$slug': typeof CompanyIconSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -473,6 +482,7 @@ export interface FileRouteTypes {
     | '/reports'
     | '/support'
     | '/api/contact'
+    | '/company-icon/$slug'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -522,6 +532,7 @@ export interface FileRouteTypes {
     | '/reports'
     | '/support'
     | '/api/contact'
+    | '/company-icon/$slug'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -571,6 +582,7 @@ export interface FileRouteTypes {
     | '/_app/reports'
     | '/_app/support'
     | '/api/contact'
+    | '/company-icon/$slug'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -612,6 +624,7 @@ export interface RootRouteChildren {
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StartRoute: typeof StartRoute
   ApiContactRoute: typeof ApiContactRoute
+  CompanyIconSlugRoute: typeof CompanyIconSlugRoute
   FeaturesAssetInventoryRoute: typeof FeaturesAssetInventoryRoute
   FeaturesCustodyAuditRoute: typeof FeaturesCustodyAuditRoute
   FeaturesMobileScanningRoute: typeof FeaturesMobileScanningRoute
@@ -783,6 +796,13 @@ declare module '@tanstack/react-router' {
       path: '/api/contact'
       fullPath: '/api/contact'
       preLoaderRoute: typeof ApiContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/company-icon/$slug': {
+      id: '/company-icon/$slug'
+      path: '/company-icon/$slug'
+      fullPath: '/company-icon/$slug'
+      preLoaderRoute: typeof CompanyIconSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/features/': {
@@ -1091,6 +1111,7 @@ const rootRouteChildren: RootRouteChildren = {
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StartRoute: StartRoute,
   ApiContactRoute: ApiContactRoute,
+  CompanyIconSlugRoute: CompanyIconSlugRoute,
   FeaturesAssetInventoryRoute: FeaturesAssetInventoryRoute,
   FeaturesCustodyAuditRoute: FeaturesCustodyAuditRoute,
   FeaturesMobileScanningRoute: FeaturesMobileScanningRoute,

@@ -6,6 +6,8 @@ import { useState, type CSSProperties } from "react";
 import { toast } from "sonner";
 import { accentSuggestions, brandCssVars, darkTintCssVars, parseHexColor, toHex } from "~/lib/brand-theme";
 import { CompanyLogo } from "~/components/company-logo";
+import { FaviconSettings } from "~/components/favicon-settings";
+import { LogoColorSuggestions } from "~/components/logo-color-suggestions";
 import { cn } from "~/lib/utils";
 import {
   AlertDialog,
@@ -70,6 +72,11 @@ function BrandingPage() {
         accentColor={access.company.accentColor}
         logoUrl={access.company.logoUrl}
         logoBackgroundColor={access.company.logoBackgroundColor ?? null}
+        favicon={{
+          faviconUrl: access.company.faviconUrl ?? null,
+          faviconBackgroundColor: access.company.faviconBackgroundColor ?? null,
+          faviconUseLogo: access.company.faviconUseLogo ?? true,
+        }}
       />
     </div>
   );
@@ -82,6 +89,7 @@ function BrandingForm({
   accentColor,
   logoUrl,
   logoBackgroundColor,
+  favicon,
 }: {
   name: string;
   brandName: string;
@@ -89,6 +97,7 @@ function BrandingForm({
   accentColor: string;
   logoUrl: string | null;
   logoBackgroundColor: string | null;
+  favicon: { faviconUrl: string | null; faviconBackgroundColor: string | null; faviconUseLogo: boolean };
 }) {
   const update = useMutation(api.tenants.updateBranding);
   const uploadUrl = useMutation(api.tenants.generateLogoUploadUrl);
@@ -183,6 +192,18 @@ function BrandingForm({
             </FieldGroup>
           </CardContent>
         </Card>
+
+        <LogoColorSuggestions
+          logoUrl={logoUrl}
+          logoBackground={logoBgNormalized}
+          primary={primary}
+          accent={accent}
+          onApply={(suggestion) => {
+            setPrimary(suggestion.primary);
+            setAccent(suggestion.accent);
+          }}
+          onApplyLogoBackground={setLogoBg}
+        />
 
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={!colorsValid}>
@@ -381,6 +402,12 @@ function BrandingForm({
             </Field>
           </CardContent>
         </Card>
+        <FaviconSettings
+          key={`${favicon.faviconUrl ?? ""}:${favicon.faviconBackgroundColor ?? ""}:${favicon.faviconUseLogo}`}
+          brandName={brandName}
+          logoUrl={logoUrl}
+          {...favicon}
+        />
       </div>
     </div>
   );

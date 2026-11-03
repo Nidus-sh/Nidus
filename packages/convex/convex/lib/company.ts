@@ -43,6 +43,21 @@ export async function brandingFor(ctx: Reader, company: Doc<"tenants">) {
     accentColor: company.accentColor,
     logoUrl,
     logoBackgroundColor: company.logoBackgroundColor ?? null,
+    ...(await faviconFor(ctx, company)),
+  };
+}
+
+/**
+ * The company's tab icon. `faviconUrl` is the uploaded favicon; when there is
+ * none and `faviconUseLogo` is on, the web app uses the logo instead, and
+ * otherwise the default Nidus icon.
+ */
+export async function faviconFor(ctx: Reader, company: Doc<"tenants">) {
+  const faviconUrl = company.faviconStorageId ? await ctx.storage.getUrl(company.faviconStorageId) : null;
+  return {
+    faviconUrl,
+    faviconBackgroundColor: company.faviconBackgroundColor ?? null,
+    faviconUseLogo: company.faviconUseLogo ?? true,
   };
 }
 
@@ -61,13 +76,13 @@ export function requireSlug(value: string) {
 }
 
 /** A logo background: null/empty clears it (transparent); otherwise strict hex. */
-export function requireLogoBackground(value: string | null): string | null {
+export function requireLogoBackground(value: string | null, label = "Logo background"): string | null {
   const trimmed = value?.trim() ?? "";
   if (!trimmed) {
     return null;
   }
   if (!/^#([0-9a-fA-F]{3}|[0-9a-fA-F]{6})$/.test(trimmed)) {
-    throw itamError("BAD_REQUEST", "Logo background must be a hex color like #ffffff or #fff.");
+    throw itamError("BAD_REQUEST", `${label} must be a hex color like #ffffff or #fff.`);
   }
   return normalizeHexColor(trimmed);
 }

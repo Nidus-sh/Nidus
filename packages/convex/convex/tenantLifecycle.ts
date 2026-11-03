@@ -396,6 +396,9 @@ export const deleteBatch = internalMutation({
     if (company.logoStorageId) {
       await deleteStorage(ctx, company.logoStorageId);
     }
+    if (company.faviconStorageId) {
+      await deleteStorage(ctx, company.faviconStorageId);
+    }
     await ctx.db.delete(company._id);
     await writeAudit(ctx, {
       ...(company.deletionByOperatorId ? { actorOperatorId: company.deletionByOperatorId } : {}),

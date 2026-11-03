@@ -40,6 +40,7 @@ import {
 import { authClient } from "~/lib/auth-client";
 import { CompanyLogo } from "~/components/company-logo";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
+import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import { activeNavLabel, visibleNavItems, type NavItem } from "~/lib/navigation";
 
 export function AppShell({
@@ -65,6 +66,10 @@ export function AppShell({
     accentColor: string;
     logoUrl: string | null;
     logoBackgroundColor?: string | null;
+    slug?: string;
+    faviconUrl?: string | null;
+    faviconBackgroundColor?: string | null;
+    faviconUseLogo?: boolean;
     ssoAddonEnabled?: boolean;
   } | null;
   onRefreshAccess: () => void;
@@ -73,6 +78,7 @@ export function AppShell({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const visible = visibleNavItems(permissions, company?.ssoAddonEnabled);
   const brand = useCompanyTheme(company);
+  useCompanyFavicon(company?.slug ? { ...company, slug: company.slug } : null);
 
   useEffect(() => {
     const timer = window.setInterval(onRefreshAccess, MEMBERSHIP_REFRESH_MS);

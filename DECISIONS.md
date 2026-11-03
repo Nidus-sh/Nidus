@@ -338,6 +338,18 @@ Brand-color fixes (2026-10-27): `--sidebar-primary` is both a fill and the brand
 
 Dark tint and logo background (2026-11-03): in dark mode a company's neutral surfaces lean toward its accent hue. `darkTintCssVars` (`apps/web/src/lib/brand-theme.ts`) keeps the default dark lightness of each surface (background, card, popover, secondary, muted, accent hover and their foregrounds), takes the hue from the accent, and caps chroma low (at most about 0.035 in OKLCH). Accents with chroma under 0.03 (grays) get no tint, and the full tint is reached at 0.1. Text pairs are tested at 4.5:1 or better. The values are emitted as `--tint-*` variables, and only `.dark .brand-tint` maps them onto the semantic variables, so light mode and the default Nidus dark theme (no company) are unchanged. `useCompanyTheme` also mirrors the company variables and the `brand-tint` class onto `html` while the shell or a branded sign-in is mounted, so the body and portaled dialogs and menus match. They are removed on unmount. Borders, inputs and the sidebar (still the company primary) are not tinted. Logos get an optional fill: `tenants.logoBackgroundColor`, which is unset by default and means transparent. It is set through `tenants.setLogoBackground` (`admin.access`), accepts only `#rgb` or `#rrggbb` (stored as lowercase `#rrggbb`; `null` clears it) and is audited as `admin.logo_background_updated`. `CompanyLogo` paints it behind the logo in the sidebar, on sign-in and in the operator tenant view. There is one logo slot, so there is one background. The mobile app does not show company logos, so it is unaffected.
 
+Logo color suggestions (2026-11-03): Administration → Branding shows "Suggested from your logo" once a logo is uploaded (otherwise the hint "Upload a logo to get color suggestions"). Everything runs in the browser and nothing is saved until **Save branding**. Apply only fills the primary and accent fields, so the live preview updates and the manual pickers keep working.
+- Pixels: `apps/web/src/lib/logo-pixels.ts` fetches the logo URL with `credentials: "omit"`, makes a blob, decodes it with `createImageBitmap` (an `<img>` on an object URL for SVG or when that fails), and draws it into a 96 px canvas. A same-origin blob never taints the canvas. If any step fails, the card shows a friendly message instead of suggestions.
+- Extraction: `apps/web/src/lib/logo-colors.ts` is pure and unit-tested (`logo-colors.test.ts`).
+  - It skips pixels with alpha below 128 and near-white pixels (OKLCH L ≥ 0.94, C < 0.06).
+  - It drops gray pixels (C < 0.04) unless colorful pixels are under 8% of opaque ones, in which case the logo is treated as monochrome.
+  - It runs a deterministic median cut over a 5-bit histogram, merges clusters closer than 0.07 in OKLab, and drops clusters under 3%. The result is independent of pixel order.
+- Suggestions: 3 or 4 pairs. For a colorful logo: "Deep {hue}", "{hue} + {second hue}" or "Bold {hue}", and "Charcoal + {hue}". For a monochrome logo: ink plus teal, blue or gray accents.
+  - Each pair goes through `brandCssVars` until it is stable, so the hexes shown and applied are exactly the rendered `--primary` and `--sidebar-primary`. Lightness moves only as far as AA needs.
+  - The AA badge means: primary text ≥ 4.5, sidebar accent text ≥ 4.5, accent on primary ≥ 4.5, and the accent ring ≥ 3 on the light page and on the accent-tinted dark page (`darkSurfaces`).
+  - Accents are often lighter than the logo color because they must read on the dark sidebar.
+- Logo background: if the logo's own colors contrast under 1.6 with its tile (light #ffffff, dark #18181b; both when the tile is transparent), the card offers a tile color. Use background fills the logo background field, and **Save logo background** still saves it.
+
 Forms stay on the existing submit handlers and `Field` layout. They are not rewritten onto react-hook-form. Selects that used an empty option use a sentinel inside the Radix select, because a Radix item value cannot be `""`. Required selects that can no longer use native constraint validation disable the submit control until a value is chosen. The signature canvas, QR markup, and scan-label text stay as they are. `apps/mobile` is unchanged.
 
 ## Analytics (PostHog)
@@ -356,7 +368,7 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - One camera component, `apps/mobile/src/scan/barcode-scanner.tsx`, serves Scan and Counts (`ScannerScaffold` now just renders it). Move uses it through `ScanField` (one Scan button per field); `scanValueForField` unwraps `SKU:`/`LOC:` for their own field and refuses them elsewhere. Barcode types: `qr`, `code128`, `code39`, `ean13`, `ean8`, `upc_a`, `upc_e`, `datamatrix`, `pdf417` (`SCAN_BARCODE_TYPES` in `packages/shared/src/scan.ts`).
 - `normalizeScanCode` is shared and pure. The phone runs it before lookup and Convex `identifyInCompany` runs it again, so a keyboard-wedge or typed code gets the same treatment. Codes longer than 80 characters are rejected.
 - Repeat reads: `gateScan` reports a code once while it stays in view and again after it has been out of view for `SCAN_REPEAT_GAP_MS` (2 s), or immediately after **Scan again**. A different code is reported right away. This lets Counts scan the same SKU for each unit without a camera held still adding dozens.
-- Labels are generated in shared code (`packages/shared/src/labelPrint.ts`) as one HTML document with one label per page and an `@page` rule of the exact label size with zero margin. The QR is an inline SVG from `uqr`. Only payloads matching `/^[A-Za-z0-9:._/-]{1,80}$/` are encoded; every text field is HTML-escaped. Sizes, laid out landscape with the QR on the left:
+- Labels are generated in shared code (`packages/shared/src/labelPrint.ts`) as one HTML document with one label per page (two for 30333) and an `@page` rule of the exact label size with zero margin. The QR is an inline SVG from `uqr`. Only payloads matching `/^[A-Za-z0-9:._/-]{1,80}$/` are encoded; every text field is HTML-escaped. Sizes, laid out landscape with the QR on the left:
 
   | Stock | Dymo size | Page |
   | --- | --- | --- |
@@ -364,8 +376,26 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
   | 30336 | 1" x 2-1/8" | 2.125in x 1in |
   | 30252 | 1-1/8" x 3-1/2" | 3.5in x 1.125in |
   | 30347 | 1" x 1-1/2" | 1.5in x 1in |
+  | 30333 (2-up) | 1/2" x 1" | 1in x 1in, 2 labels |
 
-- Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages.
+- Dymo 30333 (Extra Small, 2-up) is a pair of 1" x 1/2" (25.4 x 12.7 mm) labels side by side on the roll. The Dymo driver's 30333 paper is the 1" x 1" pair, so the sheet uses `@page 1in 1in` with two 0.5in columns. `labelPageInches` and `labelsPerPage` give the page, and `labelSizePoints` returns the page (72 x 72 pt) for mobile.
+- 30333 pairs (2026-11-03): each page holds one item as two different labels, so 30333 is `paired` (`isPairedLabelSize`).
+  - Label 1 is the QR alone, centred. It is the label height minus padding (0.43in, 129 dots at 300 dpi), with a 2-module quiet zone and ECC M.
+  - Label 2 is the name in semibold sans, with the tag or code in monospace bold under it.
+  - The name size comes from `fitPairName`: the largest size from 11 pt down to 5.5 pt whose greedy word wrap (`wrapLabelText`) fits in at most 3 lines above a one-line code (up to 6.5 pt). A name still too long at 5.5 pt is cut to 3 lines with an ellipsis, with CSS `line-clamp: 3` as a backstop.
+  - With no name, the code alone is shown at up to 12 pt over at most 2 lines.
+  - Both labels use the same landscape 1in x 0.5in box and the same -90deg rotation, so both read the same way once peeled. On the roll the QR label comes first and the name label second.
+  - Copies N print N pairs (N pages). `count` is physical labels (2 per page), and `labelSheetCounts` gives pages and labels for the dialog's "Prints N pages (M labels)" line.
+  - The 500 limit counts pairs, so up to 1,000 stickers.
+  - The brand line is dropped. The old compact QR-plus-code layout (`compactCodePt`) stays exported but 30333 no longer uses it.
+- 30333 tests:
+  - Pair composition and order across copies.
+  - QR at 5 or more dots per module for a normal tag and 3 or more for the 80-character worst case.
+  - `labelQrDecode.test.ts` rasterises each size's QR at 300 dpi and decodes it with `zxing-wasm` (a dev dependency of `packages/convex`), including the 80-character worst cases on 30333.
+  - Name fit by estimate. It was also checked in Chrome at 300 dpi (no clipping for 1-, 2-, and 3-line names and the truncated case).
+  - The web dialog preview shows both halves, QR on top and name below, as peeled. It is not verified on a physical LabelWriter.
+
+- Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages, or as whole QR + name pairs on 30333.
 - Phone printing uses `expo-print`: `printAsync` with the page size in points (inches x 72) for AirPrint or the Android print service, and `printToFileAsync` plus `expo-sharing` (`application/pdf`, `com.adobe.pdf`) to hand a PDF to Dymo Connect when the Dymo is not reachable by AirPrint. Most LabelWriters are USB or Dymo-app only, so Share PDF is the usual path.
 - No cloud print service and no Dymo SDK or Dymo web service. Nothing leaves the device except through the OS print or share sheet.
 
@@ -401,6 +431,14 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - Rules (`checkDisplayName` in `@itam/shared`, enforced on the server): trimmed, 1 to 100 characters, no control or bidi override characters.
 - The change updates `users.displayName` and the Better Auth `user.name`. The Better Auth name is skipped when that login also belongs to another Nidus user, so one person's edit cannot rename them in another company.
 - Entra keeps sending its name, stored in `users.directoryDisplayName`. Once a name is set in Nidus (`users.displayNameEditedAt`), sign-in and directory sync keep it. **Use Microsoft name** clears the edit and goes back to the directory name. Both fields are optional; no migration.
+
+## Favicons
+
+- Default set in `apps/web/public`: `favicon.svg` (simplified small mark: thicker arcs, no faint inner arc, bigger dot; a `prefers-color-scheme: dark` rule lightens the tile and adds an edge so it shows on dark tab strips), `favicon.ico` (PNG-in-ICO, 16/32/48), `favicon-32.png`, `apple-touch-icon.png` (180, full bleed, full mark), `android-chrome-192.png`, `android-chrome-512.png` and `android-chrome-maskable-512.png` (full mark) in `site.webmanifest`. `icon-192.png`/`icon-512.png` were replaced; JSON-LD `logo` now points at `android-chrome-512.png`. The full mark stays in `brand-mark.tsx` and the large PNGs. These are static files served by the Workers asset binding, and `robots.txt` does not disallow them (tested in `favicon.test.ts`).
+- Company favicon: Administration → Branding → Favicon. PNG, SVG or ICO, up to 256 KB (`checkFaviconFile` in `@itam/shared`). The server re-checks the stored file's type and size and deletes a rejected upload (`setFavicon` returns `{ ok: false }` instead of throwing so the delete is kept). Optional fields on `tenants`: `faviconStorageId`, `faviconBackgroundColor`, `faviconUseLogo` (unset means on); no migration. Audit events: `admin.favicon_updated`, `admin.favicon_removed`, `admin.favicon_options_updated`.
+- Order: uploaded favicon, then the logo when "Use the logo" is on, then the Nidus icon. A background color puts the icon on a rounded tile (22% radius, 12% padding), built on our side as an SVG.
+- Serving: `/company-icon/<slug>` (same origin, `tenants.iconBySlug` public query; active companies only) redirects to the stored file, returns the SVG tile, or redirects to the default icon. `?touch=1` is the apple-touch-icon: the stored PNG, or the default touch icon for SVG/ICO. The root `head` emits these links on company hosts, so the first server render already points at the company icon; marketing, apex and platform hosts get the default set. `useCompanyFavicon` (app shell and sign-in) adds a `?v=` version so changes show without a reload, covers `?company=` previews and `local-preview`, and restores the previous links on unmount.
+- Limits: Safari does not render SVG tab icons, so the tile and SVG uploads may fall back there; the touch icon never gets the tile; upload content type comes from the browser and is checked against the allowlist only (no content sniffing), same as logos. Logo uploads still have no server-side type or size check.
 
 ## What this milestone does not do
 

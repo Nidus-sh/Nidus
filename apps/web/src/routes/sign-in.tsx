@@ -20,6 +20,7 @@ import { Input } from "~/components/ui/input";
 import { track } from "~/lib/analytics";
 import { CompanyLogo } from "~/components/company-logo";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
+import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import { authClient } from "~/lib/auth-client";
 import { companySlugFromBrowser } from "~/lib/company-host";
 import { setCompanySlug } from "~/lib/company-session";
@@ -105,6 +106,7 @@ function SignInPage() {
   const mode = signInMode(signInOptions);
   const localPreview = localDev?.enabled === true;
   const brand = useCompanyTheme(branding);
+  useCompanyFavicon(branding);
 
   useEffect(() => {
     if (!search.company) {
