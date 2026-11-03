@@ -2,6 +2,7 @@ import { api } from "@itam/convex/api";
 import {
   applyScanToDraft,
   createOfflineCountDraft,
+  normalizeScanCode,
   readConvexError,
   removeCountLine,
   setLineQuantity,
@@ -54,14 +55,14 @@ export default function CountsScreen() {
         autoCapitalize="characters"
         onChangeText={setTyped}
         onSubmitEditing={() => {
-          void update(applyScanToDraft(draft, typed));
+          void update(applyScanToDraft(draft, normalizeScanCode(typed)));
           setTyped("");
         }}
       />
       <Pressable
         style={styles.button}
         onPress={() => {
-          void update(applyScanToDraft(draft, typed));
+          void update(applyScanToDraft(draft, normalizeScanCode(typed)));
           setTyped("");
         }}
       >
