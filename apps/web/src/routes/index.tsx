@@ -1,25 +1,13 @@
 import { createFileRoute, redirect } from "@tanstack/react-router";
-import { MarketingLanding } from "~/components/marketing/landing";
-
-const title = "Nidus · IT asset management for each company";
-const description =
-  "Nidus is IT asset management on a company subdomain. Track tagged devices and stock, collect acknowledgments, and keep each company’s catalog and directory isolated. Company users sign in with email and password; Microsoft Entra single sign-on is an optional add-on.";
+import { MarketingHome } from "~/components/marketing/home";
+import { marketingHead, siteOrigin } from "~/lib/seo-head";
+import { organizationJsonLd, softwareApplicationJsonLd, websiteJsonLd } from "~/lib/seo";
 
 export const Route = createFileRoute("/")({
-  head: () => ({
-    meta: [
-      { title },
-      { name: "description", content: description },
-      { property: "og:title", content: title },
-      { property: "og:description", content: description },
-      { property: "og:type", content: "website" },
-      { property: "og:site_name", content: "Nidus" },
-      { property: "og:url", content: "https://nidus.sh" },
-      { name: "twitter:card", content: "summary" },
-      { name: "twitter:title", content: title },
-      { name: "twitter:description", content: description },
-    ],
-  }),
+  head: () => {
+    const origin = siteOrigin();
+    return marketingHead("/", [organizationJsonLd(origin), websiteJsonLd(origin), softwareApplicationJsonLd(origin)]);
+  },
   beforeLoad: ({ context }) => {
     if (context.hostResolution.kind === "company") {
       if (context.isAuthenticated) {
@@ -31,5 +19,5 @@ export const Route = createFileRoute("/")({
       throw redirect({ to: "/platform" });
     }
   },
-  component: MarketingLanding,
+  component: MarketingHome,
 });

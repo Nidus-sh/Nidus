@@ -1,0 +1,445 @@
+import { Link } from "@tanstack/react-router";
+import {
+  ArrowRight,
+  Building2,
+  Check,
+  Fingerprint,
+  History,
+  KeyRound,
+  Layers,
+  LifeBuoy,
+  Lock,
+  Mail,
+  Palette,
+  ShieldCheck,
+  Timer,
+  UserCog,
+  Users,
+  Wrench,
+} from "lucide-react";
+import { useState, type FormEvent } from "react";
+import { Button } from "~/components/ui/button";
+import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
+import { Textarea } from "~/components/ui/textarea";
+import { MarketingLayout } from "~/components/marketing/site-header";
+import { TenantMock } from "~/components/marketing/mocks";
+import { CheckList, CtaBand, Faq, FeatureCard, PageHero, Section, Split } from "~/components/marketing/sections";
+import { CONTACT_EMAIL, TAGLINE } from "~/lib/seo";
+
+/* ----------------------------------- pricing ----------------------------------- */
+
+export const pricingFaq = [
+  {
+    q: "Why is there no price list?",
+    a: "Nidus is onboarding early IT teams by invitation. We set up each company directly and agree terms based on your team and fleet. Get in touch and we will walk you through it.",
+  },
+  {
+    q: "Is single sign-on required?",
+    a: "No. Every company signs in with email and password by default. Microsoft Entra single sign-on is an optional paid add-on.",
+  },
+  {
+    q: "Do we get our own subdomain?",
+    a: "Yes. Every company runs on its own subdomain of nidus.sh, with its own name, logo, and colors.",
+  },
+];
+
+export function PricingPage() {
+  return (
+    <MarketingLayout>
+      <PageHero
+        path="/pricing"
+        eyebrow="Pricing"
+        title="Simple plans, set up with you"
+        lead="Nidus is in early access. There is no public price list yet: we onboard each company directly and agree terms that fit your team. Here is what every company gets."
+      />
+
+      <Section title="Plans">
+        <div className="grid gap-6 lg:grid-cols-2">
+          <div className="relative flex flex-col rounded-3xl border-2 border-primary/40 bg-card p-8 shadow-lg shadow-primary/5">
+            <span className="absolute -top-3 left-8 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground">
+              Early access
+            </span>
+            <h3 className="text-2xl font-semibold tracking-tight">Nidus platform</h3>
+            <p className="mt-2 text-muted-foreground">Everything in Nidus today, for your whole IT team.</p>
+            <p className="mt-6 text-3xl font-semibold tracking-tight">Contact us</p>
+            <p className="text-sm text-muted-foreground">Terms agreed during onboarding</p>
+            <ul className="mt-8 grid gap-3 text-sm">
+              {[
+                "Your company subdomain with white-label branding",
+                "Assets, stock, locations, and categories",
+                "Mobile field app for scanning, counts, and moves",
+                "Dymo QR labels for assets, SKUs, and locations",
+                "Custody, signed acknowledgments, and audit trail",
+                "Six report families with Excel and PDF export",
+                "Alerts in-app, by email, in Teams, and by push",
+                "Intune, Datto, and Freshdesk integrations",
+                "Five roles, deny by default",
+                "Email and password sign-in",
+              ].map((item) => (
+                <li key={item} className="flex gap-3">
+                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <Button asChild size="lg" className="mt-10">
+              <Link to="/contact">
+                Request access <ArrowRight aria-hidden />
+              </Link>
+            </Button>
+          </div>
+
+          <div className="flex flex-col rounded-3xl border bg-card p-8">
+            <span className="inline-flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
+              <Fingerprint aria-hidden className="size-5" />
+            </span>
+            <h3 className="mt-5 text-2xl font-semibold tracking-tight">Microsoft Entra SSO</h3>
+            <p className="mt-2 text-muted-foreground">Paid add-on for companies that run on Microsoft 365.</p>
+            <p className="mt-6 text-3xl font-semibold tracking-tight">Add-on</p>
+            <p className="text-sm text-muted-foreground">Priced with your plan</p>
+            <ul className="mt-8 grid gap-3 text-sm">
+              {[
+                "Sign in with Microsoft for everyone in the company",
+                "People come from your Entra directory",
+                "Roles follow Entra security group mappings",
+                "Owner break-glass recovery stays available",
+              ].map((item) => (
+                <li key={item} className="flex gap-3">
+                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+                  {item}
+                </li>
+              ))}
+            </ul>
+            <Button asChild size="lg" variant="outline" className="mt-auto">
+              <Link to="/security">How sign-in works</Link>
+            </Button>
+          </div>
+        </div>
+      </Section>
+
+      <Section muted eyebrow="Questions" title="Pricing FAQ">
+        <Faq items={pricingFaq} />
+      </Section>
+
+      <CtaBand title="Talk to us about your fleet" />
+    </MarketingLayout>
+  );
+}
+
+/* ---------------------------------- security ----------------------------------- */
+
+export const securityFaq = [
+  {
+    q: "Can one company see another company's data?",
+    a: "No. Every record belongs to one company, and every query loads the company from the signed-in user. A record from another company returns the same not-found error as one that does not exist.",
+  },
+  {
+    q: "How are passwords stored?",
+    a: "As salted PBKDF2 hashes, scoped to one company. Passwords must be 12 to 128 characters, and repeated failed sign-ins are slowed down.",
+  },
+  {
+    q: "What if our single sign-on breaks?",
+    a: "The company owner can enroll a break-glass recovery sign-in that uses a password plus an authenticator app, and still works when Microsoft sign-in does not.",
+  },
+];
+
+export function SecurityPage() {
+  return (
+    <MarketingLayout>
+      <PageHero
+        path="/security"
+        eyebrow="Security"
+        title="Isolated by company, denied by default"
+        lead="Nidus is multi-tenant from the ground up. Each company's data stays inside that company, access starts at zero, and the changes that matter leave an audit trail."
+        aside={<TenantMock />}
+      />
+
+      <Section eyebrow="Tenancy" title="Every company is its own space">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
+          <FeatureCard icon={Layers} title="Tenant isolation">
+            The company comes from the signed-in user, never from the request. Other companies' records are simply not found.
+          </FeatureCard>
+          <FeatureCard icon={Building2} title="Your own subdomain">
+            Each company signs in at its own address, such as acme.nidus.sh, branded with its own name, logo, and colors.
+          </FeatureCard>
+          <FeatureCard icon={Users} title="One company per person">
+            A person belongs to one company. The same email in two companies is two separate accounts.
+          </FeatureCard>
+        </div>
+      </Section>
+
+      <Section muted eyebrow="Sign-in" title="Email and password by default, Entra when you want it">
+        <Split title="Sign-in options" visual={<SignInVisual />}>
+          <CheckList
+            items={[
+              <>
+                <strong>Email and password</strong> for every company, with a 12 to 128 character policy
+              </>,
+              <>
+                <strong>Throttled failures:</strong> repeated wrong passwords add a growing wait
+              </>,
+              <>
+                <strong>Microsoft Entra SSO</strong> as a paid add-on, with roles from security groups
+              </>,
+              <>
+                <strong>Owner recovery</strong> with a password and authenticator app as a break-glass path
+              </>,
+              <>
+                <strong>New owners</strong> receive a temporary password and must change it on first sign-in
+              </>,
+            ]}
+          />
+          <Link to="/pricing" className="mt-6 inline-flex items-center gap-1 font-medium text-primary">
+            See the SSO add-on <ArrowRight aria-hidden className="size-4" />
+          </Link>
+        </Split>
+      </Section>
+
+      <Section eyebrow="Access" title="Least privilege, out of the box">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <FeatureCard icon={ShieldCheck} title="Deny by default">
+            No role means no access. A blocked user sees why, and nothing else.
+          </FeatureCard>
+          <FeatureCard icon={UserCog} title="Five roles">
+            Admin, Manager, Tech, Inventory, and Viewer, each with a fixed permission set.
+          </FeatureCard>
+          <FeatureCard icon={History} title="Audit trail">
+            Changes record the actor, the time, and the values before and after.
+          </FeatureCard>
+          <FeatureCard icon={KeyRound} title="Write-only secrets">
+            Integration keys cannot be read back after saving. Admin screens show only the last four characters.
+          </FeatureCard>
+        </div>
+      </Section>
+
+      <Section muted eyebrow="Safeguards" title="People stay in control of the record">
+        <div className="grid gap-5 sm:grid-cols-3">
+          <FeatureCard icon={Lock} title="Human approval">
+            Discovery tools suggest. A person approves new assets and stock adjustments.
+          </FeatureCard>
+          <FeatureCard icon={Timer} title="Soft archive">
+            Assets are archived rather than deleted, so history and custody survive.
+          </FeatureCard>
+          <FeatureCard icon={LifeBuoy} title="Recovery checks">
+            Admins can review a recovery posture snapshot for their company.
+          </FeatureCard>
+        </div>
+      </Section>
+
+      <Section eyebrow="Questions" title="Security FAQ">
+        <Faq items={securityFaq} />
+      </Section>
+
+      <CtaBand title="Have a security questionnaire?" body="Send it over. We will answer it directly and tell you plainly where Nidus stands today." />
+    </MarketingLayout>
+  );
+}
+
+function SignInVisual() {
+  return (
+    <div aria-hidden className="mx-auto w-full max-w-sm rounded-2xl border bg-card p-6 shadow-lg shadow-primary/5">
+      <p className="text-center text-sm font-semibold">Sign in to Acme IT</p>
+      <p className="text-center font-mono text-[11px] text-muted-foreground">acme.nidus.sh</p>
+      <div className="mt-5 grid gap-3">
+        <div className="h-9 rounded-md border bg-background px-3 text-xs leading-9 text-muted-foreground">you@acme.com</div>
+        <div className="h-9 rounded-md border bg-background px-3 text-xs leading-9 text-muted-foreground">••••••••••••••</div>
+        <div className="h-9 rounded-md bg-primary text-center text-xs leading-9 font-medium text-primary-foreground">Sign in</div>
+        <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
+          <span className="h-px flex-1 bg-border" /> SSO add-on <span className="h-px flex-1 bg-border" />
+        </div>
+        <div className="h-9 rounded-md border text-center text-xs leading-9 font-medium">Continue with Microsoft</div>
+      </div>
+    </div>
+  );
+}
+
+/* ------------------------------------ about ------------------------------------ */
+
+export function AboutPage() {
+  return (
+    <MarketingLayout>
+      <PageHero
+        path="/about"
+        eyebrow="About"
+        title={TAGLINE}
+        lead="Nidus is made by people who have run IT: counted stockrooms at quarter end, chased unsigned laptop handoffs, and reconciled three spreadsheets that disagreed. We are building the platform we wanted."
+      />
+
+      <Section eyebrow="Why Nidus" title="IT deserves software that respects the record">
+        <div className="grid gap-10 text-lg leading-8 text-muted-foreground lg:grid-cols-2">
+          <p>
+            Asset tools often fall into two camps: heavy suites built for procurement, or lightweight trackers that cannot tell you who has a
+            device or why a count is off. Nidus sits in the middle. It is built around the daily work of an IT team, from receiving stock to
+            handing a laptop to a new hire.
+          </p>
+          <p>
+            We start with assets and inventory because everything else in IT touches them: tickets, onboarding, security, and budgets. The
+            same tenants, roles, and audit trail will carry the next parts of the platform.
+          </p>
+        </div>
+      </Section>
+
+      <Section muted eyebrow="Principles" title="How we build">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+          <FeatureCard icon={Users} title="People in the loop">
+            Automation suggests. Someone with the right role decides.
+          </FeatureCard>
+          <FeatureCard icon={History} title="Nothing silent">
+            Changes that matter leave an audit row with a before and after.
+          </FeatureCard>
+          <FeatureCard icon={Wrench} title="Field-ready">
+            Scanning, offline counts, and labels work where IT actually works.
+          </FeatureCard>
+          <FeatureCard icon={Palette} title="Your brand">
+            Every company gets its own subdomain and its own look.
+          </FeatureCard>
+        </div>
+      </Section>
+
+      <Section eyebrow="Where we are" title="Early access, growing on purpose">
+        <Split title="Asset and inventory management is the first chapter" visual={<TenantMock />}>
+          <p>
+            Nidus is onboarding early IT teams by invitation. We set up each company ourselves, listen closely, and ship what those teams need
+            next.
+          </p>
+          <CheckList
+            className="mt-6"
+            items={[
+              <>Web first, with a mobile field app for scanning and counts</>,
+              <>Integrations with Intune, Datto, Freshdesk, and Teams</>,
+              <>More IT workflows on the same platform over time</>,
+            ]}
+          />
+        </Split>
+      </Section>
+
+      <CtaBand />
+    </MarketingLayout>
+  );
+}
+
+/* ----------------------------------- contact ----------------------------------- */
+
+function mailtoHref(subject: string, body: string) {
+  return `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
+}
+
+export function ContactPage() {
+  const [sent, setSent] = useState(false);
+
+  function onSubmit(event: FormEvent<HTMLFormElement>) {
+    event.preventDefault();
+    const data = new FormData(event.currentTarget);
+    const field = (name: string) => String(data.get(name) ?? "").trim();
+    const company = field("company");
+    const body = [
+      `Name: ${field("name")}`,
+      `Work email: ${field("email")}`,
+      `Company: ${company}`,
+      `Team size: ${field("size")}`,
+      `Single sign-on: ${field("sso") === "on" ? "Interested in Microsoft Entra SSO" : "Not needed yet"}`,
+      "",
+      field("message"),
+    ].join("\n");
+    window.location.href = mailtoHref(`Nidus access request${company ? ` — ${company}` : ""}`, body);
+    setSent(true);
+  }
+
+  return (
+    <MarketingLayout>
+      <PageHero
+        path="/contact"
+        eyebrow="Request access"
+        title="Bring Nidus to your IT team"
+        lead="Company signup is by invitation while we onboard early teams. Tell us a little about your environment and we will reply by email to set up your company subdomain."
+      />
+
+      <section className="pb-20">
+        <div className="mx-auto grid max-w-6xl gap-10 px-4 pt-12 sm:px-6 lg:grid-cols-[1.2fr_0.8fr] lg:pt-16">
+          <form onSubmit={onSubmit} className="grid gap-5 rounded-3xl border bg-card p-6 sm:p-8" aria-describedby="contact-note">
+            <h2 className="text-xl font-semibold tracking-tight">Request access</h2>
+            <div className="grid gap-5 sm:grid-cols-2">
+              <div className="grid gap-2">
+                <Label htmlFor="contact-name">Your name</Label>
+                <Input id="contact-name" name="name" autoComplete="name" required />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-email">Work email</Label>
+                <Input id="contact-email" name="email" type="email" autoComplete="email" required />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-company">Company</Label>
+                <Input id="contact-company" name="company" autoComplete="organization" required />
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-size">IT team size</Label>
+                <Input id="contact-size" name="size" inputMode="numeric" placeholder="e.g. 6" />
+              </div>
+            </div>
+            <div className="grid gap-2">
+              <Label htmlFor="contact-message">What would you like Nidus to handle?</Label>
+              <Textarea
+                id="contact-message"
+                name="message"
+                rows={5}
+                placeholder="Devices you track, number of sites, tools you use today…"
+              />
+            </div>
+            <label className="flex items-start gap-3 text-sm">
+              <input type="checkbox" name="sso" className="mt-0.5 size-4 accent-[var(--primary)]" />
+              <span>We are interested in the Microsoft Entra single sign-on add-on</span>
+            </label>
+            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+              <Button type="submit" size="lg">
+                Open email to send <Mail aria-hidden />
+              </Button>
+              <p id="contact-note" className="text-sm text-muted-foreground">
+                This opens your email app with the details filled in. Nothing is sent until you press send.
+              </p>
+            </div>
+            {sent ? (
+              <p role="status" className="rounded-lg bg-primary/10 px-4 py-3 text-sm">
+                Your email app should have opened. If it did not, write to{" "}
+                <a className="font-medium underline" href={`mailto:${CONTACT_EMAIL}`}>
+                  {CONTACT_EMAIL}
+                </a>
+                .
+              </p>
+            ) : null}
+          </form>
+
+          <aside className="grid content-start gap-5">
+            <div className="rounded-3xl border bg-card p-6">
+              <h2 className="font-semibold">Email us directly</h2>
+              <p className="mt-2 text-sm text-muted-foreground">Questions, security reviews, or anything else.</p>
+              <a
+                href={mailtoHref("Hello from the Nidus site", "")}
+                className="mt-4 inline-flex items-center gap-2 font-medium text-primary underline-offset-4 hover:underline"
+              >
+                <Mail aria-hidden className="size-4" /> {CONTACT_EMAIL}
+              </a>
+            </div>
+            <div className="rounded-3xl border bg-card p-6">
+              <h2 className="font-semibold">Already have a company?</h2>
+              <p className="mt-2 text-sm text-muted-foreground">Sign in at your company address, or find it by name.</p>
+              <Button asChild variant="outline" className="mt-4">
+                <Link to="/sign-in" search={{ company: "" }}>
+                  Sign in
+                </Link>
+              </Button>
+            </div>
+            <div className="rounded-3xl border bg-muted/40 p-6 text-sm text-muted-foreground">
+              <h2 className="font-semibold text-foreground">What happens next</h2>
+              <ol className="mt-3 grid list-decimal gap-2 pl-5">
+                <li>We reply to learn about your team and devices.</li>
+                <li>We create your company and its subdomain.</li>
+                <li>Your owner receives a temporary password and sets their own.</li>
+              </ol>
+            </div>
+          </aside>
+        </div>
+      </section>
+    </MarketingLayout>
+  );
+}

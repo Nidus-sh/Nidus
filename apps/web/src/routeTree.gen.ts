@@ -11,9 +11,15 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
+import { Route as AboutRouteImport } from './routes/about'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
+import { Route as ContactRouteImport } from './routes/contact'
+import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
+import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StartRouteImport } from './routes/start'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
@@ -25,6 +31,11 @@ import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
+import { Route as FeaturesIndexRouteImport } from './routes/features.index'
+import { Route as FeaturesAssetInventoryRouteImport } from './routes/features.asset-inventory'
+import { Route as FeaturesCustodyAuditRouteImport } from './routes/features.custody-audit'
+import { Route as FeaturesMobileScanningRouteImport } from './routes/features.mobile-scanning'
+import { Route as FeaturesReportsAlertsRouteImport } from './routes/features.reports-alerts'
 import { Route as PlatformConsoleRouteImport } from './routes/platform/_console'
 import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
@@ -54,9 +65,34 @@ const AppRoute = AppRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AboutRoute = AboutRouteImport.update({
+  id: '/about',
+  path: '/about',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccessDeniedRoute = AccessDeniedRouteImport.update({
   id: '/access-denied',
   path: '/access-denied',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ContactRoute = ContactRouteImport.update({
+  id: '/contact',
+  path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PricingRoute = PricingRouteImport.update({
+  id: '/pricing',
+  path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
+  id: '/robots.txt',
+  path: '/robots.txt',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SecurityRoute = SecurityRouteImport.update({
+  id: '/security',
+  path: '/security',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInRoute = SignInRouteImport.update({
@@ -67,6 +103,11 @@ const SignInRoute = SignInRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
+  id: '/sitemap.xml',
+  path: '/sitemap.xml',
   getParentRoute: () => rootRouteImport,
 } as any)
 const StartRoute = StartRouteImport.update({
@@ -123,6 +164,31 @@ const AppSupportRoute = AppSupportRouteImport.update({
   id: '/support',
   path: '/support',
   getParentRoute: () => AppRoute,
+} as any)
+const FeaturesIndexRoute = FeaturesIndexRouteImport.update({
+  id: '/features/',
+  path: '/features/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesAssetInventoryRoute = FeaturesAssetInventoryRouteImport.update({
+  id: '/features/asset-inventory',
+  path: '/features/asset-inventory',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesCustodyAuditRoute = FeaturesCustodyAuditRouteImport.update({
+  id: '/features/custody-audit',
+  path: '/features/custody-audit',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesMobileScanningRoute = FeaturesMobileScanningRouteImport.update({
+  id: '/features/mobile-scanning',
+  path: '/features/mobile-scanning',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const FeaturesReportsAlertsRoute = FeaturesReportsAlertsRouteImport.update({
+  id: '/features/reports-alerts',
+  path: '/features/reports-alerts',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const PlatformConsoleRoute = PlatformConsoleRouteImport.update({
   id: '/platform/_console',
@@ -224,9 +290,15 @@ const PlatformConsoleTenantsSlugRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/access-denied': typeof AccessDeniedRoute
+  '/contact': typeof ContactRoute
+  '/pricing': typeof PricingRoute
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
@@ -238,8 +310,13 @@ export interface FileRoutesByFullPath {
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
+  '/features/custody-audit': typeof FeaturesCustodyAuditRoute
+  '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
+  '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/platform': typeof PlatformConsoleRouteWithChildren
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/features/': typeof FeaturesIndexRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -260,9 +337,15 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
+  '/about': typeof AboutRoute
   '/access-denied': typeof AccessDeniedRoute
+  '/contact': typeof ContactRoute
+  '/pricing': typeof PricingRoute
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
@@ -274,7 +357,12 @@ export interface FileRoutesByTo {
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
+  '/features/custody-audit': typeof FeaturesCustodyAuditRoute
+  '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
+  '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/features': typeof FeaturesIndexRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -297,9 +385,15 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
+  '/about': typeof AboutRoute
   '/access-denied': typeof AccessDeniedRoute
+  '/contact': typeof ContactRoute
+  '/pricing': typeof PricingRoute
+  '/robots.txt': typeof RobotsDottxtRoute
+  '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/assets': typeof AppAssetsRouteWithChildren
@@ -311,8 +405,13 @@ export interface FileRoutesById {
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/reports': typeof AppReportsRoute
   '/_app/support': typeof AppSupportRoute
+  '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
+  '/features/custody-audit': typeof FeaturesCustodyAuditRoute
+  '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
+  '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/platform/_console': typeof PlatformConsoleRouteWithChildren
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/features/': typeof FeaturesIndexRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
   '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
@@ -335,9 +434,15 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
+    | '/about'
     | '/access-denied'
+    | '/contact'
+    | '/pricing'
+    | '/robots.txt'
+    | '/security'
     | '/sign-in'
     | '/signup'
+    | '/sitemap.xml'
     | '/start'
     | '/admin'
     | '/assets'
@@ -349,8 +454,13 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/features/asset-inventory'
+    | '/features/custody-audit'
+    | '/features/mobile-scanning'
+    | '/features/reports-alerts'
     | '/platform'
     | '/platform/sign-in'
+    | '/features/'
     | '/admin/alerts'
     | '/admin/audit'
     | '/admin/branding'
@@ -371,9 +481,15 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
+    | '/about'
     | '/access-denied'
+    | '/contact'
+    | '/pricing'
+    | '/robots.txt'
+    | '/security'
     | '/sign-in'
     | '/signup'
+    | '/sitemap.xml'
     | '/start'
     | '/admin'
     | '/assets'
@@ -385,7 +501,12 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/features/asset-inventory'
+    | '/features/custody-audit'
+    | '/features/mobile-scanning'
+    | '/features/reports-alerts'
     | '/platform/sign-in'
+    | '/features'
     | '/admin/alerts'
     | '/admin/audit'
     | '/admin/branding'
@@ -407,9 +528,15 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_app'
+    | '/about'
     | '/access-denied'
+    | '/contact'
+    | '/pricing'
+    | '/robots.txt'
+    | '/security'
     | '/sign-in'
     | '/signup'
+    | '/sitemap.xml'
     | '/start'
     | '/_app/admin'
     | '/_app/assets'
@@ -421,8 +548,13 @@ export interface FileRouteTypes {
     | '/_app/people'
     | '/_app/reports'
     | '/_app/support'
+    | '/features/asset-inventory'
+    | '/features/custody-audit'
+    | '/features/mobile-scanning'
+    | '/features/reports-alerts'
     | '/platform/_console'
     | '/platform/sign-in'
+    | '/features/'
     | '/_app/admin/alerts'
     | '/_app/admin/audit'
     | '/_app/admin/branding'
@@ -445,12 +577,23 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
+  AboutRoute: typeof AboutRoute
   AccessDeniedRoute: typeof AccessDeniedRoute
+  ContactRoute: typeof ContactRoute
+  PricingRoute: typeof PricingRoute
+  RobotsDottxtRoute: typeof RobotsDottxtRoute
+  SecurityRoute: typeof SecurityRoute
   SignInRoute: typeof SignInRoute
   SignupRoute: typeof SignupRoute
+  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StartRoute: typeof StartRoute
+  FeaturesAssetInventoryRoute: typeof FeaturesAssetInventoryRoute
+  FeaturesCustodyAuditRoute: typeof FeaturesCustodyAuditRoute
+  FeaturesMobileScanningRoute: typeof FeaturesMobileScanningRoute
+  FeaturesReportsAlertsRoute: typeof FeaturesReportsAlertsRoute
   PlatformConsoleRoute: typeof PlatformConsoleRouteWithChildren
   PlatformSignInRoute: typeof PlatformSignInRoute
+  FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
 
@@ -470,11 +613,46 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/about': {
+      id: '/about'
+      path: '/about'
+      fullPath: '/about'
+      preLoaderRoute: typeof AboutRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/access-denied': {
       id: '/access-denied'
       path: '/access-denied'
       fullPath: '/access-denied'
       preLoaderRoute: typeof AccessDeniedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/contact': {
+      id: '/contact'
+      path: '/contact'
+      fullPath: '/contact'
+      preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/pricing': {
+      id: '/pricing'
+      path: '/pricing'
+      fullPath: '/pricing'
+      preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/robots.txt': {
+      id: '/robots.txt'
+      path: '/robots.txt'
+      fullPath: '/robots.txt'
+      preLoaderRoute: typeof RobotsDottxtRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/security': {
+      id: '/security'
+      path: '/security'
+      fullPath: '/security'
+      preLoaderRoute: typeof SecurityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in': {
@@ -489,6 +667,13 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sitemap.xml': {
+      id: '/sitemap.xml'
+      path: '/sitemap.xml'
+      fullPath: '/sitemap.xml'
+      preLoaderRoute: typeof SitemapDotxmlRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/start': {
@@ -567,6 +752,41 @@ declare module '@tanstack/react-router' {
       fullPath: '/support'
       preLoaderRoute: typeof AppSupportRouteImport
       parentRoute: typeof AppRoute
+    }
+    '/features/': {
+      id: '/features/'
+      path: '/features'
+      fullPath: '/features/'
+      preLoaderRoute: typeof FeaturesIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/asset-inventory': {
+      id: '/features/asset-inventory'
+      path: '/features/asset-inventory'
+      fullPath: '/features/asset-inventory'
+      preLoaderRoute: typeof FeaturesAssetInventoryRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/custody-audit': {
+      id: '/features/custody-audit'
+      path: '/features/custody-audit'
+      fullPath: '/features/custody-audit'
+      preLoaderRoute: typeof FeaturesCustodyAuditRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/mobile-scanning': {
+      id: '/features/mobile-scanning'
+      path: '/features/mobile-scanning'
+      fullPath: '/features/mobile-scanning'
+      preLoaderRoute: typeof FeaturesMobileScanningRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/features/reports-alerts': {
+      id: '/features/reports-alerts'
+      path: '/features/reports-alerts'
+      fullPath: '/features/reports-alerts'
+      preLoaderRoute: typeof FeaturesReportsAlertsRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/platform/_console': {
       id: '/platform/_console'
@@ -819,12 +1039,23 @@ const PlatformConsoleRouteWithChildren = PlatformConsoleRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
+  AboutRoute: AboutRoute,
   AccessDeniedRoute: AccessDeniedRoute,
+  ContactRoute: ContactRoute,
+  PricingRoute: PricingRoute,
+  RobotsDottxtRoute: RobotsDottxtRoute,
+  SecurityRoute: SecurityRoute,
   SignInRoute: SignInRoute,
   SignupRoute: SignupRoute,
+  SitemapDotxmlRoute: SitemapDotxmlRoute,
   StartRoute: StartRoute,
+  FeaturesAssetInventoryRoute: FeaturesAssetInventoryRoute,
+  FeaturesCustodyAuditRoute: FeaturesCustodyAuditRoute,
+  FeaturesMobileScanningRoute: FeaturesMobileScanningRoute,
+  FeaturesReportsAlertsRoute: FeaturesReportsAlertsRoute,
   PlatformConsoleRoute: PlatformConsoleRouteWithChildren,
   PlatformSignInRoute: PlatformSignInRoute,
+  FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
 export const routeTree = rootRouteImport
