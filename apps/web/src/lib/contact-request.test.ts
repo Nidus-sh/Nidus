@@ -20,7 +20,7 @@ function deps(overrides: Partial<ContactDeps> = {}) {
     send: async (mail) => {
       calls.sent.push(mail);
     },
-    to: "jonathen@joncolon.dev",
+    to: "made10223@gmail.com",
     from: "hello@nidus.sh",
     log: (message) => calls.logs.push(message),
     ...overrides,
@@ -34,7 +34,7 @@ test("stores then emails the fixed recipient with the visitor as reply-to", asyn
   assert.equal(out.status, 200);
   assert.deepEqual(out.result, { ok: true, stored: true, emailed: true });
   assert.equal(calls.stored, 1);
-  assert.equal(calls.sent[0]?.to, "jonathen@joncolon.dev");
+  assert.equal(calls.sent[0]?.to, "made10223@gmail.com");
   assert.deepEqual(calls.sent[0]?.replyTo, { email: "ada@contoso.example", name: "Ada Lovelace" });
   assert.deepEqual(calls.delivery, [{ sent: true }]);
 });

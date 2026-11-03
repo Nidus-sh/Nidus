@@ -1,7 +1,7 @@
 import type { ContactSubmission, ContactValidation } from "../../../../packages/shared/src/contact.ts";
 
 /** Where contact form messages go, unless CONTACT_TO_EMAIL overrides it. */
-export const DEFAULT_CONTACT_TO = "jonathen@joncolon.dev";
+export const DEFAULT_CONTACT_TO = "made10223@gmail.com";
 /** Sender on the nidus.sh routing domain, unless CONTACT_FROM_EMAIL overrides it. */
 export const DEFAULT_CONTACT_FROM = "hello@nidus.sh";
 
