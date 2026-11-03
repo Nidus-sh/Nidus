@@ -3,6 +3,8 @@ import { v } from "convex/values";
 import { internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { signupPolicy } from "./lib/tenets";
+import { companyByDirectory } from "./lib/company";
+import { ssoAddonEnabled, ssoConfigured } from "./lib/sso";
 import { saveCompanyEntraSettings } from "./lib/entraSave";
 import {
   describeEntraSettings,
@@ -97,7 +99,12 @@ export const readRuntime = internalQuery({
 export const readEffectiveTenant = internalQuery({
   args: { betterAuthUserId: v.optional(v.string()) },
   returns: v.object({
-    status: v.union(v.literal("ready"), v.literal("missing"), v.literal("invalid")),
+    status: v.union(
+      v.literal("ready"),
+      v.literal("missing"),
+      v.literal("invalid"),
+      v.literal("unlinked"),
+    ),
     tenantId: v.union(v.string(), v.null()),
   }),
   handler: async (ctx, args) => {
@@ -108,7 +115,12 @@ export const readEffectiveTenant = internalQuery({
           q.eq("betterAuthUserId", args.betterAuthUserId ?? ""),
         )
         .unique();
-      const company = user ? await ctx.db.get(user.tenantId) : null;
+      if (!user) {
+        // First Microsoft sign-in: no Nidus user row exists yet, so the
+        // company is resolved from the token's `tid` (resolveSignInDirectory).
+        return { status: "unlinked" as const, tenantId: null };
+      }
+      const company = await ctx.db.get(user.tenantId);
       const directoryId = company?.entraDirectoryId;
       if (directoryId && isOrganizationTenantId(directoryId)) {
         return { status: "ready" as const, tenantId: directoryId };
@@ -120,5 +132,43 @@ export const readEffectiveTenant = internalQuery({
       return { status: tenant.status, tenantId: null };
     }
     return { status: "ready" as const, tenantId: tenant.tenantId };
+  },
+});
+
+export const FIRST_SIGN_IN_REJECTED_MESSAGE =
+  "This Microsoft directory is not linked to an active company with single sign-on enabled.";
+
+/**
+ * First Microsoft sign-in (no Nidus user row yet). The company is found from
+ * the token's directory (`tid`). It must be active and have the SSO add-on
+ * enabled and configured. The returned tenant id is the stored directory id;
+ * the caller still runs the issuer check and applyDirectorySync.
+ */
+export const resolveSignInDirectory = internalQuery({
+  args: { tid: v.string() },
+  returns: v.union(
+    v.object({ status: v.literal("ready"), tenantId: v.string() }),
+    v.object({ status: v.literal("rejected"), message: v.string() }),
+  ),
+  handler: async (ctx, args) => {
+    const tid = args.tid.trim();
+    if (!isOrganizationTenantId(tid)) {
+      return { status: "rejected" as const, message: FIRST_SIGN_IN_REJECTED_MESSAGE };
+    }
+    const company =
+      (await companyByDirectory(ctx, tid)) ??
+      (tid.toLowerCase() !== tid ? await companyByDirectory(ctx, tid.toLowerCase()) : null);
+    const directoryId = company?.entraDirectoryId?.trim();
+    if (
+      !company ||
+      !directoryId ||
+      directoryId.toLowerCase() !== tid.toLowerCase() ||
+      company.status !== "active" ||
+      !ssoAddonEnabled(company) ||
+      !ssoConfigured(company)
+    ) {
+      return { status: "rejected" as const, message: FIRST_SIGN_IN_REJECTED_MESSAGE };
+    }
+    return { status: "ready" as const, tenantId: directoryId };
   },
 });
