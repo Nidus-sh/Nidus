@@ -92,3 +92,36 @@ export function gateScan(
   const accept = now - state.lastSeenAt >= gapMs;
   return { accept, code, state: { code, lastSeenAt: now } };
 }
+
+export type ScanFieldKind = "sku" | "location" | "assetTag";
+
+/**
+ * Fill one form field from a normalized scan. `SKU:` and `LOC:` labels are
+ * unwrapped for their own field and refused for the others, so a location
+ * label scanned into the SKU box is caught instead of silently accepted.
+ */
+export function scanValueForField(
+  code: string,
+  field: ScanFieldKind,
+): { ok: true; value: string } | { ok: false; reason: string } {
+  const normalized = normalizeScanCode(code);
+  if (!normalized) {
+    return { ok: false, reason: "That code could not be read. Try again or type it." };
+  }
+  const prefixed = /^(SKU|LOC):(.+)$/.exec(normalized);
+  const prefix = prefixed?.[1] ?? null;
+  const value = prefixed?.[2] ?? normalized;
+  if (field === "sku" && prefix === "LOC") {
+    return { ok: false, reason: "That is a location label. Scan the item's SKU label." };
+  }
+  if (field === "location" && prefix === "SKU") {
+    return { ok: false, reason: "That is a SKU label. Scan the location label." };
+  }
+  if (field === "assetTag" && prefix) {
+    return {
+      ok: false,
+      reason: `That is a ${prefix === "LOC" ? "location" : "SKU"} label. Scan the asset tag.`,
+    };
+  }
+  return { ok: true, value };
+}

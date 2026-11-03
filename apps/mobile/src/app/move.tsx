@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { Pressable, ScrollView, StyleSheet, Text, TextInput, View } from "react-native";
 import { FieldNav } from "../components/field-nav";
+import { ScanField } from "../components/scan-field";
 
 export default function MoveScreen() {
   return (
@@ -37,7 +38,7 @@ function StockMove() {
       <Pressable onPress={() => setKind(kind === "receipt" ? "transfer" : "receipt")}>
         <Text style={styles.link}>Switch to {kind === "receipt" ? "transfer" : "receipt"}</Text>
       </Pressable>
-      <TextInput value={sku} placeholder="SKU" style={styles.input} autoCapitalize="characters" onChangeText={setSku} />
+      <ScanField value={sku} placeholder="SKU" kind="sku" onChangeText={setSku} />
       {kind === "transfer" ? (
         <TextInput
           value={expectedQuantity}
@@ -55,9 +56,9 @@ function StockMove() {
         onChangeText={setQuantity}
       />
       {kind === "transfer" ? (
-        <TextInput value={fromCode} placeholder="From location code" style={styles.input} autoCapitalize="characters" onChangeText={setFromCode} />
+        <ScanField value={fromCode} placeholder="From location code" kind="location" onChangeText={setFromCode} />
       ) : null}
-      <TextInput value={toCode} placeholder="To location code" style={styles.input} autoCapitalize="characters" onChangeText={setToCode} />
+      <ScanField value={toCode} placeholder="To location code" kind="location" onChangeText={setToCode} />
       {message ? <Text style={styles.meta}>{message}</Text> : null}
       <Pressable
         style={styles.button}
@@ -124,9 +125,9 @@ function AssetMove() {
     <View style={styles.card}>
       <Text style={styles.heading}>Move a tagged asset</Text>
       <Text style={styles.meta}>An assigned asset stays assigned. Only the location changes.</Text>
-      <TextInput value={tag} placeholder="Asset tag" style={styles.input} autoCapitalize="characters" onChangeText={setTag} />
-      <TextInput value={foundCode} placeholder="Found at location code" style={styles.input} autoCapitalize="characters" onChangeText={setFoundCode} />
-      <TextInput value={code} placeholder="Move to location code" style={styles.input} autoCapitalize="characters" onChangeText={setCode} />
+      <ScanField value={tag} placeholder="Asset tag" kind="assetTag" onChangeText={setTag} />
+      <ScanField value={foundCode} placeholder="Found at location code" kind="location" onChangeText={setFoundCode} />
+      <ScanField value={code} placeholder="Move to location code" kind="location" onChangeText={setCode} />
       {message ? <Text style={styles.meta}>{message}</Text> : null}
       <Pressable
         style={styles.button}

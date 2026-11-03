@@ -175,7 +175,9 @@ export {
   SCAN_REPEAT_GAP_MS,
   gateScan,
   normalizeScanCode,
+  scanValueForField,
   type ScanBarcodeType,
+  type ScanFieldKind,
   type ScanGateState,
 } from "./scan";
 export {
