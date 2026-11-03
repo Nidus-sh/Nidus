@@ -31,6 +31,7 @@ import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
+import { Route as ApiContactRouteImport } from './routes/api/contact'
 import { Route as FeaturesIndexRouteImport } from './routes/features.index'
 import { Route as FeaturesAssetInventoryRouteImport } from './routes/features.asset-inventory'
 import { Route as FeaturesCustodyAuditRouteImport } from './routes/features.custody-audit'
@@ -51,6 +52,7 @@ import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userI
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
+import { Route as PlatformConsoleMessagesRouteImport } from './routes/platform/_console/messages'
 import { Route as PlatformConsoleOperatorsRouteImport } from './routes/platform/_console/operators'
 import { Route as PlatformConsoleSettingsRouteImport } from './routes/platform/_console/settings'
 import { Route as PlatformConsoleTenantsRouteImport } from './routes/platform/_console/tenants'
@@ -165,6 +167,11 @@ const AppSupportRoute = AppSupportRouteImport.update({
   path: '/support',
   getParentRoute: () => AppRoute,
 } as any)
+const ApiContactRoute = ApiContactRouteImport.update({
+  id: '/api/contact',
+  path: '/api/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const FeaturesIndexRoute = FeaturesIndexRouteImport.update({
   id: '/features/',
   path: '/features/',
@@ -265,6 +272,11 @@ const PlatformConsoleAuditRoute = PlatformConsoleAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => PlatformConsoleRoute,
 } as any)
+const PlatformConsoleMessagesRoute = PlatformConsoleMessagesRouteImport.update({
+  id: '/messages',
+  path: '/messages',
+  getParentRoute: () => PlatformConsoleRoute,
+} as any)
 const PlatformConsoleOperatorsRoute =
   PlatformConsoleOperatorsRouteImport.update({
     id: '/operators',
@@ -310,6 +322,7 @@ export interface FileRoutesByFullPath {
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/api/contact': typeof ApiContactRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -329,6 +342,7 @@ export interface FileRoutesByFullPath {
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
+  '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/settings': typeof PlatformConsoleSettingsRoute
   '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
@@ -357,6 +371,7 @@ export interface FileRoutesByTo {
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/support': typeof AppSupportRoute
+  '/api/contact': typeof ApiContactRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -375,6 +390,7 @@ export interface FileRoutesByTo {
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
+  '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/settings': typeof PlatformConsoleSettingsRoute
   '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
@@ -405,6 +421,7 @@ export interface FileRoutesById {
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/reports': typeof AppReportsRoute
   '/_app/support': typeof AppSupportRoute
+  '/api/contact': typeof ApiContactRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -424,6 +441,7 @@ export interface FileRoutesById {
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
+  '/platform/_console/messages': typeof PlatformConsoleMessagesRoute
   '/platform/_console/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/_console/settings': typeof PlatformConsoleSettingsRoute
   '/platform/_console/tenants': typeof PlatformConsoleTenantsRouteWithChildren
@@ -454,6 +472,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/api/contact'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -473,6 +492,7 @@ export interface FileRouteTypes {
     | '/people/$userId'
     | '/api/auth/$'
     | '/platform/audit'
+    | '/platform/messages'
     | '/platform/operators'
     | '/platform/settings'
     | '/platform/tenants'
@@ -501,6 +521,7 @@ export interface FileRouteTypes {
     | '/people'
     | '/reports'
     | '/support'
+    | '/api/contact'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -519,6 +540,7 @@ export interface FileRouteTypes {
     | '/people/$userId'
     | '/api/auth/$'
     | '/platform/audit'
+    | '/platform/messages'
     | '/platform/operators'
     | '/platform/settings'
     | '/platform/tenants'
@@ -548,6 +570,7 @@ export interface FileRouteTypes {
     | '/_app/people'
     | '/_app/reports'
     | '/_app/support'
+    | '/api/contact'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -567,6 +590,7 @@ export interface FileRouteTypes {
     | '/_app/people/$userId'
     | '/api/auth/$'
     | '/platform/_console/audit'
+    | '/platform/_console/messages'
     | '/platform/_console/operators'
     | '/platform/_console/settings'
     | '/platform/_console/tenants'
@@ -587,6 +611,7 @@ export interface RootRouteChildren {
   SignupRoute: typeof SignupRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StartRoute: typeof StartRoute
+  ApiContactRoute: typeof ApiContactRoute
   FeaturesAssetInventoryRoute: typeof FeaturesAssetInventoryRoute
   FeaturesCustodyAuditRoute: typeof FeaturesCustodyAuditRoute
   FeaturesMobileScanningRoute: typeof FeaturesMobileScanningRoute
@@ -753,6 +778,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppSupportRouteImport
       parentRoute: typeof AppRoute
     }
+    '/api/contact': {
+      id: '/api/contact'
+      path: '/api/contact'
+      fullPath: '/api/contact'
+      preLoaderRoute: typeof ApiContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/features/': {
       id: '/features/'
       path: '/features'
@@ -893,6 +925,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformConsoleAuditRouteImport
       parentRoute: typeof PlatformConsoleRoute
     }
+    '/platform/_console/messages': {
+      id: '/platform/_console/messages'
+      path: '/messages'
+      fullPath: '/platform/messages'
+      preLoaderRoute: typeof PlatformConsoleMessagesRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
     '/platform/_console/operators': {
       id: '/platform/_console/operators'
       path: '/operators'
@@ -1018,6 +1057,7 @@ const PlatformConsoleTenantsRouteWithChildren =
 
 interface PlatformConsoleRouteChildren {
   PlatformConsoleAuditRoute: typeof PlatformConsoleAuditRoute
+  PlatformConsoleMessagesRoute: typeof PlatformConsoleMessagesRoute
   PlatformConsoleOperatorsRoute: typeof PlatformConsoleOperatorsRoute
   PlatformConsoleSettingsRoute: typeof PlatformConsoleSettingsRoute
   PlatformConsoleTenantsRoute: typeof PlatformConsoleTenantsRouteWithChildren
@@ -1026,6 +1066,7 @@ interface PlatformConsoleRouteChildren {
 
 const PlatformConsoleRouteChildren: PlatformConsoleRouteChildren = {
   PlatformConsoleAuditRoute: PlatformConsoleAuditRoute,
+  PlatformConsoleMessagesRoute: PlatformConsoleMessagesRoute,
   PlatformConsoleOperatorsRoute: PlatformConsoleOperatorsRoute,
   PlatformConsoleSettingsRoute: PlatformConsoleSettingsRoute,
   PlatformConsoleTenantsRoute: PlatformConsoleTenantsRouteWithChildren,
@@ -1049,6 +1090,7 @@ const rootRouteChildren: RootRouteChildren = {
   SignupRoute: SignupRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StartRoute: StartRoute,
+  ApiContactRoute: ApiContactRoute,
   FeaturesAssetInventoryRoute: FeaturesAssetInventoryRoute,
   FeaturesCustodyAuditRoute: FeaturesCustodyAuditRoute,
   FeaturesMobileScanningRoute: FeaturesMobileScanningRoute,

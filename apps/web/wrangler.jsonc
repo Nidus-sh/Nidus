@@ -30,6 +30,24 @@
   // do not put a real PostHog key in this file.
   "vars": {
     "VITE_SITE_URL": "https://nidus.sh",
-    "VITE_APEX_DOMAIN": "nidus.sh"
-  }
+    "VITE_APEX_DOMAIN": "nidus.sh",
+    // Contact form notifications (/api/contact). The recipient must be a
+    // verified Email Routing destination address on this account (made10223@gmail.com
+    // is verified; hello@nidus.sh also forwards there), and the
+    // sender must be on the nidus.sh routing domain. Until the recipient is
+    // verified, sends fail and submissions are still stored in Convex.
+    "CONTACT_TO_EMAIL": "made10223@gmail.com",
+    "CONTACT_FROM_EMAIL": "hello@nidus.sh"
+  },
+  // No address restriction here, so deploys never depend on verification
+  // state. The code only ever sends to CONTACT_TO_EMAIL.
+  "send_email": [{ "name": "CONTACT_MAILER" }],
+  // Per-IP limit for /api/contact, per Cloudflare location.
+  "ratelimits": [
+    {
+      "name": "CONTACT_RATE_LIMITER",
+      "namespace_id": "4271",
+      "simple": { "limit": 3, "period": 60 }
+    }
+  ]
 }

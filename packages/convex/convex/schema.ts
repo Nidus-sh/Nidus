@@ -709,6 +709,26 @@ export default defineSchema({
    * The key is a company+email, a client IP, or an operator id. Stamps older
    * than the window are ignored, so this cannot be a permanent lock.
    */
+  /**
+   * Public contact form submissions from the marketing site. Stored before any
+   * email is attempted so a message is never lost. No IP or device data.
+   */
+  contactSubmissions: defineTable({
+    name: v.string(),
+    email: v.string(),
+    company: v.string(),
+    teamSize: v.string(),
+    message: v.string(),
+    ssoInterest: v.boolean(),
+    createdAt: v.number(),
+    emailStatus: v.union(v.literal("pending"), v.literal("sent"), v.literal("failed")),
+    emailError: v.optional(v.string()),
+    /** Random one-time token that lets the web Worker report delivery for this row only. */
+    deliveryToken: v.optional(v.string()),
+  })
+    .index("by_created", ["createdAt"])
+    .index("by_email_and_created", ["email", "createdAt"]),
+
   authAttemptWindows: defineTable({
     key: v.string(),
     failures: v.array(v.number()),
