@@ -58,7 +58,11 @@ export default defineSchema({
     slug: v.string(),
     name: v.string(),
     brandName: v.string(),
-    status: v.union(v.literal("active"), v.literal("suspended")),
+    /**
+     * `archived` is the reversible operator archive: data stays, every
+     * sign-in is blocked, and the tenant is hidden from the default list.
+     */
+    status: v.union(v.literal("active"), v.literal("suspended"), v.literal("archived")),
     entraDirectoryId: v.optional(v.string()),
     /**
      * Paid Microsoft Entra SSO add-on entitlement. Optional for migration:
@@ -81,6 +85,22 @@ export default defineSchema({
     /** Unset means no ceiling. Enforced only when a whole number is stored. */
     userLimit: v.optional(v.number()),
     assetLimit: v.optional(v.number()),
+    /** Lifecycle (all optional, so no migration). Set by tenantLifecycle.ts. */
+    archivedAt: v.optional(v.number()),
+    archivedByOperatorId: v.optional(v.id("platformOperators")),
+    /** Status to return to on restore. */
+    archivedFromStatus: v.optional(v.union(v.literal("active"), v.literal("suspended"))),
+    /**
+     * Set when the operator released the subdomain. `slug` then holds an
+     * unroutable `released.<id>` placeholder so the original can be reused.
+     */
+    originalSlug: v.optional(v.string()),
+    slugReleasedAt: v.optional(v.number()),
+    /** Permanent delete in progress. The tenant row is removed last. */
+    deletionStartedAt: v.optional(v.number()),
+    deletionByOperatorId: v.optional(v.id("platformOperators")),
+    deletionTable: v.optional(v.string()),
+    deletionDeletedRows: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -111,6 +131,8 @@ export default defineSchema({
     archivedAt: v.optional(v.number()),
     lastMembershipSyncAt: v.optional(v.number()),
     membershipSyncError: v.optional(v.string()),
+    /** Last successful company password sign-in. */
+    lastSignInAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -184,7 +206,8 @@ export default defineSchema({
   })
     .index("by_user", ["userId"])
     .index("by_user_and_role", ["userId", "roleId"])
-    .index("by_role", ["roleId"]),
+    .index("by_role", ["roleId"])
+    .index("by_company", ["tenantId"]),
 
   categories: defineTable({
     tenantId: v.id("tenants"),

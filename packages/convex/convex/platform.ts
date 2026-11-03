@@ -461,6 +461,9 @@ export const setCompanyStatus = mutation({
     if (company.slug === "local-preview") {
       throw itamError("BAD_REQUEST", "The localhost preview company is not managed here.");
     }
+    if (company.status === "archived" || company.deletionStartedAt) {
+      throw itamError("BAD_REQUEST", "This company is archived. Restore it before changing its status.");
+    }
     const now = Date.now();
     await ctx.db.patch(company._id, { status: args.status, updatedAt: now });
     await writeAudit(ctx, {

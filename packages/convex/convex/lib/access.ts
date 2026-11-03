@@ -29,7 +29,8 @@ export async function loadAccess(ctx: AccessCtx): Promise<AccessSnapshot | null>
     )
     .unique();
 
-  if (!user || user.isArchived) {
+  // Operator-deactivated users keep their row but lose every grant.
+  if (!user || user.isArchived || !user.accountEnabled) {
     return { user: null, roles: [], permissions: [] };
   }
 

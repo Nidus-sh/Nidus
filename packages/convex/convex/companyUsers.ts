@@ -296,7 +296,7 @@ export const commitSignIn = internalMutation({
       return { status: "mismatch" as const, betterAuthUserId: null, email: null, displayName: null, userId: null, retryAt };
     }
     for (const k of keys) await clearAttemptWindow(ctx, k);
-    await ctx.db.patch(found.user._id, { lastMembershipSyncAt: now, membershipSyncError: undefined, updatedAt: now });
+    await ctx.db.patch(found.user._id, { lastMembershipSyncAt: now, lastSignInAt: now, membershipSyncError: undefined, updatedAt: now });
     await writeAudit(ctx, {
       tenantId: company._id, actorUserId: found.user._id, action: "auth.company_signed_in",
       entityTable: "users", entityId: found.user._id, metadataJson: JSON.stringify({ method: "password" }),
