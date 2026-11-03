@@ -141,19 +141,20 @@ describe("operator console", () => {
           clientSecret: SECRET,
         }),
       ).rejects.toThrow(/not enabled/i);
-      const created = await operator.mutation(api.platformConsole.provisionTenant, {
+      const created = await operator.action(api.platformConsole.provisionTenant, {
         name: "Contoso",
         slug: "contoso",
-        entraDirectoryId: "44444444-4444-4444-8444-444444444444",
-        clientId: CLIENT,
-        clientSecret: SECRET,
+        ownerName: "Ada Owner",
+        ownerEmail: "ada@contoso.example",
         plan: "internal",
         userLimit: 5,
         assetLimit: 1,
       });
       expect(created.slug).toBe("contoso");
-      expect(JSON.stringify(created)).not.toContain(SECRET);
-      expect((await operator.query(api.platformConsole.overview, {})).counts.pending).toBe(1);
+      // No email provider in tests, so the temp password is shown once.
+      expect(created.delivery).toBe("shown");
+      // The owner exists right away, so the company is not pending.
+      expect((await operator.query(api.platformConsole.overview, {})).counts.pending).toBe(0);
 
       await operator.mutation(api.platformConsole.setCompanyLimits, {
         slug: "northwind",

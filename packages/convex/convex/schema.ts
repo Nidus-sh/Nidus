@@ -614,6 +614,11 @@ export default defineSchema({
     email: v.string(),
     passwordHash: v.string(),
     passwordSetAt: v.number(),
+    /**
+     * Set when the password is an operator-issued temporary one. Every
+     * company function refuses this user until they choose a new password.
+     */
+    mustChangePassword: v.optional(v.boolean()),
     disabledAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),

@@ -189,7 +189,8 @@ export const provision = mutation({
     if (!policy.enabled) {
       throw itamError("FORBIDDEN", "Company signup is not enabled on this deployment.");
     }
-    return await provisionCompany(ctx, args, { apexDomain: policy.apexDomain });
+    const created = await provisionCompany(ctx, args, { apexDomain: policy.apexDomain });
+    return { slug: created.slug, url: created.url, ssoAddonEnabled: created.ssoAddonEnabled };
   },
 });
 

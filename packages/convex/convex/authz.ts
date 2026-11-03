@@ -11,7 +11,7 @@ import {
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
-import { loadAccess, requirePermission } from "./lib/access";
+import { loadAccess, passwordChangeRequired, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { assertUnderUserLimit } from "./lib/companyLimits";
 import { itamError } from "./lib/errors";
@@ -60,6 +60,7 @@ export const getMyAccess = query({
         user: null,
         roles: [],
         permissions: [] as Permission[],
+        mustChangePassword: false,
       };
     }
 
@@ -67,11 +68,16 @@ export const getMyAccess = query({
     const user = access?.user ?? null;
     const permissions = access?.permissions ?? [];
     const roles = access?.roles ?? [];
-    let status: "pending" | "denied" | "allowed" = "denied";
+    let status: "pending" | "denied" | "allowed" | "password_change_required" = "denied";
+    const mustChangePassword = user ? await passwordChangeRequired(ctx, user) : false;
     if (!user) {
       status = "pending";
     } else if (!user.lastMembershipSyncAt && !user.membershipSyncError) {
       status = "pending";
+    } else if (mustChangePassword) {
+      // Checked before "allowed" so clients skip every gated query until the
+      // temporary password is replaced. The server enforces it in requireActor.
+      status = "password_change_required";
     } else if (permissions.length > 0) {
       status = "allowed";
     }
@@ -92,8 +98,9 @@ export const getMyAccess = query({
       company: company
         ? { ...(await brandingFor(ctx, company)), ssoAddonEnabled: resolveSsoAddonEnabled(company) }
         : null,
-      roles,
-      permissions,
+      roles: mustChangePassword ? [] : roles,
+      permissions: mustChangePassword ? ([] as Permission[]) : permissions,
+      mustChangePassword,
     };
   },
 });

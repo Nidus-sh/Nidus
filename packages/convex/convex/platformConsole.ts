@@ -2,14 +2,19 @@ import { LOCAL_PREVIEW_SLUG, bytesToBase64Url } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { action, internalMutation, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { cleanCompanyLimit } from "./lib/companyLimits";
 import { itamError } from "./lib/errors";
+import { saveCompanyEntraSettings } from "./lib/entraSave";
 import { entraRowForCompany, parseEntraRow, redactClientSecret } from "./lib/entraSettings";
-import { hashPassword } from "./lib/password";
+import { hashPassword, isStoredPasswordHash } from "./lib/password";
 import { provisionCompany } from "./lib/provisionCompany";
-import { ssoAddonEnabled as ssoEnabledFor } from "./lib/sso";
+import { passwordSignInEnabled, ssoAddonEnabled as ssoEnabledFor } from "./lib/sso";
+import { generateTemporaryPassword } from "./lib/tempPassword";
+import { sendTemporaryPasswordEmail, type TempPasswordDelivery } from "./lib/tempPasswordEmail";
+import { normalizeCompanyEmail, validCompanyEmail } from "./companyUsers";
 import { loadCompanyOverride, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
 
@@ -296,27 +301,281 @@ export const companyDetail = query({
   },
 });
 
-export const provisionTenant = mutation({
+type TempPasswordResult =
+  | { delivery: "email"; reason: null; temporaryPassword: null; ownerEmail: string }
+  | {
+      delivery: "shown";
+      reason: "email_not_configured" | "email_failed" | "dry_run";
+      temporaryPassword: string;
+      ownerEmail: string;
+    };
+
+function tempPasswordResult(sent: TempPasswordDelivery, ownerEmail: string, password: string): TempPasswordResult {
+  if (sent.delivery === "email") {
+    return { delivery: "email", reason: null, temporaryPassword: null, ownerEmail };
+  }
+  return { delivery: "shown", reason: sent.reason, temporaryPassword: password, ownerEmail };
+}
+
+/**
+ * Operator provisioning. No Entra fields: SSO is a separate paid add-on set
+ * up later from the tenant page. The owner gets a generated temporary
+ * password that must be changed at first sign-in. The plaintext exists only
+ * inside this action: mutations receive the hash, and the return value
+ * (not logged by Convex) carries it once when email is not configured.
+ */
+export const provisionTenant = action({
   args: {
     name: v.string(),
     slug: v.string(),
-    entraDirectoryId: v.optional(v.string()),
-    clientId: v.optional(v.string()),
-    clientSecret: v.optional(v.string()),
-    ssoAddonEnabled: v.optional(v.boolean()),
-    ownerPassword: v.optional(v.string()),
-    primaryColor: v.optional(v.string()),
-    accentColor: v.optional(v.string()),
-    primaryContactName: v.optional(v.string()),
-    primaryContactEmail: v.optional(v.string()),
+    ownerName: v.string(),
+    ownerEmail: v.string(),
+    plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
+    userLimit: v.optional(v.union(v.number(), v.null())),
+    assetLimit: v.optional(v.union(v.number(), v.null())),
+  },
+  handler: async (ctx, args): Promise<TempPasswordResult & { slug: string; url: string | null }> => {
+    const temporaryPassword = generateTemporaryPassword();
+    const ownerPasswordHash = await hashPassword(temporaryPassword);
+    const created: { slug: string; url: string; companyName: string; ownerUserId: Id<"users">; ownerEmail: string } =
+      await ctx.runMutation(internal.platformConsole.provisionTenantWithHash, { ...args, ownerPasswordHash });
+    const sent = await sendTemporaryPasswordEmail({
+      to: created.ownerEmail,
+      companyName: created.companyName,
+      signInUrl: created.url,
+      slug: created.slug,
+      password: temporaryPassword,
+      reason: "provisioned",
+    });
+    await ctx.runMutation(internal.platformConsole.recordTempPasswordDelivery, {
+      slug: created.slug,
+      userId: created.ownerUserId,
+      delivery: sent.delivery,
+      ...(sent.delivery === "shown" ? { reason: sent.reason } : {}),
+    });
+    return { slug: created.slug, url: created.url, ...tempPasswordResult(sent, created.ownerEmail, temporaryPassword) };
+  },
+});
+
+export const provisionTenantWithHash = internalMutation({
+  args: {
+    name: v.string(),
+    slug: v.string(),
+    ownerName: v.string(),
+    ownerEmail: v.string(),
+    ownerPasswordHash: v.string(),
     plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
     userLimit: v.optional(v.union(v.number(), v.null())),
     assetLimit: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args) => {
     const { operator } = await requireReadyOperator(ctx);
+    const ownerEmail = normalizeCompanyEmail(args.ownerEmail);
+    if (!validCompanyEmail(ownerEmail)) {
+      throw itamError("BAD_REQUEST", "Owner email is not valid.");
+    }
+    const ownerName = args.ownerName.trim();
+    if (ownerName.length < 2 || ownerName.length > 80) {
+      throw itamError("BAD_REQUEST", "Owner name must be 2–80 characters.");
+    }
     const policy = await signupPolicy(ctx);
-    return await provisionCompany(ctx, args, { apexDomain: policy.apexDomain, actorOperatorId: operator._id });
+    const created = await provisionCompany(
+      ctx,
+      {
+        name: args.name,
+        slug: args.slug,
+        ssoAddonEnabled: false,
+        ownerPasswordHash: args.ownerPasswordHash,
+        mustChangePassword: true,
+        primaryContactName: ownerName,
+        primaryContactEmail: ownerEmail,
+        ...(args.plan ? { plan: args.plan } : {}),
+        ...(args.userLimit !== undefined ? { userLimit: args.userLimit } : {}),
+        ...(args.assetLimit !== undefined ? { assetLimit: args.assetLimit } : {}),
+      },
+      { apexDomain: policy.apexDomain, actorOperatorId: operator._id },
+    );
+    if (!created.ownerUserId) {
+      throw itamError("MISCONFIGURED", "The owner sign-in was not created.");
+    }
+    await writeAudit(ctx, {
+      tenantId: created.companyId,
+      actorOperatorId: operator._id,
+      action: "platform.owner_temp_password_issued",
+      entityTable: "users",
+      entityId: created.ownerUserId,
+      // Never the password or its hash.
+      metadataJson: JSON.stringify({ context: "provisioned", mustChangePassword: true }),
+    });
+    return {
+      slug: created.slug,
+      url: created.url,
+      companyName: args.name.trim(),
+      ownerUserId: created.ownerUserId,
+      ownerEmail,
+    };
+  },
+});
+
+/** Operator only. Issues a new temporary owner password, shown once or emailed. */
+export const resetOwnerTempPassword = action({
+  args: { slug: v.string() },
+  handler: async (ctx, args): Promise<TempPasswordResult & { slug: string }> => {
+    const temporaryPassword = generateTemporaryPassword();
+    const passwordHash = await hashPassword(temporaryPassword);
+    const target: { slug: string; url: string | null; companyName: string; ownerUserId: Id<"users">; ownerEmail: string } =
+      await ctx.runMutation(internal.platformConsole.setOwnerTempPassword, { slug: args.slug, passwordHash });
+    const sent = await sendTemporaryPasswordEmail({
+      to: target.ownerEmail,
+      companyName: target.companyName,
+      signInUrl: target.url,
+      slug: target.slug,
+      password: temporaryPassword,
+      reason: "reset",
+    });
+    await ctx.runMutation(internal.platformConsole.recordTempPasswordDelivery, {
+      slug: target.slug,
+      userId: target.ownerUserId,
+      delivery: sent.delivery,
+      ...(sent.delivery === "shown" ? { reason: sent.reason } : {}),
+    });
+    return { slug: target.slug, ...tempPasswordResult(sent, target.ownerEmail, temporaryPassword) };
+  },
+});
+
+export const setOwnerTempPassword = internalMutation({
+  args: { slug: v.string(), passwordHash: v.string() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const company = await companyOrThrow(ctx, args.slug);
+    rejectPreview(company);
+    if (!passwordSignInEnabled(company)) {
+      throw itamError(
+        "BAD_REQUEST",
+        "This company signs in with Microsoft Entra SSO, so a password would not work. Use Reset owner recovery instead.",
+      );
+    }
+    if (!isStoredPasswordHash(args.passwordHash)) {
+      throw itamError("BAD_REQUEST", "Password could not be saved.");
+    }
+    const owner = company.ownerUserId ? await ctx.db.get(company.ownerUserId) : null;
+    if (!owner || owner.tenantId !== company._id || owner.isArchived || !owner.accountEnabled) {
+      throw itamError("BAD_REQUEST", "This company has no active owner. Transfer ownership first.");
+    }
+    const email = normalizeCompanyEmail(owner.email ?? "");
+    if (!validCompanyEmail(email)) {
+      throw itamError("BAD_REQUEST", "The owner has no valid email address.");
+    }
+    const now = Date.now();
+    const clash = await ctx.db
+      .query("companyCredentials")
+      .withIndex("by_company_and_email", (q) => q.eq("tenantId", company._id).eq("email", email))
+      .unique();
+    if (clash && clash.userId !== owner._id) {
+      throw itamError("BAD_REQUEST", "Another person in this company already signs in with the owner's email.");
+    }
+    const cred = await ctx.db
+      .query("companyCredentials")
+      .withIndex("by_user", (q) => q.eq("userId", owner._id))
+      .unique();
+    const fields = {
+      email,
+      passwordHash: args.passwordHash,
+      passwordSetAt: now,
+      mustChangePassword: true,
+      disabledAt: undefined,
+      updatedAt: now,
+    };
+    if (cred) {
+      await ctx.db.patch(cred._id, fields);
+    } else {
+      await ctx.db.insert("companyCredentials", {
+        tenantId: company._id,
+        userId: owner._id,
+        email,
+        passwordHash: args.passwordHash,
+        passwordSetAt: now,
+        mustChangePassword: true,
+        createdAt: now,
+        updatedAt: now,
+      });
+    }
+    await writeAudit(ctx, {
+      tenantId: company._id,
+      actorOperatorId: operator._id,
+      action: "platform.owner_temp_password_issued",
+      entityTable: "users",
+      entityId: owner._id,
+      metadataJson: JSON.stringify({ context: "reset", mustChangePassword: true }),
+    });
+    const policy = await signupPolicy(ctx);
+    return {
+      slug: company.slug,
+      url: publicCompanyUrl(company.slug, policy.apexDomain),
+      companyName: company.name,
+      ownerUserId: owner._id,
+      ownerEmail: email,
+    };
+  },
+});
+
+export const recordTempPasswordDelivery = internalMutation({
+  args: {
+    slug: v.string(),
+    userId: v.id("users"),
+    delivery: v.union(v.literal("email"), v.literal("shown")),
+    reason: v.optional(
+      v.union(v.literal("email_not_configured"), v.literal("email_failed"), v.literal("dry_run")),
+    ),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const company = await companyOrThrow(ctx, args.slug);
+    await writeAudit(ctx, {
+      tenantId: company._id,
+      actorOperatorId: operator._id,
+      action: "platform.owner_temp_password_delivery",
+      entityTable: "users",
+      entityId: args.userId,
+      metadataJson: JSON.stringify({ delivery: args.delivery, ...(args.reason ? { reason: args.reason } : {}) }),
+    });
+    return null;
+  },
+});
+
+/**
+ * Operator "Set up SSO" dialog. Turns on the paid Entra SSO add-on and saves
+ * the company's Entra app. Same validation as the company admin Entra page.
+ * The client secret is a function argument here, as it already is on the
+ * admin page: it is an app credential, not a person's password.
+ */
+export const configureSso = mutation({
+  args: {
+    slug: v.string(),
+    entraDirectoryId: v.string(),
+    clientId: v.string(),
+    clientSecret: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const company = await companyOrThrow(ctx, args.slug);
+    rejectPreview(company);
+    const saved = await saveCompanyEntraSettings(
+      ctx,
+      company,
+      {
+        tenantId: args.entraDirectoryId,
+        clientId: args.clientId,
+        ...(args.clientSecret ? { clientSecret: args.clientSecret } : {}),
+      },
+      { actorOperatorId: operator._id },
+    );
+    return {
+      slug: company.slug,
+      ssoAddonEnabled: true,
+      clientSecretConfigured: saved.clientSecretConfigured,
+      clientSecretLast4: saved.clientSecretLast4,
+    };
   },
 });
 

@@ -1,11 +1,12 @@
 import type { GenericCtx } from "@convex-dev/better-auth";
-import { APIError, createAuthEndpoint } from "better-auth/api";
+import { APIError, createAuthEndpoint, getSessionFromCtx } from "better-auth/api";
 import { setSessionCookie } from "better-auth/cookies";
 import { internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import { clientIpFromRequest } from "./clientIp";
 import { currentCompanySlug } from "./companyRequest";
-import { verifyPassword } from "./password";
+import { hashPassword, verifyPassword } from "./password";
+import { companyPasswordProblem } from "./tempPassword";
 
 const FAILURE = "Sign-in failed.";
 
@@ -19,6 +20,12 @@ function caller(ctx: GenericCtx<DataModel>): Caller | null {
 }
 function failure() {
   return APIError.from("UNAUTHORIZED", { code: "COMPANY_SIGN_IN_FAILED", message: FAILURE });
+}
+function changeProblem(message: string) {
+  return APIError.from("BAD_REQUEST", { code: "COMPANY_PASSWORD_CHANGE_FAILED", message });
+}
+function tooMany() {
+  return APIError.from("TOO_MANY_REQUESTS", { code: "COMPANY_PASSWORD_CHANGE_LOCKED", message: "Too many attempts. Wait a few minutes and try again." });
 }
 function field(body: unknown, key: string, max: number) {
   if (!body || typeof body !== "object") return null;
@@ -55,6 +62,7 @@ export function companySignInPlugin(ctx: GenericCtx<DataModel>) {
           const matched = Boolean(material.ready && material.passwordHash && (await verifyPassword(material.passwordHash, password)));
           const committed = (await bridge.runMutation(internal.companyUsers.commitSignIn, { slug, email, clientIp, matched, nowMs })) as {
             status: string; betterAuthUserId: string | null; email: string | null; displayName: string | null; userId: string | null;
+            mustChangePassword?: boolean;
           };
           if (committed.status !== "ok" || !committed.betterAuthUserId || !committed.userId) throw failure();
 
@@ -80,11 +88,59 @@ export function companySignInPlugin(ctx: GenericCtx<DataModel>) {
           const session = await authCtx.context.internalAdapter.createSession(fullUser.id);
           if (!session) throw failure();
           await setSessionCookie(authCtx, { session, user: fullUser });
-          return authCtx.json({ ok: true });
+          // Clients route straight to the change-password screen when true.
+          return authCtx.json({ ok: true, mustChangePassword: committed.mustChangePassword === true });
         } catch (error) {
           if (error instanceof APIError) throw error;
           throw failure();
         }
+      }),
+      /**
+       * Change the signed-in company user's password. Required after an
+       * operator-issued temporary password (mustChangePassword); also works
+       * any time. Plaintext stays in this endpoint: Convex functions get the
+       * verify result and the new hash only, and the flag clears only after
+       * the new hash is stored.
+       */
+      changeCompanyPassword: createAuthEndpoint("/company/change-password", { method: "POST" }, async (authCtx) => {
+        const bridge = caller(ctx);
+        const session = await getSessionFromCtx(authCtx).catch(() => null);
+        if (!bridge || !session) {
+          throw APIError.from("UNAUTHORIZED", { code: "COMPANY_PASSWORD_CHANGE_FAILED", message: "Sign in again, then change your password." });
+        }
+        const currentPassword = field(authCtx.body, "currentPassword", 128);
+        const newPassword = field(authCtx.body, "newPassword", 256);
+        if (!currentPassword || !newPassword) {
+          throw changeProblem("Enter your current password and a new password.");
+        }
+        const nowMs = Date.now();
+        const betterAuthUserId = session.user.id;
+        const material = (await bridge.runQuery(internal.companyUsers.passwordChangeMaterial, { betterAuthUserId, nowMs })) as {
+          ready: boolean; email: string | null; passwordHash: string | null; retryAt: number | null;
+        };
+        if (material.retryAt) throw tooMany();
+        if (!material.ready || !material.passwordHash) {
+          throw changeProblem("Password sign-in is not available for this account.");
+        }
+        const problem = companyPasswordProblem(newPassword, material.email ?? "");
+        if (problem) throw changeProblem(problem);
+        if (newPassword === currentPassword) {
+          throw changeProblem("Choose a new password that is different from the current one.");
+        }
+        const matched = await verifyPassword(material.passwordHash, currentPassword);
+        const newPasswordHash = matched ? await hashPassword(newPassword) : undefined;
+        const committed = (await bridge.runMutation(internal.companyUsers.commitPasswordChange, {
+          betterAuthUserId,
+          matched,
+          expectedPasswordHash: material.passwordHash,
+          ...(newPasswordHash ? { newPasswordHash } : {}),
+          nowMs,
+        })) as { status: "ok" | "mismatch" | "unavailable" | "locked" | "stale" };
+        if (committed.status === "locked") throw tooMany();
+        if (committed.status === "mismatch") throw changeProblem("The current password is not right.");
+        if (committed.status === "stale") throw changeProblem("Your password was just reset. Use the newest temporary password.");
+        if (committed.status !== "ok") throw changeProblem("Password sign-in is not available for this account.");
+        return authCtx.json({ ok: true });
       }),
     },
   };
