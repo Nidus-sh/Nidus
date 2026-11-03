@@ -1,11 +1,17 @@
-import { renderSVG } from "uqr";
+import { encode, renderSVG } from "uqr";
 
 /**
- * Dymo LabelWriter stock the label printer supports. Dimensions are the
- * label as laid out (long edge horizontal, QR on the left); `nominal` is how
- * Dymo lists the size on the box.
+ * Dymo LabelWriter stock the label printer supports. `widthIn`/`heightIn`
+ * are one label as laid out (long edge horizontal, QR on the left);
+ * `nominal` is how Dymo lists the size on the box.
+ *
+ * Most stock is one label across the roll, so the printed page is the label.
+ * 30333 is "2-up": two 1/2" x 1" labels sit side by side across the roll and
+ * the Dymo driver's 30333 paper size is the 1" x 1" pair. For that stock the
+ * page holds `across` labels in portrait columns, each rotated to read
+ * landscape once peeled off.
  */
-export const LABEL_SIZE_IDS = ["30334", "30336", "30252", "30347"] as const;
+export const LABEL_SIZE_IDS = ["30334", "30336", "30252", "30347", "30333"] as const;
 export type LabelSizeId = (typeof LABEL_SIZE_IDS)[number];
 
 export type LabelSize = {
@@ -14,6 +20,10 @@ export type LabelSize = {
   nominal: string;
   widthIn: number;
   heightIn: number;
+  /** Labels side by side across the roll (one printed page). Default 1. */
+  across?: number;
+  /** Tiny stock: QR plus the code only, no brand line. */
+  compact?: boolean;
 };
 
 export const LABEL_SIZES: Record<LabelSizeId, LabelSize> = {
@@ -45,6 +55,15 @@ export const LABEL_SIZES: Record<LabelSizeId, LabelSize> = {
     widthIn: 1.5,
     heightIn: 1,
   },
+  "30333": {
+    id: "30333",
+    name: "Dymo 30333 Extra small (2-up)",
+    nominal: '1/2" x 1"',
+    widthIn: 1,
+    heightIn: 0.5,
+    across: 2,
+    compact: true,
+  },
 };
 
 export const DEFAULT_LABEL_SIZE_ID: LabelSizeId = "30334";
@@ -61,13 +80,62 @@ export function labelSizeLabel(id: LabelSizeId) {
   return `${size.id} (${size.nominal})`;
 }
 
+export function labelsPerPage(id: LabelSizeId) {
+  return LABEL_SIZES[id].across ?? 1;
+}
+
+/**
+ * The printed page in inches. One-across stock prints landscape at the label
+ * size. 2-up stock prints the driver's portrait page: `across` label heights
+ * wide (across the print head) by one label width tall (along the feed).
+ */
+export function labelPageInches(id: LabelSizeId) {
+  const size = LABEL_SIZES[id];
+  const across = labelsPerPage(id);
+  if (across === 1) {
+    return { widthIn: size.widthIn, heightIn: size.heightIn };
+  }
+  return { widthIn: round(size.heightIn * across), heightIn: size.widthIn };
+}
+
 /** Page size in PostScript points (1/72 in), as expo-print expects. */
 export function labelSizePoints(id: LabelSizeId) {
-  const size = LABEL_SIZES[id];
+  const page = labelPageInches(id);
   return {
-    width: Math.round(size.widthIn * POINTS_PER_INCH),
-    height: Math.round(size.heightIn * POINTS_PER_INCH),
+    width: Math.round(page.widthIn * POINTS_PER_INCH),
+    height: Math.round(page.heightIn * POINTS_PER_INCH),
   };
+}
+
+/** QR settings shared by every label size. */
+export const LABEL_QR_ECC = "M" as const;
+export const LABEL_QR_BORDER = 1;
+/** Tiny labels get a wider built-in quiet zone; the label edge is right there. */
+export const COMPACT_LABEL_QR_BORDER = 2;
+
+/** Label layout geometry in inches; exported so tests can check QR module size. */
+export function labelLayout(id: LabelSizeId) {
+  const size = LABEL_SIZES[id];
+  const compact = size.compact === true;
+  // Compact stock keeps a slightly wider pad so a 2-up registration drift
+  // between the two columns does not clip the QR.
+  const pad = compact ? 0.035 : 0.06;
+  const gap = compact ? 0.04 : 0.07;
+  const qrIn = round(Math.min(size.heightIn - pad * 2, size.widthIn * 0.45));
+  const textWidthIn = round(size.widthIn - qrIn - gap - pad * 2);
+  return {
+    pad,
+    gap,
+    qrIn,
+    textWidthIn,
+    qrBorder: compact ? COMPACT_LABEL_QR_BORDER : LABEL_QR_BORDER,
+    compact,
+  };
+}
+
+/** QR modules (including the quiet-zone border) across the code. */
+export function labelQrModules(payload: string, border = LABEL_QR_BORDER) {
+  return encode(payload, { ecc: LABEL_QR_ECC, border }).size;
 }
 
 /** Only these characters are encoded into a QR label. */
@@ -78,11 +146,11 @@ export function isSafeLabelPayload(payload: unknown): payload is string {
 }
 
 /** QR code SVG for a safe payload, or null when the payload is rejected. */
-export function labelQrSvg(payload: string): string | null {
+export function labelQrSvg(payload: string, border = LABEL_QR_BORDER): string | null {
   if (!isSafeLabelPayload(payload)) {
     return null;
   }
-  return renderSVG(payload, { ecc: "M", border: 1 });
+  return renderSVG(payload, { ecc: LABEL_QR_ECC, border });
 }
 
 export function escapeLabelText(value: string) {
@@ -119,7 +187,10 @@ export type LabelSheet =
       sizeId: LabelSizeId;
       widthPt: number;
       heightPt: number;
+      /** Labels printed, copies included. */
       count: number;
+      /** Printed pages; fewer than `count` on 2-up stock. */
+      pageCount: number;
       rejected: string[];
     }
   | { ok: false; error: string; rejected: string[] };
@@ -141,13 +212,13 @@ function round(value: number) {
 }
 
 /**
- * Build a self-contained HTML document with one label per page. The
- * `@page` rule sets the exact label size with no margin, so browsers and
- * expo-print produce a page that matches the Dymo stock.
+ * Build a self-contained HTML document with one page per label (or per
+ * pair on 2-up stock). The `@page` rule sets the exact page size with no
+ * margin, so browsers and expo-print produce a page that matches the Dymo
+ * driver's paper size.
  */
 export function buildLabelSheet(input: LabelSheetInput): LabelSheet {
   const sizeId = input.sizeId && isLabelSizeId(input.sizeId) ? input.sizeId : DEFAULT_LABEL_SIZE_ID;
-  const size = LABEL_SIZES[sizeId];
   const copies = clampCopies(input.copies);
   const rejected: string[] = [];
   const valid: LabelContent[] = [];
@@ -173,53 +244,30 @@ export function buildLabelSheet(input: LabelSheetInput): LabelSheet {
     };
   }
 
-  const pad = 0.06;
-  const gap = 0.07;
-  const qr = Math.min(size.heightIn - pad * 2, size.widthIn * 0.45);
-  const textWidthPt = (size.widthIn - qr - gap - pad * 2) * POINTS_PER_INCH;
-  const heightPt = size.heightIn * POINTS_PER_INCH;
-  const codePt = round(Math.min(heightPt * 0.16, textWidthPt / 5.5));
-  const namePt = round(Math.max(5.5, Math.min(heightPt * 0.1, codePt * 0.7)));
-  const brandPt = round(Math.max(5, Math.min(heightPt * 0.075, namePt * 0.85)));
-  const nameLines = size.heightIn >= 1.1 ? 3 : 2;
+  const layout = labelLayout(sizeId);
   const brand = cleanText(input.brand, 60);
-
-  const pages: string[] = [];
+  const labels: string[] = [];
   for (const label of valid) {
-    const svg = labelQrSvg(label.payload) ?? "";
-    const code = cleanText(label.code ?? label.payload, 80) || label.payload;
-    const name = cleanText(label.name, 120);
-    const page = [
-      '<section class="label">',
-      `<div class="qr">${svg}</div>`,
-      '<div class="text">',
-      `<div class="code">${escapeLabelText(code)}</div>`,
-      name ? `<div class="name">${escapeLabelText(name)}</div>` : "",
-      brand ? `<div class="brand">${escapeLabelText(brand)}</div>` : "",
-      "</div>",
-      "</section>",
-    ].join("");
+    const html = layout.compact ? compactLabelHtml(label, layout) : standardLabelHtml(label, brand);
     for (let i = 0; i < copies; i += 1) {
-      pages.push(page);
+      labels.push(html);
     }
   }
 
-  const w = `${size.widthIn}in`;
-  const h = `${size.heightIn}in`;
-  const css = `
-@page { size: ${w} ${h}; margin: 0; }
-* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
-html, body { margin: 0; padding: 0; background: #fff; }
-body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #000; }
-.label { width: ${w}; height: ${h}; padding: ${pad}in; display: flex; align-items: center; gap: ${gap}in; overflow: hidden; break-after: page; page-break-after: always; }
-.label:last-child { break-after: auto; page-break-after: auto; }
-.qr { flex: 0 0 ${round(qr)}in; width: ${round(qr)}in; height: ${round(qr)}in; }
-.qr svg { display: block; width: 100%; height: 100%; }
-.text { flex: 1 1 auto; min-width: 0; max-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 1pt; overflow: hidden; }
-.code { font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-weight: 700; font-size: ${codePt}pt; line-height: 1.05; overflow-wrap: anywhere; word-break: break-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; overflow: hidden; }
-.name { font-size: ${namePt}pt; line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: ${nameLines}; -webkit-box-orient: vertical; overflow: hidden; }
-.brand { font-size: ${brandPt}pt; line-height: 1.1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-`.trim();
+  const across = labelsPerPage(sizeId);
+  const pages: string[] = [];
+  if (across === 1) {
+    pages.push(...labels);
+  } else {
+    // 2-up stock: fill the columns left to right; a trailing empty column
+    // stays blank.
+    for (let i = 0; i < labels.length; i += across) {
+      const slots = Array.from({ length: across }, (_, slot) => `<div class="slot">${labels[i + slot] ?? ""}</div>`);
+      pages.push(`<div class="page">${slots.join("")}</div>`);
+    }
+  }
+
+  const css = across === 1 ? standardCss(sizeId) : multiAcrossCss(sizeId);
   const title = escapeLabelText(cleanText(input.title, 80) || "Labels");
   const html = `<!doctype html><html><head><meta charset="utf-8"><meta name="viewport" content="width=device-width, initial-scale=1"><title>${title}</title><style>${css}</style></head><body>${pages.join("")}</body></html>`;
   const points = labelSizePoints(sizeId);
@@ -229,7 +277,118 @@ body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-seri
     sizeId,
     widthPt: points.width,
     heightPt: points.height,
-    count: pages.length,
+    count: labels.length,
+    pageCount: pages.length,
     rejected,
   };
+}
+
+type Layout = ReturnType<typeof labelLayout>;
+
+function standardLabelHtml(label: LabelContent, brand: string) {
+  const svg = labelQrSvg(label.payload) ?? "";
+  const code = cleanText(label.code ?? label.payload, 80) || label.payload;
+  const name = cleanText(label.name, 120);
+  return [
+    '<section class="label">',
+    `<div class="qr">${svg}</div>`,
+    '<div class="text">',
+    `<div class="code">${escapeLabelText(code)}</div>`,
+    name ? `<div class="name">${escapeLabelText(name)}</div>` : "",
+    brand ? `<div class="brand">${escapeLabelText(brand)}</div>` : "",
+    "</div>",
+    "</section>",
+  ].join("");
+}
+
+/** Approximate advance of a monospace glyph, in em. */
+const MONO_ADVANCE_EM = 0.62;
+export const COMPACT_CODE_MAX_PT = 8;
+export const COMPACT_CODE_MIN_PT = 4.5;
+export const COMPACT_CODE_LINES = 3;
+
+/**
+ * Code font size on compact stock: the largest size (up to 8 pt) that fits
+ * the code on one line, else on two, never below 4.5 pt. Past that the code
+ * is clamped to three lines with an ellipsis; the QR still holds all of it.
+ */
+export function compactCodePt(code: string, textWidthIn: number) {
+  const widthPt = textWidthIn * POINTS_PER_INCH;
+  const length = Math.max(1, code.length);
+  const fit = (chars: number) => widthPt / (MONO_ADVANCE_EM * chars);
+  const oneLine = fit(length);
+  const pt = oneLine >= 5.5 ? oneLine : fit(Math.ceil(length / 2));
+  return round(Math.max(COMPACT_CODE_MIN_PT, Math.min(COMPACT_CODE_MAX_PT, pt)));
+}
+
+function compactLabelHtml(label: LabelContent, layout: Layout) {
+  const svg = labelQrSvg(label.payload, layout.qrBorder) ?? "";
+  const code = cleanText(label.code ?? label.payload, 80) || label.payload;
+  const name = cleanText(label.name, 60);
+  const codePt = compactCodePt(code, layout.textWidthIn);
+  return [
+    '<section class="label">',
+    `<div class="qr">${svg}</div>`,
+    '<div class="text">',
+    `<div class="code" style="font-size:${codePt}pt">${escapeLabelText(code)}</div>`,
+    name ? `<div class="name">${escapeLabelText(name)}</div>` : "",
+    "</div>",
+    "</section>",
+  ].join("");
+}
+
+const BASE_CSS = `
+* { box-sizing: border-box; -webkit-print-color-adjust: exact; print-color-adjust: exact; }
+html, body { margin: 0; padding: 0; background: #fff; }
+body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #000; }
+.qr svg { display: block; width: 100%; height: 100%; }
+.text { flex: 1 1 auto; min-width: 0; max-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 1pt; overflow: hidden; }
+.code { font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-weight: 700; line-height: 1.05; overflow-wrap: anywhere; word-break: break-all; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+`.trim();
+
+function standardCss(sizeId: LabelSizeId) {
+  const size = LABEL_SIZES[sizeId];
+  const { pad, gap, qrIn, textWidthIn } = labelLayout(sizeId);
+  const textWidthPt = textWidthIn * POINTS_PER_INCH;
+  const heightPt = size.heightIn * POINTS_PER_INCH;
+  const codePt = round(Math.min(heightPt * 0.16, textWidthPt / 5.5));
+  const namePt = round(Math.max(5.5, Math.min(heightPt * 0.1, codePt * 0.7)));
+  const brandPt = round(Math.max(5, Math.min(heightPt * 0.075, namePt * 0.85)));
+  const nameLines = size.heightIn >= 1.1 ? 3 : 2;
+  const w = `${size.widthIn}in`;
+  const h = `${size.heightIn}in`;
+  return `
+@page { size: ${w} ${h}; margin: 0; }
+${BASE_CSS}
+.label { width: ${w}; height: ${h}; padding: ${pad}in; display: flex; align-items: center; gap: ${gap}in; overflow: hidden; break-after: page; page-break-after: always; }
+.label:last-child { break-after: auto; page-break-after: auto; }
+.qr { flex: 0 0 ${qrIn}in; width: ${qrIn}in; height: ${qrIn}in; }
+.code { font-size: ${codePt}pt; -webkit-line-clamp: 2; }
+.name { font-size: ${namePt}pt; line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: ${nameLines}; -webkit-box-orient: vertical; overflow: hidden; }
+.brand { font-size: ${brandPt}pt; line-height: 1.1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+`.trim();
+}
+
+/**
+ * 2-up page: portrait columns, one label per column. Each label is laid out
+ * landscape (QR left, code right) and rotated a quarter turn into its column,
+ * so it reads normally once peeled off and turned.
+ */
+function multiAcrossCss(sizeId: LabelSizeId) {
+  const size = LABEL_SIZES[sizeId];
+  const page = labelPageInches(sizeId);
+  const { pad, gap, qrIn } = labelLayout(sizeId);
+  const w = `${size.widthIn}in`;
+  const h = `${size.heightIn}in`;
+  return `
+@page { size: ${page.widthIn}in ${page.heightIn}in; margin: 0; }
+${BASE_CSS}
+.page { width: ${page.widthIn}in; height: ${page.heightIn}in; display: flex; overflow: hidden; break-after: page; page-break-after: always; }
+.page:last-child { break-after: auto; page-break-after: auto; }
+.slot { position: relative; flex: 0 0 ${size.heightIn}in; width: ${size.heightIn}in; height: ${size.widthIn}in; overflow: hidden; }
+.label { position: absolute; left: 0; top: 0; width: ${w}; height: ${h}; padding: ${pad}in; display: flex; align-items: center; gap: ${gap}in; overflow: hidden; transform-origin: 0 0; transform: translateY(${size.widthIn}in) rotate(-90deg); }
+.qr { flex: 0 0 ${qrIn}in; width: ${qrIn}in; height: ${qrIn}in; }
+.code { -webkit-line-clamp: ${COMPACT_CODE_LINES}; }
+.name { font-size: 5pt; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+`.trim();
 }

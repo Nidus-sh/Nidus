@@ -6,12 +6,14 @@ import {
   LABEL_SIZES,
   buildLabelSheet,
   isLabelSizeId,
+  labelPageInches,
+  labelsPerPage,
   type LabelContent,
   type LabelSizeId,
 } from "@itam/shared";
 import { useQuery } from "convex/react";
 import { PrinterIcon } from "lucide-react";
-import { useEffect, useId, useState } from "react";
+import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
@@ -75,6 +77,76 @@ function printHtml(html: string) {
   document.body.appendChild(frame);
 }
 
+const PREVIEW_PX_PER_IN = 96;
+const PREVIEW_MAX_PX = 260;
+
+/**
+ * Screen preview of the first label as it will print. The sheet is plain
+ * HTML with no scripts and loads in a fully sandboxed iframe. On 2-up stock
+ * the page is turned a quarter turn so the labels read the way they do once
+ * peeled off the roll.
+ */
+export function LabelPreview({
+  label,
+  sizeId,
+  copies,
+  brand,
+}: {
+  label: LabelContent;
+  sizeId: LabelSizeId;
+  copies: number;
+  brand?: string;
+}) {
+  const across = labelsPerPage(sizeId);
+  const html = useMemo(() => {
+    const sheet = buildLabelSheet({
+      labels: [label],
+      sizeId,
+      copies: Math.min(across, Math.max(1, copies || 1)),
+      brand,
+      title: "Label preview",
+    });
+    return sheet.ok ? sheet.html : null;
+  }, [label, sizeId, copies, brand, across]);
+  if (!html) return null;
+  const page = labelPageInches(sizeId);
+  const pageW = page.widthIn * PREVIEW_PX_PER_IN;
+  const pageH = page.heightIn * PREVIEW_PX_PER_IN;
+  const rotated = across > 1;
+  const shownW = rotated ? pageH : pageW;
+  const shownH = rotated ? pageW : pageH;
+  const scale = Math.min(PREVIEW_MAX_PX / shownW, 3);
+  const size = LABEL_SIZES[sizeId];
+  return (
+    <figure className="flex flex-col items-center gap-2" data-testid="label-preview" data-size={sizeId}>
+      <div
+        className="relative overflow-hidden rounded-sm bg-white shadow-sm ring-1 ring-border"
+        style={{ width: shownW * scale, height: shownH * scale }}
+      >
+        <iframe
+          title={`Preview of the ${size.id} label`}
+          sandbox=""
+          srcDoc={html}
+          scrolling="no"
+          tabIndex={-1}
+          className="pointer-events-none absolute left-0 top-0 origin-top-left border-0"
+          style={{
+            width: pageW,
+            height: pageH,
+            transform: rotated
+              ? `translateX(${shownW * scale}px) rotate(90deg) scale(${scale})`
+              : `scale(${scale})`,
+          }}
+        />
+      </div>
+      <figcaption className="text-center text-xs text-muted-foreground">
+        {size.id} · {size.nominal}
+        {rotated ? ` · ${across} labels across the roll, shown as peeled` : ""}
+      </figcaption>
+    </figure>
+  );
+}
+
 export function PrintLabelButton({
   labels,
   label = "Print label",
@@ -121,6 +193,8 @@ export function PrintLabelButton({
   }
 
   const size = LABEL_SIZES[sizeId];
+  const across = labelsPerPage(sizeId);
+  const page = labelPageInches(sizeId);
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -133,11 +207,15 @@ export function PrintLabelButton({
         <DialogHeader>
           <DialogTitle>{labels.length === 1 ? "Print label" : `Print ${labels.length} labels`}</DialogTitle>
           <DialogDescription>
-            In the print dialog pick the Dymo printer, set the paper to {size.id} ({size.nominal}), margins none,
-            scale 100%, and turn off fit to page.
+            In the print dialog pick the Dymo printer, set the paper to {size.id} ({size.nominal}
+            {across > 1 ? `, ${across}-up` : ""}), margins none, scale 100%, and turn off fit to page.
+            {across > 1
+              ? ` Each ${page.widthIn}" x ${page.heightIn}" page prints ${across} labels side by side.`
+              : ""}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
+          {labels[0] ? <LabelPreview label={labels[0]} sizeId={sizeId} copies={Number(copies)} brand={brand} /> : null}
           <Field>
             <FieldLabel htmlFor={sizeFieldId}>Label size</FieldLabel>
             <OptionSelect
@@ -160,7 +238,10 @@ export function PrintLabelButton({
               value={copies}
               onChange={(event) => setCopies(event.target.value)}
             />
-            <FieldDescription>Up to {LABEL_COPIES_MAX}. Each label prints on its own page.</FieldDescription>
+            <FieldDescription>
+              Up to {LABEL_COPIES_MAX}.{" "}
+              {across > 1 ? `Labels fill the page ${across} at a time.` : "Each label prints on its own page."}
+            </FieldDescription>
           </Field>
         </div>
         <DialogFooter>

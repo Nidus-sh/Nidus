@@ -1,6 +1,7 @@
 import {
   DEFAULT_LABEL_SIZE_ID,
   INITIAL_SCAN_GATE,
+  COMPACT_CODE_MIN_PT,
   LABEL_COPIES_MAX,
   LABEL_SIZE_IDS,
   LABEL_SIZES,
@@ -10,8 +11,13 @@ import {
   escapeLabelText,
   gateScan,
   isSafeLabelPayload,
+  compactCodePt,
+  labelLayout,
+  labelPageInches,
+  labelQrModules,
   labelQrSvg,
   labelSizePoints,
+  labelsPerPage,
   locationLabelPayload,
   normalizeScanCode,
   stockLabelPayload,
@@ -86,13 +92,24 @@ describe("gateScan", () => {
 describe("label sizes", () => {
   test("defines the Dymo sizes with exact dimensions", () => {
     expect(DEFAULT_LABEL_SIZE_ID).toBe("30334");
-    expect(LABEL_SIZE_IDS).toEqual(["30334", "30336", "30252", "30347"]);
+    expect(LABEL_SIZE_IDS).toEqual(["30334", "30336", "30252", "30347", "30333"]);
     expect(LABEL_SIZES["30334"]).toMatchObject({ widthIn: 2.25, heightIn: 1.25 });
     expect(LABEL_SIZES["30336"]).toMatchObject({ widthIn: 2.125, heightIn: 1 });
     expect(LABEL_SIZES["30252"]).toMatchObject({ widthIn: 3.5, heightIn: 1.125 });
     expect(LABEL_SIZES["30347"]).toMatchObject({ widthIn: 1.5, heightIn: 1 });
     expect(labelSizePoints("30334")).toEqual({ width: 162, height: 90 });
     expect(labelSizePoints("30252")).toEqual({ width: 252, height: 81 });
+    // 30333: one label is 1" x 1/2" (25.4 x 12.7 mm); two sit across the
+    // roll, so the driver page is the 1" x 1" pair.
+    expect(LABEL_SIZES["30333"]).toMatchObject({ widthIn: 1, heightIn: 0.5, across: 2, compact: true });
+    expect(LABEL_SIZES["30333"].widthIn * 25.4).toBeCloseTo(25.4);
+    expect(LABEL_SIZES["30333"].heightIn * 25.4).toBeCloseTo(12.7);
+    expect(labelsPerPage("30333")).toBe(2);
+    expect(labelPageInches("30333")).toEqual({ widthIn: 1, heightIn: 1 });
+    expect(labelSizePoints("30333")).toEqual({ width: 72, height: 72 });
+    for (const sizeId of LABEL_SIZE_IDS.filter((id) => id !== "30333")) {
+      expect(labelsPerPage(sizeId)).toBe(1);
+    }
   });
 
   test("sets the @page size and returns points for each size", () => {
@@ -100,10 +117,10 @@ describe("label sizes", () => {
       const sheet = buildLabelSheet({ labels: [{ payload: "TAG-1" }], sizeId });
       expect(sheet.ok).toBe(true);
       if (!sheet.ok) continue;
-      const size = LABEL_SIZES[sizeId];
-      expect(sheet.html).toContain(`@page { size: ${size.widthIn}in ${size.heightIn}in; margin: 0; }`);
-      expect(sheet.widthPt).toBe(Math.round(size.widthIn * 72));
-      expect(sheet.heightPt).toBe(Math.round(size.heightIn * 72));
+      const page = labelPageInches(sizeId);
+      expect(sheet.html).toContain(`@page { size: ${page.widthIn}in ${page.heightIn}in; margin: 0; }`);
+      expect(sheet.widthPt).toBe(Math.round(page.widthIn * 72));
+      expect(sheet.heightPt).toBe(Math.round(page.heightIn * 72));
     }
   });
 
@@ -167,5 +184,89 @@ describe("buildLabelSheet", () => {
   test("refuses an oversized sheet", () => {
     const labels = Array.from({ length: 20 }, (_, index) => ({ payload: `T-${index}` }));
     expect(buildLabelSheet({ labels, copies: 50 }).ok).toBe(false);
+  });
+});
+
+describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
+  const DPI = 300; // LabelWriter 450/550 print head
+  // 3 dots (0.254 mm) per module is the floor for a reliable phone scan of a
+  // 300 dpi thermal print; typical tags should get comfortably more.
+  const MIN_DOTS_PER_MODULE = 3;
+
+  function dotsPerModule(payload: string) {
+    const layout = labelLayout("30333");
+    return (layout.qrIn * DPI) / labelQrModules(payload, layout.qrBorder);
+  }
+
+  test("QR fills the label height inside the margins", () => {
+    const layout = labelLayout("30333");
+    expect(layout.qrIn).toBeCloseTo(0.5 - 2 * layout.pad);
+    expect(layout.qrIn * DPI).toBeGreaterThanOrEqual(125);
+    expect(layout.pad).toBeGreaterThanOrEqual(0.03);
+    expect(layout.qrBorder).toBe(2);
+    expect(layout.textWidthIn).toBeGreaterThan(0.4);
+    expect(layout.qrIn + layout.gap + layout.textWidthIn + layout.pad * 2).toBeCloseTo(1);
+  });
+
+  test("QR modules stay printable at 300 dpi, up to the longest allowed payload", () => {
+    expect(dotsPerModule("LAPTOP-0001")).toBeGreaterThanOrEqual(5);
+    expect(dotsPerModule("SKU:USB-C-DOCK-01")).toBeGreaterThanOrEqual(4);
+    expect(dotsPerModule("LOC:BLDG-A/FLOOR-2/ROOM-201")).toBeGreaterThanOrEqual(4);
+    // Worst cases: 80 alphanumeric chars, and 80 chars that force byte mode.
+    expect(dotsPerModule("A".repeat(80))).toBeGreaterThanOrEqual(MIN_DOTS_PER_MODULE);
+    expect(dotsPerModule(`a.${"b".repeat(78)}`)).toBeGreaterThanOrEqual(MIN_DOTS_PER_MODULE);
+  });
+
+  test("puts two labels on each page, rotated into portrait columns", () => {
+    const sheet = buildLabelSheet({
+      labels: [
+        { payload: "LAPTOP-0001", name: "MacBook Pro 14" },
+        { payload: "LAPTOP-0002" },
+        { payload: "LAPTOP-0003" },
+      ],
+      sizeId: "30333",
+      brand: "People Inc",
+    });
+    expect(sheet.ok).toBe(true);
+    if (!sheet.ok) return;
+    expect(sheet.count).toBe(3);
+    expect(sheet.pageCount).toBe(2);
+    expect(sheet.html.match(/<div class="page">/g)?.length).toBe(2);
+    expect(sheet.html.match(/<div class="slot">/g)?.length).toBe(4);
+    expect(sheet.html.match(/<section class="label">/g)?.length).toBe(3);
+    expect(sheet.html).toContain("@page { size: 1in 1in; margin: 0; }");
+    expect(sheet.html).toContain("rotate(-90deg)");
+    // Too small for the brand line; the name is a single clipped line.
+    expect(sheet.html).not.toContain('class="brand"');
+    expect(sheet.html).toContain("MacBook Pro 14");
+  });
+
+  test("copies fill both columns", () => {
+    const sheet = buildLabelSheet({ labels: [{ payload: "A-1" }], sizeId: "30333", copies: 2 });
+    expect(sheet.ok && sheet.count).toBe(2);
+    expect(sheet.ok && sheet.pageCount).toBe(1);
+  });
+
+  test("code text shrinks to fit and never goes below the minimum", () => {
+    const { textWidthIn } = labelLayout("30333");
+    const short = compactCodePt("A-1", textWidthIn);
+    const tag = compactCodePt("LAPTOP-0001", textWidthIn);
+    const medium = compactCodePt("LOC:BLDG-A/ROOM-201", textWidthIn);
+    const long = compactCodePt("X".repeat(80), textWidthIn);
+    expect(short).toBe(8);
+    expect(tag).toBeGreaterThanOrEqual(5);
+    expect(medium).toBeLessThan(tag);
+    expect(medium).toBeGreaterThanOrEqual(COMPACT_CODE_MIN_PT);
+    expect(long).toBe(COMPACT_CODE_MIN_PT);
+    // An 11-char tag fits on at most two lines at its size.
+    const charsPerLine = (textWidthIn * 72) / (0.62 * tag);
+    expect(Math.ceil(11 / charsPerLine)).toBeLessThanOrEqual(2);
+  });
+
+  test("other sizes keep one label per page and the brand line", () => {
+    const sheet = buildLabelSheet({ labels: [{ payload: "A-1" }, { payload: "B-2" }], sizeId: "30336", brand: "Acme" });
+    expect(sheet.ok && sheet.pageCount).toBe(2);
+    expect(sheet.ok && sheet.html).toContain('class="brand"');
+    expect(sheet.ok && sheet.html).not.toContain('class="slot"');
   });
 });
