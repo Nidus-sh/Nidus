@@ -1,11 +1,12 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import { assetLabelPayload, readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { useLocalSearchParams } from "expo-router";
 import * as ImagePicker from "expo-image-picker";
 import { useState } from "react";
 import { Image, Pressable, ScrollView, StyleSheet, Text, View } from "react-native";
 import { FieldNav } from "../../components/field-nav";
+import { LabelActions } from "../../components/label-actions";
 
 export default function AssetScreen() {
   const { id } = useLocalSearchParams<{ id: string }>();
@@ -31,6 +32,7 @@ export default function AssetScreen() {
           <Text style={styles.meta}>
             Serials: {asset.serials.length === 0 ? "none" : asset.serials.map((serial) => serial.serialRaw).join(", ")}
           </Text>
+          <LabelActions labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
         </View>
       )}
       <Pressable
