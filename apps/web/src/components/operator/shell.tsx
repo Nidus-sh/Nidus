@@ -1,5 +1,10 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Building2, Inbox, KeyRound, LayoutDashboard, LogOut, ScrollText, SlidersHorizontal } from "lucide-react";
+import { api } from "@itam/convex/api";
+import { useMutation } from "convex/react";
+import { Building2, Inbox, KeyRound, LayoutDashboard, LogOut, ScrollText, SlidersHorizontal, UserPen } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { EditNameDialog } from "~/components/edit-name-dialog";
 import type { ReactNode } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -40,6 +45,8 @@ export function OperatorShell({
   children: ReactNode;
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const [editing, setEditing] = useState(false);
+  const updateName = useMutation(api.platformConsole.updateMyOperatorName);
 
   return (
     <SidebarProvider>
@@ -97,6 +104,9 @@ export function OperatorShell({
             <span className="hidden sm:inline"> · {email}</span>
           </p>
           <div className="ml-auto flex items-center gap-2">
+            <Button type="button" variant="ghost" size="icon" aria-label="Edit your name" title="Edit your name" onClick={() => setEditing(true)}>
+              <UserPen />
+            </Button>
             <ThemeToggle />
             <Button
               type="button"
@@ -112,6 +122,18 @@ export function OperatorShell({
           </div>
         </header>
         <div className="flex-1 px-4 py-6 md:px-6">{children}</div>
+        <EditNameDialog
+          open={editing}
+          onOpenChange={setEditing}
+          title="Your operator name"
+          description="Shown in the operator console and the platform audit log. This writes an audit event."
+          currentName={displayName}
+          onSave={async (name) => {
+            if (name === null) return;
+            await updateName({ displayName: name });
+            toast.success("Name saved.");
+          }}
+        />
       </SidebarInset>
     </SidebarProvider>
   );

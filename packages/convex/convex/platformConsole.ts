@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { cleanCompanyLimit } from "./lib/companyLimits";
+import { requireDisplayName, writeBetterAuthName } from "./lib/displayName";
 import { itamError } from "./lib/errors";
 import { saveCompanyEntraSettings } from "./lib/entraSave";
 import { entraRowForCompany, parseEntraRow, redactClientSecret } from "./lib/entraSettings";
@@ -778,6 +779,38 @@ export const listOperators = query({
     }
     operators.sort((left, right) => left.createdAt - right.createdAt);
     return { operators };
+  },
+});
+
+/** The signed-in operator changes their own console display name. Audited. */
+export const updateMyOperatorName = mutation({
+  args: { displayName: v.string() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const name = requireDisplayName(args.displayName);
+    if (name === operator.displayName) {
+      return { displayName: name, changed: false };
+    }
+    await ctx.db.patch(operator._id, { displayName: name, updatedAt: Date.now() });
+    if (operator.betterAuthUserId && !operator.betterAuthUserId.startsWith("pending:")) {
+      const sharedWithCompanyUser = await ctx.db
+        .query("users")
+        .withIndex("by_better_auth_user_id", (q) => q.eq("betterAuthUserId", operator.betterAuthUserId!))
+        .first();
+      // A sign-in shared with a company user keeps the company name there.
+      if (!sharedWithCompanyUser) {
+        await writeBetterAuthName(ctx, operator.betterAuthUserId, name);
+      }
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.operator_display_name_changed",
+      entityTable: "platformOperators",
+      entityId: operator._id,
+      beforeJson: JSON.stringify({ displayName: operator.displayName }),
+      afterJson: JSON.stringify({ displayName: name }),
+    });
+    return { displayName: name, changed: true };
   },
 });
 

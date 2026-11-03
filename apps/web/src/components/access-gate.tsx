@@ -84,6 +84,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       roles={access.roles.map((role) => role.name)}
       permissions={access.permissions}
       company={access.company}
+      nameProfile={{ customName: access.user.customName, directoryDisplayName: access.user.directoryDisplayName }}
       onRefreshAccess={() => {
         void refresh({}).catch((error: unknown) => {
           setRefreshError(error instanceof Error ? error.message : "Access check failed.");

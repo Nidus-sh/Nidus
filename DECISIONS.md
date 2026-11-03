@@ -393,6 +393,13 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - "Request access" is a `mailto:` to `CONTACT_EMAIL` (`hello@nidus.sh`). There is no form backend and nothing is stored. The mailbox (for example through Cloudflare Email Routing) has to exist before launch.
 - PostHog is unchanged.
 
+## Display names
+
+- Anyone signed in can change their own name from the user menu (**Edit name**). Company admins (`admin.access`) rename people on Administration → Users, including SSO companies. Operators rename company people from the tenant **People** tab and rename themselves from the console header. Every change writes an audit event: `user.display_name_changed`, `company_user.display_name_changed`, `platform.tenant_user_display_name_changed`, or `platform.operator_display_name_changed`.
+- Rules (`checkDisplayName` in `@itam/shared`, enforced on the server): trimmed, 1 to 100 characters, no control or bidi override characters.
+- The change updates `users.displayName` and the Better Auth `user.name`. The Better Auth name is skipped when that login also belongs to another Nidus user, so one person's edit cannot rename them in another company.
+- Entra keeps sending its name, stored in `users.directoryDisplayName`. Once a name is set in Nidus (`users.displayNameEditedAt`), sign-in and directory sync keep it. **Use Microsoft name** clears the edit and goes back to the directory name. Both fields are optional; no migration.
+
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.

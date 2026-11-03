@@ -101,6 +101,8 @@ export const getMyAccess = query({
         ? {
             id: user._id,
             displayName: user.displayName,
+            customName: user.displayNameEditedAt !== undefined,
+            directoryDisplayName: user.directoryDisplayName ?? null,
             email: user.email ?? null,
             entraObjectId: user.entraObjectId ?? null,
             membershipSyncError: user.membershipSyncError ?? null,
@@ -329,7 +331,7 @@ export const ensureLocalAdmin = internalMutation({
       }
       await ctx.db.patch(user._id, {
         email: LOCAL_DEV_ADMIN_EMAIL,
-        displayName: LOCAL_DEV_ADMIN_NAME,
+        displayName: user.displayNameEditedAt !== undefined ? user.displayName : LOCAL_DEV_ADMIN_NAME,
         lifecycle: "active",
         accountEnabled: true,
         isArchived: false,
@@ -460,8 +462,10 @@ export const recordDirectoryFailure = internalMutation({
       )
       .unique();
     if (user) {
+      // A name chosen in Nidus wins over the sign-in token's name.
+      const reported = args.displayName?.trim();
       await ctx.db.patch(user._id, {
-        displayName: args.displayName?.trim() || user.displayName,
+        displayName: user.displayNameEditedAt !== undefined ? user.displayName : reported || user.displayName,
         membershipSyncError: args.message,
         lastMembershipSyncAt: now,
         updatedAt: now,
@@ -587,12 +591,15 @@ async function upsertDirectoryUser(
     throw itamError("FORBIDDEN", "This sign-in already belongs to another company.");
   }
 
+  const directoryName = args.displayName.trim() || "Entra user";
   const profile = {
     tenantId,
     betterAuthUserId: args.betterAuthUserId,
     entraObjectId: args.entraObjectId,
     entraTenantId: args.entraTenantId,
-    displayName: args.displayName.trim() || "Entra user",
+    // Directory sync owns the name until someone edits it in Nidus.
+    displayName: existing?.displayNameEditedAt !== undefined ? existing.displayName : directoryName,
+    directoryDisplayName: directoryName,
     ...(args.email ? { email: args.email } : {}),
     ...(args.userPrincipalName ? { userPrincipalName: args.userPrincipalName } : {}),
     membershipSyncError: undefined,

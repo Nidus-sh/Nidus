@@ -4,6 +4,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { authUserIsExclusive, isPendingAuthId, revokeAuthSessions } from "./lib/authCleanup";
+import { changeUserDisplayName } from "./lib/displayName";
 import { itamError } from "./lib/errors";
 import { seedSystemRoles } from "./lib/seed";
 import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
@@ -124,6 +125,8 @@ export const listTenantUsers = query({
         mustChangePassword: cred?.mustChangePassword === true,
         lastSignInAt: user.lastSignInAt ?? null,
         lastSyncAt: user.lastMembershipSyncAt ?? null,
+        customName: user.displayNameEditedAt !== undefined,
+        directoryDisplayName: user.directoryDisplayName ?? null,
         createdAt: user.createdAt,
       });
     }
@@ -187,6 +190,18 @@ export const setTenantUserRole = mutation({
       afterJson: JSON.stringify({ roleKey: args.roleKey, email: target.email ?? null }),
     });
     return { userId: target._id, roleKey: args.roleKey };
+  },
+});
+
+/** Operator renames a company user. `null` returns an Entra user to their directory name. */
+export const setTenantUserDisplayName = mutation({
+  args: { slug: v.string(), userId: v.id("users"), displayName: v.union(v.string(), v.null()) },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const company = await companyFor(ctx, args.slug);
+    rejectDeleting(company);
+    const target = await targetUser(ctx, company, args.userId);
+    return await changeUserDisplayName(ctx, target, args.displayName, { kind: "operator", operatorId: operator._id });
   },
 });
 

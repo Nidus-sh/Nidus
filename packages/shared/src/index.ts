@@ -293,3 +293,4 @@ export {
   type ContactSubmission,
   type ContactValidation,
 } from "./contact";
+export { checkDisplayName, DISPLAY_NAME_MAX, type DisplayNameCheck } from "./displayName";

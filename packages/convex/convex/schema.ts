@@ -133,6 +133,14 @@ export default defineSchema({
     membershipSyncError: v.optional(v.string()),
     /** Last successful company password sign-in. */
     lastSignInAt: v.optional(v.number()),
+    /**
+     * Set when the person (or an admin/operator) chose `displayName` in Nidus.
+     * Directory sync then keeps it instead of copying the Entra name.
+     * Absent means the name follows the directory (or the name given at creation).
+     */
+    displayNameEditedAt: v.optional(v.number()),
+    /** Latest name the Entra directory reported, kept so an edit can be undone. */
+    directoryDisplayName: v.optional(v.string()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
