@@ -1,10 +1,11 @@
 import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { formatWhen, StageBadge } from "~/components/operator/format";
+import { TempPasswordResult, type TempPasswordOutcome } from "~/components/operator/temp-password-result";
 import { Button } from "~/components/ui/button";
 import {
   Dialog,
@@ -185,107 +186,123 @@ function SortHead({
 }
 
 function ProvisionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: (open: boolean) => void }) {
-  const provision = useMutation(api.platformConsole.provisionTenant);
+  const provision = useAction(api.platformConsole.provisionTenant);
   const [name, setName] = useState("");
   const [slug, setSlug] = useState("");
-  const [contactName, setContactName] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [directory, setDirectory] = useState("");
-  const [clientId, setClientId] = useState("");
-  const [secret, setSecret] = useState("");
+  const [ownerName, setOwnerName] = useState("");
+  const [ownerEmail, setOwnerEmail] = useState("");
   const [plan, setPlan] = useState<"standard" | "internal">("standard");
   const [pending, setPending] = useState(false);
+  const [result, setResult] = useState<(TempPasswordOutcome & { slug: string; url: string | null }) | null>(null);
 
   function close() {
-    if (!pending) {
-      onOpenChange(false);
+    if (pending) {
+      return;
     }
+    // Drop the one-time password from memory as soon as the dialog closes.
+    setResult(null);
+    setName("");
+    setSlug("");
+    setOwnerName("");
+    setOwnerEmail("");
+    onOpenChange(false);
   }
 
   return (
     <Dialog open={open} onOpenChange={(next) => (next ? onOpenChange(true) : close())}>
       <DialogContent className="max-h-[85vh] overflow-y-auto sm:max-w-lg">
-        <DialogHeader>
-          <DialogTitle>Provision a tenant</DialogTitle>
-          <DialogDescription>
-            This creates the company even when public signup is closed. The client secret is stored and is not shown again. The action is written to the audit log.
-          </DialogDescription>
-        </DialogHeader>
-        <div className="grid gap-3">
-          <Field>
-            <FieldLabel htmlFor="prov-name">Company name</FieldLabel>
-            <Input id="prov-name" value={name} onChange={(event) => setName(event.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="prov-slug">Subdomain</FieldLabel>
-            <Input id="prov-slug" value={slug} placeholder="northwind" onChange={(event) => setSlug(event.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="prov-contact">Primary contact</FieldLabel>
-            <Input id="prov-contact" value={contactName} onChange={(event) => setContactName(event.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="prov-email">Contact email</FieldLabel>
-            <Input id="prov-email" type="email" value={contactEmail} onChange={(event) => setContactEmail(event.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="prov-dir">Entra directory ID</FieldLabel>
-            <Input id="prov-dir" value={directory} onChange={(event) => setDirectory(event.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="prov-client">Application client ID</FieldLabel>
-            <Input id="prov-client" value={clientId} onChange={(event) => setClientId(event.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="prov-secret">Client secret</FieldLabel>
-            <Input id="prov-secret" type="password" autoComplete="new-password" value={secret} onChange={(event) => setSecret(event.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="prov-plan">Plan label</FieldLabel>
-            <OptionSelect
-              id="prov-plan"
-              value={plan}
-              onValueChange={(next) => setPlan(next === "internal" ? "internal" : "standard")}
-              options={[
-                { value: "standard", label: "Standard" },
-                { value: "internal", label: "Internal" },
-              ]}
-            />
-          </Field>
-        </div>
-        <DialogFooter>
-          <Button type="button" variant="outline" disabled={pending} onClick={close}>
-            Cancel
-          </Button>
-          <Button
-            type="button"
-            disabled={pending || !name || !slug || !directory || !clientId || !secret}
-            onClick={() => {
-              setPending(true);
-              void provision({
-                name,
-                slug,
-                entraDirectoryId: directory,
-                clientId,
-                clientSecret: secret,
-                primaryContactName: contactName || undefined,
-                primaryContactEmail: contactEmail || undefined,
-                plan,
-              })
-                .then((result) => {
-                  toast.success(`Provisioned ${result.slug}.`);
-                  setSecret("");
-                  onOpenChange(false);
-                })
-                .catch((caught: unknown) => {
-                  toast.error(readConvexError(caught, "Provision failed."));
-                })
-                .finally(() => setPending(false));
-            }}
-          >
-            {pending ? "Provisioning…" : "Provision company"}
-          </Button>
-        </DialogFooter>
+        {result ? (
+          <>
+            <DialogHeader>
+              <DialogTitle>Provisioned {result.slug}</DialogTitle>
+              <DialogDescription>
+                The owner signs in with email and this temporary password, then sets their own. Single sign-on is a
+                separate paid add-on: use Set up SSO on the tenant page.
+              </DialogDescription>
+            </DialogHeader>
+            <TempPasswordResult outcome={result} signInUrl={result.url ?? undefined} />
+            <DialogFooter>
+              <Button type="button" onClick={close}>
+                Done
+              </Button>
+            </DialogFooter>
+          </>
+        ) : (
+          <>
+            <DialogHeader>
+              <DialogTitle>Provision a tenant</DialogTitle>
+              <DialogDescription>
+                This creates the company and its owner even when public signup is closed. The owner gets a temporary
+                password that must be changed after the first sign-in. The action is written to the audit log; the
+                password is not.
+              </DialogDescription>
+            </DialogHeader>
+            <div className="grid gap-3">
+              <Field>
+                <FieldLabel htmlFor="prov-name">Company name</FieldLabel>
+                <Input id="prov-name" value={name} onChange={(event) => setName(event.target.value)} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="prov-slug">Subdomain</FieldLabel>
+                <Input id="prov-slug" value={slug} placeholder="northwind" onChange={(event) => setSlug(event.target.value)} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="prov-owner-name">Owner name</FieldLabel>
+                <Input id="prov-owner-name" value={ownerName} onChange={(event) => setOwnerName(event.target.value)} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="prov-owner-email">Owner email</FieldLabel>
+                <Input
+                  id="prov-owner-email"
+                  type="email"
+                  value={ownerEmail}
+                  onChange={(event) => setOwnerEmail(event.target.value)}
+                />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="prov-plan">Plan label</FieldLabel>
+                <OptionSelect
+                  id="prov-plan"
+                  value={plan}
+                  onValueChange={(next) => setPlan(next === "internal" ? "internal" : "standard")}
+                  options={[
+                    { value: "standard", label: "Standard" },
+                    { value: "internal", label: "Internal" },
+                  ]}
+                />
+              </Field>
+            </div>
+            <DialogFooter>
+              <Button type="button" variant="outline" disabled={pending} onClick={close}>
+                Cancel
+              </Button>
+              <Button
+                type="button"
+                disabled={pending || !name.trim() || !slug.trim() || ownerName.trim().length < 2 || !ownerEmail.trim()}
+                onClick={() => {
+                  setPending(true);
+                  void provision({
+                    name: name.trim(),
+                    slug: slug.trim().toLowerCase(),
+                    ownerName: ownerName.trim(),
+                    ownerEmail: ownerEmail.trim(),
+                    plan,
+                  })
+                    .then((created) => {
+                      toast.success(`Provisioned ${created.slug}.`);
+                      setResult(created);
+                    })
+                    .catch((caught: unknown) => {
+                      toast.error(readConvexError(caught, "Provision failed."));
+                    })
+                    .finally(() => setPending(false));
+                }}
+              >
+                {pending ? "Provisioning…" : "Provision company"}
+              </Button>
+            </DialogFooter>
+          </>
+        )}
       </DialogContent>
     </Dialog>
   );

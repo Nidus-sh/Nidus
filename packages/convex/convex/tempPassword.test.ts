@@ -101,7 +101,7 @@ describe("operator provisioning with a temporary owner password", () => {
       expect(companyPasswordProblem(password, OWNER_EMAIL)).toBeNull();
 
       const rows = await ownerRows(t);
-      expect(rows.company.ssoAddonEnabled).not.toBe(true);
+      expect(rows.company.ssoAddonEnabled).toBe(false);
       const entra = await t.run(async (ctx) => await ctx.db.query("entraSettings").collect());
       expect(entra).toHaveLength(0);
       expect(rows.users).toHaveLength(1);
@@ -199,6 +199,8 @@ describe("mustChangePassword lifecycle", () => {
       const access = await owner.query(api.authz.getMyAccess, {});
       expect(access.status).toBe("allowed");
       expect(access.mustChangePassword).toBe(false);
+      // Non-SSO company: the web hides Group mappings / Entra for this flag.
+      expect(access.company?.ssoAddonEnabled).toBe(false);
       await expect(owner.query(api.companyUsers.listUsers, {})).resolves.toBeTruthy();
     });
   });
