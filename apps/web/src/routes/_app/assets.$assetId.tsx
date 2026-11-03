@@ -17,6 +17,7 @@ import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { OptionSelect } from "~/components/option-select";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
+import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -104,6 +105,9 @@ function AssetDetailPage() {
             <p>Category: {asset.categoryName}</p>
             <p>Location: {asset.locationName ?? "—"}</p>
             <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />
+            <div>
+              <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
+            </div>
             <p>Serials: {asset.serials.length === 0 ? "None" : asset.serials.map((serial) => serial.serialRaw).join(", ")}</p>
             <p className="text-muted-foreground">
               The permanent id is the database id. The tag can change. A serial is optional.

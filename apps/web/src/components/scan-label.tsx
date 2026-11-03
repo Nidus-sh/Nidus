@@ -1,9 +1,8 @@
-import { renderSVG } from "uqr";
-
-const SAFE_PAYLOAD = /^[A-Za-z0-9:._/-]{1,80}$/;
+import { labelQrSvg } from "@itam/shared";
 
 export function ScanLabel({ title, payload }: { title: string; payload: string }) {
-  const svg = SAFE_PAYLOAD.test(payload) ? renderSVG(payload, { ecc: "M", border: 1 }) : null;
+  // labelQrSvg returns null unless the payload passes SAFE_LABEL_PAYLOAD.
+  const svg = labelQrSvg(payload);
   return (
     <div className="flex items-center gap-3 rounded-md border p-3">
       {svg ? (
