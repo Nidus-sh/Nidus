@@ -281,3 +281,15 @@ export {
   fieldRouteForPush,
   type FieldPushRoute,
 } from "./pushRoute";
+export {
+  CONTACT_GLOBAL_LIMIT,
+  CONTACT_LIMITS,
+  CONTACT_PER_EMAIL_LIMIT,
+  CONTACT_WINDOW_MS,
+  isContactEmail,
+  validateContact,
+  type ContactField,
+  type ContactInput,
+  type ContactSubmission,
+  type ContactValidation,
+} from "./contact";

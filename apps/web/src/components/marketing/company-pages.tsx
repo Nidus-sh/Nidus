@@ -8,9 +8,11 @@ import {
   KeyRound,
   Layers,
   LifeBuoy,
+  Loader2,
   Lock,
   Mail,
   Palette,
+  Send,
   ShieldCheck,
   Timer,
   UserCog,
@@ -325,26 +327,66 @@ function mailtoHref(subject: string, body: string) {
   return `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}&body=${encodeURIComponent(body)}`;
 }
 
-export function ContactPage() {
-  const [sent, setSent] = useState(false);
+type ContactState =
+  | { kind: "idle" }
+  | { kind: "sending" }
+  | { kind: "sent" }
+  | { kind: "error"; message: string; field?: string };
 
-  function onSubmit(event: FormEvent<HTMLFormElement>) {
+const fieldIds: Record<string, string> = {
+  name: "contact-name",
+  email: "contact-email",
+  company: "contact-company",
+  teamSize: "contact-size",
+  message: "contact-message",
+};
+
+export function ContactPage() {
+  const [state, setState] = useState<ContactState>({ kind: "idle" });
+  const sending = state.kind === "sending";
+  const fieldError = state.kind === "error" ? state.field : undefined;
+
+  async function onSubmit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    const data = new FormData(event.currentTarget);
-    const field = (name: string) => String(data.get(name) ?? "").trim();
-    const company = field("company");
-    const body = [
-      `Name: ${field("name")}`,
-      `Work email: ${field("email")}`,
-      `Company: ${company}`,
-      `Team size: ${field("size")}`,
-      `Single sign-on: ${field("sso") === "on" ? "Interested in Microsoft Entra SSO" : "Not needed yet"}`,
-      "",
-      field("message"),
-    ].join("\n");
-    window.location.href = mailtoHref(`Nidus access request${company ? ` — ${company}` : ""}`, body);
-    setSent(true);
+    if (sending) return;
+    const form = event.currentTarget;
+    const data = new FormData(form);
+    const field = (name: string) => String(data.get(name) ?? "");
+    setState({ kind: "sending" });
+    try {
+      const response = await fetch("/api/contact", {
+        method: "POST",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify({
+          name: field("name"),
+          email: field("email"),
+          company: field("company"),
+          teamSize: field("size"),
+          message: field("message"),
+          ssoInterest: data.get("sso") === "on",
+          website: field("website"),
+        }),
+      });
+      const result = (await response.json().catch(() => null)) as { ok?: boolean; message?: string; field?: string } | null;
+      if (response.ok && result?.ok) {
+        form.reset();
+        setState({ kind: "sent" });
+        return;
+      }
+      const failed: ContactState = {
+        kind: "error",
+        message: result?.message ?? "We could not send your message.",
+        ...(result?.field ? { field: result.field } : {}),
+      };
+      setState(failed);
+      const id = result?.field ? fieldIds[result.field] : undefined;
+      if (id) document.getElementById(id)?.focus();
+    } catch {
+      setState({ kind: "error", message: "We could not reach Nidus. Check your connection and try again." });
+    }
   }
+
+  const invalid = (name: string) => (fieldError === name ? { "aria-invalid": true, "aria-describedby": "contact-error" } : {});
 
   return (
     <MarketingLayout>
@@ -357,57 +399,128 @@ export function ContactPage() {
 
       <section className="pb-20">
         <div className="mx-auto grid max-w-6xl gap-10 px-4 pt-12 sm:px-6 lg:grid-cols-[1.2fr_0.8fr] lg:pt-16">
-          <form onSubmit={onSubmit} className="grid gap-5 rounded-3xl border bg-card p-6 sm:p-8" aria-describedby="contact-note">
-            <h2 className="text-xl font-semibold tracking-tight">Request access</h2>
-            <div className="grid gap-5 sm:grid-cols-2">
-              <div className="grid gap-2">
-                <Label htmlFor="contact-name">Your name</Label>
-                <Input id="contact-name" name="name" autoComplete="name" required />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="contact-email">Work email</Label>
-                <Input id="contact-email" name="email" type="email" autoComplete="email" required />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="contact-company">Company</Label>
-                <Input id="contact-company" name="company" autoComplete="organization" required />
-              </div>
-              <div className="grid gap-2">
-                <Label htmlFor="contact-size">IT team size</Label>
-                <Input id="contact-size" name="size" inputMode="numeric" placeholder="e.g. 6" />
-              </div>
-            </div>
-            <div className="grid gap-2">
-              <Label htmlFor="contact-message">What would you like Nidus to handle?</Label>
-              <Textarea
-                id="contact-message"
-                name="message"
-                rows={5}
-                placeholder="Devices you track, number of sites, tools you use today…"
-              />
-            </div>
-            <label className="flex items-start gap-3 text-sm">
-              <input type="checkbox" name="sso" className="mt-0.5 size-4 accent-[var(--primary)]" />
-              <span>We are interested in the Microsoft Entra single sign-on add-on</span>
-            </label>
-            <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
-              <Button type="submit" size="lg">
-                Open email to send <Mail aria-hidden />
-              </Button>
-              <p id="contact-note" className="text-sm text-muted-foreground">
-                This opens your email app with the details filled in. Nothing is sent until you press send.
+          {state.kind === "sent" ? (
+            <div className="grid content-start gap-4 rounded-3xl border bg-card p-6 sm:p-8" role="status" aria-live="polite">
+              <span className="inline-flex size-10 items-center justify-center rounded-full bg-primary/10 text-primary">
+                <Check aria-hidden className="size-5" />
+              </span>
+              <h2 className="text-xl font-semibold tracking-tight">Thanks, we have your message</h2>
+              <p className="text-muted-foreground">
+                We read every request and will reply by email, usually within one business day.
               </p>
+              <div>
+                <Button type="button" variant="outline" onClick={() => setState({ kind: "idle" })}>
+                  Send another message
+                </Button>
+              </div>
             </div>
-            {sent ? (
-              <p role="status" className="rounded-lg bg-primary/10 px-4 py-3 text-sm">
-                Your email app should have opened. If it did not, write to{" "}
-                <a className="font-medium underline" href={`mailto:${CONTACT_EMAIL}`}>
-                  {CONTACT_EMAIL}
-                </a>
-                .
+          ) : (
+            <form
+              onSubmit={onSubmit}
+              className="grid gap-5 rounded-3xl border bg-card p-6 sm:p-8"
+              aria-describedby="contact-note"
+              aria-busy={sending}
+            >
+              <h2 className="text-xl font-semibold tracking-tight">Request access</h2>
+              <div className="grid gap-5 sm:grid-cols-2">
+                <div className="grid gap-2">
+                  <Label htmlFor="contact-name">Your name</Label>
+                  <Input id="contact-name" name="name" autoComplete="name" required maxLength={100} disabled={sending} {...invalid("name")} />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="contact-email">Work email</Label>
+                  <Input
+                    id="contact-email"
+                    name="email"
+                    type="email"
+                    autoComplete="email"
+                    required
+                    maxLength={254}
+                    disabled={sending}
+                    {...invalid("email")}
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="contact-company">Company</Label>
+                  <Input
+                    id="contact-company"
+                    name="company"
+                    autoComplete="organization"
+                    required
+                    maxLength={120}
+                    disabled={sending}
+                    {...invalid("company")}
+                  />
+                </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="contact-size">IT team size</Label>
+                  <Input
+                    id="contact-size"
+                    name="size"
+                    inputMode="numeric"
+                    placeholder="e.g. 6"
+                    maxLength={20}
+                    disabled={sending}
+                    {...invalid("teamSize")}
+                  />
+                </div>
+              </div>
+              <div className="grid gap-2">
+                <Label htmlFor="contact-message">What would you like Nidus to handle?</Label>
+                <Textarea
+                  id="contact-message"
+                  name="message"
+                  rows={5}
+                  maxLength={4000}
+                  disabled={sending}
+                  placeholder="Devices you track, number of sites, tools you use today…"
+                  {...invalid("message")}
+                />
+              </div>
+              <label className="flex items-start gap-3 text-sm">
+                <input type="checkbox" name="sso" disabled={sending} className="mt-0.5 size-4 accent-[var(--primary)]" />
+                <span>We are interested in the Microsoft Entra single sign-on add-on</span>
+              </label>
+              {/* Honeypot: hidden from people and assistive tech; bots tend to fill it. */}
+              <div aria-hidden="true" className="absolute -left-[10000px] h-px w-px overflow-hidden">
+                <label htmlFor="contact-website">Website</label>
+                <input id="contact-website" name="website" type="text" tabIndex={-1} autoComplete="off" defaultValue="" />
+              </div>
+              {state.kind === "error" ? (
+                <div id="contact-error" role="alert" className="rounded-lg border border-destructive/30 bg-destructive/10 px-4 py-3 text-sm">
+                  <p className="font-medium text-destructive">{state.message}</p>
+                  {state.field ? null : (
+                    <p className="mt-1 text-muted-foreground">
+                      You can also email us at{" "}
+                      <a className="font-medium text-foreground underline" href={`mailto:${CONTACT_EMAIL}`}>
+                        {CONTACT_EMAIL}
+                      </a>
+                      .
+                    </p>
+                  )}
+                </div>
+              ) : null}
+              <div className="flex flex-col gap-3 sm:flex-row sm:items-center">
+                <Button type="submit" size="lg" disabled={sending}>
+                  {sending ? (
+                    <>
+                      <Loader2 aria-hidden className="animate-spin" /> Sending…
+                    </>
+                  ) : (
+                    <>
+                      Send request <Send aria-hidden />
+                    </>
+                  )}
+                </Button>
+                <p id="contact-note" className="text-sm text-muted-foreground">
+                  We only use these details to reply to you.
+                </p>
+              </div>
+              <p className="sr-only" aria-live="polite">
+                {sending ? "Sending your message" : ""}
               </p>
-            ) : null}
-          </form>
+            </form>
+          )}
 
           <aside className="grid content-start gap-5">
             <div className="rounded-3xl border bg-card p-6">

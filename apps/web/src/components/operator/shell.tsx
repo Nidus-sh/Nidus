@@ -1,5 +1,5 @@
 import { Link, useRouterState } from "@tanstack/react-router";
-import { Building2, KeyRound, LayoutDashboard, LogOut, ScrollText, SlidersHorizontal } from "lucide-react";
+import { Building2, Inbox, KeyRound, LayoutDashboard, LogOut, ScrollText, SlidersHorizontal } from "lucide-react";
 import type { ReactNode } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -24,6 +24,7 @@ import { authClient } from "~/lib/auth-client";
 const items = [
   { to: "/platform", label: "Overview", icon: LayoutDashboard, exact: true },
   { to: "/platform/tenants", label: "Tenants", icon: Building2, exact: false },
+  { to: "/platform/messages", label: "Messages", icon: Inbox, exact: false },
   { to: "/platform/settings", label: "Settings", icon: SlidersHorizontal, exact: false },
   { to: "/platform/operators", label: "Operators", icon: KeyRound, exact: false },
   { to: "/platform/audit", label: "Audit log", icon: ScrollText, exact: false },
