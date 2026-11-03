@@ -101,6 +101,7 @@ describe("discovery parsers", () => {
       {
         externalId: "device-1",
         name: "Laptop",
+        nameFromDevice: true,
         serialRaw: "sn-1",
         manufacturer: "Dell",
         model: "X",

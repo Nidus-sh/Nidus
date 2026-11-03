@@ -27,7 +27,6 @@ export async function saveLabelSize(sizeId: LabelSizeId) {
 type PrintRequest = {
   labels: LabelContent[];
   sizeId: LabelSizeId;
-  brand?: string;
   copies?: number;
 };
 

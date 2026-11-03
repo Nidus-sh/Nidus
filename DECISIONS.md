@@ -440,6 +440,19 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - Serving: `/company-icon/<slug>` (same origin, `tenants.iconBySlug` public query; active companies only) redirects to the stored file, returns the SVG tile, or redirects to the default icon. `?touch=1` is the apple-touch-icon: the stored PNG, or the default touch icon for SVG/ICO. The root `head` emits these links on company hosts, so the first server render already points at the company icon; marketing, apex and platform hosts get the default set. `useCompanyFavicon` (app shell and sign-in) adds a `?v=` version so changes show without a reload, covers `?company=` previews and `local-preview`, and restores the previous links on unmount.
 - Limits: Safari does not render SVG tab icons, so the tile and SVG uploads may fall back there; the touch icon never gets the tile; upload content type comes from the browser and is checked against the allowlist only (no content sniffing), same as logos. Logo uploads still have no server-side type or size check.
 
+## Intune asset names
+
+- An asset created from Intune (approve or auto-approve) is named after the Intune `deviceName`, trimmed (for example `LT-KROFNRKAN`). If that is blank: `managedDeviceName`, then "model serial", then "Unnamed device". The user's name is never used. Names are cut to 120 characters (`discoveredAssetName`).
+- New optional field `assets.discoveryName` stores the name discovery set (no migration). On a later Intune sync, the asset is renamed only when its name still equals `discoveryName` and the new name is a real device name (not a fallback). The rename also updates `searchText` and writes `discovery.asset_renamed`. A name edited in Nidus, an asset made by hand, or an asset created before this change (no `discoveryName`) is never renamed; the candidate's `asset_field:name` difference still shows.
+- Datto naming is unchanged.
+
+## Dymo labels: QR and name only
+
+- Labels print only the QR code and the asset name. No tag line, no brand line, no other text. With no name, the tag/code prints instead. The QR payload is unchanged.
+- 30333 (two labels per pair): label 1 is the QR, label 2 is the name. Other sizes put the name beside the QR.
+- The name size is fitted on our side (`fitLabelText`) from an estimated per-glyph width: whole words first, then breaks after hyphens (as browsers break), then mid-word, up to 3 lines, then cut with "…". `LT-KROFNRKAN` fits on one line on 30333, 30334, 30336 and 30252; on 30347 it breaks after `LT-`.
+- The `brand` print input is deprecated and ignored. Not yet tested on a real LabelWriter.
+
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.

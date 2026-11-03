@@ -8,6 +8,11 @@ export type DiscoveryProvider = "intune" | "datto";
 export type SourceDevice = {
   externalId: string;
   name: string;
+  /**
+   * False when `name` is a fallback (model/serial or a placeholder) rather
+   * than the device's own name. Undefined means it is the device's name.
+   */
+  nameFromDevice?: boolean;
   serialRaw?: string;
   manufacturer?: string;
   model?: string;
@@ -18,6 +23,7 @@ export type SourceDevice = {
 export type NormalizedDevice = {
   externalId: string;
   name: string;
+  nameFromDevice?: boolean;
   serialRaw: string | null;
   serialNormalized: string | null;
   manufacturer: string | null;
@@ -45,9 +51,11 @@ export function normalizeDevice(device: SourceDevice): NormalizedDevice | null {
   }
   const serialRaw = cleanText(device.serialRaw, 120);
   const serialNormalized = serialRaw ? normalizeSerial(serialRaw) : "";
+  const name = cleanText(device.name, 200);
   return {
     externalId,
-    name: cleanText(device.name, 200) ?? "Unnamed device",
+    name: name ?? "Unnamed device",
+    nameFromDevice: Boolean(name) && device.nameFromDevice !== false,
     serialRaw,
     serialNormalized: serialNormalized || null,
     manufacturer: cleanText(device.manufacturer, 120),

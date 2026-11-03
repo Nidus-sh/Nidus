@@ -66,11 +66,13 @@ import { discoveryDecision } from "./validators";
 type Reader = QueryCtx | MutationCtx;
 
 const DEVICE_CAP = 200;
+const ASSET_NAME_MAX = 120;
 const LIST_CAP = 50;
 
 const deviceValidator = v.object({
   externalId: v.string(),
   name: v.string(),
+  nameFromDevice: v.optional(v.boolean()),
   serialRaw: v.optional(v.string()),
   manufacturer: v.optional(v.string()),
   model: v.optional(v.string()),
@@ -901,6 +903,11 @@ async function autoApprovePending(ctx: MutationCtx, tenantId: Id<"tenants">) {
   return created;
 }
 
+/** Asset name for a discovered device: its trimmed source name, max 120 chars. */
+export function discoveredAssetName(displayName: string | undefined) {
+  return displayName?.replace(/\s+/g, " ").trim().slice(0, ASSET_NAME_MAX).trim() || "Discovered device";
+}
+
 async function createFromCandidate(
   ctx: MutationCtx,
   args: {
@@ -942,7 +949,9 @@ async function createFromCandidate(
   }
   const device = {
     externalId: args.candidate.externalId,
-    name: args.candidate.displayName ?? "Discovered device",
+    // The source's device name (Intune deviceName, e.g. LT-KROFNRKAN), cut to
+    // the asset name limit.
+    name: discoveredAssetName(args.candidate.displayName),
     serialRaw: args.candidate.serialRaw ?? null,
     serialNormalized: args.candidate.serialNormalized ?? null,
     manufacturer: args.candidate.manufacturer ?? null,
@@ -994,6 +1003,7 @@ async function createFromCandidate(
     assetTag,
     categoryId: category._id,
     name: device.name,
+    discoveryName: device.name,
     condition: "unknown",
     status: "in_stock",
     customFields: custom.values,

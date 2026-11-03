@@ -1,4 +1,3 @@
-import { api } from "@itam/convex/api";
 import {
   DEFAULT_LABEL_SIZE_ID,
   LABEL_COPIES_MAX,
@@ -13,7 +12,6 @@ import {
   type LabelContent,
   type LabelSizeId,
 } from "@itam/shared";
-import { useQuery } from "convex/react";
 import { PrinterIcon } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
@@ -87,18 +85,17 @@ const PREVIEW_MAX_PX = 260;
  * HTML with no scripts and loads in a fully sandboxed iframe. On 2-up stock
  * the page is turned a quarter turn so the labels read the way they do once
  * peeled off the roll. Paired stock (30333) shows one item's pair: the QR
- * label above the name label.
+ * label above the name label. Every label prints only the QR code and the
+ * name (the tag stands in when there is no name).
  */
 export function LabelPreview({
   label,
   sizeId,
   copies,
-  brand,
 }: {
   label: LabelContent;
   sizeId: LabelSizeId;
   copies: number;
-  brand?: string;
 }) {
   const across = labelsPerPage(sizeId);
   const paired = isPairedLabelSize(sizeId);
@@ -107,11 +104,10 @@ export function LabelPreview({
       labels: [label],
       sizeId,
       copies: paired ? 1 : Math.min(across, Math.max(1, copies || 1)),
-      brand,
       title: "Label preview",
     });
     return sheet.ok ? sheet.html : null;
-  }, [label, sizeId, copies, brand, across, paired]);
+  }, [label, sizeId, copies, across, paired]);
   if (!html) return null;
   const page = labelPageInches(sizeId);
   const pageW = page.widthIn * PREVIEW_PX_PER_IN;
@@ -164,13 +160,11 @@ export function PrintLabelButton({
   label?: string;
   disabled?: boolean;
 }) {
-  const access = useQuery(api.authz.getMyAccess, {});
   const [open, setOpen] = useState(false);
   const [sizeId, setSizeId] = useState<LabelSizeId>(DEFAULT_LABEL_SIZE_ID);
   const [copies, setCopies] = useState("1");
   const sizeFieldId = useId();
   const copiesFieldId = useId();
-  const brand = access?.company?.brandName || access?.company?.name || undefined;
 
   useEffect(() => {
     setSizeId(readStoredSize());
@@ -181,7 +175,6 @@ export function PrintLabelButton({
       labels,
       sizeId,
       copies: Number(copies),
-      brand,
       title: labels.length === 1 ? labels[0].payload : `${labels.length} labels`,
     });
     if (!sheet.ok) {
@@ -219,6 +212,7 @@ export function PrintLabelButton({
           <DialogDescription>
             In the print dialog pick the Dymo printer, set the paper to {size.id} ({size.nominal}
             {across > 1 ? `, ${across}-up` : ""}), margins none, scale 100%, and turn off fit to page.
+            {" Labels print only the QR code and the name."}
             {paired
               ? ` Each ${page.widthIn}" x ${page.heightIn}" page is one pair: a QR label and a name label.`
               : across > 1
@@ -227,7 +221,7 @@ export function PrintLabelButton({
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
-          {labels[0] ? <LabelPreview label={labels[0]} sizeId={sizeId} copies={Number(copies)} brand={brand} /> : null}
+          {labels[0] ? <LabelPreview label={labels[0]} sizeId={sizeId} copies={Number(copies)} /> : null}
           <Field>
             <FieldLabel htmlFor={sizeFieldId}>Label size</FieldLabel>
             <OptionSelect

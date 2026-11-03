@@ -283,6 +283,12 @@ export default defineSchema({
     assetTag: v.string(),
     categoryId: v.id("categories"),
     name: v.string(),
+    /**
+     * The name discovery last set (e.g. the Intune device name). A resync
+     * renames the asset only while `name` still equals this, so a name a
+     * person typed is never overwritten. Unset for hand-made assets.
+     */
+    discoveryName: v.optional(v.string()),
     make: v.optional(v.string()),
     model: v.optional(v.string()),
     condition: assetCondition,

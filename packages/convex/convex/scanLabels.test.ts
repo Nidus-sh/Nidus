@@ -1,7 +1,6 @@
 import {
   DEFAULT_LABEL_SIZE_ID,
   INITIAL_SCAN_GATE,
-  COMPACT_CODE_MIN_PT,
   LABEL_COPIES_MAX,
   LABEL_SIZE_IDS,
   LABEL_SIZES,
@@ -11,7 +10,6 @@ import {
   escapeLabelText,
   gateScan,
   isSafeLabelPayload,
-  compactCodePt,
   labelLayout,
   labelPageInches,
   labelQrModules,
@@ -21,6 +19,10 @@ import {
   isPairedLabelSize,
   labelSheetCounts,
   fitPairName,
+  fitStandardName,
+  labelText,
+  labelTextEm,
+  standardTextBoxPt,
   pairTextBoxPt,
   wrapLabelText,
   PAIR_NAME_LINES,
@@ -142,7 +144,7 @@ describe("label sizes", () => {
 });
 
 describe("buildLabelSheet", () => {
-  test("escapes names and brand text", () => {
+  test("escapes names and never prints the brand", () => {
     const sheet = buildLabelSheet({
       labels: [{ payload: "TAG-1", name: `<img src=x onerror="alert(1)"> & 'co'` }],
       brand: "Acme <script>",
@@ -152,7 +154,7 @@ describe("buildLabelSheet", () => {
     expect(sheet.html).not.toContain("<img");
     expect(sheet.html).not.toContain("<script");
     expect(sheet.html).toContain("&lt;img src=x onerror=&quot;alert(1)&quot;&gt; &amp; &#39;co&#39;");
-    expect(sheet.html).toContain("Acme &lt;script&gt;");
+    expect(sheet.html).not.toContain("Acme");
     expect(escapeLabelText(`<&>"'`)).toBe("&lt;&amp;&gt;&quot;&#39;");
   });
 
@@ -228,7 +230,7 @@ describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
   test("each page is one item: a QR label, then its name label, both rotated", () => {
     const sheet = buildLabelSheet({
       labels: [
-        { payload: "LAPTOP-0001", name: "MacBook Pro 14" },
+        { payload: "LAPTOP-0001", name: "LT-KROFNRKAN" },
         { payload: "LAPTOP-0002" },
         { payload: "LAPTOP-0003", name: "Dell Latitude" },
       ],
@@ -245,20 +247,24 @@ describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
       const kinds = [...page.matchAll(/data-kind="(\w+)"/g)].map((match) => match[1]);
       expect(kinds).toEqual(["qr", "name"]);
       const [qrHalf, nameHalf] = page.split('data-kind="name"');
-      // The QR label is the code alone; the name label has no QR.
+      // The QR label is the QR alone; the name label has no QR.
       expect(qrHalf).toContain("<svg");
       expect(qrHalf).not.toContain('class="text"');
       expect(nameHalf).not.toContain("<svg");
+      // Exactly one line of text per name label.
+      expect(nameHalf.match(/class="name"/g)).toHaveLength(1);
     }
-    expect(pages[0]).toContain("MacBook Pro 14");
-    expect(pages[0]).toContain("LAPTOP-0001");
-    // No name: the name label carries the code alone.
-    expect(pages[1]).not.toContain('class="pair-title"');
-    expect(pages[1]).toContain(">LAPTOP-0002<");
+    // Named: the name only, never the tag.
+    expect(textOf(pages[0])).toEqual(["LT-KROFNRKAN"]);
+    expect(pages[0]).not.toContain("LAPTOP-0001");
+    // No name: the tag stands in so the label is never blank.
+    expect(textOf(pages[1])).toEqual(["LAPTOP-0002"]);
+    expect(textOf(pages[2])).toEqual(["Dell Latitude"]);
     expect(sheet.html).toContain("@page { size: 1in 1in; margin: 0; }");
     // One rotation rule for every label, so both halves read the same way once peeled.
     expect(sheet.html.match(/rotate\(-90deg\)/g)).toHaveLength(1);
-    expect(sheet.html).not.toContain('class="brand"');
+    expect(sheet.html).not.toContain("People Inc");
+    expect(sheet.html).not.toMatch(/class="(code|brand|pair-code|pair-title)"/);
   });
 
   test("copies print whole pairs", () => {
@@ -268,8 +274,7 @@ describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
     const two = buildLabelSheet({ labels: [{ payload: "A-1" }, { payload: "B-2" }], sizeId: "30333", copies: 2 });
     expect(two.ok).toBe(true);
     if (!two.ok) return;
-    const order = [...two.html.matchAll(/<div class="pair-code"[^>]*>([^<]+)</g)].map((match) => match[1]);
-    expect(order).toEqual(["A-1", "A-1", "B-2", "B-2"]);
+    expect(textOf(two.html)).toEqual(["A-1", "A-1", "B-2", "B-2"]);
     expect(labelSheetCounts("30333", 2, 2)).toEqual({ pages: 4, labels: 8 });
     expect(labelSheetCounts("30334", 2, 2)).toEqual({ pages: 4, labels: 4 });
     expect(labelSheetCounts("30333", 1, 0)).toEqual({ pages: 1, labels: 2 });
@@ -279,36 +284,38 @@ describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
 
   test("the name label fits the name in large type, up to three lines", () => {
     const box = pairTextBoxPt("30333");
-    const fits = (name: string, code = "LAPTOP-0001") => {
-      const fit = fitPairName(name, code, "30333");
-      expect(fit.nameLines.length).toBeGreaterThanOrEqual(1);
-      expect(fit.nameLines.length).toBeLessThanOrEqual(PAIR_NAME_LINES);
-      expect(fit.namePt).toBeGreaterThanOrEqual(PAIR_NAME_MIN_PT);
-      expect(fit.namePt).toBeLessThanOrEqual(PAIR_NAME_MAX_PT);
-      // Estimated width of every line, and the stacked height with the code line.
-      for (const line of fit.nameLines) {
-        expect(line.length * 0.58 * fit.namePt).toBeLessThanOrEqual(box.widthPt + 0.01);
+    const fits = (name: string) => {
+      const fit = fitPairName(name, "30333");
+      expect(fit.lines.length).toBeGreaterThanOrEqual(1);
+      expect(fit.lines.length).toBeLessThanOrEqual(PAIR_NAME_LINES);
+      expect(fit.pt).toBeGreaterThanOrEqual(PAIR_NAME_MIN_PT);
+      expect(fit.pt).toBeLessThanOrEqual(PAIR_NAME_MAX_PT);
+      for (const line of fit.lines) {
+        expect(labelTextEm(line) * fit.pt).toBeLessThanOrEqual(box.widthPt + 0.01);
       }
-      expect(fit.nameLines.length * fit.namePt * 1.08 + fit.codePt * 1.05 + 1.5).toBeLessThanOrEqual(box.heightPt + 0.01);
+      expect(fit.lines.length * fit.pt * 1.08).toBeLessThanOrEqual(box.heightPt + 0.01);
       return fit;
     };
     const short = fits("Mouse");
-    expect(short.namePt).toBe(PAIR_NAME_MAX_PT);
-    expect(short.nameLines).toEqual(["Mouse"]);
+    expect(short.pt).toBe(PAIR_NAME_MAX_PT);
+    expect(short.lines).toEqual(["Mouse"]);
+    // A typical Intune device name stays whole on one line.
+    const device = fits("LT-KROFNRKAN");
+    expect(device.lines).toEqual(["LT-KROFNRKAN"]);
+    expect(device.pt).toBeGreaterThanOrEqual(7);
     const typical = fits("MacBook Pro 14");
-    expect(typical.namePt).toBeGreaterThanOrEqual(9);
+    expect(typical.pt).toBeGreaterThanOrEqual(9);
     expect(typical.truncated).toBe(false);
     const longer = fits("Dell UltraSharp 27 4K USB-C Hub Monitor");
     expect(longer.truncated).toBe(false);
-    expect(longer.namePt).toBeGreaterThanOrEqual(6);
-    const tooLong = fits("Lenovo ThinkPad X1 Carbon Gen 12 with the extended warranty and docking station bundle");
+    expect(longer.pt).toBeGreaterThanOrEqual(6);
+    const tooLong = fits("Lenovo ThinkPad X1 Carbon Gen 12 with the extended warranty and docking station bundle and more");
     expect(tooLong.truncated).toBe(true);
-    expect(tooLong.nameLines).toHaveLength(PAIR_NAME_LINES);
-    expect(tooLong.name.endsWith("…")).toBe(true);
+    expect(tooLong.lines).toHaveLength(PAIR_NAME_LINES);
+    expect(tooLong.text.endsWith("…")).toBe(true);
+    expect(tooLong.text.startsWith("Lenovo ThinkPad X1")).toBe(true);
     const oneWord = fits("Supercalifragilisticexpialidocious-Docking-Station");
-    expect(oneWord.nameLines.length).toBeLessThanOrEqual(3);
-    // The code under the name stays readable.
-    expect(typical.codePt).toBeGreaterThanOrEqual(6);
+    expect(oneWord.lines.length).toBeLessThanOrEqual(3);
   });
 
   test("the name label escapes text", () => {
@@ -318,31 +325,71 @@ describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
   });
 
   test("word wrap keeps words whole and splits only overlong ones", () => {
-    expect(wrapLabelText("MacBook Pro 14", 11)).toEqual(["MacBook Pro", "14"]);
-    expect(wrapLabelText("ABCDEFGHIJ", 4)).toEqual(["ABCD", "EFGH", "IJ"]);
+    expect(wrapLabelText("MacBook Pro 14", labelTextEm("MacBook Pro"))).toEqual(["MacBook Pro", "14"]);
+    expect(wrapLabelText("ABCDEFGHIJ", labelTextEm("ABCD"))).toEqual(["ABCD", "EFGH", "IJ"]);
     expect(wrapLabelText("", 4)).toEqual([]);
-  });
-
-  test("code text shrinks to fit and never goes below the minimum", () => {
-    const { textWidthIn } = labelLayout("30333");
-    const short = compactCodePt("A-1", textWidthIn);
-    const tag = compactCodePt("LAPTOP-0001", textWidthIn);
-    const medium = compactCodePt("LOC:BLDG-A/ROOM-201", textWidthIn);
-    const long = compactCodePt("X".repeat(80), textWidthIn);
-    expect(short).toBe(8);
-    expect(tag).toBeGreaterThanOrEqual(5);
-    expect(medium).toBeLessThan(tag);
-    expect(medium).toBeGreaterThanOrEqual(COMPACT_CODE_MIN_PT);
-    expect(long).toBe(COMPACT_CODE_MIN_PT);
-    // An 11-char tag fits on at most two lines at its size.
-    const charsPerLine = (textWidthIn * 72) / (0.62 * tag);
-    expect(Math.ceil(11 / charsPerLine)).toBeLessThanOrEqual(2);
-  });
-
-  test("other sizes keep one label per page and the brand line", () => {
-    const sheet = buildLabelSheet({ labels: [{ payload: "A-1" }, { payload: "B-2" }], sizeId: "30336", brand: "Acme" });
-    expect(sheet.ok && sheet.pageCount).toBe(2);
-    expect(sheet.ok && sheet.html).toContain('class="brand"');
-    expect(sheet.ok && sheet.html).not.toContain('class="slot"');
+    const narrow = labelTextEm("KROFNRKAN");
+    expect(wrapLabelText("LT-KROFNRKAN", narrow, "hyphens")).toEqual(["LT-", "KROFNRKAN"]);
+    expect(wrapLabelText("LT-KROFNRKAN", narrow, "words")).toEqual(["LT-KROFNRKAN"]);
+    // Capitals run wider than lowercase.
+    expect(labelTextEm("LT-KROFNRKAN")).toBeGreaterThan(labelTextEm("lt-krofnrkan"));
   });
 });
+
+describe("every Dymo size prints only the QR and the name", () => {
+  test("label text is the name, else the code, else the payload", () => {
+    expect(labelText({ payload: "TAG-1", name: "  LT-KROFNRKAN  " })).toBe("LT-KROFNRKAN");
+    expect(labelText({ payload: "TAG-1", name: "   " })).toBe("TAG-1");
+    expect(labelText({ payload: "SKU:ABC", code: "ABC" })).toBe("ABC");
+    expect(labelText({ payload: "LOC:SHELF-1" })).toBe("LOC:SHELF-1");
+  });
+
+  test("one-across sizes: one QR and one name line, no tag, code or brand", () => {
+    for (const sizeId of LABEL_SIZE_IDS.filter((id) => !isPairedLabelSize(id))) {
+      const sheet = buildLabelSheet({
+        labels: [{ payload: "LAPTOP-0001", name: "LT-KROFNRKAN" }, { payload: "LAPTOP-0002" }],
+        sizeId,
+        brand: "Acme",
+      });
+      expect(sheet.ok).toBe(true);
+      if (!sheet.ok) continue;
+      expect(sheet.pageCount).toBe(2);
+      expect(sheet.html).not.toContain('class="slot"');
+      expect(sheet.html.match(/<svg/g)).toHaveLength(2);
+      expect(textOf(sheet.html)).toEqual(["LT-KROFNRKAN", "LAPTOP-0002"]);
+      expect(sheet.html).not.toContain("LAPTOP-0001");
+      expect(sheet.html).not.toContain("Acme");
+      expect(sheet.html).not.toMatch(/class="(code|brand|pair-code|pair-title)"/);
+    }
+  });
+
+  test("one-across names fit beside the QR and keep a device name whole", () => {
+    for (const sizeId of LABEL_SIZE_IDS.filter((id) => !isPairedLabelSize(id))) {
+      const box = standardTextBoxPt(sizeId);
+      for (const name of ["LT-KROFNRKAN", "MacBook Pro 14", "Dell UltraSharp 27 4K USB-C Hub Monitor", "x".repeat(120)]) {
+        const fit = fitStandardName(name, sizeId);
+        expect(fit.lines.length).toBeLessThanOrEqual(3);
+        expect(fit.pt).toBeGreaterThanOrEqual(5.5);
+        for (const line of fit.lines) {
+          expect(labelTextEm(line) * fit.pt).toBeLessThanOrEqual(box.widthPt + 0.01);
+        }
+        expect(fit.lines.length * fit.pt * 1.08).toBeLessThanOrEqual(box.heightPt + 0.01);
+      }
+      const device = fitStandardName("LT-KROFNRKAN", sizeId);
+      expect(device.truncated).toBe(false);
+      if (sizeId === "30347") {
+        // The narrowest text box beside a QR: it breaks after the hyphen,
+        // where a browser would, rather than mid-word.
+        expect(device.lines).toEqual(["LT-", "KROFNRKAN"]);
+        expect(device.pt).toBeGreaterThanOrEqual(6);
+      } else {
+        expect(device.lines).toEqual(["LT-KROFNRKAN"]);
+        expect(device.pt).toBeGreaterThanOrEqual(8);
+      }
+    }
+  });
+});
+
+function textOf(html: string) {
+  return [...html.matchAll(/<div class="name"[^>]*>([^<]+)</g)].map((match) => match[1]);
+}

@@ -16,6 +16,27 @@ function text(value: unknown) {
   return typeof value === "string" ? value : undefined;
 }
 
+/** Trimmed, whitespace-collapsed text, or undefined when blank. */
+function filled(value: unknown) {
+  const trimmed = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  return trimmed || undefined;
+}
+
+/**
+ * The asset name for an Intune managed device: the device name as Intune
+ * shows it (e.g. LT-KROFNRKAN), trimmed. Falls back to managedDeviceName,
+ * then model + serial. Never the user's name. `nameFromDevice` is false for
+ * the model/serial fallback so a resync never swaps a real name for it.
+ */
+export function intuneDeviceName(item: Record<string, unknown>) {
+  const deviceName = filled(item.deviceName) ?? filled(item.managedDeviceName);
+  if (deviceName) {
+    return { name: deviceName, nameFromDevice: true };
+  }
+  const fallback = [filled(item.model), filled(item.serialNumber)].filter(Boolean).join(" ");
+  return { name: fallback || "Unnamed device", nameFromDevice: false };
+}
+
 export function parseIntunePage(body: unknown): { devices: SourceDevice[]; nextUrl: string | null } {
   const record = asRecord(body);
   const rows = Array.isArray(record?.value) ? record.value : [];
@@ -29,9 +50,11 @@ export function parseIntunePage(body: unknown): { devices: SourceDevice[]; nextU
     if (!externalId) {
       continue;
     }
+    const { name, nameFromDevice } = intuneDeviceName(item);
     devices.push({
       externalId,
-      name: text(item.deviceName) ?? text(item.managedDeviceName) ?? "Unnamed device",
+      name,
+      nameFromDevice,
       serialRaw: text(item.serialNumber),
       manufacturer: text(item.manufacturer),
       model: text(item.model),

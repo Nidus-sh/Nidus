@@ -2,6 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
 import { loadTenets } from "./tenets";
+import { buildSearchText } from "@itam/shared";
 import {
   DISCOVERY_DEVICE_CAP,
   assetFieldFlags,
@@ -13,6 +14,8 @@ import {
   type NormalizedDevice,
   type SourceDevice,
 } from "./discoveryModel";
+
+const ASSET_NAME_MAX = 120;
 
 export type IngestStats = {
   seen: number;
@@ -88,6 +91,10 @@ async function upsertDevice(
   device: NormalizedDevice,
   seenAt: number,
 ) {
+  const sourceRecord = await findSourceRecord(ctx, tenantId, source, device.externalId);
+  if (source === "intune" && sourceRecord?.assetId) {
+    await syncDiscoveredAssetName(ctx, tenantId, sourceRecord.assetId, device, seenAt);
+  }
   const matches = device.serialNormalized
     ? await activeAssetsForSerial(ctx, tenantId, device.serialNormalized)
     : [];
@@ -141,7 +148,6 @@ async function upsertDevice(
     });
   }
 
-  const sourceRecord = await findSourceRecord(ctx, tenantId, source, device.externalId);
   if (sourceRecord) {
     await ctx.db.patch(sourceRecord._id, {
       payloadJson,
@@ -167,6 +173,63 @@ async function upsertDevice(
     proposed: Boolean(proposedAssetId) && !locked,
     assetId: sourceRecord?.assetId,
   };
+}
+
+/**
+ * Keep an Intune-created asset's name in step with the Intune device name,
+ * but only while nobody has renamed it: the asset is renamed when its name
+ * still equals `discoveryName` (what discovery set). A person's edit, an
+ * asset made by hand, or a linked pre-existing asset (no `discoveryName`)
+ * is left alone; the candidate's asset_field:name flag shows the difference.
+ * A model/serial fallback name never replaces a name.
+ */
+async function syncDiscoveredAssetName(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  assetId: Id<"assets">,
+  device: NormalizedDevice,
+  seenAt: number,
+) {
+  if (device.nameFromDevice === false) {
+    return "fallback" as const;
+  }
+  const asset = await ctx.db.get(assetId);
+  if (!asset || asset.tenantId !== tenantId || asset.isArchived) {
+    return "missing" as const;
+  }
+  const nextName = device.name.slice(0, ASSET_NAME_MAX).trim();
+  if (!nextName || asset.discoveryName === undefined || asset.name === nextName) {
+    return "unchanged" as const;
+  }
+  if (asset.name !== asset.discoveryName) {
+    return "edited" as const;
+  }
+  const serials = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(20);
+  await ctx.db.patch(asset._id, {
+    name: nextName,
+    discoveryName: nextName,
+    searchText: buildSearchText([
+      asset.assetTag,
+      nextName,
+      asset.make,
+      asset.model,
+      ...serials.map((serial) => serial.serialRaw),
+    ]),
+    updatedAt: seenAt,
+  });
+  await writeAudit(ctx, {
+    tenantId,
+    action: "discovery.asset_renamed",
+    entityTable: "assets",
+    entityId: asset._id,
+    beforeJson: JSON.stringify({ name: asset.name }),
+    afterJson: JSON.stringify({ name: nextName }),
+    metadataJson: JSON.stringify({ source: "intune" }),
+  });
+  return "renamed" as const;
 }
 
 async function refreshPeerFlags(
