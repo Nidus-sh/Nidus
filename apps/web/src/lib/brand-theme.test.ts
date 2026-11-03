@@ -1,7 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import {
+  NEUTRAL_ACCENT_CHROMA,
   accentSuggestions,
+  companyThemeVars,
+  darkSurfaces,
+  darkTintCssVars,
+  logoBackground,
+  oklchToRgb,
+  rgbToOklch,
   brandCssVars,
   contrastRatio,
   parseHexColor,
@@ -126,4 +133,91 @@ test("accent suggestions follow the primary hue and reject invalid input", () =>
   assert.equal(navy.length, 8);
   assert.notDeepEqual(navy, pine);
   assert.equal(accentSuggestions("not-a-color"), null);
+});
+
+function hueDistance(a: number, b: number) {
+  const d = Math.abs(a - b) % 360;
+  return d > 180 ? 360 - d : d;
+}
+
+test("OKLCH round-trips sRGB hex", () => {
+  for (const hex of ["#1d6fb8", "#4d7c0f", "#be3455", "#808080", "#000000", "#ffffff"]) {
+    const rgb = parseHexColor(hex);
+    assert.ok(rgb);
+    assert.equal(toHex(oklchToRgb(rgbToOklch(rgb))), hex);
+  }
+});
+
+test("dark surfaces keep the accent hue with low chroma and the default lightness", () => {
+  const accents = { blue: "#1d6fb8", green: "#4d7c0f", red: "#be3455" };
+  for (const accent of Object.values(accents)) {
+    const accentHue = rgbToOklch(parseHexColor(accent)!).h;
+    const surfaces = darkSurfaces(accent);
+    assert.ok(surfaces);
+    for (const name of ["--background", "--card", "--muted", "--accent", "--popover", "--secondary"] as const) {
+      const color = rgbToOklch(parseHexColor(surfaces[name])!);
+      assert.ok(color.c > 0.008, `${accent} ${name} is tinted (c=${color.c})`);
+      assert.ok(color.c <= 0.035, `${accent} ${name} chroma stays low (c=${color.c})`);
+      assert.ok(hueDistance(color.h, accentHue) < 12, `${accent} ${name} keeps hue (${color.h} vs ${accentHue})`);
+    }
+    const background = rgbToOklch(parseHexColor(surfaces["--background"])!);
+    assert.ok(Math.abs(background.l - 0.18) < 0.01);
+  }
+  // Different accents give visibly different backgrounds.
+  const backgrounds = Object.values(accents).map((accent) => darkSurfaces(accent)!["--background"]);
+  assert.equal(new Set(backgrounds).size, 3);
+});
+
+test("a gray accent keeps dark mode neutral", () => {
+  for (const accent of ["#808080", "#52525b", "#6b6b6b"]) {
+    assert.ok(rgbToOklch(parseHexColor(accent)!).c < NEUTRAL_ACCENT_CHROMA);
+    const surfaces = darkSurfaces(accent);
+    assert.ok(surfaces);
+    for (const value of Object.values(surfaces)) {
+      const rgb = parseHexColor(value)!;
+      assert.ok(rgbToOklch(rgb).c < 0.002, `${accent} -> ${value} is neutral`);
+    }
+  }
+});
+
+test("tinted dark text clears WCAG AA on every surface it sits on", () => {
+  for (const accent of ["#1d6fb8", "#4d7c0f", "#be3455", "#808080", "#ff00ff", "#00ffff", "#ffd400"]) {
+    const s = darkSurfaces(accent)!;
+    const pairs: Array<[string, string]> = [
+      ["--background", "--foreground"],
+      ["--card", "--card-foreground"],
+      ["--popover", "--popover-foreground"],
+      ["--secondary", "--secondary-foreground"],
+      ["--muted", "--muted-foreground"],
+      ["--accent", "--accent-foreground"],
+      ["--background", "--muted-foreground"],
+      ["--card", "--muted-foreground"],
+    ];
+    for (const [bg, fg] of pairs) {
+      const ratio = contrastRatio(parseHexColor(s[bg as keyof typeof s])!, parseHexColor(s[fg as keyof typeof s])!);
+      assert.ok(ratio >= 4.5, `${accent} ${fg} on ${bg} = ${ratio.toFixed(2)}`);
+    }
+    // The accent-derived button keeps readable text too.
+    const theme = companyThemeVars("#143531", accent)!;
+    assert.ok(
+      contrastRatio(parseHexColor(theme["--primary"])!, parseHexColor(theme["--primary-foreground"])!) >= 4.5,
+    );
+  }
+});
+
+test("dark tint is emitted as --tint-* variables only", () => {
+  const vars = darkTintCssVars("#1d6fb8");
+  assert.ok(vars);
+  assert.ok(Object.keys(vars).every((key) => key.startsWith("--tint-")));
+  assert.ok(vars["--tint-background"]);
+  assert.equal(darkTintCssVars("teal"), null);
+  const theme = companyThemeVars(DEFAULT_PRIMARY, DEFAULT_ACCENT)!;
+  assert.equal(theme["--background"], undefined, "light-mode background is never overridden");
+});
+
+test("logo background normalizes hex and treats empty as transparent", () => {
+  assert.equal(logoBackground(null), null);
+  assert.equal(logoBackground(""), null);
+  assert.equal(logoBackground("#FFF"), "#ffffff");
+  assert.equal(logoBackground("not-a-color"), null);
 });

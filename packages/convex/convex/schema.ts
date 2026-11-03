@@ -73,6 +73,11 @@ export default defineSchema({
     primaryColor: v.string(),
     accentColor: v.string(),
     logoStorageId: v.optional(v.id("_storage")),
+    /**
+     * Fill behind the logo tile (sidebar, sign-in), lowercase `#rrggbb`.
+     * Unset means transparent, the original look.
+     */
+    logoBackgroundColor: v.optional(v.string()),
     primaryContactName: v.optional(v.string()),
     primaryContactEmail: v.optional(v.string()),
     /**

@@ -38,7 +38,8 @@ import {
   useSidebar,
 } from "~/components/ui/sidebar";
 import { authClient } from "~/lib/auth-client";
-import { brandCssVars } from "~/lib/brand-theme";
+import { CompanyLogo } from "~/components/company-logo";
+import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { activeNavLabel, visibleNavItems, type NavItem } from "~/lib/navigation";
 
 export function AppShell({
@@ -63,6 +64,7 @@ export function AppShell({
     primaryColor: string;
     accentColor: string;
     logoUrl: string | null;
+    logoBackgroundColor?: string | null;
     ssoAddonEnabled?: boolean;
   } | null;
   onRefreshAccess: () => void;
@@ -70,7 +72,7 @@ export function AppShell({
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const visible = visibleNavItems(permissions, company?.ssoAddonEnabled);
-  const brand = company ? brandCssVars(company.primaryColor, company.accentColor) : null;
+  const brand = useCompanyTheme(company);
 
   useEffect(() => {
     const timer = window.setInterval(onRefreshAccess, MEMBERSHIP_REFRESH_MS);
@@ -78,7 +80,7 @@ export function AppShell({
   }, [onRefreshAccess]);
 
   return (
-    <SidebarProvider style={brand ? (brand as CSSProperties) : undefined}>
+    <SidebarProvider className={brand ? "brand-tint" : undefined} style={brand ? (brand as CSSProperties) : undefined}>
       <Sidebar collapsible="icon">
         <SidebarHeader>
           <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
@@ -86,12 +88,13 @@ export function AppShell({
             <SidebarMenuItem>
               <SidebarMenuButton asChild size="lg" tooltip={company?.brandName ?? "Nidus"}>
                 <Link to="/dashboard">
-                  <Avatar className="size-8 rounded-md">
-                    {company?.logoUrl ? <AvatarImage src={company.logoUrl} alt="" className="object-contain" /> : null}
-                    <AvatarFallback className="rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
-                      {(company?.brandName ?? "IT").slice(0, 2).toUpperCase()}
-                    </AvatarFallback>
-                  </Avatar>
+                  <CompanyLogo
+                    className="size-8"
+                    logoUrl={company?.logoUrl}
+                    backgroundColor={company?.logoBackgroundColor}
+                    fallback={(company?.brandName ?? "IT").slice(0, 2).toUpperCase()}
+                    fallbackClassName="bg-sidebar-primary text-sidebar-primary-foreground"
+                  />
                   <span className="grid flex-1 text-left leading-tight">
                     <span className="truncate font-mono text-[11px] tracking-[0.18em] text-sidebar-primary uppercase">
                       {company?.brandName ?? "Nidus"}

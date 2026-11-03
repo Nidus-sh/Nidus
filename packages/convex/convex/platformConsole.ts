@@ -305,6 +305,7 @@ export const companyDetail = query({
       primaryColor: company.primaryColor,
       accentColor: company.accentColor,
       logoUrl,
+      logoBackgroundColor: company.logoBackgroundColor ?? null,
       createdAt: company.createdAt,
       updatedAt: company.updatedAt,
       url: routable(company) ? publicCompanyUrl(company.slug, policy.apexDomain) : null,
