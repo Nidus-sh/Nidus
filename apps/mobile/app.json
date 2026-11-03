@@ -44,7 +44,8 @@
           "icon": "./assets/icon.png",
           "color": "#143531"
         }
-      ]
+      ],
+      "expo-sharing"
     ],
     "experiments": {
       "typedRoutes": false
