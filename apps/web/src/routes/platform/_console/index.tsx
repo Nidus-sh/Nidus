@@ -17,7 +17,7 @@ function OverviewPage() {
     return (
       <div className="flex flex-col gap-4">
         <Skeleton className="h-8 w-40" />
-        <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+        <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
           {Array.from({ length: 5 }, (_, index) => (
             <Skeleton key={index} className="h-24" />
           ))}
@@ -39,10 +39,11 @@ function OverviewPage() {
           Customer companies only. The localhost preview is not counted as a tenant.
         </p>
       </div>
-      <div className="grid gap-3 sm:grid-cols-2 xl:grid-cols-5">
+      <div className="grid gap-3 sm:grid-cols-2 lg:grid-cols-3 xl:grid-cols-6">
         <CountCard label="Active" value={counts.active} note={counts.companiesCapped ? "Company scan reached its cap." : "Signed-in companies"} />
         <CountCard label="Suspended" value={counts.suspended} note="Sign-in is closed" />
         <CountCard label="Pending" value={counts.pending} note="Active, waiting for a first user" />
+        <CountCard label="Archived" value={counts.archived} note="Hidden, data kept" />
         <CountCard
           label="Users"
           value={counts.users}

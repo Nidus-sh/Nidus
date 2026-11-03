@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { readConvexError, type PlatformTenets } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -11,6 +11,9 @@ import { SsoSetupDialog } from "~/components/operator/sso-setup-dialog";
 import { TempPasswordResult, type TempPasswordOutcome } from "~/components/operator/temp-password-result";
 import { ceiling, formatWhen, StageBadge } from "~/components/operator/format";
 import { TenetFields } from "~/components/operator/tenet-fields";
+import { TenantLifecycleCard } from "~/components/operator/tenant-lifecycle";
+import { TenantUsersPanel } from "~/components/operator/tenant-users";
+import { auditLabel } from "~/lib/tenant-lifecycle";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -33,8 +36,30 @@ export const Route = createFileRoute("/platform/_console/tenants/$slug")({
 
 function TenantDetailPage() {
   const { slug } = Route.useParams();
-  const detail = useQuery(api.platformConsole.companyDetail, { slug });
-  const tenets = useQuery(api.platform.companyTenets, { slug });
+  const exists = useQuery(api.tenantLifecycle.tenantExists, { slug });
+  if (exists === false) {
+    return (
+      <div className="flex flex-col gap-3">
+        <p className="text-sm">
+          <Link to="/platform/tenants" className="underline">
+            Tenants
+          </Link>
+        </p>
+        <h1 className="text-2xl font-semibold tracking-tight">Company not found</h1>
+        <p className="text-sm text-muted-foreground">
+          There is no company at <span className="font-mono">{slug}</span>. It may have been deleted, or its subdomain changed.
+        </p>
+      </div>
+    );
+  }
+  return <TenantDetail key={slug} slug={slug} skip={exists !== true} />;
+}
+
+function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
+  const navigate = useNavigate();
+  const detail = useQuery(api.platformConsole.companyDetail, skip ? "skip" : { slug });
+  const tenets = useQuery(api.platform.companyTenets, skip ? "skip" : { slug });
+  const audit = useQuery(api.operatorTenantUsers.tenantAudit, skip ? "skip" : { slug });
   const setStatus = useMutation(api.platform.setCompanyStatus);
   const setLimits = useMutation(api.platformConsole.setCompanyLimits);
   const resetRecovery = useMutation(api.platformConsole.resetOwnerRecovery);
@@ -83,7 +108,9 @@ function TenantDetailPage() {
     );
   }
 
-  const managed = detail.stage !== "preview";
+  const archived = detail.status === "archived";
+  const managed = detail.stage !== "preview" && !archived;
+  const goToSlug = (next: string) => void navigate({ to: "/platform/tenants/$slug", params: { slug: next }, replace: true });
   const nextStatus = detail.status === "active" ? "suspended" : "active";
   const candidates = detail.admins.filter((admin) => !admin.isOwner);
   // Mirrors lib/sso.ts passwordSignInEnabled: password sign-in is off once the
@@ -112,14 +139,19 @@ function TenantDetailPage() {
             </Link>
           </p>
           <h1 className="mt-2 text-2xl font-semibold tracking-tight">{detail.name}</h1>
-          <p className="mt-1 font-mono text-sm text-muted-foreground">{detail.slug}</p>
+          <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-sm text-muted-foreground">
+            {detail.lifecycle.originalSlug ?? detail.slug}
+            {detail.lifecycle.slugReleasedAt ? <Badge variant="outline">Subdomain released</Badge> : null}
+          </p>
         </div>
         <StageBadge stage={detail.stage} />
       </div>
       <Tabs defaultValue="profile">
-        <TabsList>
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
           <TabsTrigger value="profile">Profile</TabsTrigger>
+          <TabsTrigger value="people">People</TabsTrigger>
           <TabsTrigger value="tenets">Tenets</TabsTrigger>
+          <TabsTrigger value="activity">Activity</TabsTrigger>
         </TabsList>
         <TabsContent value="profile" className="mt-4 flex flex-col gap-4">
           <div className="grid gap-4 lg:grid-cols-2">
@@ -129,7 +161,7 @@ function TenantDetailPage() {
                 <CardDescription>Created {formatWhen(detail.createdAt)}</CardDescription>
               </CardHeader>
               <CardContent className="grid gap-2 text-sm">
-                <Row label="Address" value={detail.url ?? "Local preview"} mono />
+                <Row label="Address" value={detail.url ?? (detail.stage === "preview" ? "Local preview" : "Not routed")} mono />
                 <Row label="Plan" value={detail.plan} />
                 <Row label="Contact" value={detail.primaryContactName ?? "—"} />
                 <Row label="Contact email" value={detail.primaryContactEmail ?? "—"} />
@@ -229,9 +261,59 @@ function TenantDetailPage() {
                 Transfer owner
               </Button>
             </div>
-          ) : (
+          ) : detail.stage === "preview" ? (
             <p className="text-sm text-muted-foreground">The localhost preview company is not managed from this screen.</p>
+          ) : null}
+          {detail.stage !== "preview" ? (
+            <TenantLifecycleCard
+              slug={detail.slug}
+              name={detail.name}
+              status={detail.status}
+              lifecycle={detail.lifecycle}
+              onSlugChange={goToSlug}
+            />
+          ) : null}
+        </TabsContent>
+        <TabsContent value="people" className="mt-4 flex flex-col gap-4">
+          {detail.stage === "preview" ? (
+            <p className="text-sm text-muted-foreground">The localhost preview company is not managed from this screen.</p>
+          ) : (
+            <TenantUsersPanel
+              slug={detail.slug}
+              readOnly={detail.lifecycle.deletionStartedAt !== null}
+              passwordSignIn={passwordSignIn && !archived}
+              onOwnerTempPassword={() => setDialog("tempPassword")}
+            />
           )}
+        </TabsContent>
+        <TabsContent value="activity" className="mt-4 flex flex-col gap-4">
+          <Card>
+            <CardHeader>
+              <CardTitle>Operator activity</CardTitle>
+              <CardDescription>The latest 25 operator actions on this company. The full log is under Audit.</CardDescription>
+            </CardHeader>
+            <CardContent className="p-0">
+              {audit === undefined ? (
+                <Skeleton className="mx-6 mb-6 h-24" />
+              ) : audit.events.length === 0 ? (
+                <p className="px-6 pb-6 text-sm text-muted-foreground">No operator actions yet.</p>
+              ) : (
+                <ul className="divide-y" data-testid="tenant-audit">
+                  {audit.events.map((event) => (
+                    <li key={event.id} className="flex flex-col gap-1 px-4 py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:px-6">
+                      <div className="min-w-0">
+                        <p className="font-medium">{auditLabel(event.action)}</p>
+                        {event.summary ? <p className="break-all font-mono text-xs text-muted-foreground">{event.summary}</p> : null}
+                      </div>
+                      <p className="shrink-0 text-xs text-muted-foreground">
+                        {event.actor} · {formatWhen(event.createdAt)}
+                      </p>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </CardContent>
+          </Card>
         </TabsContent>
         <TabsContent value="tenets" className="mt-4 flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">

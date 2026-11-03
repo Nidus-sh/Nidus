@@ -42,7 +42,8 @@ function TenantsList() {
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
   const [page, setPage] = useState(1);
   const [open, setOpen] = useState(false);
-  const listed = useQuery(api.platformConsole.listTenants, { search, sort, direction, page, pageSize: 20 });
+  const [lifecycle, setLifecycle] = useState<"current" | "archived" | "all">("current");
+  const listed = useQuery(api.platformConsole.listTenants, { search, sort, direction, page, pageSize: 20, lifecycle });
 
   function toggleSort(next: SortKey) {
     setPage(1);
@@ -67,28 +68,50 @@ function TenantsList() {
           Provision tenant
         </Button>
       </div>
-      <Field className="max-w-sm">
-        <FieldLabel htmlFor="tenant-search">Search</FieldLabel>
-        <Input
-          id="tenant-search"
-          value={search}
-          placeholder="Name, slug, brand, or contact email"
-          onChange={(event) => {
-            setSearch(event.target.value);
-            setPage(1);
-          }}
-        />
-      </Field>
+      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
+        <Field className="sm:max-w-sm">
+          <FieldLabel htmlFor="tenant-search">Search</FieldLabel>
+          <Input
+            id="tenant-search"
+            value={search}
+            placeholder="Name, slug, brand, or contact email"
+            onChange={(event) => {
+              setSearch(event.target.value);
+              setPage(1);
+            }}
+          />
+        </Field>
+        <Field className="sm:w-56">
+          <FieldLabel htmlFor="tenant-lifecycle">Show</FieldLabel>
+          <OptionSelect
+            id="tenant-lifecycle"
+            value={lifecycle}
+            onValueChange={(next) => {
+              setLifecycle(next === "archived" || next === "all" ? next : "current");
+              setPage(1);
+            }}
+            options={[
+              { value: "current", label: "Current companies" },
+              { value: "archived", label: `Archived${listed ? ` (${listed.archivedCount})` : ""}` },
+              { value: "all", label: "All companies" },
+            ]}
+          />
+        </Field>
+      </div>
       {listed === undefined ? (
         <Skeleton className="h-64" />
       ) : listed.total === 0 ? (
         <Empty className="border">
           <EmptyHeader>
-            <EmptyTitle>{search.trim() ? "No companies match" : "No companies in this scan"}</EmptyTitle>
+            <EmptyTitle>
+              {search.trim() ? "No companies match" : lifecycle === "archived" ? "No archived companies" : "No companies in this scan"}
+            </EmptyTitle>
             <EmptyDescription>
               {search.trim()
                 ? "Try another name or slug."
-                : "Provision a tenant to create a subdomain. Public signup uses the same company record."}
+                : lifecycle === "current" && listed.archivedCount > 0
+                  ? `${listed.archivedCount} archived ${listed.archivedCount === 1 ? "company is" : "companies are"} hidden. Choose Archived under Show to see ${listed.archivedCount === 1 ? "it" : "them"}.`
+                  : "Provision a tenant to create a subdomain. Public signup uses the same company record."}
             </EmptyDescription>
           </EmptyHeader>
         </Empty>
@@ -119,7 +142,10 @@ function TenantsList() {
                     </Link>
                     <div className="text-xs text-muted-foreground">{company.brandName}</div>
                   </TableCell>
-                  <TableCell className="font-mono text-xs">{company.slug}</TableCell>
+                  <TableCell className="font-mono text-xs">
+                    {company.originalSlug ?? company.slug}
+                    {company.slugReleased ? <div className="font-sans text-muted-foreground">released</div> : null}
+                  </TableCell>
                   <TableCell>
                     <StageBadge stage={company.stage} />
                   </TableCell>
@@ -134,6 +160,7 @@ function TenantsList() {
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <p className="text-muted-foreground">
               {listed.total} {listed.total === 1 ? "company" : "companies"}
+              {lifecycle === "current" && listed.archivedCount > 0 ? ` · ${listed.archivedCount} archived hidden` : ""}
               {listed.capped ? " · the scan reached its cap, so older rows may be missing" : ""}
             </p>
             <div className="flex items-center gap-2">

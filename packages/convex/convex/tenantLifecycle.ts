@@ -2,7 +2,7 @@ import { LOCAL_PREVIEW_SLUG } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
-import { internalMutation, mutation, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { authUserIsExclusive, purgeAuthUser, revokeAuthSessions } from "./lib/authCleanup";
 import { companyBySlug, requireSlug } from "./lib/company";
@@ -42,6 +42,15 @@ async function operatorCompany(ctx: MutationCtx, slug: string) {
   }
   return { operator, company };
 }
+
+/** Lets the console tell "deleted" apart from an error once a delete finishes. */
+export const tenantExists = query({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    await requireReadyOperator(ctx);
+    return (await companyBySlugUnsafe(ctx, args.slug)) !== null;
+  },
+});
 
 /** Clears sign-in throttles and OAuth states keyed by a subdomain so a new owner starts clean. */
 async function clearSlugKeyedRows(ctx: MutationCtx, slug: string) {

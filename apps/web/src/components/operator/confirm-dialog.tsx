@@ -16,6 +16,7 @@ export function ConfirmDialog({
   confirmLabel,
   pending,
   destructive,
+  confirmDisabled,
   onOpenChange,
   onConfirm,
   children,
@@ -26,6 +27,7 @@ export function ConfirmDialog({
   confirmLabel: string;
   pending?: boolean;
   destructive?: boolean;
+  confirmDisabled?: boolean;
   onOpenChange: (open: boolean) => void;
   onConfirm: () => void;
   children?: ReactNode;
@@ -45,7 +47,7 @@ export function ConfirmDialog({
           <Button
             type="button"
             variant={destructive ? "destructive" : "default"}
-            disabled={pending}
+            disabled={pending || confirmDisabled}
             onClick={onConfirm}
           >
             {pending ? "Working…" : confirmLabel}

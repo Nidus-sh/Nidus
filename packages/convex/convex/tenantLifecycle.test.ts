@@ -148,6 +148,7 @@ describe("operator tenant controls: access", () => {
       for (const caller of [t, identity]) {
         await expect(caller.query(api.operatorTenantUsers.listTenantUsers, { slug: "contoso" })).rejects.toThrow();
         await expect(caller.query(api.operatorTenantUsers.tenantAudit, { slug: "contoso" })).rejects.toThrow();
+        await expect(caller.query(api.tenantLifecycle.tenantExists, { slug: "contoso" })).rejects.toThrow();
         await expect(
           caller.mutation(api.operatorTenantUsers.setTenantUserRole, { slug: "contoso", userId: owner._id, roleKey: "viewer" }),
         ).rejects.toThrow();
@@ -373,6 +374,7 @@ describe("operator tenant controls: permanent delete", () => {
         return found;
       });
       expect(leftovers).toEqual([]);
+      expect(await operator.query(api.tenantLifecycle.tenantExists, { slug: `released.${company._id}` })).toBe(false);
       expect(await t.run(async (ctx) => ctx.storage.getUrl(storageId))).toBeNull();
       expect(await authUserExists(t, baUserId)).toBe(false);
       expect(await sessionCount(t, baUserId)).toBe(0);

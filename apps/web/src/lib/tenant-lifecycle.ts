@@ -1,0 +1,48 @@
+/** Pure helpers for the operator tenant lifecycle and people screens. */
+
+export type LifecycleAction = "archive" | "archiveRelease" | "release" | "restore" | "delete" | "resume";
+
+export type LifecycleState = {
+  status: string;
+  slugReleasedAt: number | null;
+  deletionStartedAt: number | null;
+};
+
+/** Which lifecycle actions an operator may take right now. Delete is only offered once archived. */
+export function lifecycleActions(state: LifecycleState): LifecycleAction[] {
+  if (state.deletionStartedAt !== null) {
+    return ["resume"];
+  }
+  if (state.status !== "archived") {
+    return ["archive", "archiveRelease"];
+  }
+  return state.slugReleasedAt === null ? ["restore", "release", "delete"] : ["restore", "delete"];
+}
+
+/** True when the typed confirmation matches the subdomain (surrounding spaces and case ignored). */
+export function deleteConfirmed(typed: string, slug: string) {
+  const value = typed.trim().toLowerCase();
+  return value.length > 0 && value === slug.trim().toLowerCase();
+}
+
+const AUDIT_LABELS: Record<string, string> = {
+  "platform.user_role_changed": "Role changed",
+  "platform.user_deactivated": "Person deactivated",
+  "platform.user_reactivated": "Person reactivated",
+  "platform.owner_transferred": "Owner transferred",
+  "platform.owner_temp_password_issued": "Owner temp password issued",
+  "platform.company_archived": "Company archived",
+  "platform.company_restored": "Company restored",
+  "platform.company_slug_released": "Subdomain released",
+  "platform.company_deletion_started": "Deletion started",
+  "platform.company_deleted": "Company deleted",
+};
+
+export function auditLabel(action: string) {
+  const known = AUDIT_LABELS[action];
+  if (known) {
+    return known;
+  }
+  const rest = action.replace(/^platform\./, "").replaceAll("_", " ");
+  return rest.charAt(0).toUpperCase() + rest.slice(1);
+}
