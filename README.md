@@ -72,6 +72,7 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `BETTER_AUTH_SECRET` | `openssl rand -base64 32`. Rotating it signs everyone out. This is not edited in the admin UI |
 | `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` | Optional. Object ID of the security group that should become Admin the first time roles are seeded |
 | `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
+| `ITAM_EXTRA_TRUSTED_ORIGINS` | Dev-only. Comma-separated exact Expo Go origins such as `exp://abc-8081.exp.direct`, for testing Expo Go against prod without `ITAM_TRUST_EXPO_DEV`. Only `exp://` entries with a host and no `*` are used; http, https and wildcards are ignored. Remove it when testing is done (`convex env remove ITAM_EXTRA_TRUSTED_ORIGINS --prod`) |
 | `ITAM_SIGNUP_ENABLED` | Optional. `true` keeps the public company signup form open after the first company exists. While unset, signup stays open only until a customer company exists. A saved platform tenet overrides this |
 | `ITAM_PLATFORM_ADMIN_EMAIL` | Email allowed to create the first platform operator, and only while none exists. Later operators are invited from the console. Leave unset to keep that bootstrap closed |
 | `ITAM_APEX_DOMAIN` | Apex for `{slug}.{apex}` links and host matching in Convex. Empty settings use this, then `nidus.sh`. For local company hosts set `nidus.localhost`. Match `VITE_APEX_DOMAIN` on the web app |
