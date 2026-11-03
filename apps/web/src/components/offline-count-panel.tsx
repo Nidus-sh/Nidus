@@ -4,6 +4,7 @@ import {
   createOfflineCountDraft,
   readConvexError,
   removeCountLine,
+  runCountSyncBatches,
   setLineQuantity,
   type OfflineCountDraft,
 } from "@itam/shared";
@@ -49,6 +50,7 @@ export function OfflineCountPanel() {
           id="count-location"
           value={draft.locationCode}
           autoCapitalize="characters"
+          disabled={draft.syncedLineKeys.length > 0}
           onChange={(event) => update({ ...draft, locationCode: event.target.value.toUpperCase() })}
         />
       </Field>
@@ -72,6 +74,7 @@ export function OfflineCountPanel() {
             <span className="font-mono text-xs">{line.scannedCode}</span>
             <Input
               className="w-24"
+              disabled={draft.syncedLineKeys.includes(line.clientLineKey)}
               value={String(line.countedQuantity)}
               inputMode="numeric"
               onChange={(event) => update(setLineQuantity(draft, line.clientLineKey, Number(event.target.value)))}
@@ -80,6 +83,7 @@ export function OfflineCountPanel() {
               type="button"
               size="sm"
               variant="outline"
+              disabled={draft.syncedLineKeys.includes(line.clientLineKey)}
               onClick={() => update(removeCountLine(draft, line.clientLineKey))}
             >
               Remove
@@ -93,27 +97,36 @@ export function OfflineCountPanel() {
         disabled={busy || draft.lines.length === 0}
         onClick={() => {
           setBusy(true);
-          void sync({
-            clientSessionKey: draft.clientSessionKey,
-            ...(draft.locationCode.trim() ? { locationCode: draft.locationCode.trim() } : {}),
-            lines: draft.lines.map((line) => ({
-              clientLineKey: line.clientLineKey,
-              scannedCode: line.scannedCode,
-              countedQuantity: line.countedQuantity,
-              ...(line.note ? { note: line.note } : {}),
-            })),
-          })
-            .then((result) => {
-              const next = createOfflineCountDraft();
-              update(next);
+          const locationCode = draft.locationCode.trim();
+          void runCountSyncBatches(
+            draft,
+            (batch) =>
+              sync({
+                clientSessionKey: draft.clientSessionKey,
+                ...(locationCode ? { locationCode } : {}),
+                lines: batch.lines.map((line) => ({
+                  clientLineKey: line.clientLineKey,
+                  scannedCode: line.scannedCode,
+                  countedQuantity: line.countedQuantity,
+                  ...(line.note ? { note: line.note } : {}),
+                })),
+              }),
+            async (next) => update(next),
+          )
+            .then((outcome) => {
+              if (outcome.status === "partial") {
+                const done = outcome.draft.syncedLineKeys.length;
+                toast.error(
+                  `${readConvexError(outcome.error, "Sync stopped.")} ${done} of ${outcome.draft.lines.length} lines are synced; sync again to send the rest.`,
+                );
+                return;
+              }
+              update(createOfflineCountDraft());
               toast.success(
-                result.replayed
+                outcome.totals.applied === 0
                   ? "Those lines were already synced. On-hand was not changed."
-                  : `Synced ${result.applied} lines. ${result.discrepancies} discrepancies. On-hand was not changed.`,
+                  : `Synced ${outcome.totals.applied} lines. ${outcome.totals.discrepancies} discrepancies. On-hand was not changed.`,
               );
-            })
-            .catch((error: unknown) => {
-              toast.error(readConvexError(error, "Sync failed. The lines are still in this browser."));
             })
             .finally(() => setBusy(false));
         }}

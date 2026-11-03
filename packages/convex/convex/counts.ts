@@ -147,7 +147,9 @@ export const sync = mutation({
       )
       .unique();
 
-    let locationId = requestedLocationId;
+    // A large count arrives in batches under one session key. A later batch
+    // keeps the location the session already has, even when it names none.
+    let locationId = requestedLocationId ?? existing?.locationId;
     let locationConflict = false;
     if (existing?.locationId && requestedLocationId && existing.locationId !== requestedLocationId) {
       locationConflict = true;

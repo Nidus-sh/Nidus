@@ -179,11 +179,20 @@ export {
   type ScanGateState,
 } from "./scan";
 export {
+  COUNT_SYNC_BATCH_SIZE,
+  OFFLINE_COUNT_MAX_LINES,
   applyScanToDraft,
   createOfflineCountDraft,
+  isCountFullySynced,
+  markCountLinesSynced,
   parseOfflineCountDraft,
+  planCountSyncBatches,
   removeCountLine,
+  runCountSyncBatches,
   setLineQuantity,
+  type CountSyncBatch,
+  type CountSyncOutcome,
+  type CountSyncTotals,
   type OfflineCountDraft,
   type OfflineCountLine,
 } from "./offlineCount";
