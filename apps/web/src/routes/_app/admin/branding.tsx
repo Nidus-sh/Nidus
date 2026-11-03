@@ -7,6 +7,7 @@ import { toast } from "sonner";
 import { accentSuggestions, brandCssVars, darkTintCssVars, parseHexColor, toHex } from "~/lib/brand-theme";
 import { CompanyLogo } from "~/components/company-logo";
 import { FaviconSettings } from "~/components/favicon-settings";
+import { LogoColorSuggestions } from "~/components/logo-color-suggestions";
 import { cn } from "~/lib/utils";
 import {
   AlertDialog,
@@ -191,6 +192,18 @@ function BrandingForm({
             </FieldGroup>
           </CardContent>
         </Card>
+
+        <LogoColorSuggestions
+          logoUrl={logoUrl}
+          logoBackground={logoBgNormalized}
+          primary={primary}
+          accent={accent}
+          onApply={(suggestion) => {
+            setPrimary(suggestion.primary);
+            setAccent(suggestion.accent);
+          }}
+          onApplyLogoBackground={setLogoBg}
+        />
 
         <div className="flex items-center gap-3">
           <Button type="submit" disabled={!colorsValid}>
