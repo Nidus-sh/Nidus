@@ -8,6 +8,8 @@ import {
   isLabelSizeId,
   labelPageInches,
   labelsPerPage,
+  isPairedLabelSize,
+  labelSheetCounts,
   type LabelContent,
   type LabelSizeId,
 } from "@itam/shared";
@@ -84,7 +86,8 @@ const PREVIEW_MAX_PX = 260;
  * Screen preview of the first label as it will print. The sheet is plain
  * HTML with no scripts and loads in a fully sandboxed iframe. On 2-up stock
  * the page is turned a quarter turn so the labels read the way they do once
- * peeled off the roll.
+ * peeled off the roll. Paired stock (30333) shows one item's pair: the QR
+ * label above the name label.
  */
 export function LabelPreview({
   label,
@@ -98,16 +101,17 @@ export function LabelPreview({
   brand?: string;
 }) {
   const across = labelsPerPage(sizeId);
+  const paired = isPairedLabelSize(sizeId);
   const html = useMemo(() => {
     const sheet = buildLabelSheet({
       labels: [label],
       sizeId,
-      copies: Math.min(across, Math.max(1, copies || 1)),
+      copies: paired ? 1 : Math.min(across, Math.max(1, copies || 1)),
       brand,
       title: "Label preview",
     });
     return sheet.ok ? sheet.html : null;
-  }, [label, sizeId, copies, brand, across]);
+  }, [label, sizeId, copies, brand, across, paired]);
   if (!html) return null;
   const page = labelPageInches(sizeId);
   const pageW = page.widthIn * PREVIEW_PX_PER_IN;
@@ -141,7 +145,11 @@ export function LabelPreview({
       </div>
       <figcaption className="text-center text-xs text-muted-foreground">
         {size.id} · {size.nominal}
-        {rotated ? ` · ${across} labels across the roll, shown as peeled` : ""}
+        {paired
+          ? " · QR label + name label, shown as peeled"
+          : rotated
+            ? ` · ${across} labels across the roll, shown as peeled`
+            : ""}
       </figcaption>
     </figure>
   );
@@ -194,7 +202,9 @@ export function PrintLabelButton({
 
   const size = LABEL_SIZES[sizeId];
   const across = labelsPerPage(sizeId);
+  const paired = isPairedLabelSize(sizeId);
   const page = labelPageInches(sizeId);
+  const counts = labelSheetCounts(sizeId, labels.length, Number(copies));
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
@@ -209,9 +219,11 @@ export function PrintLabelButton({
           <DialogDescription>
             In the print dialog pick the Dymo printer, set the paper to {size.id} ({size.nominal}
             {across > 1 ? `, ${across}-up` : ""}), margins none, scale 100%, and turn off fit to page.
-            {across > 1
-              ? ` Each ${page.widthIn}" x ${page.heightIn}" page prints ${across} labels side by side.`
-              : ""}
+            {paired
+              ? ` Each ${page.widthIn}" x ${page.heightIn}" page is one pair: a QR label and a name label.`
+              : across > 1
+                ? ` Each ${page.widthIn}" x ${page.heightIn}" page prints ${across} labels side by side.`
+                : ""}
           </DialogDescription>
         </DialogHeader>
         <div className="flex flex-col gap-4">
@@ -228,7 +240,7 @@ export function PrintLabelButton({
             />
           </Field>
           <Field>
-            <FieldLabel htmlFor={copiesFieldId}>Copies of each label</FieldLabel>
+            <FieldLabel htmlFor={copiesFieldId}>{paired ? "Copies of each pair" : "Copies of each label"}</FieldLabel>
             <Input
               id={copiesFieldId}
               type="number"
@@ -238,9 +250,15 @@ export function PrintLabelButton({
               value={copies}
               onChange={(event) => setCopies(event.target.value)}
             />
-            <FieldDescription>
+            <FieldDescription data-testid="label-page-count">
               Up to {LABEL_COPIES_MAX}.{" "}
-              {across > 1 ? `Labels fill the page ${across} at a time.` : "Each label prints on its own page."}
+              {paired
+                ? "Each copy prints one QR label and one name label."
+                : across > 1
+                  ? `Labels fill the page ${across} at a time.`
+                  : "Each label prints on its own page."}{" "}
+              Prints {counts.pages} {counts.pages === 1 ? "page" : "pages"}
+              {counts.labels !== counts.pages ? ` (${counts.labels} labels)` : ""}.
             </FieldDescription>
           </Field>
         </div>

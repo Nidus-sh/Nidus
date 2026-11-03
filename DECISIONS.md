@@ -378,9 +378,24 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
   | 30347 | 1" x 1-1/2" | 1.5in x 1in |
   | 30333 (2-up) | 1/2" x 1" | 1in x 1in, 2 labels |
 
-- Dymo 30333 (Extra Small, 2-up) is a pair of 1" x 1/2" (25.4 x 12.7 mm) labels side by side on the roll. The Dymo driver's 30333 paper is the 1" x 1" pair, so the sheet uses `@page 1in 1in` with two 0.5in columns. Each label is laid out landscape at 1in x 0.5in and rotated -90deg into its column, so it reads normally once peeled. An odd count leaves the second label blank. `labelPageInches` and `labelsPerPage` give the page, and `labelSizePoints` returns the page (72 x 72 pt) for mobile. It uses a compact layout (`labelLayout`): the QR is the label height minus padding (0.43in, 129 dots at 300 dpi) with a 2-module quiet zone and ECC M, the code is monospace bold at 4.5 to 8 pt over at most 3 lines (`compactCodePt`), the name is one ellipsised line, and the brand line is dropped. Tests hold the QR at 5 or more dots per module for a normal tag and 3 or more for the 80-character worst case (version 5) at 300 dpi. The web dialog shows a sandboxed iframe preview of the label for every size. Not verified on a physical LabelWriter.
+- Dymo 30333 (Extra Small, 2-up) is a pair of 1" x 1/2" (25.4 x 12.7 mm) labels side by side on the roll. The Dymo driver's 30333 paper is the 1" x 1" pair, so the sheet uses `@page 1in 1in` with two 0.5in columns. `labelPageInches` and `labelsPerPage` give the page, and `labelSizePoints` returns the page (72 x 72 pt) for mobile.
+- 30333 pairs (2026-11-03): each page holds one item as two different labels, so 30333 is `paired` (`isPairedLabelSize`).
+  - Label 1 is the QR alone, centred. It is the label height minus padding (0.43in, 129 dots at 300 dpi), with a 2-module quiet zone and ECC M.
+  - Label 2 is the name in semibold sans, with the tag or code in monospace bold under it.
+  - The name size comes from `fitPairName`: the largest size from 11 pt down to 5.5 pt whose greedy word wrap (`wrapLabelText`) fits in at most 3 lines above a one-line code (up to 6.5 pt). A name still too long at 5.5 pt is cut to 3 lines with an ellipsis, with CSS `line-clamp: 3` as a backstop.
+  - With no name, the code alone is shown at up to 12 pt over at most 2 lines.
+  - Both labels use the same landscape 1in x 0.5in box and the same -90deg rotation, so both read the same way once peeled. On the roll the QR label comes first and the name label second.
+  - Copies N print N pairs (N pages). `count` is physical labels (2 per page), and `labelSheetCounts` gives pages and labels for the dialog's "Prints N pages (M labels)" line.
+  - The 500 limit counts pairs, so up to 1,000 stickers.
+  - The brand line is dropped. The old compact QR-plus-code layout (`compactCodePt`) stays exported but 30333 no longer uses it.
+- 30333 tests:
+  - Pair composition and order across copies.
+  - QR at 5 or more dots per module for a normal tag and 3 or more for the 80-character worst case.
+  - `labelQrDecode.test.ts` rasterises each size's QR at 300 dpi and decodes it with `zxing-wasm` (a dev dependency of `packages/convex`), including the 80-character worst cases on 30333.
+  - Name fit by estimate. It was also checked in Chrome at 300 dpi (no clipping for 1-, 2-, and 3-line names and the truncated case).
+  - The web dialog preview shows both halves, QR on top and name below, as peeled. It is not verified on a physical LabelWriter.
 
-- Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages, or fill both columns on 2-up stock.
+- Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages, or as whole QR + name pairs on 30333.
 - Phone printing uses `expo-print`: `printAsync` with the page size in points (inches x 72) for AirPrint or the Android print service, and `printToFileAsync` plus `expo-sharing` (`application/pdf`, `com.adobe.pdf`) to hand a PDF to Dymo Connect when the Dymo is not reachable by AirPrint. Most LabelWriters are USB or Dymo-app only, so Share PDF is the usual path.
 - No cloud print service and no Dymo SDK or Dymo web service. Nothing leaves the device except through the OS print or share sheet.
 
