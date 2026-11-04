@@ -71,7 +71,7 @@ export function MarketingHome() {
             </div>
             <p className="mt-4 text-sm text-muted-foreground">
               Company signup is by invitation right now.{" "}
-              <Link to="/sign-in" search={{ company: "" }} className="font-medium text-foreground underline-offset-4 hover:underline">
+              <Link to="/sign-in" className="font-medium text-foreground underline-offset-4 hover:underline">
                 Already have a company? Sign in
               </Link>
             </p>

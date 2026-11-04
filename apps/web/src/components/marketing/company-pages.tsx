@@ -537,7 +537,7 @@ export function ContactPage() {
               <h2 className="font-semibold">Already have a company?</h2>
               <p className="mt-2 text-sm text-muted-foreground">Sign in at your company address, or find it by name.</p>
               <Button asChild variant="outline" className="mt-4">
-                <Link to="/sign-in" search={{ company: "" }}>
+                <Link to="/sign-in">
                   Sign in
                 </Link>
               </Button>

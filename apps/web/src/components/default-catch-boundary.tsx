@@ -19,7 +19,7 @@ export function DefaultCatchBoundary({ error, reset }: ErrorComponentProps) {
           Try again
         </Button>
         <Button asChild>
-          <Link to="/sign-in" search={{ company: "" }}>Back to sign in</Link>
+          <Link to="/sign-in">Back to sign in</Link>
         </Button>
       </div>
     </main>

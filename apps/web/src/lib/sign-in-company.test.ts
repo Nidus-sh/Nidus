@@ -20,5 +20,16 @@ test("apex and platform hosts start blank", () => {
 
 test("sign-in redirects keep the host company and the return path", () => {
   assert.deepEqual(signInRedirectSearch({ kind: "company", slug: "acme" }, "/scan"), { company: "acme", redirect: "/scan" });
-  assert.deepEqual(signInRedirectSearch({ kind: "apex" }, "/assets"), { company: "", redirect: "/assets" });
+  assert.deepEqual(signInRedirectSearch({ kind: "apex" }, "/assets"), { redirect: "/assets" });
+});
+
+test("bare sign-in on a company host starts with the host's company", () => {
+  assert.equal(initialSignInCompany(undefined, { kind: "company", slug: "peopleinc" }), "peopleinc");
+  assert.equal(initialSignInCompany("  ", { kind: "company", slug: "peopleinc" }), "peopleinc");
+  assert.equal(initialSignInCompany(undefined, { kind: "apex" }), "");
+});
+
+test("apex redirect search never carries an empty company", () => {
+  assert.ok(!("company" in signInRedirectSearch({ kind: "apex" }, "/")));
+  assert.ok(!("company" in signInRedirectSearch(undefined, "/")));
 });

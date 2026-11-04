@@ -29,8 +29,10 @@ import { signInMode } from "~/lib/sign-in-mode";
 import { cn, convexIsPlaceholder } from "~/lib/utils";
 
 export const Route = createFileRoute("/sign-in")({
-  validateSearch: (search: Record<string, unknown>): { company: string; redirect?: string } => ({
-    company: typeof search.company === "string" ? search.company : "",
+  // `company` is optional: a bare /sign-in must parse and re-serialize to
+  // itself, or the router canonicalizes it to `?company=` with a 307 hop.
+  validateSearch: (search: Record<string, unknown>): { company?: string; redirect?: string } => ({
+    ...(typeof search.company === "string" && search.company.trim() ? { company: search.company.trim() } : {}),
     ...(typeof search.redirect === "string" ? { redirect: search.redirect } : {}),
   }),
   beforeLoad: ({ context, search }) => {
