@@ -23,6 +23,7 @@ const BASE_SELECT = [
   "city",
   "country",
   "userType",
+  "assignedLicenses",
   "manager",
 ];
 
@@ -50,6 +51,8 @@ export type DirectoryUser = {
   city?: string;
   country?: string;
   userType?: "Member" | "Guest";
+  /** undefined = not reported on this page; else whether any license is assigned. */
+  hasLicense?: boolean;
 };
 
 export type GraphErrorKind = "permission" | "auth" | "throttled" | "expired" | "config" | "other";
@@ -127,6 +130,7 @@ export function parseDeltaPage(body: unknown): {
       city: str(item.city),
       country: str(item.country),
       userType: userType === "Guest" ? "Guest" : userType === "Member" ? "Member" : undefined,
+      hasLicense: Array.isArray(item.assignedLicenses) ? item.assignedLicenses.length > 0 : undefined,
     });
   }
   return {

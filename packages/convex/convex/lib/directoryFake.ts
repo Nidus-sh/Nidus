@@ -55,6 +55,8 @@ export function fakeDirectory(count = 320, domain = "contoso.example") {
       city: ["Fall River", "New Bedford", "Providence"][i % 3],
       country: "United States",
       userType: guest ? "Guest" : "Member",
+      // Every 9th person (and every guest) has no license, like shared mailboxes and service accounts.
+      assignedLicenses: guest || i % 9 === 8 ? [] : [{ skuId: "c7df2760-2c81-4ef7-b578-5b5392b571df", disabledPlans: [] }],
       employeeOrgData: guest ? null : { costCenter, division: i % 2 ? "Programs" : "Operations" },
       ...(isHead || guest ? {} : { "manager@delta": [{ id: oid(i % DEPARTMENTS.length) }] }),
     });
