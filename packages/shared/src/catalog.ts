@@ -1,5 +1,7 @@
 import type { FieldType } from "./model";
 
+/** Longest asset tag (and so the longest asset QR payload). */
+export const ASSET_TAG_MAX = 40;
 const ASSET_TAG = /^[A-Z0-9][A-Z0-9._/-]{0,39}$/;
 const SKU = /^[A-Z0-9][A-Z0-9._/-]{0,39}$/;
 const FIELD_KEY = /^[a-z][a-z0-9_]{0,40}$/;

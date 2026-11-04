@@ -105,8 +105,16 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
       .take(ASSET_DELETE_ROW_CAP + 1),
   );
 
+  const tagAliases = await capped(
+    ctx.db.query("assetTagAliases").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
+  );
+
   const mine = <T extends { tenantId: Id<"tenants"> }>(rows: T[]) => rows.filter((row) => row.tenantId === tenantId);
 
+  // Old tags are released with the asset so a new asset may use them.
+  for (const alias of mine(tagAliases)) {
+    await ctx.db.delete(alias._id);
+  }
   for (const serial of mine(serials)) {
     await ctx.db.delete(serial._id);
     counts.serials += 1;

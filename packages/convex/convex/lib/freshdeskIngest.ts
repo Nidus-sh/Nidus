@@ -1,3 +1,4 @@
+import { findAssetByTag as findAssetByTagOrAlias } from "./assetTags";
 import {
   extractAssetTags,
   freshdeskTicketUrl,
@@ -58,10 +59,8 @@ async function findTicket(ctx: Reader, tenantId: Id<"tenants">, freshdeskTicketI
 }
 
 async function findAssetByTag(ctx: Reader, tenantId: Id<"tenants">, assetTag: string) {
-  return await ctx.db
-    .query("assets")
-    .withIndex("by_company_and_tag", (q) => q.eq("tenantId", tenantId).eq("assetTag", assetTag))
-    .unique();
+  // Tickets quoting an old tag (from a label printed before a rename) still link.
+  return (await findAssetByTagOrAlias(ctx, tenantId, assetTag))?.asset ?? null;
 }
 
 async function existingLink(

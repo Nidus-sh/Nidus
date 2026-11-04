@@ -3,10 +3,11 @@ import { sanitizeReturnPath } from "@itam/shared";
 import type { ReactNode } from "react";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
-import { Navigate, useRouterState } from "@tanstack/react-router";
+import { Navigate, useLoaderData, useRouteContext, useRouterState } from "@tanstack/react-router";
 import { AppShell } from "~/components/app-shell";
 import { ChangePasswordScreen } from "~/components/change-password-screen";
 import { accessGateDecision } from "~/lib/access-gate-state";
+import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { identifyAnalyticsUser } from "~/lib/analytics";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -14,7 +15,14 @@ import { Skeleton } from "~/components/ui/skeleton";
 
 export function AccessGate({ children }: { children: ReactNode }) {
   const { isLoading: authLoading, isAuthenticated } = useConvexAuth();
-  const access = useQuery(api.authz.getMyAccess, {});
+  // While the browser's Convex session attaches, render from the server's
+  // snapshot (the same value the server rendered with), then switch to the
+  // live query. The live query waits for auth so it never reports a
+  // transient signed-out answer for a signed-in user.
+  const snapshot = useLoaderData({ from: "/_app" }).accessSnapshot;
+  const live = useQuery(api.authz.getMyAccess, authLoading ? "skip" : {});
+  const access = authLoading ? snapshot : (live ?? snapshot);
+  const { hostResolution } = useRouteContext({ from: "__root__" });
   const refresh = useAction(api.entra.refreshMyAccess);
   const href = useRouterState({ select: (state) => state.location.href });
   const returnTo = sanitizeReturnPath(href);
@@ -61,7 +69,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
   }
 
   if (decision === "signed-out") {
-    return <Navigate to="/sign-in" search={{ company: "", redirect: returnTo }} />;
+    return <Navigate to="/sign-in" search={signInRedirectSearch(hostResolution, returnTo)} />;
   }
 
   if (access.status === "password_change_required") {
@@ -115,7 +123,19 @@ export function AccessGate({ children }: { children: ReactNode }) {
           </AlertDescription>
         </Alert>
       ) : null}
-      {children}
+      {authLoading ? (
+        // The shell paints from the server snapshot, but page queries need the
+        // browser's Convex session: mounting the page before it attaches sends
+        // them unauthenticated ("Sign in required" on a hard load of a detail
+        // page). Hold the page until auth settles; this is the same frame the
+        // server renders, so hydration matches.
+        <div className="flex flex-col gap-4" aria-busy="true" data-testid="page-auth-pending">
+          <Skeleton className="h-8 w-56" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+      ) : (
+        children
+      )}
     </AppShell>
   );
 }

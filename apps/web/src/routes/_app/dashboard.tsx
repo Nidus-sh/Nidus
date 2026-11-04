@@ -30,7 +30,12 @@ function DashboardPage() {
   const loadSample = useMutation(api.alerts.loadSample);
   const [pendingLayout, setPendingLayout] = useState(false);
 
-  if (!access || access.status !== "allowed" || !access.user || dashboard === undefined) {
+  // Wait for every query that inserts a section above the cards, so the
+  // dashboard appears in one step instead of pushing the cards down.
+  const sectionsLoading =
+    (access?.permissions.includes("acknowledgments.respond") === true && pending === undefined) ||
+    (access?.permissions.includes("notifications.read") === true && delivery === undefined);
+  if (!access || access.status !== "allowed" || !access.user || dashboard === undefined || sectionsLoading) {
     return (
       <div className="flex flex-col gap-3">
         <Skeleton className="h-8 w-64" />

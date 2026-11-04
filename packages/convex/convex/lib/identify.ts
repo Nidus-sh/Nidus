@@ -1,5 +1,6 @@
 import { canonicalAssetTag, canonicalSku, normalizeScanCode, normalizeSerial } from "@itam/shared";
 import type { Id } from "../_generated/dataModel";
+import { findAssetByTag } from "./assetTags";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 
 type Reader = QueryCtx | MutationCtx;
@@ -30,10 +31,8 @@ export async function identifyInCompany(ctx: Reader, tenantId: Id<"tenants">, ra
   const hits: ScanHit[] = [];
   const tag = canonicalAssetTag(trimmed);
   if (tag) {
-    const asset = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", tenantId).eq("assetTag", tag))
-      .unique();
+    // Current tag, else a tag the asset had before a rename (old labels).
+    const asset = (await findAssetByTag(ctx, tenantId, tag))?.asset;
     if (asset && !asset.isArchived) {
       hits.push({ kind: "asset", assetId: asset._id, assetTag: asset.assetTag, name: asset.name });
     }

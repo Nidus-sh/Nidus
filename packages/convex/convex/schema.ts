@@ -345,6 +345,23 @@ export default defineSchema({
     .index("by_company_and_serial", ["tenantId", "serialNormalized"])
     .index("by_asset", ["assetId"]),
 
+  /**
+   * Tags an asset used before a rename. Printed labels and QR codes carry the
+   * old tag, so scans and tag lookups fall back here. A retired tag stays
+   * reserved for its asset (another asset cannot take it); the asset itself
+   * may take it back, which removes the row. See DECISIONS.md.
+   */
+  assetTagAliases: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    /** Canonical (uppercase) tag, same format as assets.assetTag. */
+    tag: v.string(),
+    retiredAt: v.number(),
+    retiredByUserId: v.optional(v.id("users")),
+  })
+    .index("by_company_and_tag", ["tenantId", "tag"])
+    .index("by_asset", ["assetId"]),
+
   assetSourceRecords: defineTable({
     tenantId: v.id("tenants"),
     assetId: v.optional(v.id("assets")),

@@ -7,8 +7,9 @@ import {
   sanitizeReturnPath,
   signInCallbackUrl,
 } from "@itam/shared";
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -22,8 +23,8 @@ import { CompanyLogo } from "~/components/company-logo";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import { authClient } from "~/lib/auth-client";
-import { companySlugFromBrowser } from "~/lib/company-host";
 import { setCompanySlug } from "~/lib/company-session";
+import { initialSignInCompany } from "~/lib/sign-in-company";
 import { signInMode } from "~/lib/sign-in-mode";
 import { cn, convexIsPlaceholder } from "~/lib/utils";
 
@@ -35,6 +36,20 @@ export const Route = createFileRoute("/sign-in")({
   beforeLoad: ({ context, search }) => {
     if (context.isAuthenticated) {
       throw redirect({ href: sanitizeReturnPath(search.redirect) });
+    }
+    // The slug the page starts with. A company host always wins over a blank
+    // `?company=` so the first server render already shows that company.
+    return { initialCompany: initialSignInCompany(search.company, context.hostResolution) };
+  },
+  // Server render fetches the company's branding and sign-in options, so the
+  // first paint already has the logo, colors, and the right sign-in controls.
+  loader: async ({ context }) => {
+    if (convexIsPlaceholder()) {
+      return;
+    }
+    const pending = prefetchSignIn(context.queryClient, context.initialCompany);
+    if (typeof window === "undefined") {
+      await pending;
     }
   },
   head: () => ({
@@ -48,6 +63,28 @@ export const Route = createFileRoute("/sign-in")({
   }),
   component: SignInPage,
 });
+
+function slugQueryArgs(company: string) {
+  const slug = company.trim();
+  return slug.length < 2 ? ("skip" as const) : { slug };
+}
+
+/** Warm the Convex queries the sign-in page reads, keyed exactly as the component reads them. */
+async function prefetchSignIn(queryClient: QueryClient, company: string) {
+  const args = slugQueryArgs(company);
+  const quiet = (promise: Promise<unknown>) => promise.catch(() => undefined);
+  await Promise.all([
+    quiet(queryClient.ensureQueryData(convexQuery(api.system.localDevBypass, {}))),
+    quiet(queryClient.ensureQueryData(convexQuery(api.system.signupAvailable, {}))),
+    ...(args === "skip"
+      ? []
+      : [
+          quiet(queryClient.ensureQueryData(convexQuery(api.tenants.previewBySlug, args))),
+          quiet(queryClient.ensureQueryData(convexQuery(api.ownerRecovery.signInAvailable, args))),
+          quiet(queryClient.ensureQueryData(convexQuery(api.companyUsers.signInOptions, args))),
+        ]),
+  ]);
+}
 
 function authErrorMessage(error: { message?: string } | null | undefined, fallback: string) {
   return error?.message ?? fallback;
@@ -79,8 +116,9 @@ async function continueAsLocalAdmin(returnTo: string) {
 
 function SignInPage() {
   const search = Route.useSearch();
+  const { initialCompany } = Route.useRouteContext();
   const returnTo = sanitizeReturnPath(search.redirect);
-  const [company, setCompany] = useState(search.company);
+  const [company, setCompany] = useState(initialCompany);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
   const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | "password" | null>(null);
   const [signInEmail, setSignInEmail] = useState("");
@@ -89,33 +127,16 @@ function SignInPage() {
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
   const placeholder = convexIsPlaceholder();
-  const localDev = useQuery(api.system.localDevBypass, placeholder ? "skip" : {});
-  const signup = useQuery(api.system.signupAvailable, placeholder ? "skip" : {});
-  const branding = useQuery(
-    api.tenants.previewBySlug,
-    placeholder || company.trim().length < 2 ? "skip" : { slug: company },
-  );
-  const recovery = useQuery(
-    api.ownerRecovery.signInAvailable,
-    placeholder || company.trim().length < 2 ? "skip" : { slug: company },
-  );
-  const signInOptions = useQuery(
-    api.companyUsers.signInOptions,
-    placeholder || company.trim().length < 2 ? "skip" : { slug: company },
-  );
+  const slugArgs = placeholder ? ("skip" as const) : slugQueryArgs(company);
+  const { data: localDev } = useQuery(convexQuery(api.system.localDevBypass, placeholder ? "skip" : {}));
+  const { data: signup } = useQuery(convexQuery(api.system.signupAvailable, placeholder ? "skip" : {}));
+  const { data: branding } = useQuery(convexQuery(api.tenants.previewBySlug, slugArgs));
+  const { data: recovery } = useQuery(convexQuery(api.ownerRecovery.signInAvailable, slugArgs));
+  const { data: signInOptions } = useQuery(convexQuery(api.companyUsers.signInOptions, slugArgs));
   const mode = signInMode(signInOptions);
   const localPreview = localDev?.enabled === true;
   const brand = useCompanyTheme(branding);
   useCompanyFavicon(branding);
-
-  useEffect(() => {
-    if (!search.company) {
-      const fromHost = companySlugFromBrowser();
-      if (fromHost) {
-        setCompany(fromHost);
-      }
-    }
-  }, [search.company]);
 
   useEffect(() => {
     setCompanySlug(company);

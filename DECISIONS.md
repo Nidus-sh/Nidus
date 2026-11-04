@@ -446,9 +446,18 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - New optional field `assets.discoveryName` stores the name discovery set (no migration). On a later Intune sync, the asset is renamed only when its name still equals `discoveryName` and the new name is a real device name (not a fallback). The rename also updates `searchText` and writes `discovery.asset_renamed`. A name edited in Nidus, an asset made by hand, or an asset created before this change (no `discoveryName`) is never renamed; the candidate's `asset_field:name` difference still shows.
 - Datto naming is unchanged.
 
+## Asset tags: editable, the QR is the tag
+
+- The QR on an asset label holds exactly the asset tag (`assetLabelPayload(tag)`), on the Dymo label and the on-screen label. No prefix or URL, so the scan matches the tag a person reads. Location and stock labels keep their `LOC:` and `SKU:` prefixes.
+- Tags stay canonical capitals: trimmed, whitespace becomes `-`, letters, digits and `. _ / -`, 40 characters max (`ASSET_TAG_MAX`). `lt-krofnrkan` is stored and encoded as `LT-KROFNRKAN`. Storing one case makes the per-company uniqueness case-insensitive with the existing `by_company_and_tag` index, and scanning already uppercases, so old labels keep working.
+- People with `assets.write` can change a tag on the asset detail page (`assets.updateTag`). It is rejected when blank, too long, with other characters, or when another asset in the company holds it now or held it before (`CONFLICT`, naming that asset). Archived assets must be restored first; assigned assets can be retagged. Each change writes `asset.tag_changed` with the old and new tag. The full catalog edit (`assets.update`) goes through the same path.
+- The old tag goes into `assetTagAliases` (company, asset, tag, when, who). Scan, tag lookup, search, Freshdesk ticket links, support linking and discovery linking all fall back to an alias, so labels printed before the change still open the asset. An alias reserves its tag against other assets; the asset itself can take an old tag back (the alias is removed and the replaced tag becomes the alias). Permanent delete and company purge remove aliases. The detail page lists the old tags that still scan.
+- An asset created from Intune (approve or auto-approve) without a typed tag gets the device name as its tag, using the same chain as the asset name: `deviceName`, then `managedDeviceName`, then "model serial". The name is mapped into the tag alphabet (accents stripped, other runs become `-`, capitals, cut to 40). If it is taken (current or old tag), `-2`, `-3`… is added, still within 40 characters. With no usable name the generated `INT-<serial>` tag is used as before. The asset name stays the device name as typed in Intune.
+- A tag is only chosen when the asset is created. Intune resync renames an untouched asset (see above) but never changes its tag, because a tag change would orphan printed labels. Datto (`DAT-<serial>`) and hand-made assets are unchanged.
+
 ## Dymo labels: QR and name only
 
-- Labels print only the QR code and the asset name. No tag line, no brand line, no other text. With no name, the tag/code prints instead. The QR payload is unchanged.
+- Labels print only the QR code and the asset name. No tag line, no brand line, no other text. With no name, the tag/code prints instead. The QR payload is the tag (see above).
 - 30333 (two labels per pair): label 1 is the QR, label 2 is the name. Other sizes put the name beside the QR.
 - The name size is fitted on our side (`fitLabelText`) from an estimated per-glyph width: whole words first, then breaks after hyphens (as browsers break), then mid-word, up to 3 lines, then cut with "…". `LT-KROFNRKAN` fits on one line on 30333, 30334, 30336 and 30252; on 30347 it breaks after `LT-`.
 - The `brand` print input is deprecated and ignored. Not yet tested on a real LabelWriter.

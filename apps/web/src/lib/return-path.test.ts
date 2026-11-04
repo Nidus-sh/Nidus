@@ -60,7 +60,9 @@ test("rejects whitespace/control characters and sign-in loops", () => {
 
 test("gate waits for auth loading and never trusts a pre-auth signed_out", () => {
   assert.equal(accessGateDecision({ authLoading: true, isAuthenticated: false, accessStatus: "signed_out" }), "loading");
-  assert.equal(accessGateDecision({ authLoading: true, isAuthenticated: true, accessStatus: "allowed" }), "loading");
+  // Server-verified access (prefetched during SSR) renders the shell before client auth attaches.
+  assert.equal(accessGateDecision({ authLoading: true, isAuthenticated: true, accessStatus: "allowed" }), "continue");
+  assert.equal(accessGateDecision({ authLoading: true, isAuthenticated: false, accessStatus: "pending" }), "loading");
   assert.equal(accessGateDecision({ authLoading: false, isAuthenticated: true, accessStatus: "signed_out" }), "loading");
   assert.equal(accessGateDecision({ authLoading: false, isAuthenticated: false, accessStatus: undefined }), "loading");
   assert.equal(accessGateDecision({ authLoading: false, isAuthenticated: false, accessStatus: "signed_out" }), "signed-out");
