@@ -24,6 +24,13 @@ import { itamError } from "./lib/errors";
 import { assetCondition, assetStatus, customFieldValue } from "./validators";
 import { resolveAssetPreview } from "./lib/photos";
 import { deleteAssetCascade, isTooMuchHistory } from "./lib/assetDelete";
+import {
+  assertAssetTagAvailable,
+  changeAssetTag,
+  findAssetByTag,
+  listAssetTagAliases,
+  requireNewAssetTag,
+} from "./lib/assetTags";
 
 const EDITABLE_STATUSES = ["in_stock", "in_repair", "retired", "lost", "pending"] as const;
 
@@ -74,12 +81,8 @@ export const search = query({
     const found = new Map<string, Doc<"assets">>();
     const tag = canonicalAssetTag(term);
     if (tag) {
-      const exact = await ctx.db
-        .query("assets")
-        .withIndex("by_company_and_tag", (q) =>
-          q.eq("tenantId", access.company._id).eq("assetTag", tag),
-        )
-        .unique();
+      // Current tag first, then an old tag (labels printed before a rename).
+      const exact = (await findAssetByTag(ctx, access.company._id, tag))?.asset;
       if (exact && (args.includeArchived || !exact.isArchived)) {
         found.set(exact._id, exact);
       }
@@ -138,12 +141,8 @@ export const getByTag = query({
     if (!assetTag) {
       return null;
     }
-    const asset = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_tag", (q) =>
-        q.eq("tenantId", access.company._id).eq("assetTag", assetTag),
-      )
-      .unique();
+    // An old tag still opens the asset: printed labels keep working.
+    const asset = (await findAssetByTag(ctx, access.company._id, assetTag))?.asset;
     if (!asset || asset.isArchived) {
       return null;
     }
@@ -214,6 +213,10 @@ export const create = mutation({
     const tenets = await loadTenets(ctx, access.company._id);
     if (duplicate && tenets.catalog.tagUniquePerCompany) {
       throw itamError("BAD_REQUEST", "That asset tag is already used in this company.");
+    }
+    if (!duplicate) {
+      // An old tag of another asset stays reserved: its labels scan there.
+      await assertAssetTagAvailable(ctx, access.company._id, assetTag);
     }
     const serials = normalizeSerialInputs(args.serials);
     if (!tenets.catalog.serialOptional && serials.length === 0) {
@@ -323,15 +326,9 @@ export const update = mutation({
       throw itamError("BAD_REQUEST", moneyError);
     }
     if (assetTag !== asset.assetTag) {
-      const duplicate = await ctx.db
-        .query("assets")
-        .withIndex("by_company_and_tag", (q) =>
-          q.eq("tenantId", access.company._id).eq("assetTag", assetTag),
-        )
-        .unique();
-      if (duplicate) {
-        throw itamError("BAD_REQUEST", "That asset tag is already used in this company.");
-      }
+      // Same rules as updateTag: conflict check, alias for the old tag,
+      // `asset.tag_changed` audit.
+      await changeAssetTag(ctx, { asset, nextTag: assetTag, actorUserId: access.user._id, now: Date.now() });
     }
     const serials = normalizeSerialInputs(args.serials);
     const tenets = await loadTenets(ctx, access.company._id);
@@ -381,6 +378,35 @@ export const update = mutation({
       afterJson: JSON.stringify({ assetTag, name, status: args.status }),
     });
     return { assetId: asset._id };
+  },
+});
+
+/**
+ * Change only the asset tag (the QR payload). Needs `assets.write`. Allowed
+ * while the asset is assigned (relabeling a device in someone's hands is
+ * normal), not while it is archived. The old tag is kept as an alias so
+ * labels already printed still scan. Audit: `asset.tag_changed`.
+ */
+export const updateTag = mutation({
+  args: { assetId: v.id("assets"), assetTag: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.write");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    if (asset.isArchived) {
+      throw itamError("BAD_REQUEST", "Restore the asset before changing its tag.");
+    }
+    const assetTag = requireNewAssetTag(args.assetTag);
+    const changed = await changeAssetTag(ctx, {
+      asset,
+      nextTag: assetTag,
+      actorUserId: access.user._id,
+      now: Date.now(),
+    });
+    return { assetId: asset._id, assetTag, changed, previousTag: changed ? asset.assetTag : null };
   },
 });
 
@@ -730,6 +756,8 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
         serialRaw: serial.serialRaw,
         isPrimary: serial.isPrimary,
       })),
+    /** Tags this asset used before; their labels still scan to it. */
+    previousTags: await listAssetTagAliases(ctx, asset._id),
     history: audits.map((event) => ({
       action: event.action,
       createdAt: event.createdAt,

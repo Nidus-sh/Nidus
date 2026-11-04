@@ -1,4 +1,6 @@
 import {
+  ASSET_TAG_MAX,
+  assetLabelPayload,
   DEFAULT_LABEL_SIZE_ID,
   INITIAL_SCAN_GATE,
   LABEL_COPIES_MAX,
@@ -225,6 +227,18 @@ describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
     // Worst cases: 80 alphanumeric chars, and 80 chars that force byte mode.
     expect(dotsPerModule("A".repeat(80))).toBeGreaterThanOrEqual(MIN_DOTS_PER_MODULE);
     expect(dotsPerModule(`a.${"b".repeat(78)}`)).toBeGreaterThanOrEqual(MIN_DOTS_PER_MODULE);
+  });
+
+  test("an Intune device-name tag is the QR payload and stays printable", () => {
+    // The QR holds exactly the asset tag (DECISIONS.md: the QR is the tag).
+    expect(assetLabelPayload("LT-KROFNRKAN")).toBe("LT-KROFNRKAN");
+    expect(assetLabelPayload(" lt-krofnrkan ")).toBe("LT-KROFNRKAN");
+    expect(dotsPerModule(assetLabelPayload("LT-KROFNRKAN"))).toBeGreaterThanOrEqual(4);
+    // Longest tag a person or Intune can produce (ASSET_TAG_MAX), byte mode too.
+    const longest = `LT-${"X".repeat(ASSET_TAG_MAX - 3)}`;
+    expect(longest).toHaveLength(ASSET_TAG_MAX);
+    expect(dotsPerModule(assetLabelPayload(longest))).toBeGreaterThanOrEqual(MIN_DOTS_PER_MODULE);
+    expect(dotsPerModule(`KIM-S.MAC/${"B_".repeat(15)}`)).toBeGreaterThanOrEqual(MIN_DOTS_PER_MODULE);
   });
 
   test("each page is one item: a QR label, then its name label, both rotated", () => {

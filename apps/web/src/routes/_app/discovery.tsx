@@ -312,7 +312,15 @@ function CandidateActions({
         ? { assetId: candidate.proposedAssetId as never }
         : {}),
     })
-      .then(() => toast.success(decision === "approve_create" || decision === "approve_link" ? "Asset updated by approval" : "Queue updated"))
+      .then((result) =>
+        toast.success(
+          decision === "approve_create" && result.assetTag
+            ? `Created asset ${result.assetTag}`
+            : decision === "approve_link"
+              ? "Asset updated by approval"
+              : "Queue updated",
+        ),
+      )
       .catch((error: unknown) => toast.error(readConvexError(error, "The decision was rejected.")));
   };
 

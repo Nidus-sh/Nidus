@@ -9,6 +9,7 @@ import {
   type TicketClassification,
 } from "@itam/shared";
 import { v } from "convex/values";
+import { findAssetByTag } from "./lib/assetTags";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
@@ -540,12 +541,7 @@ export const linkManual = mutation({
     if (!assetTag) {
       throw itamError("BAD_REQUEST", "Enter a valid asset tag.");
     }
-    const asset = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_tag", (q) =>
-        q.eq("tenantId", access.company._id).eq("assetTag", assetTag),
-      )
-      .unique();
+    const asset = (await findAssetByTag(ctx, access.company._id, assetTag))?.asset;
     if (!asset) {
       throw itamError("NOT_FOUND", "No asset uses that tag in this company.");
     }
@@ -749,10 +745,7 @@ export const sidebarRead = internalQuery({
     if (!assetTag) {
       return { found: false as const };
     }
-    const asset = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", args.tenantId).eq("assetTag", assetTag))
-      .unique();
+    const asset = (await findAssetByTag(ctx, args.tenantId, assetTag))?.asset;
     if (!asset) {
       return { found: false as const };
     }

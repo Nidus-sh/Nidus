@@ -5,6 +5,7 @@ import {
   type FieldSpec,
 } from "@itam/shared";
 import { v } from "convex/values";
+import { assertAssetTagAvailable, findAssetByTag, intuneTagBase, isAssetTagFree, suffixedTag } from "./lib/assetTags";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import {
@@ -321,7 +322,7 @@ export const decide = mutation({
         entityId: candidate._id,
         afterJson: JSON.stringify({ decision: args.decision }),
       });
-      return { candidateId: candidate._id, assetId: null };
+      return { candidateId: candidate._id, assetId: null, assetTag: null };
     }
 
     const sourceRecord = await sourceRecordForCandidate(ctx, candidate);
@@ -386,7 +387,8 @@ export const decide = mutation({
       }),
       metadataJson: JSON.stringify({ recordKind: "external_source" }),
     });
-    return { candidateId: candidate._id, assetId };
+    const assetTag = (await ctx.db.get(assetId))?.assetTag ?? null;
+    return { candidateId: candidate._id, assetId, assetTag };
   },
 });
 
@@ -986,27 +988,13 @@ async function createFromCandidate(
     const taken = await ctx.db
       .query("assets")
       .withIndex("by_company_and_tag", (q) => q.eq("tenantId", args.companyId).eq("assetTag", requestedTag))
-      .unique();
+      .first();
     if (taken) {
-      throw itamError("BAD_REQUEST", "That asset tag is already used in this company.");
+      throw itamError("CONFLICT", `Asset tag ${requestedTag} is already used by "${taken.name}" in this company.`);
     }
+    await assertAssetTagAvailable(ctx, args.companyId, requestedTag);
   } else {
-    assetTag = null;
-    for (let suffix = 1; suffix < 20; suffix += 1) {
-      const guess = suggestAssetTag(args.candidate.source, device, suffix);
-      const canonical = canonicalAssetTag(guess);
-      if (!canonical) {
-        continue;
-      }
-      const taken = await ctx.db
-        .query("assets")
-        .withIndex("by_company_and_tag", (q) => q.eq("tenantId", args.companyId).eq("assetTag", canonical))
-        .unique();
-      if (!taken) {
-        assetTag = canonical;
-        break;
-      }
-    }
+    assetTag = await defaultDiscoveryTag(ctx, args.companyId, args.candidate, device);
   }
   if (!assetTag) {
     throw itamError("BAD_REQUEST", "A unique asset tag could not be reserved.");
@@ -1047,6 +1035,40 @@ async function createFromCandidate(
   return assetId;
 }
 
+/**
+ * Tag for an asset created from a discovered device when nobody typed one.
+ * Intune: the device name (deviceName → managedDeviceName → "model serial",
+ * the same chain as the asset name), in the tag alphabet, with -2, -3… on a
+ * collision. No usable Intune name, and every Datto device: the generated
+ * INT-/DAT-<serial> tag as before. A tag is only chosen here, at creation;
+ * a resync never changes it. See DECISIONS.md.
+ */
+async function defaultDiscoveryTag(
+  ctx: MutationCtx,
+  companyId: Id<"tenants">,
+  candidate: Doc<"discoveryCandidates">,
+  device: Parameters<typeof suggestAssetTag>[1],
+) {
+  if (candidate.source === "intune") {
+    const base = intuneTagBase(candidate.displayName);
+    if (base) {
+      for (let suffix = 1; suffix < 50; suffix += 1) {
+        const guess = canonicalAssetTag(suffixedTag(base, suffix));
+        if (guess && (await isAssetTagFree(ctx, companyId, guess))) {
+          return guess;
+        }
+      }
+    }
+  }
+  for (let suffix = 1; suffix < 20; suffix += 1) {
+    const canonical = canonicalAssetTag(suggestAssetTag(candidate.source, device, suffix));
+    if (canonical && (await isAssetTagFree(ctx, companyId, canonical))) {
+      return canonical;
+    }
+  }
+  return null;
+}
+
 async function resolveLinkTarget(
   ctx: MutationCtx,
   tenantId: Id<"tenants">,
@@ -1066,10 +1088,7 @@ async function resolveLinkTarget(
     if (!tag) {
       throw itamError("BAD_REQUEST", "Asset tags use letters, numbers, and . _ / -.");
     }
-    const asset = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", tenantId).eq("assetTag", tag))
-      .unique();
+    const asset = (await findAssetByTag(ctx, tenantId, tag))?.asset;
     if (!asset || asset.isArchived) {
       throw itamError("NOT_FOUND", "Asset was not found.");
     }

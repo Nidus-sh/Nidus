@@ -1,5 +1,5 @@
 // @vitest-environment node
-import { LABEL_SIZE_IDS, labelLayout, type LabelSizeId } from "@itam/shared";
+import { ASSET_TAG_MAX, LABEL_SIZE_IDS, assetLabelPayload, labelLayout, type LabelSizeId } from "@itam/shared";
 import { encode } from "uqr";
 import { describe, expect, test } from "vitest";
 import { readBarcodes } from "zxing-wasm/reader";
@@ -53,6 +53,16 @@ describe("label QR decodes when printed at 300 dpi", () => {
   test("every other size decodes a typical tag", async () => {
     for (const sizeId of LABEL_SIZE_IDS) {
       expect(await decode("LAPTOP-0001", sizeId)).toEqual(["LAPTOP-0001"]);
+    }
+  });
+
+  test("asset tags from Intune device names decode to exactly the tag", async () => {
+    for (const tag of ["LT-KROFNRKAN", `LT-${"X".repeat(ASSET_TAG_MAX - 3)}`, `KIM-S.MAC/${"B_".repeat(15)}`]) {
+      const payload = assetLabelPayload(tag);
+      expect(payload).toBe(tag);
+      for (const sizeId of LABEL_SIZE_IDS) {
+        expect(await decode(payload, sizeId)).toEqual([tag]);
+      }
     }
   });
 });

@@ -239,6 +239,7 @@ export {
 } from "./freshdesk";
 export {
   buildSearchText,
+  ASSET_TAG_MAX,
   canonicalAssetTag,
   canonicalSku,
   readConvexError,

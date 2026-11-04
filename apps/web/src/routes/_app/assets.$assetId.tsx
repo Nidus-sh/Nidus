@@ -17,6 +17,7 @@ import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { AssetPhotos } from "~/components/asset-photos";
+import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
 import { OptionSelect } from "~/components/option-select";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
 import { PrintLabelButton } from "~/components/print-label";
@@ -56,6 +57,7 @@ function AssetDetailPage() {
   // While a delete is in flight, stop reading the asset so its removal does
   // not surface as a "not found" error before we navigate away.
   const [deleting, setDeleting] = useState(false);
+  const [editingTag, setEditingTag] = useState(false);
   const assetArgs = deleting ? "skip" : { assetId: assetId as never };
   const asset = useQuery(api.assets.get, assetArgs);
   const history = useQuery(api.custody.assignmentsForAsset, assetArgs);
@@ -134,14 +136,38 @@ function AssetDetailPage() {
           <CardContent className="flex flex-col gap-2 text-sm">
             <p>Category: {asset.categoryName}</p>
             <p>Location: {asset.locationName ?? "—"}</p>
+            <div className="flex flex-wrap items-center gap-2">
+              <span>
+                Tag: <span className="font-mono">{asset.assetTag}</span>
+              </span>
+              {canTransfer && !asset.isArchived ? (
+                <Button type="button" variant="outline" size="sm" onClick={() => setEditingTag(true)}>
+                  Edit tag
+                </Button>
+              ) : null}
+            </div>
+            {asset.previousTags.length > 0 ? (
+              <p className="text-muted-foreground">
+                Old labels that still scan here:{" "}
+                <span className="font-mono">{asset.previousTags.map((row) => row.tag).join(", ")}</span>
+              </p>
+            ) : null}
             <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />
             <div>
               <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
             </div>
             <p>Serials: {asset.serials.length === 0 ? "None" : asset.serials.map((serial) => serial.serialRaw).join(", ")}</p>
             <p className="text-muted-foreground">
-              The permanent id is the database id. The tag can change. A serial is optional.
+              The QR code is the tag. The permanent id is the database id. The tag can change. A serial is optional.
             </p>
+            {canTransfer ? (
+              <EditAssetTagDialog
+                open={editingTag}
+                onOpenChange={setEditingTag}
+                assetId={asset.id}
+                currentTag={asset.assetTag}
+              />
+            ) : null}
           </CardContent>
         </Card>
         <Card>
