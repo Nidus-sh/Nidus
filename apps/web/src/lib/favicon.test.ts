@@ -9,6 +9,10 @@ import {
   faviconTileSvg,
   faviconVersion,
   iconPlan,
+  iconTileSvg,
+  MANIFEST_ANY_TILE,
+  manifestIconPlan,
+  MASKABLE_TILE,
 } from "./favicon.ts";
 
 test("company icon paths encode the slug and carry the version and touch flag", () => {
@@ -79,6 +83,9 @@ test("robots.txt never blocks the default or company icon paths", async () => {
   const paths = [
     ...DEFAULT_ICON_LINKS.map((link) => link.href),
     "/site.webmanifest",
+    "/manifest.webmanifest",
+    "/sw.js",
+    "/offline.html",
     "/android-chrome-192.png",
     "/android-chrome-512.png",
     companyIconPath("acme"),
@@ -90,4 +97,37 @@ test("robots.txt never blocks the default or company icon paths", async () => {
       `${path} is disallowed`,
     );
   }
+});
+
+test("manifest icon tiles: 512px, transparent 'any', opaque maskable with a safe zone", () => {
+  const any = iconTileSvg("data:image/png;base64,AAAA", null, MANIFEST_ANY_TILE, 512);
+  assert.ok(any);
+  assert.doesNotMatch(any, /<rect/);
+  assert.match(any, /viewBox="0 0 512 512"/);
+  const maskable = iconTileSvg("data:image/png;base64,AAAA", "#0E7490", MASKABLE_TILE, 512);
+  assert.ok(maskable);
+  assert.match(maskable, /<rect width="512" height="512" rx="0" fill="#0e7490"\/>/);
+  // 22% padding keeps the logo inside the 80% maskable safe circle.
+  assert.match(maskable, /<image x="113" y="113" width="286" height="286"/);
+  assert.equal(iconTileSvg("https://evil.example/x.png", null, MASKABLE_TILE, 512), null);
+  assert.equal(iconTileSvg("data:image/png;base64,AAAA", "url(#x)", MASKABLE_TILE, 512), null);
+});
+
+test("manifest icon plan: default PNGs without an icon, own background first, then the brand color", () => {
+  assert.deepEqual(manifestIconPlan(null, "any", "#0e7490"), { kind: "default", location: "/android-chrome-512.png" });
+  assert.deepEqual(manifestIconPlan(null, "maskable", "#0e7490"), { kind: "default", location: "/android-chrome-maskable-512.png" });
+  assert.deepEqual(
+    manifestIconPlan({ url: "https://x/doc.pdf", contentType: "application/pdf", backgroundColor: null }, "any", null),
+    { kind: "default", location: "/android-chrome-512.png" },
+  );
+  const logo = { url: "https://storage.example/logo.png", contentType: "image/png", backgroundColor: null };
+  const anyPlan = manifestIconPlan(logo, "any", "#0e7490");
+  assert.equal(anyPlan.kind, "tile");
+  assert.equal(anyPlan.kind === "tile" && anyPlan.backgroundColor, null);
+  const maskPlan = manifestIconPlan(logo, "maskable", "#0E7490");
+  assert.equal(maskPlan.kind === "tile" && maskPlan.backgroundColor, "#0e7490");
+  const own = manifestIconPlan({ ...logo, backgroundColor: "#ffeedd" }, "maskable", "#0e7490");
+  assert.equal(own.kind === "tile" && own.backgroundColor, "#ffeedd");
+  const noBrand = manifestIconPlan(logo, "maskable", "not-a-color");
+  assert.equal(noBrand.kind === "tile" && noBrand.backgroundColor, "#ffffff");
 });

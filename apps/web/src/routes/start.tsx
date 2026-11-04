@@ -129,13 +129,17 @@ function StartPage() {
                   <legend className="text-sm font-medium">Company</legend>
                   <Field>
                     <FieldLabel htmlFor="start-name">Company name</FieldLabel>
-                    <Input id="start-name" value={name} onChange={(event) => setName(event.target.value)} required />
+                    <Input id="start-name" value={name} onChange={(event) => setName(event.target.value)} required autoComplete="organization" />
                   </Field>
                   <Field>
                     <FieldLabel htmlFor="start-slug">Subdomain</FieldLabel>
                     <Input
                       id="start-slug"
                       value={slug}
+                      autoComplete="off"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
                       placeholder="northwind"
                       onChange={(event) => setSlug(event.target.value)}
                       required
@@ -150,6 +154,7 @@ function StartPage() {
                     <Input
                       id="start-contact-name"
                       value={contactName}
+                      autoComplete="name"
                       onChange={(event) => setContactName(event.target.value)}
                       required
                     />
@@ -159,6 +164,7 @@ function StartPage() {
                     <Input
                       id="start-contact-email"
                       type="email"
+                      autoComplete="email"
                       value={contactEmail}
                       onChange={(event) => setContactEmail(event.target.value)}
                       required

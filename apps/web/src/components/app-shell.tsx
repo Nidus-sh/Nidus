@@ -3,7 +3,7 @@ import type { CSSProperties, ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
 import { useMutation } from "convex/react";
-import { ChevronRight, ChevronsUpDown, LogOut, Menu, UserPen } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Ellipsis, LogOut, Menu, UserPen } from "lucide-react";
 import { toast } from "sonner";
 import { EditNameDialog } from "~/components/edit-name-dialog";
 import { useEffect, useState } from "react";
@@ -41,7 +41,8 @@ import { authClient } from "~/lib/auth-client";
 import { CompanyLogo } from "~/components/company-logo";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
-import { activeNavLabel, visibleNavItems, type NavItem } from "~/lib/navigation";
+import { activeNavLabel, mobileTabItems, visibleNavItems, type NavItem } from "~/lib/navigation";
+import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
 
 export function AppShell({
   displayName,
@@ -79,6 +80,15 @@ export function AppShell({
   const visible = visibleNavItems(permissions, company?.ssoAddonEnabled);
   const brand = useCompanyTheme(company);
   useCompanyFavicon(company?.slug ? { ...company, slug: company.slug } : null);
+  const { install, hintOpen, setHintOpen } = useInstallAction();
+  const tabs = mobileTabItems(visible);
+  const appTitle = company?.brandName ?? "Nidus";
+
+  // iOS reads this when "Add to Home Screen" is tapped, so the icon label is the company brand.
+  useEffect(() => {
+    const meta = document.querySelector<HTMLMetaElement>('meta[name="apple-mobile-web-app-title"]');
+    if (meta) meta.content = appTitle;
+  }, [appTitle]);
 
   useEffect(() => {
     const timer = window.setInterval(onRefreshAccess, MEMBERSHIP_REFRESH_MS);
@@ -130,11 +140,18 @@ export function AppShell({
           </SidebarGroup>
         </SidebarContent>
         <SidebarFooter>
-          <UserMenu displayName={displayName} email={email} roles={roles} nameProfile={nameProfile} />
+          <UserMenu
+            displayName={displayName}
+            email={email}
+            roles={roles}
+            nameProfile={nameProfile}
+            onInstall={() => void install()}
+          />
         </SidebarFooter>
       </Sidebar>
       <CloseMobileNavOnNavigate pathname={pathname} />
-      <SidebarInset className="min-w-0">
+      <IosInstallDialog open={hintOpen} onOpenChange={setHintOpen} />
+      <SidebarInset className="min-w-0" data-theme-color-source="">
         <MobileTopBar
           title={activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus"}
           companyName={company ? company.name : "Organization sign-in"}
@@ -144,7 +161,11 @@ export function AppShell({
             {company ? company.name : "Organization sign-in"}
           </p>
         </div>
-        <div className="flex-1 px-4 pt-3 pb-6 md:px-6">{children}</div>
+        <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
+          <InstallBanner onInstall={() => void install()} />
+          {children}
+        </div>
+        <MobileTabBar tabs={tabs} pathname={pathname} />
       </SidebarInset>
     </SidebarProvider>
   );
@@ -157,7 +178,7 @@ export function AppShell({
  */
 function MobileTopBar({ title, companyName }: { title: string; companyName: string }) {
   return (
-    <header className="sticky top-0 z-20 flex h-14 items-center gap-2 border-b bg-background/95 px-2 backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
+    <header className="sticky top-0 z-20 flex min-h-14 items-center gap-2 border-b bg-background/95 pt-[env(safe-area-inset-top)] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
       <OpenNavButton />
       <div className="grid min-w-0 leading-tight">
         <span className="truncate text-sm font-semibold">{title}</span>
@@ -175,13 +196,70 @@ function OpenNavButton() {
       variant="ghost"
       size="icon"
       data-sidebar="trigger"
-      className="size-10 shrink-0 [&_svg]:size-5!"
+      className="size-11 shrink-0 [&_svg]:size-5!"
       aria-label="Open navigation"
       aria-expanded={openMobile}
       onClick={() => setOpenMobile(true)}
     >
       <Menu />
     </Button>
+  );
+}
+
+/**
+ * Phone bottom navigation: the main destinations one thumb-tap away, plus
+ * "More" for the full sidebar. Hidden at `md` and up, and while typing (so
+ * it does not ride on top of the on-screen keyboard).
+ */
+function MobileTabBar({ tabs, pathname }: { tabs: NavItem[]; pathname: string }) {
+  const { openMobile, setOpenMobile } = useSidebar();
+  const anyActive = tabs.some((tab) => pathIsActive(pathname, tab.to));
+  return (
+    <nav
+      aria-label="Main"
+      className="mobile-tabbar fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/85 md:hidden"
+    >
+      <ul className="mx-auto grid max-w-lg" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
+        {tabs.map((tab) => {
+          const active = pathIsActive(pathname, tab.to);
+          const Icon = tab.icon;
+          return (
+            <li key={tab.to}>
+              <Link
+                to={tab.to}
+                aria-current={active ? "page" : undefined}
+                className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium outline-none focus-visible:bg-accent ${
+                  active ? "text-primary" : "text-muted-foreground"
+                }`}
+              >
+                <span
+                  className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${active ? "bg-primary/12" : ""}`}
+                >
+                  <Icon className="size-5" aria-hidden />
+                </span>
+                <span className="max-w-full truncate">{tab.label}</span>
+              </Link>
+            </li>
+          );
+        })}
+        <li>
+          <button
+            type="button"
+            aria-label="More navigation"
+            aria-expanded={openMobile}
+            onClick={() => setOpenMobile(true)}
+            className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium outline-none focus-visible:bg-accent ${
+              anyActive ? "text-muted-foreground" : "text-primary"
+            }`}
+          >
+            <span className={`grid h-7 w-12 place-items-center rounded-full ${anyActive ? "" : "bg-primary/12"}`}>
+              <Ellipsis className="size-5" aria-hidden />
+            </span>
+            <span>More</span>
+          </button>
+        </li>
+      </ul>
+    </nav>
   );
 }
 
@@ -205,7 +283,7 @@ function NavLeaf({ item, pathname }: { item: NavItem; pathname: string }) {
   const Icon = item.icon;
   return (
     <SidebarMenuItem>
-      <SidebarMenuButton asChild isActive={active} tooltip={item.label} className="max-md:h-10">
+      <SidebarMenuButton asChild isActive={active} tooltip={item.label} className="max-md:h-11">
         <Link to={item.to} aria-current={active ? "page" : undefined}>
           <Icon />
           <span>{item.label}</span>
@@ -229,7 +307,7 @@ function AdminNavGroup({ item, pathname }: { item: NavItem; pathname: string }) 
     <Collapsible asChild open={open} onOpenChange={setOpen}>
       <SidebarMenuItem>
         <CollapsibleTrigger asChild>
-          <SidebarMenuButton isActive={sectionActive} tooltip={item.label} className="max-md:h-10">
+          <SidebarMenuButton isActive={sectionActive} tooltip={item.label} className="max-md:h-11">
             <Icon />
             <span>{item.label}</span>
             <ChevronRight
@@ -244,7 +322,7 @@ function AdminNavGroup({ item, pathname }: { item: NavItem; pathname: string }) 
               const ChildIcon = child.icon;
               return (
                 <SidebarMenuSubItem key={child.to}>
-                  <SidebarMenuSubButton asChild isActive={active} className="max-md:h-9">
+                  <SidebarMenuSubButton asChild isActive={active} className="max-md:h-10">
                     <Link to={child.to} aria-current={active ? "page" : undefined}>
                       <ChildIcon />
                       <span>{child.label}</span>
@@ -265,11 +343,13 @@ function UserMenu({
   email,
   roles,
   nameProfile,
+  onInstall,
 }: {
   displayName: string;
   email: string | null;
   roles: string[];
   nameProfile?: { customName: boolean; directoryDisplayName: string | null };
+  onInstall: () => void;
 }) {
   const { choice, setChoice } = useThemeChoice();
   const [editing, setEditing] = useState(false);
@@ -322,6 +402,7 @@ function UserMenu({
               <UserPen />
               Edit name
             </DropdownMenuItem>
+            <InstallAppMenuItem onInstall={onInstall} />
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />
             <DropdownMenuSeparator />

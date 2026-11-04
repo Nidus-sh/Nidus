@@ -184,3 +184,101 @@
     top: 78%;
   }
 }
+
+/*
+ * Phones: tables with `data-stack` (the default for <Table>) become a list of
+ * cards, one per row, each cell a "Label  value" line. Labels come from the
+ * column headers (copied into `data-label` by <Table>). Unlayered on purpose
+ * so it wins over per-cell utilities like `text-right` or `whitespace-nowrap`.
+ */
+@media (max-width: 767px) {
+  table[data-stack] {
+    display: block;
+  }
+  table[data-stack] > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table[data-stack] > tbody,
+  table[data-stack] > tfoot {
+    display: grid;
+    gap: 0.625rem;
+  }
+  table[data-stack] > tbody > tr,
+  table[data-stack] > tfoot > tr {
+    display: block;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 2px);
+    background: var(--card);
+    color: var(--card-foreground);
+    padding: 0.5rem 0.75rem;
+  }
+  table[data-stack] > tbody > tr > td,
+  table[data-stack] > tfoot > tr > td {
+    display: grid;
+    grid-template-columns: minmax(5.5rem, 36%) minmax(0, 1fr);
+    column-gap: 0.75rem;
+    row-gap: 0;
+    align-items: baseline;
+    padding: 0.3125rem 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-align: left;
+    width: auto !important;
+    max-width: none !important;
+  }
+  table[data-stack] > tbody > tr > td > * {
+    grid-column: 2;
+    min-width: 0;
+  }
+  table[data-stack] > tbody > tr > td::before,
+  table[data-stack] > tfoot > tr > td::before {
+    content: attr(data-label);
+    grid-column: 1;
+    grid-row: 1 / span 12;
+    font-size: 0.75rem;
+    font-weight: 500;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  table[data-stack] > tbody > tr > td:not([data-label]),
+  table[data-stack] > tfoot > tr > td:not([data-label]) {
+    display: block;
+  }
+  table[data-stack] > tbody > tr > td:not([data-label])::before {
+    content: none;
+  }
+  /* A row's own buttons (edit, delete, open) sit on one wrapped line. */
+  table[data-stack] > tbody > tr > td:not([data-label]):has(button, a[data-slot="button"]) > div {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  table[data-stack] > tbody > tr > td:empty {
+    display: none;
+  }
+  /* Text links in a card (an asset tag, a person) get a 44px tap area without moving the layout. */
+  table[data-stack] > tbody > tr > td > a:not([data-slot="button"]),
+  table[data-stack] > tbody > tr > td > :is(div, span) > a:not([data-slot="button"]):only-child {
+    display: inline-flex;
+    align-items: center;
+    justify-self: start;
+    min-height: 2.75rem;
+    margin-block: -0.75rem;
+  }
+}
+
+/* Installed app (standalone): keep content clear of the home indicator. */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* The phone tab bar steps aside while the on-screen keyboard is up. */
+@media (max-width: 767px) {
+  body:has(input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]):focus, textarea:focus, [contenteditable="true"]:focus) .mobile-tabbar {
+    display: none;
+  }
+}

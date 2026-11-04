@@ -8,7 +8,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { Boxes } from "lucide-react";
+import { Boxes, Plus, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
@@ -66,9 +66,14 @@ function AssetsList() {
           <FieldLabel htmlFor="asset-search">Search tag, serial, or name</FieldLabel>
           <Input
             id="asset-search"
+            type="search"
             value={term}
             onChange={(event) => setTerm(event.target.value)}
             placeholder="LAPTOP-1"
+            autoComplete="off"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="search"
           />
         </Field>
         <CheckField
@@ -78,7 +83,7 @@ function AssetsList() {
           onCheckedChange={setIncludeArchived}
         />
       </div>
-      {canWrite ? <CreateAssetForm /> : null}
+      {canWrite ? <CollapsibleCreateForm /> : null}
       {result === undefined ? (
         <p className="text-sm text-muted-foreground">Loading assets…</p>
       ) : result.assets.length === 0 ? (
@@ -164,6 +169,32 @@ function AssetTable({
   );
 }
 
+/**
+ * On phones the create form starts folded behind a "New asset" button so the
+ * list is visible first; from `md` up it is always open.
+ */
+function CollapsibleCreateForm() {
+  const [open, setOpen] = useState(false);
+  return (
+    <div className="grid gap-3">
+      <Button
+        type="button"
+        variant={open ? "outline" : "default"}
+        className="md:hidden"
+        aria-expanded={open}
+        aria-controls="create-asset-form"
+        onClick={() => setOpen((value) => !value)}
+      >
+        {open ? <X /> : <Plus />}
+        {open ? "Close" : "New asset"}
+      </Button>
+      <div id="create-asset-form" className={open ? undefined : "max-md:hidden"}>
+        <CreateAssetForm />
+      </div>
+    </div>
+  );
+}
+
 function CreateAssetForm() {
   const categories = useQuery(api.categories.list, {});
   const locations = useQuery(api.locations.list, {});
@@ -214,11 +245,21 @@ function CreateAssetForm() {
       <FieldGroup className="grid gap-3 md:grid-cols-2">
         <Field>
           <FieldLabel htmlFor="tag">Asset tag</FieldLabel>
-          <Input id="tag" value={assetTag} onChange={(event) => setAssetTag(event.target.value)} required />
+          <Input
+            id="tag"
+            value={assetTag}
+            onChange={(event) => setAssetTag(event.target.value)}
+            required
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+            enterKeyHint="next"
+          />
         </Field>
         <Field>
           <FieldLabel htmlFor="name">Name</FieldLabel>
-          <Input id="name" value={name} onChange={(event) => setName(event.target.value)} required />
+          <Input id="name" value={name} onChange={(event) => setName(event.target.value)} required autoComplete="off" enterKeyHint="next" />
         </Field>
         <Field>
           <FieldLabel htmlFor="category">Category</FieldLabel>
@@ -244,7 +285,15 @@ function CreateAssetForm() {
         </Field>
         <Field>
           <FieldLabel htmlFor="serial">Serial (optional)</FieldLabel>
-          <Input id="serial" value={serial} onChange={(event) => setSerial(event.target.value)} />
+          <Input
+            id="serial"
+            value={serial}
+            onChange={(event) => setSerial(event.target.value)}
+            autoComplete="off"
+            autoCorrect="off"
+            autoCapitalize="characters"
+            spellCheck={false}
+          />
         </Field>
         <Field>
           <FieldLabel htmlFor="condition">Condition</FieldLabel>
@@ -265,7 +314,7 @@ function CreateAssetForm() {
           />
         </Field>
         <div className="flex items-end">
-          <Button type="submit" disabled={pending}>
+          <Button type="submit" disabled={pending} className="max-md:w-full">
             {pending ? "Saving…" : "Create asset"}
           </Button>
         </div>

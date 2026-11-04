@@ -172,6 +172,10 @@ function SignInPage() {
             id="company-slug"
             value={company}
             autoComplete="organization"
+            autoCapitalize="none"
+            autoCorrect="off"
+            spellCheck={false}
+            enterKeyHint="next"
             placeholder="northwind"
             onChange={(event) => setCompany(event.target.value)}
           />

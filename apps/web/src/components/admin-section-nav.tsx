@@ -39,7 +39,7 @@ export function AdminSectionNav() {
       <Tabs value={current.to}>
         <TabsList className="h-auto! w-full flex-wrap justify-start gap-1">
           {sections.map((section) => (
-            <TabsTrigger key={section.to} value={section.to} asChild className="h-8 flex-none px-3">
+            <TabsTrigger key={section.to} value={section.to} asChild className="h-8 flex-none px-3 pointer-coarse:h-11">
               <Link to={section.to} aria-current={pathname === section.to ? "page" : undefined}>
                 {section.sectionLabel}
               </Link>

@@ -73,17 +73,37 @@ const HEX = /^#[0-9a-f]{6}$/;
  * icon cannot load other URLs). Returns null for an invalid color.
  */
 export function faviconTileSvg(imageHref: string, background: string): string | null {
-  const color = background.trim().toLowerCase();
-  if (!HEX.test(color) || !imageHref.startsWith("data:") || /["<>]/.test(imageHref)) {
+  return iconTileSvg(imageHref, background, { radius: FAVICON_TILE.radius, padding: FAVICON_TILE.padding });
+}
+
+/**
+ * Maskable icons are cropped to a circle of 40% radius, so the image sits
+ * inside the central ~57% (padding 0.22 on each side) on a full-bleed tile.
+ */
+export const MASKABLE_TILE = { radius: 0, padding: 0.22 } as const;
+/** Home-screen "any" icon: a small inset so logos are not edge to edge. */
+export const MANIFEST_ANY_TILE = { radius: 0.18, padding: 0.08 } as const;
+
+/**
+ * SVG icon tile shared by favicons and manifest icons. `background` null means
+ * no tile (transparent), which only "any" manifest icons use.
+ */
+export function iconTileSvg(
+  imageHref: string,
+  background: string | null,
+  tile: { radius: number; padding: number },
+  size = 64,
+): string | null {
+  const color = background === null ? null : background.trim().toLowerCase();
+  if ((color !== null && !HEX.test(color)) || !imageHref.startsWith("data:") || /["<>]/.test(imageHref)) {
     return null;
   }
-  const size = 64;
-  const radius = Math.round(size * FAVICON_TILE.radius);
-  const inset = Math.round(size * FAVICON_TILE.padding);
+  const radius = Math.round(size * tile.radius);
+  const inset = Math.round(size * tile.padding);
   const inner = size - inset * 2;
   return (
     `<svg xmlns="http://www.w3.org/2000/svg" xmlns:xlink="http://www.w3.org/1999/xlink" viewBox="0 0 ${size} ${size}" width="${size}" height="${size}">` +
-    `<rect width="${size}" height="${size}" rx="${radius}" fill="${color}"/>` +
+    (color === null ? "" : `<rect width="${size}" height="${size}" rx="${radius}" fill="${color}"/>`) +
     `<image x="${inset}" y="${inset}" width="${inner}" height="${inner}" preserveAspectRatio="xMidYMid meet" href="${imageHref}" xlink:href="${imageHref}"/>` +
     `</svg>`
   );
@@ -127,4 +147,38 @@ export function iconPlan(icon: CompanyIcon | null, touch: boolean): IconPlan {
     return { kind: "tile", url: icon.url, contentType: type, backgroundColor: icon.backgroundColor };
   }
   return { kind: "redirect", location: icon.url };
+}
+
+export type ManifestIconPurpose = "any" | "maskable";
+
+export type ManifestIconPlan =
+  | { kind: "default"; location: string }
+  | { kind: "tile"; url: string; contentType: string; backgroundColor: string | null; tile: { radius: number; padding: number } };
+
+/** Default PNG used when a company has no icon (or it cannot be tiled). */
+export function defaultManifestIcon(purpose: ManifestIconPurpose) {
+  return purpose === "maskable" ? "/android-chrome-maskable-512.png" : "/android-chrome-512.png";
+}
+
+/**
+ * How `/company-icon/<slug>?manifest=any|maskable` answers: always an SVG
+ * tile (so the manifest can declare `image/svg+xml`, sizes `any`). Maskable
+ * icons need an opaque background, so they fall back to the company primary
+ * color when no favicon background is set.
+ */
+export function manifestIconPlan(
+  icon: CompanyIcon | null,
+  purpose: ManifestIconPurpose,
+  fallbackBackground: string | null,
+): ManifestIconPlan {
+  const type = (icon?.contentType ?? "").toLowerCase();
+  if (!icon || !type.startsWith("image/")) {
+    return { kind: "default", location: defaultManifestIcon(purpose) };
+  }
+  const own = icon.backgroundColor && HEX.test(icon.backgroundColor) ? icon.backgroundColor : null;
+  const fallback = fallbackBackground && HEX.test(fallbackBackground.toLowerCase()) ? fallbackBackground.toLowerCase() : "#ffffff";
+  if (purpose === "maskable") {
+    return { kind: "tile", url: icon.url, contentType: type, backgroundColor: own ?? fallback, tile: MASKABLE_TILE };
+  }
+  return { kind: "tile", url: icon.url, contentType: type, backgroundColor: own, tile: MANIFEST_ANY_TILE };
 }

@@ -289,7 +289,7 @@ function BrandingForm({
               <FieldLabel htmlFor="logo-background">Logo background</FieldLabel>
               <div className="flex items-center gap-2">
                 <label
-                  className="relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border shadow-xs"
+                  className="relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border shadow-xs pointer-coarse:size-11"
                   style={
                     logoBgNormalized
                       ? { backgroundColor: logoBgNormalized }
@@ -342,7 +342,7 @@ function BrandingForm({
                       aria-pressed={selected}
                       onClick={() => setLogoBg(preset)}
                       className={cn(
-                        "size-6 rounded-md border transition-transform hover:scale-110",
+                        "size-6 rounded-md border transition-transform hover:scale-110 pointer-coarse:size-11",
                         selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
                       )}
                       style={{ backgroundColor: preset }}
@@ -437,7 +437,7 @@ function ColorField({
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
       <div className="flex items-center gap-2">
         <label
-          className="relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border shadow-xs"
+          className="relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border shadow-xs pointer-coarse:size-11"
           style={{ backgroundColor: normalized ?? "transparent" }}
           title={`Pick ${label.toLowerCase()}`}
         >
@@ -471,7 +471,7 @@ function ColorField({
               aria-pressed={selected}
               onClick={() => onChange(preset)}
               className={cn(
-                "size-6 rounded-md border transition-transform hover:scale-110",
+                "size-6 rounded-md border transition-transform hover:scale-110 pointer-coarse:size-11",
                 selected && "ring-2 ring-ring ring-offset-2 ring-offset-background",
               )}
               style={{ backgroundColor: preset }}
