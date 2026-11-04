@@ -123,7 +123,19 @@ export function AccessGate({ children }: { children: ReactNode }) {
           </AlertDescription>
         </Alert>
       ) : null}
-      {children}
+      {authLoading ? (
+        // The shell paints from the server snapshot, but page queries need the
+        // browser's Convex session: mounting the page before it attaches sends
+        // them unauthenticated ("Sign in required" on a hard load of a detail
+        // page). Hold the page until auth settles; this is the same frame the
+        // server renders, so hydration matches.
+        <div className="flex flex-col gap-4" aria-busy="true" data-testid="page-auth-pending">
+          <Skeleton className="h-8 w-56" />
+          <Skeleton className="h-40 w-full" />
+        </div>
+      ) : (
+        children
+      )}
     </AppShell>
   );
 }
