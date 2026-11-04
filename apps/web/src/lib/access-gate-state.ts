@@ -8,12 +8,20 @@ export type AccessGateDecision = "loading" | "signed-out" | "continue";
  * finished loading and reports no session: on a full page load the
  * query can resolve before the session attaches and briefly looks
  * signed out for a signed-in user.
+ *
+ * An `allowed` result is trusted even while the browser's Convex auth is
+ * still attaching: only a session the server verified can produce it, and
+ * the server render prefetches it so the app shell paints on the first
+ * frame instead of a centered "Checking your company role" placeholder.
  */
 export function accessGateDecision(input: {
   authLoading: boolean;
   isAuthenticated: boolean;
   accessStatus: AccessStatus | undefined;
 }): AccessGateDecision {
+  if (input.accessStatus === "allowed") {
+    return "continue";
+  }
   if (input.authLoading || input.accessStatus === undefined) {
     return "loading";
   }
