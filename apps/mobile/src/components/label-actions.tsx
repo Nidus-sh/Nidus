@@ -1,4 +1,3 @@
-import { api } from "@itam/convex/api";
 import {
   DEFAULT_LABEL_SIZE_ID,
   LABEL_SIZE_IDS,
@@ -6,7 +5,6 @@ import {
   type LabelContent,
   type LabelSizeId,
 } from "@itam/shared";
-import { useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { Pressable, StyleSheet, Text, View } from "react-native";
 import { loadLabelSize, printLabels, saveLabelSize, shareLabelsPdf } from "../lib/labels";
@@ -16,11 +14,9 @@ import { loadLabelSize, printLabels, saveLabelSize, shareLabelsPdf } from "../li
  * remembered on this device.
  */
 export function LabelActions({ labels }: { labels: LabelContent[] }) {
-  const access = useQuery(api.authz.getMyAccess, {});
   const [sizeId, setSizeId] = useState<LabelSizeId>(DEFAULT_LABEL_SIZE_ID);
   const [busy, setBusy] = useState(false);
   const [message, setMessage] = useState<string | null>(null);
-  const brand = access?.company?.brandName || access?.company?.name || undefined;
 
   useEffect(() => {
     void loadLabelSize().then(setSizeId);
@@ -30,7 +26,8 @@ export function LabelActions({ labels }: { labels: LabelContent[] }) {
     setBusy(true);
     setMessage(null);
     try {
-      const request = { labels, sizeId, brand };
+      // Labels print only the QR code and the name.
+      const request = { labels, sizeId };
       if (kind === "print") {
         await printLabels(request);
       } else {

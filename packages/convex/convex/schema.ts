@@ -283,6 +283,12 @@ export default defineSchema({
     assetTag: v.string(),
     categoryId: v.id("categories"),
     name: v.string(),
+    /**
+     * The name discovery last set (e.g. the Intune device name). A resync
+     * renames the asset only while `name` still equals this, so a name a
+     * person typed is never overwritten. Unset for hand-made assets.
+     */
+    discoveryName: v.optional(v.string()),
     make: v.optional(v.string()),
     model: v.optional(v.string()),
     condition: assetCondition,
@@ -482,6 +488,13 @@ export default defineSchema({
     firstSeenAt: v.number(),
     lastSeenAt: v.number(),
     absentSince: v.optional(v.number()),
+    /**
+     * Set when the official asset this device was linked to (or proposed
+     * for) was permanently deleted. The device goes back to review, and
+     * auto-approve skips it until a person decides again. See DECISIONS.md.
+     */
+    requiresReview: v.optional(v.boolean()),
+    assetDeletedAt: v.optional(v.number()),
   })
     .index("by_company_source_external", ["tenantId", "source", "externalId"])
     .index("by_company_and_status", ["tenantId", "status"])

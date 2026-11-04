@@ -23,6 +23,7 @@ import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
 import { assetCondition, assetStatus, customFieldValue } from "./validators";
 import { resolveAssetPreview } from "./lib/photos";
+import { deleteAssetCascade, isTooMuchHistory } from "./lib/assetDelete";
 
 const EDITABLE_STATUSES = ["in_stock", "in_repair", "retired", "lost", "pending"] as const;
 
@@ -410,13 +411,22 @@ export const archive = mutation({
   },
 });
 
+/**
+ * Permanent delete. Gated by `assets.archive` (Admin, Manager) and by the
+ * platform tenet `catalog.softArchiveOnly` (on by default). Rows that only
+ * exist for the asset are removed; a linked Intune or Datto device goes back
+ * to Discovery for review. The audit row `asset.deleted` survives.
+ */
 export const purge = mutation({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.archive");
     const tenets = await loadTenets(ctx, access.company._id);
     if (tenets.catalog.softArchiveOnly) {
-      throw itamError("BAD_REQUEST", "Soft archive is the only removal. Hard delete is disabled.");
+      throw itamError(
+        "BAD_REQUEST",
+        "Soft archive is the only removal. Hard delete is disabled by the Soft archive only setting.",
+      );
     }
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
@@ -426,25 +436,51 @@ export const purge = mutation({
     if (asset.assigneeId || asset.status === "assigned") {
       throw itamError("BAD_REQUEST", "Return the asset before deleting it.");
     }
-    const serials = await ctx.db
-      .query("assetSerials")
-      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
-      .take(8);
-    for (const serial of serials) {
-      if (serial.tenantId === access.company._id) {
-        await ctx.db.delete(serial._id);
+    const now = Date.now();
+    let result: Awaited<ReturnType<typeof deleteAssetCascade>>;
+    try {
+      result = await deleteAssetCascade(ctx, asset, now);
+    } catch (error) {
+      if (isTooMuchHistory(error)) {
+        throw itamError("BAD_REQUEST", "This asset has too much history to delete at once. Archive it instead.");
       }
+      throw error;
     }
-    await ctx.db.delete(asset._id);
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
-      action: "catalog.asset_purged",
+      action: "asset.deleted",
       entityTable: "assets",
       entityId: asset._id,
-      beforeJson: JSON.stringify({ assetTag: asset.assetTag, isArchived: asset.isArchived }),
+      beforeJson: JSON.stringify({
+        assetTag: asset.assetTag,
+        name: asset.name,
+        status: asset.status,
+        isArchived: asset.isArchived,
+      }),
+      metadataJson: JSON.stringify({
+        deletedBy: { userId: access.user._id, name: access.user.displayName },
+        removed: result.counts,
+        discoveryReturned: result.released,
+      }),
     });
-    return { assetId: asset._id };
+    for (const released of result.released) {
+      await writeAudit(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        action: "discovery.returned_after_delete",
+        entityTable: "discoveryCandidates",
+        entityId: released.candidateId,
+        afterJson: JSON.stringify({ status: released.status, requiresReview: true, absent: released.absent }),
+        metadataJson: JSON.stringify({ deletedAssetId: asset._id, assetTag: asset.assetTag }),
+      });
+    }
+    return {
+      assetId: asset._id,
+      assetTag: asset.assetTag,
+      discoveryReturned: result.released.length,
+      discoveryReturnedAbsent: result.released.filter((row) => row.absent).length,
+    };
   },
 });
 
@@ -663,8 +699,18 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     .order("desc")
     .take(15);
   const preview = await resolveAssetPreview(ctx, asset);
+  const tenets = await loadTenets(ctx, asset.tenantId);
+  const sourceLinks = await ctx.db
+    .query("assetSourceRecords")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(10);
   return {
     ...(await toListItem(ctx, asset)),
+    /** False while the platform tenet "Soft archive only" is on. */
+    hardDeleteEnabled: !tenets.catalog.softArchiveOnly,
+    discoverySources: [
+      ...new Set(sourceLinks.filter((row) => row.tenantId === asset.tenantId).map((row) => row.source)),
+    ],
     categoryId: asset.categoryId,
     locationId: asset.locationId ?? null,
     make: asset.make ?? null,

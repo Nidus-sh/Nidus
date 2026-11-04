@@ -23,11 +23,11 @@ export type LabelSize = {
   heightIn: number;
   /** Labels side by side across the roll (one printed page). Default 1. */
   across?: number;
-  /** Tiny stock: QR plus the code only, no brand line. */
+  /** Tiny stock: wider QR quiet zone and tighter padding. */
   compact?: boolean;
   /**
    * 2-up stock printed as a pair per item: the first label is the QR alone,
-   * the second is the name with the code under it. Copies print more pairs.
+   * the second is the name alone. Copies print more pairs.
    */
   paired?: boolean;
 };
@@ -187,9 +187,12 @@ export function escapeLabelText(value: string) {
 export type LabelContent = {
   /** QR payload, e.g. an asset tag, `SKU:ABC`, or `LOC:SHELF-1`. */
   payload: string;
-  /** Large text; defaults to the payload. */
+  /**
+   * Fallback text printed only when there is no name; defaults to the
+   * payload, so a label is never blank. Never printed next to a name.
+   */
   code?: string;
-  /** Asset, item, or location name. */
+  /** Asset, item, or location name: the only text a label prints. */
   name?: string;
 };
 
@@ -197,7 +200,10 @@ export type LabelSheetInput = {
   labels: LabelContent[];
   sizeId?: LabelSizeId;
   copies?: number;
-  /** Company name printed small under the text. */
+  /**
+   * @deprecated Ignored. Labels print only the QR code and the name, with no
+   * company line. Kept so older callers still type-check.
+   */
   brand?: string;
   title?: string;
 };
@@ -267,7 +273,6 @@ export function buildLabelSheet(input: LabelSheetInput): LabelSheet {
   }
 
   const layout = labelLayout(sizeId);
-  const brand = cleanText(input.brand, 60);
   const across = labelsPerPage(sizeId);
   const paired = isPairedLabelSize(sizeId);
   const labels: string[] = [];
@@ -275,7 +280,7 @@ export function buildLabelSheet(input: LabelSheetInput): LabelSheet {
     // Paired stock: one item is a QR label then a name label, always together.
     const html = paired
       ? [pairQrLabelHtml(label, layout), pairNameLabelHtml(label, sizeId)]
-      : [layout.compact ? compactLabelHtml(label, layout) : standardLabelHtml(label, brand)];
+      : [qrNameLabelHtml(label, sizeId, layout)];
     for (let i = 0; i < copies; i += 1) {
       labels.push(...html);
     }
@@ -312,91 +317,185 @@ export function buildLabelSheet(input: LabelSheetInput): LabelSheet {
 
 type Layout = ReturnType<typeof labelLayout>;
 
-function standardLabelHtml(label: LabelContent, brand: string) {
-  const svg = labelQrSvg(label.payload) ?? "";
-  const code = cleanText(label.code ?? label.payload, 80) || label.payload;
-  const name = cleanText(label.name, 120);
-  return [
-    '<section class="label">',
-    `<div class="qr">${svg}</div>`,
-    '<div class="text">',
-    `<div class="code">${escapeLabelText(code)}</div>`,
-    name ? `<div class="name">${escapeLabelText(name)}</div>` : "",
-    brand ? `<div class="brand">${escapeLabelText(brand)}</div>` : "",
-    "</div>",
-    "</section>",
-  ].join("");
+/**
+ * The one line of text a label prints: the name, or when there is none the
+ * code (default: the payload), so a label is never blank. Tags, SKUs and
+ * codes are never printed beside a name; the QR carries them.
+ */
+export function labelText(label: LabelContent) {
+  return cleanText(label.name, 120) || cleanText(label.code ?? label.payload, 80) || label.payload;
 }
 
-/** Approximate advance of a monospace glyph, in em. */
-const MONO_ADVANCE_EM = 0.62;
-export const COMPACT_CODE_MAX_PT = 8;
-export const COMPACT_CODE_MIN_PT = 4.5;
-export const COMPACT_CODE_LINES = 3;
+export const LABEL_NAME_LINE_HEIGHT = 1.08;
+export const LABEL_NAME_LINES = 3;
+export const LABEL_NAME_MIN_PT = 5.5;
+export const PAIR_NAME_MAX_PT = 14;
+export const PAIR_NAME_MIN_PT = LABEL_NAME_MIN_PT;
+export const PAIR_NAME_LINES = LABEL_NAME_LINES;
+/** Largest name size on one-across stock. */
+export const STANDARD_NAME_MAX_PT = 16;
+/** Head-room on estimated widths, since printer fonts vary. */
+const WIDTH_SAFETY = 1.06;
 
 /**
- * Code font size on compact stock: the largest size (up to 8 pt) that fits
- * the code on one line, else on two, never below 4.5 pt. Past that the code
- * is clamped to three lines with an ellipsis; the QR still holds all of it.
+ * Estimated advance of one glyph in em for a semibold Helvetica / Arial.
+ * Generous on purpose: device names are mostly capitals (LT-KROFNRKAN),
+ * which run much wider than lowercase.
  */
-export function compactCodePt(code: string, textWidthIn: number) {
-  const widthPt = textWidthIn * POINTS_PER_INCH;
-  const length = Math.max(1, code.length);
-  const fit = (chars: number) => widthPt / (MONO_ADVANCE_EM * chars);
-  const oneLine = fit(length);
-  const pt = oneLine >= 5.5 ? oneLine : fit(Math.ceil(length / 2));
-  return round(Math.max(COMPACT_CODE_MIN_PT, Math.min(COMPACT_CODE_MAX_PT, pt)));
+function glyphEm(char: string) {
+  if (char === " ") return 0.28;
+  if ("iljI.,:;'!|".includes(char)) return 0.3;
+  if ("-()[]/\\ft".includes(char)) return 0.36;
+  if ("MW".includes(char)) return 0.9;
+  if ("mw".includes(char)) return 0.86;
+  if (/[A-Z]/.test(char)) return 0.74;
+  if (/[0-9]/.test(char)) return 0.57;
+  if (/[a-z]/.test(char)) return 0.58;
+  return 0.75;
 }
 
-function compactLabelHtml(label: LabelContent, layout: Layout) {
-  const svg = labelQrSvg(label.payload, layout.qrBorder) ?? "";
-  const code = cleanText(label.code ?? label.payload, 80) || label.payload;
-  const name = cleanText(label.name, 60);
-  const codePt = compactCodePt(code, layout.textWidthIn);
-  return [
-    '<section class="label">',
-    `<div class="qr">${svg}</div>`,
-    '<div class="text">',
-    `<div class="code" style="font-size:${codePt}pt">${escapeLabelText(code)}</div>`,
-    name ? `<div class="name">${escapeLabelText(name)}</div>` : "",
-    "</div>",
-    "</section>",
-  ].join("");
+/** Estimated width of `text` in em. */
+export function labelTextEm(text: string) {
+  let em = 0;
+  for (const char of text) em += glyphEm(char);
+  return em * WIDTH_SAFETY;
 }
 
-/** Approximate advance of a semibold sans glyph, in em (Helvetica / Arial). */
-const SANS_ADVANCE_EM = 0.58;
-const PAIR_NAME_LINE_HEIGHT = 1.08;
-export const PAIR_NAME_MAX_PT = 11;
-export const PAIR_NAME_MIN_PT = 5.5;
-export const PAIR_NAME_LINES = 3;
-export const PAIR_CODE_MAX_PT = 6.5;
-export const PAIR_CODE_MIN_PT = 4.5;
-const PAIR_TEXT_GAP_PT = 1.5;
+/**
+ * How a name may break: `words` only at spaces, `hyphens` also after a
+ * hyphen (as browsers do), `anywhere` also inside a word.
+ */
+export type LabelWrapMode = "words" | "hyphens" | "anywhere";
 
-/** Greedy word wrap by estimated glyph count; long words break anywhere. */
-export function wrapLabelText(text: string, charsPerLine: number) {
-  const max = Math.max(1, Math.floor(charsPerLine));
+/** Split text into pieces; `glue` is what joins a piece to the one before. */
+function wrapPieces(text: string, mode: LabelWrapMode) {
+  const pieces: Array<{ text: string; glue: string }> = [];
+  for (const word of text.split(" ").filter(Boolean)) {
+    const parts = mode === "words" ? [word] : word.split(/(?<=-)(?=.)/);
+    parts.forEach((part, index) => pieces.push({ text: part, glue: index === 0 ? " " : "" }));
+  }
+  return pieces;
+}
+
+/**
+ * Greedy wrap by estimated width (in em at the font size). In `anywhere`
+ * mode a piece wider than a line breaks mid-word; otherwise it overflows
+ * on its own line (the fit then tries a smaller size).
+ */
+export function wrapLabelText(text: string, lineEm: number, mode: LabelWrapMode = "anywhere") {
   const lines: string[] = [];
   let line = "";
-  for (const word of text.split(" ").filter(Boolean)) {
-    let rest = word;
+  const fits = (value: string) => labelTextEm(value) <= lineEm;
+  for (const piece of wrapPieces(text, mode)) {
+    let rest = piece.text;
+    let glue = piece.glue;
     while (rest.length > 0) {
-      const joined = line ? `${line} ${rest}` : rest;
-      if (joined.length <= max) {
+      const joined = line ? `${line}${glue}${rest}` : rest;
+      if (fits(joined)) {
         line = joined;
         rest = "";
       } else if (line) {
         lines.push(line);
         line = "";
+      } else if (mode !== "anywhere") {
+        lines.push(rest);
+        rest = "";
       } else {
-        lines.push(rest.slice(0, max));
-        rest = rest.slice(max);
+        let cut = 1;
+        while (cut < rest.length && fits(rest.slice(0, cut + 1))) cut += 1;
+        lines.push(rest.slice(0, cut));
+        rest = rest.slice(cut);
       }
+      glue = " ";
     }
   }
   if (line) lines.push(line);
   return lines;
+}
+
+export type LabelTextFit = {
+  pt: number;
+  lines: string[];
+  /** The text as printed (ends with "…" when truncated). */
+  text: string;
+  truncated: boolean;
+};
+
+/**
+ * Largest font size (maxPt down to minPt, 0.25 pt steps) at which `text`
+ * wraps into at most `maxLines` lines inside the box. A size that keeps
+ * every word whole wins over a larger one that has to split a word (so a
+ * device name like LT-KROFNRKAN stays on one line where it can). Text too long even at
+ * minPt is cut to `maxLines` lines with an ellipsis.
+ */
+export function fitLabelText(
+  text: string,
+  box: { widthPt: number; heightPt: number },
+  options: { maxPt: number; minPt?: number; maxLines?: number },
+): LabelTextFit {
+  const minPt = options.minPt ?? LABEL_NAME_MIN_PT;
+  const maxLines = options.maxLines ?? LABEL_NAME_LINES;
+  const maxPt = Math.max(minPt, options.maxPt);
+  const emAt = (pt: number) => box.widthPt / pt;
+  // Prefer whole words, then breaks after hyphens (LT- / KROFNRKAN, as a
+  // browser breaks), and only then breaks inside a word.
+  for (const mode of ["words", "hyphens", "anywhere"] as const) {
+    for (let pt = maxPt; pt >= minPt; pt = round(pt - 0.25)) {
+      const lines = wrapLabelText(text, emAt(pt), mode);
+      const fits =
+        lines.length >= 1 &&
+        lines.length <= maxLines &&
+        lines.length * pt * LABEL_NAME_LINE_HEIGHT <= box.heightPt &&
+        lines.every((line) => labelTextEm(line) <= emAt(pt));
+      if (fits) {
+        return { pt: round(pt), lines, text, truncated: false };
+      }
+    }
+  }
+  const pt = minPt;
+  const lines = wrapLabelText(text, emAt(pt)).slice(0, maxLines);
+  let last = lines[lines.length - 1] ?? "";
+  while (last.length > 1 && labelTextEm(`${last}…`) > emAt(pt)) last = last.slice(0, -1);
+  lines[lines.length - 1] = `${last.trimEnd()}…`;
+  // Cut the original text after the same glyphs, so the browser's own
+  // wrapping sees real spaces and no spaces added mid-word.
+  let keep = lines.join("").replace(/\s|…/g, "").length;
+  let end = 0;
+  while (end < text.length && keep > 0) {
+    if (!/\s/.test(text[end] ?? "")) keep -= 1;
+    end += 1;
+  }
+  return { pt, lines, text: `${text.slice(0, end).trimEnd()}…`, truncated: true };
+}
+
+/** Text box beside the QR on one-across stock, in points. */
+export function standardTextBoxPt(id: LabelSizeId) {
+  const size = LABEL_SIZES[id];
+  const { pad, textWidthIn } = labelLayout(id);
+  return {
+    widthPt: round(textWidthIn * POINTS_PER_INCH),
+    heightPt: round((size.heightIn - pad * 2) * POINTS_PER_INCH),
+  };
+}
+
+/** Name fit on one-across stock (QR left, name right). */
+export function fitStandardName(text: string, id: LabelSizeId) {
+  const box = standardTextBoxPt(id);
+  return fitLabelText(text, box, { maxPt: Math.min(STANDARD_NAME_MAX_PT, box.heightPt * 0.5) });
+}
+
+/** One-across stock: QR on the left, the name (only) on the right. */
+function qrNameLabelHtml(label: LabelContent, id: LabelSizeId, layout: Layout) {
+  const svg = labelQrSvg(label.payload, layout.qrBorder) ?? "";
+  const fit = fitStandardName(labelText(label), id);
+  return [
+    '<section class="label">',
+    `<div class="qr">${svg}</div>`,
+    '<div class="text">',
+    `<div class="name" style="font-size:${fit.pt}pt">${escapeLabelText(fit.text)}</div>`,
+    "</div>",
+    "</section>",
+  ].join("");
 }
 
 /** Text box of one name label on paired stock, in points. */
@@ -410,36 +509,11 @@ export function pairTextBoxPt(id: LabelSizeId) {
 }
 
 /**
- * Fit the name label on paired stock: the code on one line (monospace, up to
- * 6.5 pt) under the name, and the name at the largest size (5.5 to 11 pt)
- * that wraps into at most 3 lines in the space left. A name too long even at
- * 5.5 pt is cut to 3 lines with an ellipsis.
+ * Fit the name label on paired stock: the name alone, at the largest size
+ * (5.5 to 14 pt) that wraps into at most 3 lines. No tag or code line.
  */
-export function fitPairName(name: string, code: string, id: LabelSizeId) {
-  const box = pairTextBoxPt(id);
-  const codeFit = box.widthPt / (MONO_ADVANCE_EM * Math.max(1, code.length));
-  const codePt = round(Math.max(PAIR_CODE_MIN_PT, Math.min(PAIR_CODE_MAX_PT, codeFit)));
-  if (!name) {
-    // No name: the code alone, as large as fits on up to two lines.
-    const oneLine = box.widthPt / (MONO_ADVANCE_EM * Math.max(1, code.length));
-    const twoLines = box.widthPt / (MONO_ADVANCE_EM * Math.ceil(Math.max(1, code.length) / 2));
-    const pt = oneLine >= 7 ? oneLine : twoLines;
-    return { namePt: 0, nameLines: [] as string[], name: "", codePt: round(Math.max(PAIR_CODE_MIN_PT, Math.min(12, pt))), truncated: false };
-  }
-  const nameHeightPt = box.heightPt - codePt * 1.05 - PAIR_TEXT_GAP_PT;
-  const charsAt = (pt: number) => box.widthPt / (SANS_ADVANCE_EM * pt);
-  for (let pt = PAIR_NAME_MAX_PT; pt >= PAIR_NAME_MIN_PT; pt = round(pt - 0.25)) {
-    const lines = wrapLabelText(name, charsAt(pt));
-    if (lines.length <= PAIR_NAME_LINES && lines.length * pt * PAIR_NAME_LINE_HEIGHT <= nameHeightPt) {
-      return { namePt: pt, nameLines: lines, name, codePt, truncated: false };
-    }
-  }
-  const pt = PAIR_NAME_MIN_PT;
-  const lines = wrapLabelText(name, charsAt(pt)).slice(0, PAIR_NAME_LINES);
-  const last = lines[lines.length - 1] ?? "";
-  const room = Math.max(1, Math.floor(charsAt(pt)) - 1);
-  lines[lines.length - 1] = `${last.slice(0, room).trimEnd()}…`;
-  return { namePt: pt, nameLines: lines, name: lines.join(" "), codePt, truncated: true };
+export function fitPairName(text: string, id: LabelSizeId) {
+  return fitLabelText(text, pairTextBoxPt(id), { maxPt: PAIR_NAME_MAX_PT, minPt: PAIR_NAME_MIN_PT, maxLines: PAIR_NAME_LINES });
 }
 
 /** Paired stock, label 1: the QR alone, centred, as tall as the label allows. */
@@ -448,15 +522,13 @@ function pairQrLabelHtml(label: LabelContent, layout: Layout) {
   return `<section class="label pair-qr" data-kind="qr"><div class="qr">${svg}</div></section>`;
 }
 
-/** Paired stock, label 2: the name in large type with the code under it. */
+/** Paired stock, label 2: the name alone in large type (the code only when there is no name). */
 function pairNameLabelHtml(label: LabelContent, id: LabelSizeId) {
-  const code = cleanText(label.code ?? label.payload, 80) || label.payload;
-  const fit = fitPairName(cleanText(label.name, 120), code, id);
+  const fit = fitPairName(labelText(label), id);
   return [
     '<section class="label pair-name" data-kind="name">',
     '<div class="text">',
-    fit.name ? `<div class="pair-title" style="font-size:${fit.namePt}pt">${escapeLabelText(fit.name)}</div>` : "",
-    `<div class="pair-code" style="font-size:${fit.codePt}pt">${escapeLabelText(code)}</div>`,
+    `<div class="name" style="font-size:${fit.pt}pt">${escapeLabelText(fit.text)}</div>`,
     "</div>",
     "</section>",
   ].join("");
@@ -468,18 +540,12 @@ html, body { margin: 0; padding: 0; background: #fff; }
 body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-serif; color: #000; }
 .qr svg { display: block; width: 100%; height: 100%; }
 .text { flex: 1 1 auto; min-width: 0; max-height: 100%; display: flex; flex-direction: column; justify-content: center; gap: 1pt; overflow: hidden; }
-.code { font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-weight: 700; line-height: 1.05; overflow-wrap: anywhere; word-break: break-all; display: -webkit-box; -webkit-box-orient: vertical; overflow: hidden; }
+.name { font-weight: 600; line-height: ${LABEL_NAME_LINE_HEIGHT}; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: ${LABEL_NAME_LINES}; -webkit-box-orient: vertical; overflow: hidden; }
 `.trim();
 
 function standardCss(sizeId: LabelSizeId) {
   const size = LABEL_SIZES[sizeId];
-  const { pad, gap, qrIn, textWidthIn } = labelLayout(sizeId);
-  const textWidthPt = textWidthIn * POINTS_PER_INCH;
-  const heightPt = size.heightIn * POINTS_PER_INCH;
-  const codePt = round(Math.min(heightPt * 0.16, textWidthPt / 5.5));
-  const namePt = round(Math.max(5.5, Math.min(heightPt * 0.1, codePt * 0.7)));
-  const brandPt = round(Math.max(5, Math.min(heightPt * 0.075, namePt * 0.85)));
-  const nameLines = size.heightIn >= 1.1 ? 3 : 2;
+  const { pad, gap, qrIn } = labelLayout(sizeId);
   const w = `${size.widthIn}in`;
   const h = `${size.heightIn}in`;
   return `
@@ -488,15 +554,12 @@ ${BASE_CSS}
 .label { width: ${w}; height: ${h}; padding: ${pad}in; display: flex; align-items: center; gap: ${gap}in; overflow: hidden; break-after: page; page-break-after: always; }
 .label:last-child { break-after: auto; page-break-after: auto; }
 .qr { flex: 0 0 ${qrIn}in; width: ${qrIn}in; height: ${qrIn}in; }
-.code { font-size: ${codePt}pt; -webkit-line-clamp: 2; }
-.name { font-size: ${namePt}pt; line-height: 1.15; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: ${nameLines}; -webkit-box-orient: vertical; overflow: hidden; }
-.brand { font-size: ${brandPt}pt; line-height: 1.1; font-weight: 600; text-transform: uppercase; letter-spacing: 0.04em; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 `.trim();
 }
 
 /**
  * 2-up page: portrait columns, one label per column. Each label is laid out
- * landscape (QR left, code right) and rotated a quarter turn into its column,
+ * landscape (QR left, name right) and rotated a quarter turn into its column,
  * so it reads normally once peeled off and turned.
  */
 function multiAcrossCss(sizeId: LabelSizeId) {
@@ -513,12 +576,7 @@ ${BASE_CSS}
 .slot { position: relative; flex: 0 0 ${size.heightIn}in; width: ${size.heightIn}in; height: ${size.widthIn}in; overflow: hidden; }
 .label { position: absolute; left: 0; top: 0; width: ${w}; height: ${h}; padding: ${pad}in; display: flex; align-items: center; gap: ${gap}in; overflow: hidden; transform-origin: 0 0; transform: translateY(${size.widthIn}in) rotate(-90deg); }
 .qr { flex: 0 0 ${qrIn}in; width: ${qrIn}in; height: ${qrIn}in; }
-.code { -webkit-line-clamp: ${COMPACT_CODE_LINES}; }
-.name { font-size: 5pt; line-height: 1.1; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
 .pair-qr { justify-content: center; }
-.pair-name .text { width: 100%; gap: ${PAIR_TEXT_GAP_PT}pt; }
-.pair-title { font-weight: 600; line-height: ${PAIR_NAME_LINE_HEIGHT}; overflow-wrap: anywhere; display: -webkit-box; -webkit-line-clamp: ${PAIR_NAME_LINES}; -webkit-box-orient: vertical; overflow: hidden; }
-.pair-code { font-family: "SF Mono", Menlo, Consolas, "Liberation Mono", monospace; font-weight: 700; line-height: 1.05; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
-.pair-name .text > .pair-code:only-child { white-space: normal; overflow-wrap: anywhere; word-break: break-all; display: -webkit-box; -webkit-line-clamp: 2; -webkit-box-orient: vertical; }
+.pair-name .text { width: 100%; }
 `.trim();
 }
