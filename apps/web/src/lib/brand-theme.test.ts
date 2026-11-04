@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   NEUTRAL_ACCENT_CHROMA,
+  effectiveColors,
   accentSuggestions,
   companyThemeVars,
   darkSurfaces,
@@ -220,4 +221,20 @@ test("logo background normalizes hex and treats empty as transparent", () => {
   assert.equal(logoBackground(""), null);
   assert.equal(logoBackground("#FFF"), "#ffffff");
   assert.equal(logoBackground("not-a-color"), null);
+});
+
+const sampleCompany = { primaryColor: "#143531", accentColor: "#1f8a7b", name: "Contoso" };
+
+test("effectiveColors follows the company with no override", () => {
+  assert.deepEqual(effectiveColors(sampleCompany, null), sampleCompany);
+  assert.deepEqual(effectiveColors(sampleCompany, { primaryColor: null, accentColor: null }), sampleCompany);
+});
+
+test("effectiveColors applies each override on its own", () => {
+  assert.deepEqual(effectiveColors(sampleCompany, { primaryColor: "#1D3557", accentColor: null }), { ...sampleCompany, primaryColor: "#1d3557" });
+  assert.equal(effectiveColors(sampleCompany, { primaryColor: null, accentColor: "#be3455" }).accentColor, "#be3455");
+});
+
+test("effectiveColors ignores an invalid stored value", () => {
+  assert.deepEqual(effectiveColors(sampleCompany, { primaryColor: "nope", accentColor: null }), sampleCompany);
 });

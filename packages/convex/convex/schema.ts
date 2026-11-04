@@ -126,6 +126,18 @@ export default defineSchema({
     createdAt: v.number(),
   }).index("by_state", ["state"]),
 
+  /**
+   * A company user's own dashboard colors. Absent row or absent field means
+   * the user follows the company branding (so admin changes still apply).
+   */
+  userAppearance: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    primaryColor: v.optional(v.string()),
+    accentColor: v.optional(v.string()),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
+
   users: defineTable({
     tenantId: v.id("tenants"),
     betterAuthUserId: v.string(),

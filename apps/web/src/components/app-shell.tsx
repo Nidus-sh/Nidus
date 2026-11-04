@@ -1,9 +1,9 @@
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
-import type { CSSProperties, ReactNode } from "react";
+import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
 import { useMutation } from "convex/react";
-import { ChevronRight, ChevronsUpDown, Ellipsis, LogOut, Menu, UserPen } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Ellipsis, LogOut, Menu, Palette, UserPen } from "lucide-react";
 import { toast } from "sonner";
 import { EditNameDialog } from "~/components/edit-name-dialog";
 import { useEffect, useState } from "react";
@@ -39,6 +39,7 @@ import {
 } from "~/components/ui/sidebar";
 import { authClient } from "~/lib/auth-client";
 import { CompanyLogo } from "~/components/company-logo";
+import { AppearanceDialog } from "~/components/appearance-dialog";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import { activeNavLabel, mobileTabItems, visibleNavItems, type NavItem } from "~/lib/navigation";
@@ -53,6 +54,8 @@ export function AppShell({
   onRefreshAccess,
   nameProfile,
   children,
+  companyColors,
+  appearance,
 }: {
   displayName: string;
   email: string | null;
@@ -73,12 +76,17 @@ export function AppShell({
     faviconUseLogo?: boolean;
     ssoAddonEnabled?: boolean;
   } | null;
+  /** Company admin branding, the default for "My colors". */
+  companyColors?: { primaryColor: string; accentColor: string } | null;
+  /** The user's own color overrides, null when they follow the company. */
+  appearance?: { primaryColor: string | null; accentColor: string | null } | null;
   onRefreshAccess: () => void;
   children: ReactNode;
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const visible = visibleNavItems(permissions, company?.ssoAddonEnabled);
-  const brand = useCompanyTheme(company);
+  const [preview, setPreview] = useState<{ primaryColor: string; accentColor: string } | null>(null);
+  const brand = useCompanyTheme(preview ?? company);
   useCompanyFavicon(company?.slug ? { ...company, slug: company.slug } : null);
   const { install, hintOpen, setHintOpen } = useInstallAction();
   const tabs = mobileTabItems(visible);
@@ -145,6 +153,18 @@ export function AppShell({
             email={email}
             roles={roles}
             nameProfile={nameProfile}
+            colors={
+              company
+                ? {
+                    company: companyColors ?? company,
+                    current: company,
+                    hasOverride: Boolean(appearance),
+                    brandName: company.brandName,
+                    name: company.name,
+                    onPreview: setPreview,
+                  }
+                : null
+            }
             onInstall={() => void install()}
           />
         </SidebarFooter>
@@ -343,14 +363,17 @@ function UserMenu({
   email,
   roles,
   nameProfile,
+  colors,
   onInstall,
 }: {
   displayName: string;
   email: string | null;
   roles: string[];
   nameProfile?: { customName: boolean; directoryDisplayName: string | null };
+  colors: Omit<ComponentProps<typeof AppearanceDialog>, "open" | "onOpenChange"> | null;
   onInstall: () => void;
 }) {
+  const [colorsOpen, setColorsOpen] = useState(false);
   const { choice, setChoice } = useThemeChoice();
   const [editing, setEditing] = useState(false);
   const updateName = useMutation(api.profile.updateMyDisplayName);
@@ -369,6 +392,7 @@ function UserMenu({
           toast.success("Name saved.");
         }}
       />
+      {colors ? <AppearanceDialog open={colorsOpen} onOpenChange={setColorsOpen} {...colors} /> : null}
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -402,6 +426,12 @@ function UserMenu({
               <UserPen />
               Edit name
             </DropdownMenuItem>
+            {colors ? (
+              <DropdownMenuItem onSelect={() => setColorsOpen(true)}>
+                <Palette />
+                My colors
+              </DropdownMenuItem>
+            ) : null}
             <InstallAppMenuItem onInstall={onInstall} />
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />

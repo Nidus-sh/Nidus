@@ -1,3 +1,4 @@
+import { appearanceFor } from "./lib/appearance";
 import { linkDirectoryPersonToUser } from "./lib/directoryPeople";
 import {
   isEntraGuid,
@@ -62,6 +63,7 @@ export const getMyAccess = query({
         roles: [],
         permissions: [] as Permission[],
         mustChangePassword: false,
+        appearance: null,
       };
     }
 
@@ -94,6 +96,7 @@ export const getMyAccess = query({
         roles: [],
         permissions: [] as Permission[],
         mustChangePassword: false,
+        appearance: null,
       };
     }
     return {
@@ -113,6 +116,7 @@ export const getMyAccess = query({
       company: company
         ? { ...(await brandingFor(ctx, company)), ssoAddonEnabled: resolveSsoAddonEnabled(company) }
         : null,
+      appearance: user && company ? await appearanceFor(ctx, user._id, company._id) : null,
       roles: mustChangePassword ? [] : roles,
       permissions: mustChangePassword ? ([] as Permission[]) : permissions,
       mustChangePassword,

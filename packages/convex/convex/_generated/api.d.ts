@@ -28,6 +28,7 @@ import type * as entraConfig from "../entraConfig.js";
 import type * as http from "../http.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_alertEval from "../lib/alertEval.js";
+import type * as lib_appearance from "../lib/appearance.js";
 import type * as lib_assetDelete from "../lib/assetDelete.js";
 import type * as lib_assetTags from "../lib/assetTags.js";
 import type * as lib_attemptWindow from "../lib/attemptWindow.js";
@@ -131,6 +132,7 @@ declare const fullApi: ApiFromModules<{
   http: typeof http;
   "lib/access": typeof lib_access;
   "lib/alertEval": typeof lib_alertEval;
+  "lib/appearance": typeof lib_appearance;
   "lib/assetDelete": typeof lib_assetDelete;
   "lib/assetTags": typeof lib_assetTags;
   "lib/attemptWindow": typeof lib_attemptWindow;
