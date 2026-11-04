@@ -1,3 +1,4 @@
+import { localDevBypassEnabled } from "./localDevBypass";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
@@ -56,6 +57,10 @@ export async function loadDirectorySettings(ctx: Reader, tenantId: Id<"tenants">
 /** Why a company cannot sync right now, or null when it can. */
 export async function directorySyncBlocker(ctx: Reader, company: Doc<"tenants">) {
   if (company.status !== "active") return "This company is not active.";
+  // Local preview: the fake directory stands in for Graph, so no Entra setup is needed.
+  if (localDevBypassEnabled()) {
+    return (await loadDirectorySettings(ctx, company._id)).syncEnabled ? null : "Directory sync is turned off for this company.";
+  }
   if (!ssoAddonEnabled(company) || !ssoConfigured(company)) {
     return "Directory sync needs Microsoft sign-in (Entra SSO) configured for this company.";
   }

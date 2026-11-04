@@ -167,9 +167,13 @@ export const loadPageRuntime = internalQuery({
     if (!company) return { ok: false as const };
     const blocker = await directorySyncBlocker(ctx, company);
     if (blocker) return { ok: false as const, blocker };
+    const settings = await loadDirectorySettings(ctx, company._id);
+    if (localDevBypassEnabled()) {
+      const fake = { tenantId: "00000000-0000-4000-8000-000000000000", clientId: "local-preview", clientSecret: "local-preview" };
+      return { ok: true as const, url: run.nextLink, syncCostCenter: settings.syncCostCenter, config: fake };
+    }
     const material = await loadEntraAuthMaterialForCompany(ctx, company.slug);
     if (material.status !== "ready") return { ok: false as const, blocker: "Entra credentials are not ready." };
-    const settings = await loadDirectorySettings(ctx, company._id);
     return {
       ok: true as const,
       url: run.nextLink,
