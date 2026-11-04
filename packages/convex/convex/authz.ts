@@ -1,3 +1,4 @@
+import { linkDirectoryPersonToUser } from "./lib/directoryPeople";
 import {
   isEntraGuid,
   isOrganizationTenantId,
@@ -612,6 +613,7 @@ async function upsertDirectoryUser(
     if (!updated) {
       throw itamError("BAD_REQUEST", "The directory user disappeared during sync.");
     }
+    await linkDirectoryPersonToUser(ctx, updated);
     return updated;
   }
 
@@ -627,5 +629,6 @@ async function upsertDirectoryUser(
   if (!created) {
     throw itamError("BAD_REQUEST", "The directory user could not be saved.");
   }
+  await linkDirectoryPersonToUser(ctx, created);
   return created;
 }

@@ -943,4 +943,110 @@ export default defineSchema({
     .index("by_company_and_created", ["tenantId", "createdAt"])
     .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_count_line", ["countLineId"]),
+
+  /**
+   * Everyone in the company's Entra directory, including people who never
+   * sign in. DECISIONS.md (Directory people sync). Top-level profile fields
+   * are the effective values (override when edited, else directory);
+   * `directoryValues` always holds the last value Graph reported.
+   */
+  directoryPeople: defineTable({
+    tenantId: v.id("tenants"),
+    entraObjectId: v.string(),
+    displayName: v.string(),
+    mail: v.optional(v.string()),
+    userPrincipalName: v.optional(v.string()),
+    jobTitle: v.optional(v.string()),
+    department: v.optional(v.string()),
+    officeLocation: v.optional(v.string()),
+    companyName: v.optional(v.string()),
+    employeeId: v.optional(v.string()),
+    costCenter: v.optional(v.string()),
+    division: v.optional(v.string()),
+    managerEntraId: v.optional(v.string()),
+    managerPersonId: v.optional(v.id("directoryPeople")),
+    accountEnabled: v.boolean(),
+    usageLocation: v.optional(v.string()),
+    city: v.optional(v.string()),
+    country: v.optional(v.string()),
+    userType: v.union(v.literal("Member"), v.literal("Guest")),
+    status: v.union(v.literal("active"), v.literal("disabled"), v.literal("departed")),
+    /** Hidden because the company turned off guest sync. Never deleted. */
+    excluded: v.boolean(),
+    departedAt: v.optional(v.number()),
+    /** Active custody assignments held when the person departed or was disabled. */
+    departedWithAssets: v.optional(v.number()),
+    lastSyncedAt: v.number(),
+    lastSeenRunId: v.optional(v.id("directorySyncRuns")),
+    userId: v.optional(v.id("users")),
+    directoryValues: v.object({
+      displayName: v.optional(v.string()),
+      jobTitle: v.optional(v.string()),
+      department: v.optional(v.string()),
+      officeLocation: v.optional(v.string()),
+      costCenter: v.optional(v.string()),
+      managerEntraId: v.optional(v.string()),
+    }),
+    overrides: v.record(
+      v.string(),
+      v.object({ value: v.string(), editedBy: v.id("users"), editedAt: v.number() }),
+    ),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_tenant", ["tenantId"])
+    .index("by_tenant_and_object", ["tenantId", "entraObjectId"])
+    .index("by_tenant_and_department", ["tenantId", "department"])
+    .index("by_tenant_and_cost_center", ["tenantId", "costCenter"])
+    .index("by_tenant_and_upn", ["tenantId", "userPrincipalName"])
+    .index("by_tenant_and_mail", ["tenantId", "mail"])
+    .index("by_tenant_and_status", ["tenantId", "status"])
+    .index("by_tenant_and_user_type", ["tenantId", "userType"])
+    .index("by_tenant_and_manager", ["tenantId", "managerEntraId"])
+    .index("by_user", ["userId"])
+    .searchIndex("search_name", {
+      searchField: "displayName",
+      filterFields: ["tenantId", "department", "costCenter", "status", "userType", "excluded"],
+    }),
+
+  /** One resumable directory sync. A failed or expired run resumes from nextLink. */
+  directorySyncRuns: defineTable({
+    tenantId: v.id("tenants"),
+    status: v.union(v.literal("running"), v.literal("paused"), v.literal("failed"), v.literal("done")),
+    mode: v.union(v.literal("full"), v.literal("delta")),
+    trigger: v.union(v.literal("cron"), v.literal("manual")),
+    /** Next Graph page to fetch. Unset once paging finished. */
+    nextLink: v.optional(v.string()),
+    /** Set when the last page arrives; later runs start from it. */
+    deltaLink: v.optional(v.string()),
+    pagesDone: v.number(),
+    upserted: v.number(),
+    departed: v.number(),
+    attempts: v.number(),
+    error: v.optional(v.string()),
+    errorKind: v.optional(
+      v.union(v.literal("permission"), v.literal("auth"), v.literal("throttled"), v.literal("config"), v.literal("other")),
+    ),
+    leaseId: v.optional(v.string()),
+    leaseUntil: v.optional(v.number()),
+    retryAt: v.optional(v.number()),
+    startedAt: v.number(),
+    updatedAt: v.number(),
+    finishedAt: v.optional(v.number()),
+  })
+    .index("by_tenant_and_started", ["tenantId", "startedAt"])
+    .index("by_tenant_and_status", ["tenantId", "status"]),
+
+  /** Per-company directory toggles. A missing row means every toggle is on. */
+  directorySettings: defineTable({
+    tenantId: v.id("tenants"),
+    syncEnabled: v.boolean(),
+    includeGuests: v.boolean(),
+    syncCostCenter: v.boolean(),
+    allowEditing: v.boolean(),
+    /** Set when a toggle needs the next run to be a full pass. */
+    fullResyncRequested: v.optional(v.boolean()),
+    updatedByUserId: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  }).index("by_tenant", ["tenantId"]),
 });

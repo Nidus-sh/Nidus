@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { DirectorySyncCard } from "~/components/directory-sync-card";
 import { SsoAddonNotice } from "~/components/sso-addon-notice";
 import { Textarea } from "~/components/ui/textarea";
 
@@ -42,10 +43,13 @@ function EntraSettingsPage() {
   }
 
   return (
-    <EntraSettingsForm
-      key={`${settings.source}:${settings.updatedAt ?? "none"}:${settings.clientSecretUpdatedAt ?? "none"}`}
-      settings={settings}
-    />
+    <div className="flex flex-col gap-6">
+      <EntraSettingsForm
+        key={`${settings.source}:${settings.updatedAt ?? "none"}:${settings.clientSecretUpdatedAt ?? "none"}`}
+        settings={settings}
+      />
+      <DirectorySyncCard />
+    </div>
   );
 }
 

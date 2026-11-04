@@ -60,6 +60,7 @@ import { Route as PlatformConsoleMessagesRouteImport } from './routes/platform/_
 import { Route as PlatformConsoleOperatorsRouteImport } from './routes/platform/_console/operators'
 import { Route as PlatformConsoleSettingsRouteImport } from './routes/platform/_console/settings'
 import { Route as PlatformConsoleTenantsRouteImport } from './routes/platform/_console/tenants'
+import { Route as AppPeopleDirectoryPersonIdRouteImport } from './routes/_app/people.directory.$personId'
 import { Route as PlatformConsoleTenantsSlugRouteImport } from './routes/platform/_console/tenants.$slug'
 
 const IndexRoute = IndexRouteImport.update({
@@ -317,6 +318,12 @@ const PlatformConsoleTenantsRoute = PlatformConsoleTenantsRouteImport.update({
   path: '/tenants',
   getParentRoute: () => PlatformConsoleRoute,
 } as any)
+const AppPeopleDirectoryPersonIdRoute =
+  AppPeopleDirectoryPersonIdRouteImport.update({
+    id: '/directory/$personId',
+    path: '/directory/$personId',
+    getParentRoute: () => AppPeopleRoute,
+  } as any)
 const PlatformConsoleTenantsSlugRoute =
   PlatformConsoleTenantsSlugRouteImport.update({
     id: '/$slug',
@@ -375,6 +382,7 @@ export interface FileRoutesByFullPath {
   '/platform/settings': typeof PlatformConsoleSettingsRoute
   '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
   '/platform/': typeof PlatformConsoleIndexRoute
+  '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
   '/platform/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
 }
 export interface FileRoutesByTo {
@@ -427,6 +435,7 @@ export interface FileRoutesByTo {
   '/platform/settings': typeof PlatformConsoleSettingsRoute
   '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
   '/platform': typeof PlatformConsoleIndexRoute
+  '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
   '/platform/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
 }
 export interface FileRoutesById {
@@ -482,6 +491,7 @@ export interface FileRoutesById {
   '/platform/_console/settings': typeof PlatformConsoleSettingsRoute
   '/platform/_console/tenants': typeof PlatformConsoleTenantsRouteWithChildren
   '/platform/_console/': typeof PlatformConsoleIndexRoute
+  '/_app/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
   '/platform/_console/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
 }
 export interface FileRouteTypes {
@@ -537,6 +547,7 @@ export interface FileRouteTypes {
     | '/platform/settings'
     | '/platform/tenants'
     | '/platform/'
+    | '/people/directory/$personId'
     | '/platform/tenants/$slug'
   fileRoutesByTo: FileRoutesByTo
   to:
@@ -589,6 +600,7 @@ export interface FileRouteTypes {
     | '/platform/settings'
     | '/platform/tenants'
     | '/platform'
+    | '/people/directory/$personId'
     | '/platform/tenants/$slug'
   id:
     | '__root__'
@@ -643,6 +655,7 @@ export interface FileRouteTypes {
     | '/platform/_console/settings'
     | '/platform/_console/tenants'
     | '/platform/_console/'
+    | '/_app/people/directory/$personId'
     | '/platform/_console/tenants/$slug'
   fileRoutesById: FileRoutesById
 }
@@ -1032,6 +1045,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformConsoleTenantsRouteImport
       parentRoute: typeof PlatformConsoleRoute
     }
+    '/_app/people/directory/$personId': {
+      id: '/_app/people/directory/$personId'
+      path: '/directory/$personId'
+      fullPath: '/people/directory/$personId'
+      preLoaderRoute: typeof AppPeopleDirectoryPersonIdRouteImport
+      parentRoute: typeof AppPeopleRoute
+    }
     '/platform/_console/tenants/$slug': {
       id: '/platform/_console/tenants/$slug'
       path: '/$slug'
@@ -1082,10 +1102,12 @@ const AppAssetsRouteWithChildren = AppAssetsRoute._addFileChildren(
 
 interface AppPeopleRouteChildren {
   AppPeopleUserIdRoute: typeof AppPeopleUserIdRoute
+  AppPeopleDirectoryPersonIdRoute: typeof AppPeopleDirectoryPersonIdRoute
 }
 
 const AppPeopleRouteChildren: AppPeopleRouteChildren = {
   AppPeopleUserIdRoute: AppPeopleUserIdRoute,
+  AppPeopleDirectoryPersonIdRoute: AppPeopleDirectoryPersonIdRoute,
 }
 
 const AppPeopleRouteWithChildren = AppPeopleRoute._addFileChildren(

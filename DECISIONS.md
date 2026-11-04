@@ -490,6 +490,23 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - Scan (`/scan`, needs `assets.read` or `inventory.read`, same as `scan.identify`): camera via `getUserMedia` (rear camera, starts on tap, or right away if already allowed; stops when hidden or left; nothing is recorded or uploaded). Decoding uses the browser `BarcodeDetector` where present, else lazy-loads `zxing-wasm` (reader build, wasm self-hosted under `/assets/`, never a CDN). Same normalization and repeat gate as mobile (`normalizeScanCode`, `gateScan`). Typed or keyboard-wedge scanner input works too. Results link to the asset, Inventory, or Locations.
 - Limits: iOS has no install prompt, keeps a separate storage (and sign-in) for the home-screen app, and uses `apple-touch-icon` (PNG) rather than manifest SVG icons, so company SVG tiles only show on Android/desktop. Safari does not show SVG favicons. Camera needs HTTPS (or localhost). No push notifications and no offline data yet.
 
+## Directory people sync
+
+- Source: Microsoft Graph `/v1.0/users/delta` with the company's own Entra SSO app registration (client credentials). Needs the **application** permission `User.Read.All` with admin consent. Sign-in never depends on it; a failed sync only shows on the status card.
+- Storage: `directoryPeople` (one row per Entra object per company, everyone in the directory, signed in or not), `directorySyncRuns` (one row per run), `directorySettings` (per company; a missing row means every toggle is on). The `users` table is unchanged; a person is linked to a `users` row by Entra object id only (on sync and on sign-in), and directory department/job title are mirrored onto that user. `people.list` (assign picker) is unchanged.
+- Engine: one Graph page per action. Each page is saved with its `@odata.nextLink` before the next action is scheduled, so a crash or failure resumes from the last saved page. A lease (`leaseId` + `leaseUntil`, 10 min) allows one run per company; a stale lease holder cannot write. The final `@odata.deltaLink` is kept; the next run is a delta run. 410 / `syncStateNotFound` restarts the run as a full sync. 429 waits for `Retry-After` (default 30 s, max 10 min, 20 tries per run). 401 → auth, 403 → permission (actionable message naming `User.Read.All` and admin consent); both stop the run and keep the resume point.
+- Schedule: hourly cron (`directory people sync`) for every active company with the SSO add-on configured and sync on; **Sync now** on Administration → Entra (audited).
+- Cost center: delta does not return `employeeOrgData`, so cost center and division are read with `$batch` (20 users per request) for each page. Standard field, on by default.
+- Departures: `@removed` → `departed`, `accountEnabled=false` → `disabled`. A full run also marks anyone not seen as departed (delta runs do not). Rows are never deleted. If the linked user still holds active assignments, `departedWithAssets` is set, a badge shows, and an audit event is written. No return request is created automatically.
+- Toggles (per company, all on by default, Admin only, audited): sync, include guests, sync cost center, allow editing.
+  - Guests off: guests stay stored with `excluded=true` and are hidden everywhere (list, search, export, detail, counts). On again restores them. No refetch.
+  - Cost center off: not fetched, cleared from rows, hidden in UI/export; edits refused. On again requests a full resync on the next run.
+  - Editing off: everyone is read-only; existing edits stay in effect and remain visible.
+- Edits (`people.write`: Admin + Manager): name, job title, department, office, cost center, manager. Stored as overrides with editor and time; the top-level field is the effective value, `directoryValues` keeps the latest directory value, and syncs update only `directoryValues` for edited fields. UI shows "Edited · Reset to directory value". Edit and reset are audited.
+- List: paginated (50, up to 100 per page), name search (search index), filters department / cost center / status / type. Companies with no synced people still see the old account list. CSV export is Admin-only, capped at 5,000 rows, with formula-leading cells neutralized.
+- Test/preview: `ITAM_DIRECTORY_FAKE=fixtures|forbidden`, or the localhost preview bypass, uses a deterministic fake directory of 320 people (8 departments, guests, disabled accounts) instead of Graph.
+- Limits: a property Graph clears to null in a delta page is kept, not cleared (delta omits unchanged properties and Graph does not distinguish). No asset or stock linking to directory people yet. Manager edits pick from synced people only.
+
 ## What this milestone does not do
 
 - No CI. §14 still asks for a CI strategy.

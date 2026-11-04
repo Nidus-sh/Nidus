@@ -1,0 +1,240 @@
+/**
+ * Microsoft Graph directory reads for the people sync (DECISIONS.md,
+ * Directory people sync). App-only token (client credentials, `.default`)
+ * like the Intune fetch. Needs the Application permission User.Read.All.
+ * Every network call goes through an injectable `fetch` so tests and local
+ * dev use the fake directory in `directoryFake.ts`, never real Graph.
+ */
+
+export const GRAPH_ORIGIN = "https://graph.microsoft.com";
+
+const BASE_SELECT = [
+  "id",
+  "displayName",
+  "mail",
+  "userPrincipalName",
+  "jobTitle",
+  "department",
+  "officeLocation",
+  "companyName",
+  "employeeId",
+  "accountEnabled",
+  "usageLocation",
+  "city",
+  "country",
+  "userType",
+  "manager",
+];
+
+export function initialDeltaUrl() {
+  return `${GRAPH_ORIGIN}/v1.0/users/delta?$select=${BASE_SELECT.join(",")}`;
+}
+
+export type DirectoryUser = {
+  entraObjectId: string;
+  removed: boolean;
+  displayName?: string;
+  mail?: string;
+  userPrincipalName?: string;
+  jobTitle?: string;
+  department?: string;
+  officeLocation?: string;
+  companyName?: string;
+  employeeId?: string;
+  costCenter?: string;
+  division?: string;
+  /** undefined = not reported on this page, null = manager removed. */
+  managerEntraId?: string | null;
+  accountEnabled?: boolean;
+  usageLocation?: string;
+  city?: string;
+  country?: string;
+  userType?: "Member" | "Guest";
+};
+
+export type GraphErrorKind = "permission" | "auth" | "throttled" | "expired" | "config" | "other";
+
+export class GraphError extends Error {
+  constructor(
+    public kind: GraphErrorKind,
+    message: string,
+    public retryAfterSeconds?: number,
+  ) {
+    super(message);
+  }
+}
+
+export const PERMISSION_MESSAGE =
+  "Microsoft Graph denied access (403). Add the Application permission User.Read.All to the Nidus app registration in Entra, grant admin consent, then press Retry. Sign-in is not affected.";
+
+function asRecord(value: unknown) {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function str(value: unknown) {
+  if (typeof value !== "string") return undefined;
+  const trimmed = value.replace(/\s+/g, " ").trim();
+  return trimmed ? trimmed.slice(0, 200) : undefined;
+}
+
+function graphLink(value: unknown) {
+  const link = typeof value === "string" ? value : undefined;
+  return link && link.startsWith(`${GRAPH_ORIGIN}/`) ? link : undefined;
+}
+
+export function parseDeltaPage(body: unknown): {
+  users: DirectoryUser[];
+  nextLink?: string;
+  deltaLink?: string;
+} {
+  const record = asRecord(body);
+  const rows = Array.isArray(record?.value) ? record.value : [];
+  const users: DirectoryUser[] = [];
+  for (const row of rows) {
+    const item = asRecord(row);
+    const id = str(item?.id);
+    if (!item || !id) continue;
+    if (item["@removed"]) {
+      users.push({ entraObjectId: id, removed: true });
+      continue;
+    }
+    let managerEntraId: string | null | undefined;
+    const managerDelta = item["manager@delta"];
+    if (Array.isArray(managerDelta)) {
+      const first = asRecord(managerDelta[0]);
+      managerEntraId = first && !first["@removed"] ? (str(first.id) ?? null) : null;
+    } else if (asRecord(item.manager)) {
+      managerEntraId = str(asRecord(item.manager)?.id) ?? null;
+    }
+    const org = asRecord(item.employeeOrgData);
+    const userType = str(item.userType);
+    users.push({
+      entraObjectId: id,
+      removed: false,
+      displayName: str(item.displayName),
+      mail: str(item.mail)?.toLowerCase(),
+      userPrincipalName: str(item.userPrincipalName)?.toLowerCase(),
+      jobTitle: str(item.jobTitle),
+      department: str(item.department),
+      officeLocation: str(item.officeLocation),
+      companyName: str(item.companyName),
+      employeeId: str(item.employeeId),
+      costCenter: str(org?.costCenter),
+      division: str(org?.division),
+      managerEntraId,
+      accountEnabled: typeof item.accountEnabled === "boolean" ? item.accountEnabled : undefined,
+      usageLocation: str(item.usageLocation),
+      city: str(item.city),
+      country: str(item.country),
+      userType: userType === "Guest" ? "Guest" : userType === "Member" ? "Member" : undefined,
+    });
+  }
+  return {
+    users,
+    nextLink: graphLink(record?.["@odata.nextLink"]),
+    deltaLink: graphLink(record?.["@odata.deltaLink"]),
+  };
+}
+
+async function failure(response: Response, label: string): Promise<never> {
+  let code = "";
+  try {
+    const body = asRecord(await response.json());
+    code = str(asRecord(body?.error)?.code) ?? "";
+  } catch {
+    code = "";
+  }
+  if (response.status === 403) throw new GraphError("permission", PERMISSION_MESSAGE);
+  if (response.status === 429 || response.status === 503) {
+    const retry = Number(response.headers.get("Retry-After"));
+    throw new GraphError(
+      "throttled",
+      `Microsoft Graph is throttling requests (${response.status}). Nidus will retry automatically.`,
+      Number.isFinite(retry) && retry > 0 ? Math.min(retry, 600) : 30,
+    );
+  }
+  if (response.status === 410 || /syncStateNotFound|resyncRequired|syncStateInvalid/i.test(code)) {
+    throw new GraphError("expired", "The saved directory delta link expired; running a full resync.");
+  }
+  if (response.status === 401) {
+    throw new GraphError("auth", `${label} was rejected (401). Check the client secret and app registration.`);
+  }
+  throw new GraphError("other", `${label} failed (${response.status}${code ? ` ${code}` : ""}).`);
+}
+
+export async function fetchAppToken(
+  config: { tenantId: string; clientId: string; clientSecret: string },
+  fetchImpl: typeof fetch,
+) {
+  const response = await fetchImpl(
+    `https://login.microsoftonline.com/${encodeURIComponent(config.tenantId)}/oauth2/v2.0/token`,
+    {
+      method: "POST",
+      headers: { "Content-Type": "application/x-www-form-urlencoded" },
+      body: new URLSearchParams({
+        grant_type: "client_credentials",
+        client_id: config.clientId,
+        client_secret: config.clientSecret,
+        scope: `${GRAPH_ORIGIN}/.default`,
+      }),
+    },
+  );
+  if (!response.ok) {
+    if (response.status === 400 || response.status === 401) {
+      throw new GraphError(
+        "auth",
+        `Entra token request was rejected (${response.status}). Check the client secret on this page.`,
+      );
+    }
+    await failure(response, "Entra token request");
+  }
+  const token = str(asRecord(await response.json())?.access_token);
+  if (!token) throw new GraphError("auth", "Entra token request returned no token.");
+  return token;
+}
+
+export async function fetchDeltaPage(url: string, token: string, fetchImpl: typeof fetch) {
+  if (!url.startsWith(`${GRAPH_ORIGIN}/`)) {
+    throw new GraphError("config", "Refusing a directory link outside Microsoft Graph.");
+  }
+  const response = await fetchImpl(url, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", Prefer: "odata.maxpagesize=100" },
+  });
+  if (!response.ok) await failure(response, "Directory page");
+  return parseDeltaPage(await response.json());
+}
+
+/**
+ * Cost center and division live in `employeeOrgData`, which /users/delta does
+ * not return. One $batch (20 per request) reads it for the page's users.
+ */
+export async function fetchOrgData(ids: string[], token: string, fetchImpl: typeof fetch) {
+  const result = new Map<string, { costCenter?: string; division?: string }>();
+  for (let start = 0; start < ids.length; start += 20) {
+    const chunk = ids.slice(start, start + 20);
+    const response = await fetchImpl(`${GRAPH_ORIGIN}/v1.0/$batch`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requests: chunk.map((id, index) => ({
+          id: String(index),
+          method: "GET",
+          url: `/users/${encodeURIComponent(id)}?$select=id,employeeOrgData`,
+        })),
+      }),
+    });
+    if (!response.ok) await failure(response, "Directory org data");
+    const body = asRecord(await response.json());
+    const responses = Array.isArray(body?.responses) ? body.responses : [];
+    for (const entry of responses) {
+      const item = asRecord(entry);
+      if (item?.status === 403) throw new GraphError("permission", PERMISSION_MESSAGE);
+      const user = asRecord(item?.body);
+      const id = str(user?.id);
+      if (!id) continue;
+      const org = asRecord(user?.employeeOrgData);
+      result.set(id, { costCenter: str(org?.costCenter), division: str(org?.division) });
+    }
+  }
+  return result;
+}
