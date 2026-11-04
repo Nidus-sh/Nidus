@@ -14,6 +14,6 @@ export function initialSignInCompany(searchCompany: string | undefined, host: Ho
 }
 
 /** Search params for a sign-in redirect: the host's company (never blank on a company host) and the return path. */
-export function signInRedirectSearch(host: HostResolution | undefined, returnTo: string) {
-  return { company: host?.kind === "company" ? host.slug : "", redirect: returnTo };
+export function signInRedirectSearch(host: HostResolution | undefined, returnTo: string): { company?: string; redirect: string } {
+  return host?.kind === "company" ? { company: host.slug, redirect: returnTo } : { redirect: returnTo };
 }

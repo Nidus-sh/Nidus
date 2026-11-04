@@ -44,7 +44,7 @@ export function MarketingHeader() {
         <div className="ml-auto flex items-center gap-2">
           <ThemeToggle />
           <Button asChild variant="ghost" className="hidden sm:inline-flex">
-            <Link to="/sign-in" search={{ company: "" }}>
+            <Link to="/sign-in">
               Sign in
             </Link>
           </Button>
@@ -87,7 +87,7 @@ export function MarketingHeader() {
                   </SheetClose>
                   <SheetClose asChild>
                     <Button asChild variant="outline">
-                      <Link to="/sign-in" search={{ company: "" }}>
+                      <Link to="/sign-in">
                         Sign in to your company
                       </Link>
                     </Button>
@@ -130,7 +130,7 @@ export function MarketingFooter() {
         </FooterColumn>
         <FooterColumn title="Sign in">
           <li>
-            <Link to="/sign-in" search={{ company: "" }} className="hover:text-foreground">
+            <Link to="/sign-in" className="hover:text-foreground">
               Company sign-in
             </Link>
           </li>
