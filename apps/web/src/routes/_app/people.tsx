@@ -1,6 +1,7 @@
 import { api } from "@itam/convex/api";
 import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
+import { DirectoryPeopleList } from "~/components/directory-people-list";
 import { Badge } from "~/components/ui/badge";
 import {
   Table,
@@ -23,8 +24,17 @@ const LIFECYCLE_LABELS = {
 
 function PeoplePage() {
   const detail = useMatch({ from: "/_app/people/$userId", shouldThrow: false });
-  if (detail) {
+  const directoryDetail = useMatch({ from: "/_app/people/directory/$personId", shouldThrow: false });
+  const facets = useQuery(api.directory.facets, {});
+  if (detail || directoryDetail) {
     return <Outlet />;
+  }
+  if (facets === undefined) {
+    return <p className="text-sm text-muted-foreground">Loading people…</p>;
+  }
+  // Companies with a synced Entra directory get the full directory; others keep the account list.
+  if (facets.hasDirectory) {
+    return <DirectoryPeopleList facets={facets} />;
   }
   return <PeopleList />;
 }

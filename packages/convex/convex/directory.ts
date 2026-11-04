@@ -837,8 +837,9 @@ export const editPerson = mutation({
     let value = args.value.replace(/\s+/g, " ").trim().slice(0, 200);
     if (field === "displayName" && !value) throw itamError("BAD_REQUEST", "Enter a name.");
     if (field === "managerEntraId" && value) {
-      const manager = await ctx.db.get(value as Id<"directoryPeople">).catch(() => null);
-      if (!manager || manager.tenantId !== person.tenantId || !("entraObjectId" in manager)) {
+      const managerId = ctx.db.normalizeId("directoryPeople", value);
+      const manager = managerId ? await ctx.db.get(managerId) : null;
+      if (!manager || manager.tenantId !== person.tenantId || manager.excluded) {
         throw itamError("BAD_REQUEST", "Choose a manager from this company.");
       }
       if (manager._id === person._id) throw itamError("BAD_REQUEST", "A person cannot manage themselves.");
