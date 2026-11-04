@@ -4,6 +4,7 @@ import type { ReactNode } from "react";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { Navigate, useLoaderData, useRouteContext, useRouterState } from "@tanstack/react-router";
+import { effectiveColors } from "~/lib/brand-theme";
 import { AppShell } from "~/components/app-shell";
 import { ChangePasswordScreen } from "~/components/change-password-screen";
 import { accessGateDecision } from "~/lib/access-gate-state";
@@ -91,7 +92,9 @@ export function AccessGate({ children }: { children: ReactNode }) {
       email={access.user.email}
       roles={access.roles.map((role) => role.name)}
       permissions={access.permissions}
-      company={access.company}
+      company={access.company ? effectiveColors(access.company, access.appearance) : null}
+      companyColors={access.company ? { primaryColor: access.company.primaryColor, accentColor: access.company.accentColor } : null}
+      appearance={access.appearance ?? null}
       nameProfile={{ customName: access.user.customName, directoryDisplayName: access.user.directoryDisplayName }}
       onRefreshAccess={() => {
         void refresh({}).catch((error: unknown) => {

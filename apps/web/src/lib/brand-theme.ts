@@ -420,3 +420,24 @@ export function logoBackground(color: string | null | undefined): string | null 
   const rgb = parseHexColor(color);
   return rgb ? toHex(rgb) : null;
 }
+
+/**
+ * The colors the dashboard uses for one signed-in user: their own override
+ * per color when set, otherwise the company branding. No override (new
+ * accounts, or after "Reset to company default") means the company colors,
+ * so later admin branding changes still reach them.
+ */
+export function effectiveColors<T extends { primaryColor: string; accentColor: string }>(
+  company: T,
+  appearance: { primaryColor: string | null; accentColor: string | null } | null | undefined,
+): T {
+  const pick = (own: string | null | undefined, fallback: string) => {
+    const rgb = own ? parseHexColor(own) : null;
+    return rgb ? toHex(rgb) : fallback;
+  };
+  return {
+    ...company,
+    primaryColor: pick(appearance?.primaryColor, company.primaryColor),
+    accentColor: pick(appearance?.accentColor, company.accentColor),
+  };
+}
