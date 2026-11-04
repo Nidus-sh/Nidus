@@ -973,6 +973,10 @@ export default defineSchema({
     status: v.union(v.literal("active"), v.literal("disabled"), v.literal("departed")),
     /** Hidden because the company turned off guest sync. Never deleted. */
     excluded: v.boolean(),
+    /** From Graph assignedLicenses. undefined = not read yet (treated as licensed). */
+    hasLicense: v.optional(v.boolean()),
+    /** Lowercased name + mail + UPN for the search index. */
+    searchText: v.optional(v.string()),
     departedAt: v.optional(v.number()),
     /** Active custody assignments held when the person departed or was disabled. */
     departedWithAssets: v.optional(v.number()),
@@ -1004,8 +1008,8 @@ export default defineSchema({
     .index("by_tenant_and_user_type", ["tenantId", "userType"])
     .index("by_tenant_and_manager", ["tenantId", "managerEntraId"])
     .index("by_user", ["userId"])
-    .searchIndex("search_name", {
-      searchField: "displayName",
+    .searchIndex("search_text", {
+      searchField: "searchText",
       filterFields: ["tenantId", "department", "costCenter", "status", "userType", "excluded"],
     }),
 
@@ -1044,6 +1048,10 @@ export default defineSchema({
     includeGuests: v.boolean(),
     syncCostCenter: v.boolean(),
     allowEditing: v.boolean(),
+    /** Hide people with no Microsoft license from the default People list. undefined = on. */
+    hideUnlicensed: v.optional(v.boolean()),
+    /** Bumped when sync starts reading new fields; older rows force one full resync. */
+    dataVersion: v.optional(v.number()),
     /** Set when a toggle needs the next run to be a full pass. */
     fullResyncRequested: v.optional(v.boolean()),
     updatedByUserId: v.optional(v.id("users")),

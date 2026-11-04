@@ -8,11 +8,12 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Switch } from "~/components/ui/switch";
 
-type SettingKey = "syncEnabled" | "includeGuests" | "syncCostCenter" | "allowEditing";
+type SettingKey = "syncEnabled" | "includeGuests" | "hideUnlicensed" | "syncCostCenter" | "allowEditing";
 
 const TOGGLES: Array<{ key: SettingKey; label: string; help: string }> = [
   { key: "syncEnabled", label: "Sync people from Entra", help: "Hourly import of everyone in your Microsoft directory. Off stops syncing; people already imported stay." },
   { key: "includeGuests", label: "Include guest accounts", help: "Off hides guests (#EXT# accounts) from People. They are kept, so turning this back on restores them." },
+  { key: "hideUnlicensed", label: "Hide unlicensed people", help: "People with no Microsoft license (shared mailboxes, service accounts) are hidden from People. They still appear in search and with Show hidden." },
   { key: "syncCostCenter", label: "Sync cost center", help: "Reads employeeOrgData cost center and division. Off clears and hides them; on again runs a full resync." },
   { key: "allowEditing", label: "Allow editing in Nidus", help: "Managers and Admins can correct fields. Edits are kept through later syncs and can be reset to the directory value." },
 ];
@@ -107,6 +108,7 @@ export function DirectorySyncCard() {
             ["Departed", counts.departed],
             ["Guests", counts.guests],
             ["Guests hidden", counts.excludedGuests],
+            ["Unlicensed hidden", counts.unlicensedHidden],
             ["Departed with assets", counts.departedWithAssets],
             ["Last success", when(lastSuccess?.finishedAt)],
           ].map(([label, value]) => (

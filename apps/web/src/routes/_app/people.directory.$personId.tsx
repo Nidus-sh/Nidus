@@ -51,6 +51,7 @@ function DirectoryPersonPage() {
         <h1 className="text-2xl font-semibold tracking-tight">{person.displayName}</h1>
         <Badge variant={person.status === "active" ? "outline" : "secondary"}>{person.status}</Badge>
         {person.userType === "Guest" ? <Badge variant="outline">Guest</Badge> : null}
+        {person.unlicensed ? <Badge variant="outline">Unlicensed</Badge> : null}
       </div>
       <p className="break-all text-sm text-muted-foreground">{person.mail ?? person.userPrincipalName}</p>
       {person.departedWithAssets > 0 ? (

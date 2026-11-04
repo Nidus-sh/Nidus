@@ -27,6 +27,7 @@ export type DirectorySettingsValue = {
   includeGuests: boolean;
   syncCostCenter: boolean;
   allowEditing: boolean;
+  hideUnlicensed: boolean;
 };
 
 export const DEFAULT_DIRECTORY_SETTINGS: DirectorySettingsValue = {
@@ -34,7 +35,28 @@ export const DEFAULT_DIRECTORY_SETTINGS: DirectorySettingsValue = {
   includeGuests: true,
   syncCostCenter: true,
   allowEditing: true,
+  hideUnlicensed: true,
 };
+
+/** Version 2 reads assignedLicenses and fills searchText; older companies get one full resync. */
+export const DIRECTORY_DATA_VERSION = 2;
+
+/** Name, mail and UPN, lowercased, with email local parts also split into words. */
+export function peopleSearchText(person: { displayName?: string; mail?: string; userPrincipalName?: string }) {
+  const parts = new Set<string>();
+  for (const value of [person.displayName, person.mail, person.userPrincipalName]) {
+    if (!value) continue;
+    const lower = value.toLowerCase();
+    parts.add(lower);
+    parts.add(lower.replace(/[^\p{L}\p{N}]+/gu, " ").trim());
+  }
+  return [...parts].filter(Boolean).join(" ").slice(0, 1000);
+}
+
+/** Unknown license state counts as licensed until a sync reads it. */
+export function isUnlicensed(person: { hasLicense?: boolean }) {
+  return person.hasLicense === false;
+}
 
 export async function directorySettingsRow(ctx: Reader, tenantId: Id<"tenants">) {
   return await ctx.db
@@ -51,6 +73,7 @@ export async function loadDirectorySettings(ctx: Reader, tenantId: Id<"tenants">
     includeGuests: row.includeGuests,
     syncCostCenter: row.syncCostCenter,
     allowEditing: row.allowEditing,
+    hideUnlicensed: row.hideUnlicensed ?? true,
   };
 }
 
@@ -199,6 +222,7 @@ export async function upsertDirectoryPerson(
     country: keep(user.country, existing?.country),
     userType,
     excluded: userType === "Guest" && !settings.includeGuests,
+    hasLicense: keep(user.hasLicense, existing?.hasLicense),
     lastSyncedAt: now,
     lastSeenRunId: runId,
     userId,
@@ -206,11 +230,13 @@ export async function upsertDirectoryPerson(
     overrides,
     updatedAt: now,
   };
+  const searchText = peopleSearchText(fields);
   let personId: Id<"directoryPeople">;
   if (existing) {
     const wasExited = existing.status !== "active";
     await ctx.db.patch(existing._id, {
       ...fields,
+      searchText,
       ...(status === "active" && wasExited
         ? { status: "active" as const, departedAt: undefined, departedWithAssets: undefined }
         : {}),
@@ -221,7 +247,7 @@ export async function upsertDirectoryPerson(
       if (fresh) await recordExit(ctx, fresh, "disabled", now);
     }
   } else {
-    personId = await ctx.db.insert("directoryPeople", { ...fields, status, createdAt: now });
+    personId = await ctx.db.insert("directoryPeople", { ...fields, searchText, status, createdAt: now });
   }
   // Direct reports synced before their manager get linked now.
   const reports = await ctx.db

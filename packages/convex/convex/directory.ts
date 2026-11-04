@@ -26,8 +26,12 @@ import {
   directorySyncBlocker,
   EDITABLE_FIELDS,
   type EditableField,
+  DEFAULT_DIRECTORY_SETTINGS,
+  DIRECTORY_DATA_VERSION,
   isEditableField,
+  isUnlicensed,
   loadDirectorySettings,
+  peopleSearchText,
   markDeparted,
   mirrorToUser,
   upsertDirectoryPerson,
@@ -59,6 +63,7 @@ const directoryUserValidator = v.object({
   city: v.optional(v.string()),
   country: v.optional(v.string()),
   userType: v.optional(v.union(v.literal("Member"), v.literal("Guest"))),
+  hasLicense: v.optional(v.boolean()),
 });
 
 function newLeaseId(now: number) {
@@ -120,8 +125,26 @@ async function claimRun(
     });
     return { runId: latest._id, leaseId };
   }
-  const settingsRow = await directorySettingsRow(ctx, company._id);
-  const done = settingsRow?.fullResyncRequested ? null : await latestDoneRun(ctx, company._id);
+  let settingsRow = await directorySettingsRow(ctx, company._id);
+  // Rows synced before assignedLicenses/searchText: one full pass reads licenses,
+  // and a sweep fills searchText now so email search works before it finishes.
+  const outdated = (settingsRow?.dataVersion ?? 1) < DIRECTORY_DATA_VERSION;
+  if (outdated) {
+    if (settingsRow) {
+      await ctx.db.patch(settingsRow._id, { dataVersion: DIRECTORY_DATA_VERSION });
+    } else {
+      const id = await ctx.db.insert("directorySettings", {
+        tenantId: company._id,
+        ...DEFAULT_DIRECTORY_SETTINGS,
+        dataVersion: DIRECTORY_DATA_VERSION,
+        updatedAt: now,
+      });
+      settingsRow = await ctx.db.get(id);
+    }
+    await ctx.scheduler.runAfter(0, internal.directory.sweepSettings, { tenantId: company._id, cursor: null });
+  }
+  const forceFull = outdated || settingsRow?.fullResyncRequested;
+  const done = forceFull ? null : await latestDoneRun(ctx, company._id);
   if (settingsRow?.fullResyncRequested) {
     await ctx.db.patch(settingsRow._id, { fullResyncRequested: undefined });
   }
@@ -390,6 +413,12 @@ export const sweepDeparted = internalMutation({
 export const sweepSettings = internalMutation({
   args: { tenantId: v.id("tenants"), cursor: v.union(v.string(), v.null()) },
   handler: async (ctx, args) => {
+    // Don't race a live sync run over the same rows (OCC); retry once it ends.
+    const live = await latestRun(ctx, args.tenantId);
+    if (live && live.status === "running" && (live.leaseUntil ?? 0) > Date.now()) {
+      await ctx.scheduler.runAfter(30_000, internal.directory.sweepSettings, args);
+      return;
+    }
     const settings = await loadDirectorySettings(ctx, args.tenantId);
     const page = await ctx.db
       .query("directoryPeople")
@@ -399,6 +428,8 @@ export const sweepSettings = internalMutation({
       const excluded = person.userType === "Guest" && !settings.includeGuests;
       const patch: Partial<Doc<"directoryPeople">> = {};
       if (person.excluded !== excluded) patch.excluded = excluded;
+      const searchText = peopleSearchText(person);
+      if (person.searchText !== searchText) patch.searchText = searchText;
       if (!settings.syncCostCenter && (person.costCenter || person.division || person.overrides.costCenter || person.directoryValues.costCenter)) {
         const overrides = { ...person.overrides };
         delete overrides.costCenter;
@@ -472,12 +503,16 @@ export const status = query({
       .query("directoryPeople")
       .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
       .take(5001);
-    const counts = { total: 0, active: 0, disabled: 0, departed: 0, guests: 0, excludedGuests: 0, departedWithAssets: 0 };
+    const counts = { total: 0, active: 0, disabled: 0, departed: 0, guests: 0, excludedGuests: 0, unlicensed: 0, unlicensedHidden: 0, departedWithAssets: 0 };
     for (const person of people.slice(0, 5000)) {
       counts.total += 1;
       counts[person.status] += 1;
       if (person.userType === "Guest") counts.guests += 1;
       if (person.excluded) counts.excludedGuests += 1;
+      if (!person.excluded && isUnlicensed(person)) {
+        counts.unlicensed += 1;
+        if (settings.hideUnlicensed) counts.unlicensedHidden += 1;
+      }
       if (person.departedWithAssets) counts.departedWithAssets += 1;
     }
     return {
@@ -518,6 +553,7 @@ export const updateSettings = mutation({
     includeGuests: v.optional(v.boolean()),
     syncCostCenter: v.optional(v.boolean()),
     allowEditing: v.optional(v.boolean()),
+    hideUnlicensed: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
@@ -528,6 +564,7 @@ export const updateSettings = mutation({
       includeGuests: args.includeGuests ?? before.includeGuests,
       syncCostCenter: args.syncCostCenter ?? before.syncCostCenter,
       allowEditing: args.allowEditing ?? before.allowEditing,
+      hideUnlicensed: args.hideUnlicensed ?? before.hideUnlicensed,
     };
     const now = Date.now();
     // Turning cost center back on needs a full pass to read it for everyone.
@@ -573,6 +610,8 @@ const listFilters = {
   costCenter: v.optional(v.string()),
   status: v.optional(v.union(v.literal("active"), v.literal("disabled"), v.literal("departed"))),
   userType: v.optional(v.union(v.literal("Member"), v.literal("Guest"))),
+  /** Include unlicensed people when the company hides them. Searches always include them. */
+  showHidden: v.optional(v.boolean()),
 };
 
 type ListFilterArgs = {
@@ -581,14 +620,19 @@ type ListFilterArgs = {
   costCenter?: string;
   status?: "active" | "disabled" | "departed";
   userType?: "Member" | "Guest";
+  showHidden?: boolean;
 };
 
-function peopleQuery(ctx: QueryCtx, tenantId: Id<"tenants">, args: ListFilterArgs, costCenterOn: boolean) {
-  const costCenter = costCenterOn ? args.costCenter : undefined;
-  const search = args.search?.trim();
+type PeopleSettings = { syncCostCenter: boolean; hideUnlicensed: boolean };
+
+function peopleQuery(ctx: QueryCtx, tenantId: Id<"tenants">, args: ListFilterArgs, settings: PeopleSettings) {
+  const costCenter = settings.syncCostCenter ? args.costCenter : undefined;
+  const search = args.search?.trim().toLowerCase().slice(0, 200);
+  const hideUnlicensed = settings.hideUnlicensed && !args.showHidden;
   if (search) {
-    return ctx.db.query("directoryPeople").withSearchIndex("search_name", (q) => {
-      let scoped = q.search("displayName", search).eq("tenantId", tenantId).eq("excluded", false);
+    // Name, mail or UPN. Unlicensed people always show up in a search.
+    return ctx.db.query("directoryPeople").withSearchIndex("search_text", (q) => {
+      let scoped = q.search("searchText", search).eq("tenantId", tenantId).eq("excluded", false);
       if (args.department) scoped = scoped.eq("department", args.department);
       if (costCenter) scoped = scoped.eq("costCenter", costCenter);
       if (args.status) scoped = scoped.eq("status", args.status);
@@ -614,6 +658,7 @@ function peopleQuery(ctx: QueryCtx, tenantId: Id<"tenants">, args: ListFilterArg
     if (costCenter) conditions.push(q.eq(q.field("costCenter"), costCenter));
     if (args.status) conditions.push(q.eq(q.field("status"), args.status));
     if (args.userType) conditions.push(q.eq(q.field("userType"), args.userType));
+    if (hideUnlicensed) conditions.push(q.neq(q.field("hasLicense"), false));
     return q.and(...conditions);
   });
 }
@@ -645,6 +690,7 @@ function row(person: Doc<"directoryPeople">, costCenterOn: boolean) {
     departedWithAssets: person.departedWithAssets ?? 0,
     edited: Object.keys(person.overrides).length > 0,
     userId: person.userId ?? null,
+    unlicensed: isUnlicensed(person),
   };
 }
 
@@ -654,7 +700,7 @@ export const listPeople = query({
     const access = await requirePermission(ctx, "people.read");
     const settings = await loadDirectorySettings(ctx, access.company._id);
     const { paginationOpts, ...filters } = args;
-    const result = await peopleQuery(ctx, access.company._id, filters, settings.syncCostCenter).paginate({
+    const result = await peopleQuery(ctx, access.company._id, filters, settings).paginate({
       ...paginationOpts,
       numItems: Math.min(Math.max(paginationOpts.numItems, 1), 100),
     });
@@ -680,12 +726,14 @@ export const facets = query({
     const costCenters = new Set<string>();
     let visible = 0;
     let excludedGuests = 0;
+    let unlicensed = 0;
     for (const person of rows) {
       if (person.excluded) {
         excludedGuests += 1;
         continue;
       }
       visible += 1;
+      if (isUnlicensed(person)) unlicensed += 1;
       if (person.department) departments.add(person.department);
       if (settings.syncCostCenter && person.costCenter) costCenters.add(person.costCenter);
     }
@@ -693,12 +741,15 @@ export const facets = query({
       hasDirectory: rows.length > 0,
       visible,
       excludedGuests,
+      unlicensed,
+      unlicensedHidden: settings.hideUnlicensed ? unlicensed : 0,
       departments: [...departments].sort(),
       costCenters: [...costCenters].sort(),
       settings: {
         includeGuests: settings.includeGuests,
         syncCostCenter: settings.syncCostCenter,
         allowEditing: settings.allowEditing,
+        hideUnlicensed: settings.hideUnlicensed,
       },
     };
   },
@@ -780,11 +831,11 @@ export const searchPeople = query({
   args: { search: v.string() },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "people.read");
-    const text = args.search.trim();
+    const text = args.search.trim().toLowerCase().slice(0, 200);
     if (!text) return [];
     const rows = await ctx.db
       .query("directoryPeople")
-      .withSearchIndex("search_name", (q) => q.search("displayName", text).eq("tenantId", access.company._id).eq("excluded", false))
+      .withSearchIndex("search_text", (q) => q.search("searchText", text).eq("tenantId", access.company._id).eq("excluded", false))
       .take(10);
     return rows.map((person) => ({ id: person._id, displayName: person.displayName, jobTitle: person.jobTitle ?? null }));
   },
@@ -819,6 +870,7 @@ async function applyEffective(ctx: MutationCtx, person: Doc<"directoryPeople">, 
     patch.managerPersonId = managerPersonId;
   } else if (field === "displayName") {
     patch.displayName = value ?? person.userPrincipalName ?? person.displayName;
+    patch.searchText = peopleSearchText({ ...person, displayName: patch.displayName });
   } else {
     patch[field] = value;
   }
@@ -897,7 +949,7 @@ export const exportPeople = query({
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
     const settings = await loadDirectorySettings(ctx, access.company._id);
-    const rows = await peopleQuery(ctx, access.company._id, args, settings.syncCostCenter).take(5001);
+    const rows = await peopleQuery(ctx, access.company._id, args, settings).take(5001);
     const out = [];
     for (const person of rows.slice(0, 5000)) {
       const manager = await managerSummary(ctx, person);

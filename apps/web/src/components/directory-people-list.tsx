@@ -7,6 +7,8 @@ import { toast } from "sonner";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
+import { Switch } from "~/components/ui/switch";
+import { csvCell, hiddenNotice } from "~/lib/people-visibility";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 type Facets = FunctionReturnType<typeof api.directory.facets>;
@@ -45,13 +47,6 @@ function NativeSelect(props: { label: string; value: string; onChange: (value: s
   );
 }
 
-function csvCell(value: unknown) {
-  const text = value === null || value === undefined ? "" : String(value);
-  // Neutralize spreadsheet formulas, then quote.
-  const safe = /^[=+\-@\t\r]/.test(text) ? `'${text}` : text;
-  return `"${safe.replaceAll('"', '""')}"`;
-}
-
 function StatusBadge({ status, assets }: { status: Status; assets: number }) {
   return (
     <span className="flex flex-wrap gap-1">
@@ -70,13 +65,18 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
   const [costCenter, setCostCenter] = useState("");
   const [status, setStatus] = useState("");
   const [userType, setUserType] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
   const debounced = useDebounced(search);
+  const searching = Boolean(debounced.trim());
+  const hidesUnlicensed = facets.settings.hideUnlicensed && facets.unlicensedHidden > 0;
+  const notice = hiddenNotice({ unlicensedHidden: facets.unlicensedHidden, showHidden, searching });
   const filters = {
     ...(debounced.trim() ? { search: debounced.trim() } : {}),
     ...(department ? { department } : {}),
     ...(costCenter ? { costCenter } : {}),
     ...(status ? { status: status as Status } : {}),
     ...(userType ? { userType: userType as UserType } : {}),
+    ...(showHidden ? { showHidden: true } : {}),
   };
   const { results, status: pageStatus, loadMore } = usePaginatedQuery(api.directory.listPeople, filters, { initialNumItems: 50 });
   const showCostCenter = facets.settings.syncCostCenter;
@@ -84,11 +84,11 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
   const onExport = async () => {
     try {
       const data = await convex.query(api.directory.exportPeople, filters);
-      const header = ["Name", "Email", "UPN", "Job title", "Department", ...(data.costCenter ? ["Cost center"] : []), "Office", "Manager", "Employee ID", "Type", "Status", "Edited in Nidus"];
+      const header = ["Name", "Email", "UPN", "Job title", "Department", ...(data.costCenter ? ["Cost center"] : []), "Office", "Manager", "Employee ID", "Type", "Licensed", "Status", "Edited in Nidus"];
       const lines = [header.map(csvCell).join(",")];
       for (const r of data.rows) {
         lines.push(
-          [r.displayName, r.mail, r.userPrincipalName, r.jobTitle, r.department, ...(data.costCenter ? [r.costCenter] : []), r.officeLocation, r.manager, r.employeeId, r.userType, r.status, r.edited ? "yes" : ""]
+          [r.displayName, r.mail, r.userPrincipalName, r.jobTitle, r.department, ...(data.costCenter ? [r.costCenter] : []), r.officeLocation, r.manager, r.employeeId, r.userType, r.unlicensed ? "no" : "yes", r.status, r.edited ? "yes" : ""]
             .map(csvCell)
             .join(","),
         );
@@ -115,6 +115,16 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
             {facets.visible} people synced from your Entra directory
             {facets.excludedGuests > 0 ? ` · ${facets.excludedGuests} guests hidden by company setting` : ""}.
           </p>
+          {hidesUnlicensed && notice ? (
+            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="unlicensed-notice">
+              <span>{notice}</span>
+              {!searching ? (
+                <button type="button" className="underline" onClick={() => setShowHidden((value) => !value)}>
+                  {showHidden ? "hide" : "show"}
+                </button>
+              ) : null}
+            </p>
+          ) : null}
         </div>
         {isAdmin ? (
           <Button variant="outline" onClick={() => void onExport()}>
@@ -123,10 +133,10 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
         ) : null}
       </div>
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(12rem,1fr)_repeat(4,minmax(8rem,auto))]">
+      <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(12rem,1fr)_repeat(5,minmax(8rem,auto))]">
         <label className="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground md:col-span-1">
           Search
-          <Input placeholder="Search by name" value={search} onChange={(event) => setSearch(event.target.value)} />
+          <Input type="search" placeholder="Search by name or email" value={search} onChange={(event) => setSearch(event.target.value)} />
         </label>
         <NativeSelect label="Department" value={department} onChange={setDepartment} options={facets.departments.map((d) => [d, d])} />
         {showCostCenter ? (
@@ -135,6 +145,12 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
         <NativeSelect label="Status" value={status} onChange={setStatus} options={Object.entries(STATUS_LABELS)} />
         {facets.settings.includeGuests ? (
           <NativeSelect label="Type" value={userType} onChange={setUserType} options={[["Member", "Member"], ["Guest", "Guest"]]} />
+        ) : null}
+        {hidesUnlicensed ? (
+          <label className="col-span-2 flex items-center gap-2 self-end pb-2 text-sm md:col-span-1">
+            <Switch aria-label="Show hidden" checked={showHidden} onCheckedChange={setShowHidden} />
+            Show hidden
+          </label>
         ) : null}
       </div>
 
@@ -168,6 +184,7 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
                         {person.userType === "Guest" ? " · Guest" : ""}
                         {person.edited ? " · Edited" : ""}
                       </div>
+                      {person.unlicensed ? <Badge variant="outline" className="mt-1">Unlicensed</Badge> : null}
                     </TableCell>
                     <TableCell>{person.jobTitle ?? "—"}</TableCell>
                     <TableCell>{person.department ?? "—"}</TableCell>
@@ -192,6 +209,7 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
                 <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
                   <StatusBadge status={person.status} assets={person.departedWithAssets} />
                   {person.userType === "Guest" ? <Badge variant="outline">Guest</Badge> : null}
+                  {person.unlicensed ? <Badge variant="outline">Unlicensed</Badge> : null}
                   {showCostCenter && person.costCenter ? <span>{person.costCenter}</span> : null}
                 </div>
               </li>

@@ -252,7 +252,8 @@ describe("directory sync", () => {
     second = true;
     await b.t.run(async (ctx) => {
       const settings = await ctx.db.query("directorySettings").first();
-      if (!settings) await ctx.db.insert("directorySettings", { tenantId: b.tenantId, syncEnabled: true, includeGuests: true, syncCostCenter: true, allowEditing: true, fullResyncRequested: true, updatedAt: 0 });
+      if (settings) await ctx.db.patch(settings._id, { fullResyncRequested: true });
+      else await ctx.db.insert("directorySettings", { tenantId: b.tenantId, syncEnabled: true, includeGuests: true, syncCostCenter: true, allowEditing: true, fullResyncRequested: true, updatedAt: 0 });
     });
     await runSync(b);
     expect((await people(b)).find((p) => p.entraObjectId === oid(2))?.status).toBe("departed");
@@ -446,7 +447,7 @@ describe("people list", () => {
     let cursor: string | null = null;
     let seen = 0;
     for (let i = 0; i < 20; i += 1) {
-      const result: { page: unknown[]; isDone: boolean; continueCursor: string } = await b.owner.query(api.directory.listPeople, { paginationOpts: { numItems: 100, cursor } });
+      const result: { page: unknown[]; isDone: boolean; continueCursor: string } = await b.owner.query(api.directory.listPeople, { paginationOpts: { numItems: 100, cursor }, showHidden: true });
       seen += result.page.length;
       if (result.isDone) break;
       cursor = result.continueCursor;
@@ -456,7 +457,7 @@ describe("people list", () => {
     expect(finance.page.length).toBeGreaterThan(10);
     expect(finance.page.every((p) => p.department === "Finance" && p.status === "active")).toBe(true);
     expect(finance.page.some((p) => p.manager?.displayName)).toBe(true);
-    const guests = await b.owner.query(api.directory.listPeople, { paginationOpts: { numItems: 100, cursor: null }, userType: "Guest" });
+    const guests = await b.owner.query(api.directory.listPeople, { paginationOpts: { numItems: 100, cursor: null }, userType: "Guest", showHidden: true });
     expect(guests.page.length).toBe(fakeDirectory().filter((p) => p.userType === "Guest").length);
     const cc = await b.owner.query(api.directory.listPeople, { paginationOpts: { numItems: 100, cursor: null }, costCenter: "CC-1200" });
     expect(cc.page.every((p) => p.costCenter === "CC-1200")).toBe(true);
@@ -474,5 +475,104 @@ describe("people list", () => {
     expect(person.userId).toBeDefined();
     const linked = await b.t.run(async (ctx) => ctx.db.get(person.userId!));
     expect(linked).toMatchObject({ department: "IT", jobTitle: "Tech", displayName: "Late" });
+  });
+
+  test("search matches mail and UPN case-insensitively, and pages", async () => {
+    const b = await boot();
+    vi.stubGlobal("fetch", createFakeGraphFetch({}));
+    await runSync(b);
+    const q = (search: string, cursor: string | null = null, numItems = 100) =>
+      b.owner.query(api.directory.listPeople, { paginationOpts: { numItems, cursor }, search });
+    const all = fakeDirectory();
+    const target = all[5];
+    const byMail = await q(String(target.mail).toUpperCase());
+    expect(byMail.page.map((p) => p.id).length).toBeGreaterThan(0);
+    expect(byMail.page.some((p) => p.mail === target.mail)).toBe(true);
+    const byUpnPrefix = await q(String(target.userPrincipalName).split("@")[0]);
+    expect(byUpnPrefix.page.some((p) => p.userPrincipalName === target.userPrincipalName)).toBe(true);
+    // Name search still works and pages past the first batch.
+    let cursor: string | null = null;
+    let seen = 0;
+    for (let i = 0; i < 20; i += 1) {
+      const result = await q("contoso", cursor, 40);
+      seen += result.page.length;
+      if (result.isDone) break;
+      cursor = result.continueCursor;
+    }
+    expect(seen).toBeGreaterThan(40);
+    const picker = await b.owner.query(api.directory.searchPeople, { search: String(target.mail) });
+    expect(picker.length).toBeGreaterThan(0);
+  });
+
+  test("unlicensed people are hidden by default, shown by search or showHidden, and counted", async () => {
+    const b = await boot();
+    scriptedGraph({
+      [initialDeltaUrl()]: json({
+        value: [
+          user(oid(1), { displayName: "Licensed Lee", assignedLicenses: [{ skuId: "x" }] }),
+          user(oid(2), { displayName: "Shared Mailbox", mail: "frontdesk@nw.example", assignedLicenses: [] }),
+          user(oid(3), { displayName: "Unknown Una" }),
+        ],
+        "@odata.deltaLink": DELTA,
+      }),
+    });
+    await runSync(b);
+    const list = async (extra: Record<string, unknown> = {}) =>
+      (await b.owner.query(api.directory.listPeople, { paginationOpts: { numItems: 50, cursor: null }, ...extra })).page;
+    // Unknown license state is treated as licensed.
+    expect((await list()).map((p) => p.displayName).sort()).toEqual(["Licensed Lee", "Unknown Una"]);
+    const hidden = await list({ showHidden: true });
+    expect(hidden.length).toBe(3);
+    expect(hidden.find((p) => p.displayName === "Shared Mailbox")?.unlicensed).toBe(true);
+    expect((await list({ search: "FRONTDESK" })).map((p) => p.displayName)).toEqual(["Shared Mailbox"]);
+    const facets = await b.owner.query(api.directory.facets, {});
+    expect(facets.unlicensedHidden).toBe(1);
+    expect((await b.owner.query(api.directory.status, {})).counts.unlicensedHidden).toBe(1);
+    // Export follows the same visibility.
+    expect((await b.owner.query(api.directory.exportPeople, {})).rows.length).toBe(2);
+    expect((await b.owner.query(api.directory.exportPeople, { showHidden: true })).rows.length).toBe(3);
+    // Setting off shows everyone and is audit-logged.
+    await b.owner.mutation(api.directory.updateSettings, { hideUnlicensed: false });
+    expect((await list()).length).toBe(3);
+    expect((await b.owner.query(api.directory.facets, {})).unlicensedHidden).toBe(0);
+    const audits = await b.t.run(async (ctx) => await ctx.db.query("auditEvents").collect());
+    expect(audits.some((a) => a.action === "directory.settings_changed" && String(a.afterJson).includes('"hideUnlicensed":false'))).toBe(true);
+  });
+
+  test("a delta page without assignedLicenses keeps the stored license state", async () => {
+    const b = await boot();
+    scriptedGraph({
+      [initialDeltaUrl()]: json({ value: [user(oid(1), { assignedLicenses: [] })], "@odata.deltaLink": DELTA }),
+      [DELTA]: json({ value: [user(oid(1), { jobTitle: "New" })], "@odata.deltaLink": DELTA }),
+    });
+    await runSync(b);
+    await runSync(b);
+    const [person] = await people(b);
+    expect(person.jobTitle).toBe("New");
+    expect(person.hasLicense).toBe(false);
+  });
+
+  test("companies synced before licenses get one forced full resync and a searchText backfill", async () => {
+    const b = await boot();
+    scriptedGraph({ [initialDeltaUrl()]: json({ value: [user(oid(1), { mail: "old@nw.example" })], "@odata.deltaLink": DELTA }), [DELTA]: json({ value: [], "@odata.deltaLink": DELTA }) });
+    await runSync(b);
+    // Simulate data from before this change.
+    await b.t.run(async (ctx) => {
+      for (const row of await ctx.db.query("directoryPeople").collect()) await ctx.db.patch(row._id, { searchText: undefined, hasLicense: undefined });
+      for (const row of await ctx.db.query("directorySettings").collect()) await ctx.db.patch(row._id, { dataVersion: undefined });
+    });
+    const claimed = await b.t.mutation(internal.directory.startRun, { tenantId: b.tenantId, trigger: "manual" });
+    expect("runId" in claimed).toBe(true);
+    const run = (await runs(b)).at(-1)!;
+    expect(run.mode).toBe("full");
+    // The sweep waits while the run is live, so it can't conflict with it.
+    await b.t.mutation(internal.directory.sweepSettings, { tenantId: b.tenantId, cursor: null });
+    expect((await people(b)).find((p) => p.mail === "old@nw.example")?.searchText).toBeUndefined();
+    if ("runId" in claimed) await drive(b, claimed);
+    await b.t.mutation(internal.directory.sweepSettings, { tenantId: b.tenantId, cursor: null });
+    expect((await people(b)).find((p) => p.mail === "old@nw.example")?.searchText).toContain("old@nw.example");
+    const next = await b.t.mutation(internal.directory.startRun, { tenantId: b.tenantId, trigger: "manual" });
+    expect("runId" in next).toBe(true);
+    expect((await runs(b)).at(-1)!.mode).toBe("delta");
   });
 });
