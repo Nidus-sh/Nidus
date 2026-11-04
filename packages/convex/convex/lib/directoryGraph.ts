@@ -217,7 +217,9 @@ export async function fetchAppToken(
     }
     await failure(response, "Entra token request");
   }
-  const token = str(asRecord(await response.json())?.access_token);
+  // Do not use str(): it caps values at 200 chars, and access tokens are ~1-2 KB JWTs.
+  const raw = asRecord(await response.json())?.access_token;
+  const token = typeof raw === "string" ? raw.trim() : "";
   if (!token) throw new GraphError("auth", "Entra token request returned no token.");
   return token;
 }
