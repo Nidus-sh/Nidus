@@ -6,6 +6,8 @@ import {
   activeNavLabel,
   adminSectionsForSso,
   isSsoOnlyAdminPath,
+  MOBILE_TAB_LIMIT,
+  mobileTabItems,
   visibleNavItems,
 } from "./navigation.ts";
 
@@ -96,4 +98,30 @@ test("activeNavLabel names the current page for the mobile top bar", () => {
   assert.equal(activeNavLabel("/admin", items), "Administration");
   assert.equal(activeNavLabel("/assetsx", items), null);
   assert.equal(activeNavLabel("/people", items), null);
+});
+
+test("Scan is visible with assets.read or inventory.read, and hidden without either", () => {
+  assert.ok(visibleNavItems(["assets.read"], false).some((item) => item.to === "/scan"));
+  assert.ok(visibleNavItems(["inventory.read"], false).some((item) => item.to === "/scan"));
+  assert.ok(!visibleNavItems(["people.read"], false).some((item) => item.to === "/scan"));
+  assert.equal(activeNavLabel("/scan", visibleNavItems(["assets.read"], false)), "Scan");
+});
+
+test("phone tab bar uses only visible items and caps at the limit", () => {
+  const full = visibleNavItems(
+    ["assets.read", "inventory.read", "discovery.read", "people.read", "support.read", "reports.read", "admin.access"],
+    true,
+  );
+  assert.deepEqual(
+    mobileTabItems(full).map((item) => item.to),
+    ["/dashboard", "/assets", "/scan", "/inventory"],
+  );
+  assert.equal(mobileTabItems(full).length, MOBILE_TAB_LIMIT);
+
+  const discoveryOnly = visibleNavItems(["discovery.read"], false);
+  assert.deepEqual(mobileTabItems(discoveryOnly).map((item) => item.to), ["/dashboard", "/discovery"]);
+
+  const nobody = visibleNavItems([], false);
+  assert.deepEqual(mobileTabItems(nobody).map((item) => item.to), ["/dashboard"]);
+  assert.ok(!mobileTabItems(full).some((item) => item.children));
 });

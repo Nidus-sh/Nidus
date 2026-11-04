@@ -11,6 +11,7 @@ import {
   Palette,
   Plug,
   Radar,
+  ScanLine,
   ScrollText,
   Settings,
   Shield,
@@ -23,6 +24,7 @@ import {
 export type NavPath =
   | "/dashboard"
   | "/assets"
+  | "/scan"
   | "/categories"
   | "/locations"
   | "/inventory"
@@ -156,6 +158,13 @@ export const NAV_ITEMS: NavItem[] = [
     icon: LayoutDashboard,
   },
   {
+    to: "/scan",
+    label: "Scan",
+    description: "Look up an asset tag, stock SKU, or location label with the camera",
+    icon: ScanLine,
+    anyPermission: ["assets.read", "inventory.read"],
+  },
+  {
     to: "/assets",
     label: "Assets",
     description: "Tagged devices and assignment history",
@@ -259,4 +268,29 @@ export function activeNavLabel(pathname: string, items: readonly NavItem[]): str
     return "Administration";
   }
   return null;
+}
+
+/** Phone bottom bar: at most this many destinations before "More". */
+export const MOBILE_TAB_LIMIT = 4;
+
+/**
+ * Destinations for the phone tab bar, in order: Dashboard, Assets, Scan, then
+ * the first of Inventory / Discovery / People / Support the person can open.
+ * Everything else (and Administration) stays behind "More", which opens the
+ * full sidebar. Only items already in `visible` are used, so permissions are
+ * exactly the sidebar's.
+ */
+export function mobileTabItems(visible: readonly NavItem[]): NavItem[] {
+  const byPath = new Map(visible.map((item) => [item.to, item]));
+  const picks: NavItem[] = [];
+  for (const path of ["/dashboard", "/assets", "/scan"] as const) {
+    const item = byPath.get(path);
+    if (item) picks.push(item);
+  }
+  for (const path of ["/inventory", "/discovery", "/people", "/support", "/reports"] as const) {
+    if (picks.length >= MOBILE_TAB_LIMIT) break;
+    const item = byPath.get(path);
+    if (item) picks.push(item);
+  }
+  return picks.slice(0, MOBILE_TAB_LIMIT);
 }

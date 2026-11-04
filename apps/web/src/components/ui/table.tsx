@@ -3,14 +3,62 @@
 import * as React from "react"
 import { cn } from "~/lib/utils"
 
-function Table({ className, ...props }: React.ComponentProps<"table">) {
+/**
+ * Copy each column header into `data-label` on its body cells so the phone
+ * layout (see `table[data-stack]` in app.css) can show "Label  value" rows.
+ */
+function labelCells(table: HTMLTableElement) {
+  const labels: string[] = []
+  const headRow = table.tHead?.rows[table.tHead.rows.length - 1]
+  if (!headRow) return
+  for (const th of Array.from(headRow.cells)) {
+    const text = (th.getAttribute("data-label") ?? th.textContent ?? "").trim()
+    for (let span = 0; span < Math.max(1, th.colSpan); span += 1) labels.push(span === 0 ? text : "")
+  }
+  for (const body of Array.from(table.tBodies)) {
+    for (const row of Array.from(body.rows)) {
+      let column = 0
+      for (const cell of Array.from(row.cells)) {
+        const label = cell.colSpan > 1 ? "" : (labels[column] ?? "")
+        if (cell.hasAttribute("data-label-fixed")) {
+          // Set by the caller; leave it.
+        } else if (label) {
+          if (cell.getAttribute("data-label") !== label) cell.setAttribute("data-label", label)
+        } else if (cell.hasAttribute("data-label")) {
+          cell.removeAttribute("data-label")
+        }
+        column += Math.max(1, cell.colSpan)
+      }
+    }
+  }
+}
+
+function Table({
+  className,
+  stack = true,
+  ...props
+}: React.ComponentProps<"table"> & {
+  /** Below `md`, show each row as a card of label/value lines instead of a scrolling table. */
+  stack?: boolean
+}) {
+  const ref = React.useRef<HTMLTableElement>(null)
+  React.useEffect(() => {
+    const table = ref.current
+    if (!stack || !table) return
+    labelCells(table)
+    const observer = new MutationObserver(() => labelCells(table))
+    observer.observe(table, { childList: true, subtree: true, characterData: true })
+    return () => observer.disconnect()
+  }, [stack])
   return (
     <div
       data-slot="table-container"
-      className="relative w-full overflow-x-auto"
+      className={cn("relative w-full overflow-x-auto", stack && "max-md:overflow-x-visible")}
     >
       <table
+        ref={ref}
         data-slot="table"
+        data-stack={stack ? "" : undefined}
         className={cn("w-full caption-bottom text-sm", className)}
         {...props}
       />

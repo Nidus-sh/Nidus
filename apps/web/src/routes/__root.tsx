@@ -24,6 +24,9 @@ import { authClient } from "~/lib/auth-client";
 import { getToken } from "~/lib/auth-server";
 import { apexFromEnv } from "~/lib/company-host";
 import { DEFAULT_ICON_LINKS, companyIconLinks } from "~/lib/favicon";
+import { PwaRoot } from "~/components/pwa";
+import { PWA_BACKGROUND_DARK, PWA_BACKGROUND_LIGHT } from "~/lib/pwa-manifest";
+import { THEME_COLOR_META_ID } from "~/lib/pwa-client";
 import { SITE_NAME, shouldIndex } from "~/lib/seo";
 import appCss from "~/styles/app.css?url";
 
@@ -73,7 +76,7 @@ export const Route = createRootRouteWithContext<{
   head: ({ match }: { match: { context: unknown } }) => ({
     meta: [
       { charSet: "utf-8" },
-      { name: "viewport", content: "width=device-width, initial-scale=1" },
+      { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
       { title: `${SITE_NAME} · Built by IT, for IT` },
       {
         name: "description",
@@ -81,14 +84,21 @@ export const Route = createRootRouteWithContext<{
           "Nidus is a white-label platform for IT teams, starting with asset and inventory management. Each company has its own subdomain.",
       },
       { property: "og:site_name", content: SITE_NAME },
-      { name: "theme-color", content: "#143531" },
+      // Installed-app (PWA) chrome. theme-color itself is rendered by
+      // RootComponent so it can follow light/dark and the company tint.
+      { name: "mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-capable", content: "yes" },
+      { name: "apple-mobile-web-app-status-bar-style", content: "default" },
+      { name: "apple-mobile-web-app-title", content: SITE_NAME },
+      { name: "application-name", content: SITE_NAME },
+      { name: "format-detection", content: "telephone=no" },
     ],
     links: [
       { rel: "stylesheet", href: appCss },
       // Company hosts get their own tab icon on the first server render (the
       // route falls back to the Nidus icon); everything else uses the defaults.
       ...iconLinksFor((match.context as { hostResolution?: HostResolution } | undefined)?.hostResolution),
-      { rel: "manifest", href: "/site.webmanifest" },
+      { rel: "manifest", href: "/manifest.webmanifest" },
       { rel: "preconnect", href: "https://fonts.googleapis.com" },
       { rel: "preconnect", href: "https://fonts.gstatic.com", crossOrigin: "anonymous" },
       {
@@ -112,6 +122,11 @@ export const Route = createRootRouteWithContext<{
   component: RootComponent,
 });
 
+/** Before first paint: browser chrome matches the light or dark page background. */
+function themeColorInitScript() {
+  return `(function(){try{var m=document.getElementById(${JSON.stringify(THEME_COLOR_META_ID)});if(m&&document.documentElement.classList.contains("dark"))m.setAttribute("content",${JSON.stringify(PWA_BACKGROUND_DARK)});}catch(e){}})();`;
+}
+
 function RootComponent() {
   const context = useRouteContext({ from: Route.id });
   const pathname = useRouterState({ select: (state) => state.location.pathname });
@@ -126,13 +141,15 @@ function RootComponent() {
     >
       <html lang="en" suppressHydrationWarning>
         <head>
-          <script dangerouslySetInnerHTML={{ __html: themeInitScript() }} />
+          <meta id={THEME_COLOR_META_ID} name="theme-color" content={PWA_BACKGROUND_LIGHT} suppressHydrationWarning />
+          <script dangerouslySetInnerHTML={{ __html: themeInitScript() + themeColorInitScript() }} />
           <HeadContent />
         </head>
         <body>
           <TooltipProvider>
             <Outlet />
             <Toaster />
+            <PwaRoot pathname={pathname} />
           </TooltipProvider>
           <Scripts />
         </body>

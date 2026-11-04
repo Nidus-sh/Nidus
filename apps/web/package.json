@@ -7,7 +7,7 @@
     "build": "vite build && tsc --noEmit",
     "preview": "vite preview --host 0.0.0.0 --port 43123",
     "typecheck": "tsc --noEmit",
-    "test": "node --experimental-strip-types --test src/lib/analytics.test.ts src/lib/brand-theme.test.ts src/lib/navigation.test.ts src/lib/return-path.test.ts src/lib/sign-in-mode.test.ts src/lib/password-policy.test.ts src/lib/seo.test.ts src/lib/contact-request.test.ts src/lib/tenant-lifecycle.test.ts src/lib/favicon.test.ts src/lib/logo-colors.test.ts",
+    "test": "node --experimental-strip-types --test src/lib/analytics.test.ts src/lib/brand-theme.test.ts src/lib/navigation.test.ts src/lib/return-path.test.ts src/lib/sign-in-mode.test.ts src/lib/password-policy.test.ts src/lib/seo.test.ts src/lib/contact-request.test.ts src/lib/tenant-lifecycle.test.ts src/lib/favicon.test.ts src/lib/logo-colors.test.ts src/lib/pwa-manifest.test.ts src/lib/sw.test.ts src/lib/pwa-client.test.ts",
     "deploy": "pnpm run build && wrangler deploy",
     "cf-typegen": "wrangler types"
   },
@@ -31,7 +31,8 @@
     "react-dom": "19.3.0",
     "sonner": "^2.0.7",
     "tailwind-merge": "^3.3.1",
-    "uqr": "^0.1.3"
+    "uqr": "^0.1.3",
+    "zxing-wasm": "3.1.6"
   },
   "devDependencies": {
     "@cloudflare/vite-plugin": "^1.29.0",

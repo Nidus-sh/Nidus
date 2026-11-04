@@ -274,7 +274,7 @@ export function FaviconSettings({
           <FieldLabel htmlFor="favicon-background">Favicon background</FieldLabel>
           <div className="flex items-center gap-2">
             <label
-              className="relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border shadow-xs"
+              className="relative size-10 shrink-0 cursor-pointer overflow-hidden rounded-md border shadow-xs pointer-coarse:size-11"
               style={
                 normalized
                   ? { backgroundColor: normalized }
@@ -325,7 +325,7 @@ export function FaviconSettings({
                 aria-pressed={normalized === preset}
                 onClick={() => setBackground(preset)}
                 className={cn(
-                  "size-6 rounded-md border transition-transform hover:scale-110",
+                  "size-6 rounded-md border transition-transform hover:scale-110 pointer-coarse:size-11",
                   normalized === preset && "ring-2 ring-ring ring-offset-2 ring-offset-background",
                 )}
                 style={{ backgroundColor: preset }}

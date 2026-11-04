@@ -1,0 +1,9 @@
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /
+/offline.html
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
+/offline
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow

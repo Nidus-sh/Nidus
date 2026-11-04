@@ -14,11 +14,13 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as ManifestDotwebmanifestRouteImport } from './routes/manifest[.]webmanifest'
 import { Route as PricingRouteImport } from './routes/pricing'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignupRouteImport } from './routes/signup'
+import { Route as SiteDotwebmanifestRouteImport } from './routes/site[.]webmanifest'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StartRouteImport } from './routes/start'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
@@ -30,6 +32,7 @@ import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
+import { Route as AppScanRouteImport } from './routes/_app/scan'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
 import { Route as CompanyIconSlugRouteImport } from './routes/company-icon.$slug'
@@ -83,6 +86,11 @@ const ContactRoute = ContactRouteImport.update({
   path: '/contact',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ManifestDotwebmanifestRoute = ManifestDotwebmanifestRouteImport.update({
+  id: '/manifest.webmanifest',
+  path: '/manifest.webmanifest',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PricingRoute = PricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
@@ -106,6 +114,11 @@ const SignInRoute = SignInRouteImport.update({
 const SignupRoute = SignupRouteImport.update({
   id: '/signup',
   path: '/signup',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SiteDotwebmanifestRoute = SiteDotwebmanifestRouteImport.update({
+  id: '/site.webmanifest',
+  path: '/site.webmanifest',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
@@ -161,6 +174,11 @@ const AppPeopleRoute = AppPeopleRouteImport.update({
 const AppReportsRoute = AppReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppScanRoute = AppScanRouteImport.update({
+  id: '/scan',
+  path: '/scan',
   getParentRoute: () => AppRoute,
 } as any)
 const AppSupportRoute = AppSupportRouteImport.update({
@@ -311,11 +329,13 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/access-denied': typeof AccessDeniedRoute
   '/contact': typeof ContactRoute
+  '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
   '/pricing': typeof PricingRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
@@ -327,6 +347,7 @@ export interface FileRoutesByFullPath {
   '/locations': typeof AppLocationsRoute
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
+  '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
@@ -361,11 +382,13 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/access-denied': typeof AccessDeniedRoute
   '/contact': typeof ContactRoute
+  '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
   '/pricing': typeof PricingRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
@@ -377,6 +400,7 @@ export interface FileRoutesByTo {
   '/locations': typeof AppLocationsRoute
   '/people': typeof AppPeopleRouteWithChildren
   '/reports': typeof AppReportsRoute
+  '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
@@ -412,11 +436,13 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/access-denied': typeof AccessDeniedRoute
   '/contact': typeof ContactRoute
+  '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
   '/pricing': typeof PricingRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/signup': typeof SignupRoute
+  '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
@@ -428,6 +454,7 @@ export interface FileRoutesById {
   '/_app/locations': typeof AppLocationsRoute
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/reports': typeof AppReportsRoute
+  '/_app/scan': typeof AppScanRoute
   '/_app/support': typeof AppSupportRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
@@ -464,11 +491,13 @@ export interface FileRouteTypes {
     | '/about'
     | '/access-denied'
     | '/contact'
+    | '/manifest.webmanifest'
     | '/pricing'
     | '/robots.txt'
     | '/security'
     | '/sign-in'
     | '/signup'
+    | '/site.webmanifest'
     | '/sitemap.xml'
     | '/start'
     | '/admin'
@@ -480,6 +509,7 @@ export interface FileRouteTypes {
     | '/locations'
     | '/people'
     | '/reports'
+    | '/scan'
     | '/support'
     | '/api/contact'
     | '/company-icon/$slug'
@@ -514,11 +544,13 @@ export interface FileRouteTypes {
     | '/about'
     | '/access-denied'
     | '/contact'
+    | '/manifest.webmanifest'
     | '/pricing'
     | '/robots.txt'
     | '/security'
     | '/sign-in'
     | '/signup'
+    | '/site.webmanifest'
     | '/sitemap.xml'
     | '/start'
     | '/admin'
@@ -530,6 +562,7 @@ export interface FileRouteTypes {
     | '/locations'
     | '/people'
     | '/reports'
+    | '/scan'
     | '/support'
     | '/api/contact'
     | '/company-icon/$slug'
@@ -564,11 +597,13 @@ export interface FileRouteTypes {
     | '/about'
     | '/access-denied'
     | '/contact'
+    | '/manifest.webmanifest'
     | '/pricing'
     | '/robots.txt'
     | '/security'
     | '/sign-in'
     | '/signup'
+    | '/site.webmanifest'
     | '/sitemap.xml'
     | '/start'
     | '/_app/admin'
@@ -580,6 +615,7 @@ export interface FileRouteTypes {
     | '/_app/locations'
     | '/_app/people'
     | '/_app/reports'
+    | '/_app/scan'
     | '/_app/support'
     | '/api/contact'
     | '/company-icon/$slug'
@@ -616,11 +652,13 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AccessDeniedRoute: typeof AccessDeniedRoute
   ContactRoute: typeof ContactRoute
+  ManifestDotwebmanifestRoute: typeof ManifestDotwebmanifestRoute
   PricingRoute: typeof PricingRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SecurityRoute: typeof SecurityRoute
   SignInRoute: typeof SignInRoute
   SignupRoute: typeof SignupRoute
+  SiteDotwebmanifestRoute: typeof SiteDotwebmanifestRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StartRoute: typeof StartRoute
   ApiContactRoute: typeof ApiContactRoute
@@ -672,6 +710,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ContactRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/manifest.webmanifest': {
+      id: '/manifest.webmanifest'
+      path: '/manifest.webmanifest'
+      fullPath: '/manifest.webmanifest'
+      preLoaderRoute: typeof ManifestDotwebmanifestRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/pricing': {
       id: '/pricing'
       path: '/pricing'
@@ -705,6 +750,13 @@ declare module '@tanstack/react-router' {
       path: '/signup'
       fullPath: '/signup'
       preLoaderRoute: typeof SignupRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/site.webmanifest': {
+      id: '/site.webmanifest'
+      path: '/site.webmanifest'
+      fullPath: '/site.webmanifest'
+      preLoaderRoute: typeof SiteDotwebmanifestRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sitemap.xml': {
@@ -782,6 +834,13 @@ declare module '@tanstack/react-router' {
       path: '/reports'
       fullPath: '/reports'
       preLoaderRoute: typeof AppReportsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/scan': {
+      id: '/_app/scan'
+      path: '/scan'
+      fullPath: '/scan'
+      preLoaderRoute: typeof AppScanRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/support': {
@@ -1043,6 +1102,7 @@ interface AppRouteChildren {
   AppLocationsRoute: typeof AppLocationsRoute
   AppPeopleRoute: typeof AppPeopleRouteWithChildren
   AppReportsRoute: typeof AppReportsRoute
+  AppScanRoute: typeof AppScanRoute
   AppSupportRoute: typeof AppSupportRoute
 }
 
@@ -1056,6 +1116,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLocationsRoute: AppLocationsRoute,
   AppPeopleRoute: AppPeopleRouteWithChildren,
   AppReportsRoute: AppReportsRoute,
+  AppScanRoute: AppScanRoute,
   AppSupportRoute: AppSupportRoute,
 }
 
@@ -1103,11 +1164,13 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AccessDeniedRoute: AccessDeniedRoute,
   ContactRoute: ContactRoute,
+  ManifestDotwebmanifestRoute: ManifestDotwebmanifestRoute,
   PricingRoute: PricingRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SecurityRoute: SecurityRoute,
   SignInRoute: SignInRoute,
   SignupRoute: SignupRoute,
+  SiteDotwebmanifestRoute: SiteDotwebmanifestRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StartRoute: StartRoute,
   ApiContactRoute: ApiContactRoute,
