@@ -239,7 +239,7 @@ export const processPage = internalAction({
       const message = error instanceof Error ? error.message : "Directory sync failed.";
       await ctx.runMutation(internal.directory.failRun, {
         ...args,
-        error: message.slice(0, 400),
+        error: message.slice(0, 600),
         kind: kind === "expired" || kind === "throttled" ? "other" : kind,
       });
       return { status: "failed" };

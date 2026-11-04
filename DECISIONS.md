@@ -517,3 +517,7 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 
 ## Sign-in company param is optional (2026-11-03)
 `/sign-in`'s `validateSearch` no longer defaults `company` to `""`. The default made the router canonicalize a bare `/sign-in` to `/sign-in?company=` with a 307, which on a company host landed on a blank-company URL. Now `company` is only present when non-empty; the page's starting slug comes from `initialSignInCompany` (explicit param, else the company host). A bare `/sign-in` on `peopleinc.nidus.sh` renders directly (200, no hop) with the slug filled; the apex renders an empty, editable field with no stray `?company=`. Sign-in links and redirects omit `company` instead of passing `""`.
+
+### Directory sync Graph errors (2026-11-04)
+
+Directory Graph failures keep Microsoft's `error.code`/`error.message` (trimmed to 200 chars) and, for 401/403, the `WWW-Authenticate` header (any JWT redacted), in the run error shown on the status card and in a `console.warn` for Convex logs. The 401 text no longer blames the client secret (the token step already succeeded); it points at the User.Read.All Application permission. 403 still maps to the permission state. If the first `/users/delta` page answers 400/401 while `$select` includes `manager`, the sync retries once without `manager`; `managerEntraId` then stays empty (no separate manager fetch yet).

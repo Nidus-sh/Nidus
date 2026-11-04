@@ -136,15 +136,39 @@ export function parseDeltaPage(body: unknown): {
   };
 }
 
-async function failure(response: Response, label: string): Promise<never> {
+/** Microsoft's error code/message, trimmed; never echoes headers with tokens. */
+export async function graphErrorDetail(response: Response) {
   let code = "";
+  let message = "";
   try {
     const body = asRecord(await response.json());
-    code = str(asRecord(body?.error)?.code) ?? "";
+    const error = asRecord(body?.error);
+    code = str(error?.code) ?? "";
+    message = str(error?.message) ?? "";
   } catch {
-    code = "";
+    // Body was empty or not JSON.
   }
-  if (response.status === 403) throw new GraphError("permission", PERMISSION_MESSAGE);
+  let wwwAuthenticate = "";
+  if (response.status === 401 || response.status === 403) {
+    wwwAuthenticate = (str(response.headers.get("WWW-Authenticate")) ?? "").replace(
+      /(eyJ[\w-]+\.[\w-]+\.[\w-]+)/g,
+      "[redacted]",
+    );
+  }
+  const parts = [code && message ? `${code}: ${message}` : code || message];
+  if (wwwAuthenticate) parts.push(`WWW-Authenticate: ${wwwAuthenticate}`);
+  return { code, message, wwwAuthenticate, text: parts.filter(Boolean).join(" | ") };
+}
+
+async function failure(response: Response, label: string, path = ""): Promise<never> {
+  const detail = await graphErrorDetail(response);
+  const code = detail.code;
+  if (response.status >= 400) {
+    console.warn(`[directory] Graph ${label}${path ? ` ${path}` : ""} failed ${response.status}: ${detail.text || "(no body)"}`);
+  }
+  if (response.status === 403) {
+    throw new GraphError("permission", detail.text ? `${PERMISSION_MESSAGE} Microsoft said: ${detail.text}` : PERMISSION_MESSAGE);
+  }
   if (response.status === 429 || response.status === 503) {
     const retry = Number(response.headers.get("Retry-After"));
     throw new GraphError(
@@ -156,10 +180,15 @@ async function failure(response: Response, label: string): Promise<never> {
   if (response.status === 410 || /syncStateNotFound|resyncRequired|syncStateInvalid/i.test(code)) {
     throw new GraphError("expired", "The saved directory delta link expired; running a full resync.");
   }
+  const target = path ? ` to ${path}` : "";
+  const said = detail.text ? `: ${detail.text}` : "";
   if (response.status === 401) {
-    throw new GraphError("auth", `${label} was rejected (401). Check the client secret and app registration.`);
+    throw new GraphError(
+      "auth",
+      `Graph rejected the request${target} (401)${said}. Check that the Application permission User.Read.All is granted with admin consent.`,
+    );
   }
-  throw new GraphError("other", `${label} failed (${response.status}${code ? ` ${code}` : ""}).`);
+  throw new GraphError("other", `${label} failed (${response.status})${said}.`);
 }
 
 export async function fetchAppToken(
@@ -193,14 +222,44 @@ export async function fetchAppToken(
   return token;
 }
 
+/** Delta URL with `manager` dropped from $select, or null if it had none. */
+export function withoutManagerSelect(url: string) {
+  let parsed: URL;
+  try {
+    parsed = new URL(url);
+  } catch {
+    return null;
+  }
+  if (parsed.searchParams.has("$skiptoken") || parsed.searchParams.has("$deltatoken")) return null;
+  const select = parsed.searchParams.get("$select");
+  if (!select) return null;
+  const fields = select.split(",");
+  if (!fields.includes("manager")) return null;
+  return `${parsed.origin}${parsed.pathname}?$select=${fields.filter((field) => field !== "manager").join(",")}`;
+}
+
+async function getDelta(url: string, token: string, fetchImpl: typeof fetch) {
+  return fetchImpl(url, {
+    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", Prefer: "odata.maxpagesize=100" },
+  });
+}
+
 export async function fetchDeltaPage(url: string, token: string, fetchImpl: typeof fetch) {
   if (!url.startsWith(`${GRAPH_ORIGIN}/`)) {
     throw new GraphError("config", "Refusing a directory link outside Microsoft Graph.");
   }
-  const response = await fetchImpl(url, {
-    headers: { Authorization: `Bearer ${token}`, Accept: "application/json", Prefer: "odata.maxpagesize=100" },
-  });
-  if (!response.ok) await failure(response, "Directory page");
+  let response = await getDelta(url, token, fetchImpl);
+  if (!response.ok && (response.status === 400 || response.status === 401)) {
+    const fallback = withoutManagerSelect(url);
+    if (fallback) {
+      const detail = await graphErrorDetail(response.clone());
+      console.warn(
+        `[directory] Graph /users/delta rejected $select with manager (${response.status}): ${detail.text || "(no body)"}; retrying once without manager.`,
+      );
+      response = await getDelta(fallback, token, fetchImpl);
+    }
+  }
+  if (!response.ok) await failure(response, "Directory page", "/users/delta");
   return parseDeltaPage(await response.json());
 }
 

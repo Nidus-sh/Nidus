@@ -266,7 +266,7 @@ describe("directory sync", () => {
     const result = await b.t.action(internal.directory.processPage, { runId: run._id, leaseId: run.leaseId! });
     expect(result.status).toBe("failed");
     const status = await b.owner.query(api.directory.status, {});
-    expect(status.current).toMatchObject({ status: "failed", errorKind: "permission", error: PERMISSION_MESSAGE, resumable: true });
+    expect(status.current).toMatchObject({ status: "failed", errorKind: "permission", error: expect.stringContaining(PERMISSION_MESSAGE), resumable: true });
     // Sign-in still works.
     await b.t.mutation(internal.authz.applyDirectorySync, {
       betterAuthUserId: "ba-owner", entraObjectId: OWNER_OID, entraTenantId: TENANT_B, displayName: "Nora Owner", groupIds: [], source: "graph",
