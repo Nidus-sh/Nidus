@@ -360,6 +360,7 @@ export const decide = mutation({
     await ctx.db.patch(candidate._id, {
       status: "approved",
       proposedAssetId: assetId,
+      requiresReview: undefined,
     });
     await ctx.db.insert("discoveryApprovals", {
       tenantId: access.company._id,
@@ -768,6 +769,11 @@ function inBucket(row: Doc<"discoveryCandidates">, bucket: DiscoveryBucket) {
   if (bucket === "absent") {
     return row.absentSince !== undefined;
   }
+  // A device whose asset was deleted while it was missing from the source
+  // stays in Absent only. It returns to review when a sync sees it again.
+  if (row.assetDeletedAt !== undefined && row.absentSince !== undefined) {
+    return false;
+  }
   if (bucket === "new") {
     return row.status === "pending" && !row.proposedAssetId;
   }
@@ -792,6 +798,9 @@ async function bucketCounts(ctx: Reader, tenantId: Id<"tenants">) {
   for (const row of rows) {
     if (row.absentSince !== undefined) {
       counts.absent += 1;
+      if (row.assetDeletedAt !== undefined) {
+        continue;
+      }
     }
     if (row.status === "pending" && !row.proposedAssetId) {
       counts.new += 1;
@@ -833,11 +842,15 @@ async function presentCandidate(ctx: Reader, row: Doc<"discoveryCandidates">) {
     proposedAssetTag,
     proposedAssetName,
     absentSince: row.absentSince ?? null,
+    requiresReview: row.requiresReview === true,
+    assetDeletedAt: row.assetDeletedAt ?? null,
     lastSeenAt: row.lastSeenAt,
     linkedAssetId: sourceRecord?.assetId && sourceRecord.tenantId === row.tenantId ? sourceRecord.assetId : null,
     recordKind: "external_source" as const,
   };
 }
+
+const AUTO_APPROVE_BATCH = 30;
 
 async function autoApprovePending(ctx: MutationCtx, tenantId: Id<"tenants">) {
   const tenets = await loadTenets(ctx, tenantId);
@@ -855,11 +868,16 @@ async function autoApprovePending(ctx: MutationCtx, tenantId: Id<"tenants">) {
   const pending = await ctx.db
     .query("discoveryCandidates")
     .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "pending"))
-    .take(30);
+    .take(DEVICE_CAP);
   let created = 0;
   const now = Date.now();
   for (const candidate of pending) {
-    if (candidate.tenantId !== tenantId || candidate.conflictFlags.length > 0) {
+    if (created >= AUTO_APPROVE_BATCH) {
+      break;
+    }
+    // requiresReview: its asset was deleted by a person, so only a person
+    // may make it an asset again (see DECISIONS.md).
+    if (candidate.tenantId !== tenantId || candidate.conflictFlags.length > 0 || candidate.requiresReview) {
       continue;
     }
     const sourceRecord = await sourceRecordForCandidate(ctx, candidate);

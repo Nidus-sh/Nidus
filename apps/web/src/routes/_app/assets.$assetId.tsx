@@ -10,9 +10,10 @@ import {
   TICKET_CLASSIFICATION_LABELS,
   readConvexError,
 } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
+import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { AssetPhotos } from "~/components/asset-photos";
@@ -20,6 +21,17 @@ import { OptionSelect } from "~/components/option-select";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
 import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
@@ -41,9 +53,13 @@ const EMAIL_LABELS: Record<EmailDeliveryStatus, string> = {
 function AssetDetailPage() {
   const { assetId } = Route.useParams();
   const access = useQuery(api.authz.getMyAccess, {});
-  const asset = useQuery(api.assets.get, { assetId: assetId as never });
-  const history = useQuery(api.custody.assignmentsForAsset, { assetId: assetId as never });
-  const suggestion = useQuery(api.custody.intuneSuggestion, { assetId: assetId as never });
+  // While a delete is in flight, stop reading the asset so its removal does
+  // not surface as a "not found" error before we navigate away.
+  const [deleting, setDeleting] = useState(false);
+  const assetArgs = deleting ? "skip" : { assetId: assetId as never };
+  const asset = useQuery(api.assets.get, assetArgs);
+  const history = useQuery(api.custody.assignmentsForAsset, assetArgs);
+  const suggestion = useQuery(api.custody.intuneSuggestion, assetArgs);
   const pending = useQuery(
     api.custody.pendingAcknowledgments,
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
@@ -60,7 +76,13 @@ function AssetDetailPage() {
     ["assets.write", "inventory.write", "assets.assign"].includes(permission),
   );
   const canReadSupport = access?.permissions.includes("support.read") ?? false;
-  const support = useQuery(api.support.forAsset, asset && canReadSupport ? { assetId: asset.id } : "skip");
+  const support = useQuery(
+    api.support.forAsset,
+    asset && canReadSupport && !deleting ? { assetId: asset.id } : "skip",
+  );
+  const canDelete = access?.permissions.includes("assets.archive") ?? false;
+  const purge = useMutation(api.assets.purge);
+  const navigate = useNavigate();
 
   useEffect(() => {
     if (!touchedAssignee && suggestion?.suggestion?.userId) {
@@ -68,6 +90,9 @@ function AssetDetailPage() {
     }
   }, [suggestion?.suggestion?.userId, touchedAssignee]);
 
+  if (deleting) {
+    return <p className="text-sm text-muted-foreground">Deleting asset…</p>;
+  }
   if (asset === undefined) {
     return <p className="text-sm text-muted-foreground">Loading asset…</p>;
   }
@@ -247,6 +272,30 @@ function AssetDetailPage() {
               )}
             </CardContent>
           </Card>
+          {canDelete ? (
+            <DeleteAssetCard
+              assetTag={asset.assetTag}
+              name={asset.name}
+              assigned={asset.status === "assigned" || active !== null}
+              enabled={asset.hardDeleteEnabled}
+              discoverySources={asset.discoverySources}
+              onDelete={async () => {
+                flushSync(() => setDeleting(true));
+                try {
+                  const result = await purge({ assetId: asset.id });
+                  toast.success(
+                    result.discoveryReturned > 0
+                      ? `${result.assetTag} deleted. Its device is back in Discovery for review.`
+                      : `${result.assetTag} deleted.`,
+                  );
+                  void navigate({ to: "/assets" });
+                } catch (error) {
+                  setDeleting(false);
+                  toast.error(readConvexError(error, "Delete failed."));
+                }
+              }}
+            />
+          ) : null}
         </div>
         {canReadSupport ? (
           <aside className="flex flex-col gap-3">
@@ -304,5 +353,74 @@ function AssetDetailPage() {
         ) : null}
       </div>
     </div>
+  );
+}
+
+function DeleteAssetCard({
+  assetTag,
+  name,
+  assigned,
+  enabled,
+  discoverySources,
+  onDelete,
+}: {
+  assetTag: string;
+  name: string;
+  assigned: boolean;
+  enabled: boolean;
+  discoverySources: string[];
+  onDelete: () => Promise<void>;
+}) {
+  const sourceLabel = discoverySources.map((source) => (source === "intune" ? "Intune" : "Datto")).join(" and ");
+  const blocked = !enabled
+    ? "Permanent delete is off for this company (platform setting: Soft archive only). Archive the asset instead."
+    : assigned
+      ? "Return the asset to stock before deleting it."
+      : null;
+  return (
+    <Card className="border-destructive/40">
+      <CardHeader>
+        <CardTitle>Delete asset</CardTitle>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-3 text-sm">
+        <p className="text-muted-foreground">
+          Deleting removes the asset, its serials, photos, assignment history, transfers, and ticket links. The audit
+          log keeps a record. Archive instead if you may need it again.
+          {sourceLabel
+            ? ` This asset is linked to ${sourceLabel}. If the device is still there, it returns to Discovery for review.`
+            : ""}
+        </p>
+        {blocked ? <p className="text-muted-foreground">{blocked}</p> : null}
+        <div>
+          <AlertDialog>
+            <AlertDialogTrigger asChild>
+              <Button type="button" variant="destructive" disabled={blocked !== null}>
+                Delete permanently
+              </Button>
+            </AlertDialogTrigger>
+            <AlertDialogContent>
+              <AlertDialogHeader>
+                <AlertDialogTitle>
+                  Delete {assetTag} {name}?
+                </AlertDialogTitle>
+                <AlertDialogDescription>
+                  This cannot be undone. The asset, its serials, photos, assignment and transfer history, and ticket
+                  links are removed. The audit log keeps who deleted it.
+                  {sourceLabel
+                    ? ` The ${sourceLabel} device is unlinked and goes back to Discovery as pending review. It is not recreated automatically.`
+                    : ""}
+                </AlertDialogDescription>
+              </AlertDialogHeader>
+              <AlertDialogFooter>
+                <AlertDialogCancel>Cancel</AlertDialogCancel>
+                <AlertDialogAction variant="destructive" onClick={() => void onDelete()}>
+                  Delete permanently
+                </AlertDialogAction>
+              </AlertDialogFooter>
+            </AlertDialogContent>
+          </AlertDialog>
+        </div>
+      </CardContent>
+    </Card>
   );
 }

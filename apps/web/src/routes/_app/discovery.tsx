@@ -234,6 +234,11 @@ function DiscoveryQueue({
                       <Badge variant="secondary">Link {candidate.proposedAssetTag}</Badge>
                     ) : null}
                     {candidate.absentSince ? <Badge variant="outline">Missing from source</Badge> : null}
+                    {candidate.assetDeletedAt ? (
+                      <Badge variant="destructive" title="A person deleted the asset. Auto-approve skips this device.">
+                        Asset deleted · needs review
+                      </Badge>
+                    ) : null}
                     {candidate.conflictFlags.map((flag) => (
                       <Badge key={flag} variant="outline">
                         {flag}
