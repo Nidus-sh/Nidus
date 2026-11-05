@@ -1,0 +1,238 @@
+# PR preview: Convex DEV (flippant-puma-801) + Cloudflare Worker itam-web-preview
+# (workers.dev preview alias per branch). Never touches prod Convex
+# (tangible-hummingbird-508) or the itam-web Worker / nidus.sh routes.
+# Merging the PR to main promotes to prod via deploy.yml.
+#
+# Secrets: CONVEX_DEV_DEPLOY_KEY (dev:flippant-puma-801|…), CLOUDFLARE_API_TOKEN,
+#          CLOUDFLARE_ACCOUNT_ID. Variable: VITE_POSTHOG_KEY (optional).
+# The prod CONVEX_DEPLOY_KEY is never referenced here.
+#
+# Dev Convex is ONE shared deployment: the last preview push wins for every
+# open PR. Concurrency serialises pushes and cancels stale ones.
+name: Preview (dev)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "packages/convex/**"
+      - "packages/shared/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/preview.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: preview-dev
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  NODE_VERSION: "22"
+  DEV_CONVEX: flippant-puma-801
+
+jobs:
+  preview:
+    name: Check + deploy preview
+    # Forks get no secrets; skip them entirely.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    environment: preview
+    steps:
+      - uses: actions/checkout@v4.2.2
+      - uses: pnpm/action-setup@v4.1.0
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Typecheck
+        run: |
+          pnpm --filter @itam/shared typecheck
+          pnpm --filter @itam/convex typecheck
+          pnpm --filter @itam/web typecheck
+      - name: Test
+        run: |
+          pnpm --filter @itam/convex test
+          pnpm --filter @itam/web test
+
+      - name: Guard dev deploy key targets flippant-puma-801
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
+            echo "CONVEX_DEV_DEPLOY_KEY secret is missing" >&2; exit 1
+          fi
+          case "${CONVEX_DEPLOY_KEY}" in
+            "dev:${DEV_CONVEX}|"*) echo "Dev key targets ${DEV_CONVEX}" ;;
+            *)
+              name_part="${CONVEX_DEPLOY_KEY%%|*}"
+              case "$name_part" in prod:*|dev:*|preview:*) ;; *) name_part="(not a deploy key)";; esac
+              echo "CONVEX_DEV_DEPLOY_KEY targets ${name_part}, expected dev:${DEV_CONVEX}" >&2
+              exit 1 ;;
+          esac
+
+      - name: Deploy Convex DEV
+        working-directory: packages/convex
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
+        run: npx convex deploy -y
+
+      # TanStack Start rewrites dist/server/wrangler.json and DROPS env.preview,
+      # so `wrangler --env preview` silently targets prod Worker itam-web.
+      # Resolve the account workers.dev subdomain, build against it, then patch
+      # the redirected config to itam-web-preview (no nidus.sh routes) before upload.
+      - name: Resolve workers.dev subdomain
+        id: cfsub
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are required" >&2
+            exit 1
+          fi
+          sub=$(curl -fsS \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain" \
+            | python3 -c "import sys,json; r=json.load(sys.stdin); s=(r.get('result') or {}).get('subdomain') or ''; assert s, r; print(s)")
+          echo "subdomain=$sub" >> "$GITHUB_OUTPUT"
+          echo "Resolved workers.dev subdomain (${#sub} chars)"
+
+      - name: Build web against dev Convex
+        working-directory: apps/web
+        env:
+          VITE_CONVEX_URL: https://flippant-puma-801.convex.cloud
+          VITE_CONVEX_SITE_URL: https://flippant-puma-801.convex.site
+          VITE_SITE_URL: https://itam-web-preview.${{ steps.cfsub.outputs.subdomain }}.workers.dev
+          VITE_APEX_DOMAIN: nidus.sh
+          VITE_POSTHOG_HOST: https://us.i.posthog.com
+          VITE_POSTHOG_KEY: ""   # keep preview traffic out of prod analytics
+        run: pnpm run build
+
+      - name: Deploy preview Worker + branch alias (itam-web-preview)
+        id: cf
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+          BRANCH: ${{ github.head_ref || github.ref_name }}
+          CF_SUBDOMAIN: ${{ steps.cfsub.outputs.subdomain }}
+        run: |
+          set -euo pipefail
+          # Alias: lowercase, [a-z0-9-], <=30 chars, no leading/trailing dash.
+          slug=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-30 | sed -E 's/-+$//')
+          [ -n "$slug" ] || slug="pr-${{ github.event.pull_request.number || 'manual' }}"
+          base="https://itam-web-preview.${CF_SUBDOMAIN}.workers.dev"
+          alias_url="https://${slug}-itam-web-preview.${CF_SUBDOMAIN}.workers.dev"
+
+          # Patch redirected TanStack config: force preview Worker, drop prod routes.
+          PREVIEW_BASE="$base" python3 -c '
+          import json, os, sys
+          base = os.environ["PREVIEW_BASE"]
+          path = "dist/server/wrangler.json"
+          with open(path) as f:
+              d = json.load(f)
+          d["name"] = "itam-web-preview"
+          d["topLevelName"] = "itam-web-preview"
+          d["routes"] = []
+          d["workers_dev"] = True
+          d["preview_urls"] = True
+          d.pop("triggers", None)
+          d.pop("domains", None)
+          vars_ = d.setdefault("vars", {})
+          vars_["VITE_SITE_URL"] = base
+          with open(path, "w") as f:
+              json.dump(d, f)
+
+          # Hard assertion BEFORE any wrangler call: never touch prod itam-web.
+          with open(path) as f:
+              check = json.load(f)
+          name = check.get("name")
+          top = check.get("topLevelName")
+          routes = check.get("routes") or []
+          domains = check.get("domains") or []
+          if name != "itam-web-preview" or top != "itam-web-preview":
+              print(f"Refusing: patched name={name!r} topLevelName={top!r}", file=sys.stderr)
+              sys.exit(1)
+          if name == "itam-web" or top == "itam-web":
+              print("Refusing: patched config still targets prod itam-web", file=sys.stderr)
+              sys.exit(1)
+          if routes:
+              print(f"Refusing: routes still set: {routes!r}", file=sys.stderr)
+              sys.exit(1)
+          if domains:
+              print(f"Refusing: custom domains still set: {domains!r}", file=sys.stderr)
+              sys.exit(1)
+          if not check.get("workers_dev"):
+              print("Refusing: workers_dev is not true", file=sys.stderr)
+              sys.exit(1)
+          print("Asserted dist/server/wrangler.json -> itam-web-preview, routes=[], workers_dev=true")
+          '
+
+          # 1) Create/update itam-web-preview on workers.dev (deploy has no --preview-alias).
+          npx wrangler deploy | tee /tmp/deploy.log
+          if grep -E "Uploaded itam-web( |$)" /tmp/deploy.log >/dev/null; then
+            echo "Refusing: deploy targeted prod Worker itam-web" >&2
+            exit 1
+          fi
+          if ! grep -E "Uploaded itam-web-preview( |$)" /tmp/deploy.log >/dev/null; then
+            echo "Refusing: deploy log did not confirm itam-web-preview" >&2
+            cat /tmp/deploy.log >&2
+            exit 1
+          fi
+
+          # 2) Per-branch alias (requires the Worker to already exist).
+          npx wrangler versions upload --preview-alias "$slug" | tee /tmp/upload.log
+          if grep -E "Uploaded itam-web( |$)" /tmp/upload.log >/dev/null; then
+            echo "Refusing: versions upload targeted prod Worker itam-web" >&2
+            exit 1
+          fi
+          if ! grep -E "Uploaded itam-web-preview( |$)" /tmp/upload.log >/dev/null; then
+            echo "Refusing: upload log did not confirm itam-web-preview" >&2
+            cat /tmp/upload.log >&2
+            exit 1
+          fi
+
+          url=$(grep -oE "https://${slug}-itam-web-preview\.[a-z0-9-]+\.workers\.dev" /tmp/upload.log | head -1 || true)
+          [ -n "$url" ] || url="$alias_url"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Preview URL: $url"
+
+      - name: Smoke preview
+        run: |
+          set -euo pipefail
+          url="${{ steps.cf.outputs.url }}"
+          if [ -z "$url" ]; then echo "Preview URL missing" >&2; exit 1; fi
+          curl -fsS -o /dev/null --retry 5 --retry-delay 5 --retry-all-errors "$url"
+
+      - name: Sticky PR comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@v7
+        env:
+          URL: ${{ steps.cf.outputs.url }}
+        with:
+          script: |
+            const marker = '<!-- nidus-preview -->';
+            const body = `${marker}
+            **Preview:** ${process.env.URL || '(URL not found in wrangler output, see run log)'}
+            Commit \`${context.sha.slice(0,7)}\` · Convex **dev** \`flippant-puma-801\` (shared by all previews, last push wins).
+            Limits: workers.dev host, so company subdomains and Microsoft SSO don't work here; sign-in only with an account on dev Convex. Merge to \`main\` deploys prod.`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const mine = comments.find(c => c.body?.includes(marker));
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });
