@@ -23,7 +23,7 @@
     "@better-auth/expo": "1.6.33",
     "@convex-dev/better-auth": "0.12.5",
     "@itam/shared": "workspace:*",
-    "better-auth": "1.6.33",
+    "better-auth": "1.7.7",
     "convex": "^1.48.0"
   },
   "devDependencies": {
@@ -31,7 +31,7 @@
     "@types/node": "^22.19.0",
     "convex-test": "^0.0.64",
     "typescript": "~6.0.3",
-    "vitest": "^3.2.4",
+    "vitest": "^5.1.0",
     "zxing-wasm": "3.1.6"
   }
 }
