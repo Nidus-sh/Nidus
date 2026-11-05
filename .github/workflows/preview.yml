@@ -158,20 +158,19 @@ jobs:
           print("Patched dist/server/wrangler.json -> itam-web-preview")
           '
 
-          # Ensure the preview Worker exists on workers.dev (idempotent).
-          if ! npx wrangler deployments list >/dev/null 2>&1; then
-            npx wrangler deploy | tee /tmp/preview-deploy.log
-          fi
+          # Always deploy: creates itam-web-preview on first run and refreshes
+          # its workers.dev traffic. --preview-alias adds the per-branch URL
+          # without needing a prior versions upload (which fails if the Worker
+          # does not exist yet). deployments list was an unreliable gate.
+          npx wrangler deploy --preview-alias "$slug" | tee /tmp/upload.log
 
-          npx wrangler versions upload --preview-alias "$slug" | tee /tmp/upload.log
-
-          # Guard: never accept an upload that targeted prod itam-web.
+          # Guard: never accept a deploy that targeted prod itam-web.
           if grep -E "Uploaded itam-web( |$)" /tmp/upload.log >/dev/null; then
-            echo "Refusing: versions upload targeted prod Worker itam-web" >&2
+            echo "Refusing: deploy targeted prod Worker itam-web" >&2
             exit 1
           fi
           if ! grep -E "Uploaded itam-web-preview( |$)" /tmp/upload.log >/dev/null; then
-            echo "Refusing: upload log did not confirm itam-web-preview" >&2
+            echo "Refusing: deploy log did not confirm itam-web-preview" >&2
             cat /tmp/upload.log >&2
             exit 1
           fi
