@@ -100,6 +100,17 @@ test("activeNavLabel names the current page for the mobile top bar", () => {
   assert.equal(activeNavLabel("/people", items), null);
 });
 
+test("invoices stay in the sidebar for asset or stock readers and off the phone tab bar", () => {
+  const items = visibleNavItems(["assets.read", "inventory.read"], false);
+  assert.ok(items.some((item) => item.to === "/invoices"));
+  assert.ok(visibleNavItems(["inventory.read"], false).some((item) => item.to === "/invoices"));
+  assert.ok(visibleNavItems(["assets.read"], false).some((item) => item.to === "/invoices"));
+  assert.ok(!visibleNavItems(["people.read"], false).some((item) => item.to === "/invoices"));
+  assert.ok(!mobileTabItems(items).some((item) => item.to === "/invoices"));
+  assert.equal(activeNavLabel("/invoices", items), "Invoices");
+  assert.equal(activeNavLabel("/invoices/abc", items), "Invoices");
+});
+
 test("Scan is visible with assets.read or inventory.read, and hidden without either", () => {
   assert.ok(visibleNavItems(["assets.read"], false).some((item) => item.to === "/scan"));
   assert.ok(visibleNavItems(["inventory.read"], false).some((item) => item.to === "/scan"));

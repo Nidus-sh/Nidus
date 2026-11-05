@@ -8,6 +8,7 @@ import {
   RELIABILITY_STATUS_LABELS,
   RELIABILITY_WINDOW_DAYS,
   TICKET_CLASSIFICATION_LABELS,
+  formatMinor,
   readConvexError,
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -16,6 +17,7 @@ import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
+import { AssetInvoices } from "~/components/asset-invoices";
 import { AssetPhotos } from "~/components/asset-photos";
 import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
 import { OptionSelect } from "~/components/option-select";
@@ -128,6 +130,7 @@ function AssetDetailPage() {
       <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
         <div className="flex flex-col gap-4">
           <AssetPhotos assetId={asset.id} canWrite={canRecordPhotos} />
+          <AssetInvoices assetId={asset.id} canWrite={canTransfer} />
           <div className="grid gap-4 md:grid-cols-2">
         <Card>
           <CardHeader>
@@ -157,6 +160,23 @@ function AssetDetailPage() {
               <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
             </div>
             <p>Serials: {asset.serials.length === 0 ? "None" : asset.serials.map((serial) => serial.serialRaw).join(", ")}</p>
+            {asset.make || asset.model ? <p>Make / model: {[asset.make, asset.model].filter(Boolean).join(" ")}</p> : null}
+            {asset.vendor ? <p>Vendor: {asset.vendor}</p> : null}
+            {asset.purchaseDate ? <p>Purchased: {formatUtcDate(asset.purchaseDate)}</p> : null}
+            {asset.purchaseCostMinor !== null && asset.purchaseCurrency ? (
+              <p>Cost: {formatMinor(asset.purchaseCostMinor, asset.purchaseCurrency)}</p>
+            ) : null}
+            {asset.warrantyExpiresAt ? <p>Warranty ends: {formatUtcDate(asset.warrantyExpiresAt)}</p> : null}
+            {asset.notes ? <p>Notes: {asset.notes}</p> : null}
+            {asset.customFields.length > 0 ? (
+              <ul>
+                {asset.customFields.map((field) => (
+                  <li key={field.key}>
+                    {field.key}: {readCustomValue(field.valueJson)}
+                  </li>
+                ))}
+              </ul>
+            ) : null}
             <p className="text-muted-foreground">
               The QR code is the tag. The permanent id is the database id. The tag can change. A serial is optional.
             </p>
@@ -449,4 +469,23 @@ function DeleteAssetCard({
       </CardContent>
     </Card>
   );
+}
+
+function formatUtcDate(ms: number) {
+  return new Date(ms).toISOString().slice(0, 10);
+}
+
+function readCustomValue(valueJson: string) {
+  try {
+    const parsed = JSON.parse(valueJson) as unknown;
+    if (typeof parsed === "boolean") {
+      return parsed ? "Yes" : "No";
+    }
+    if (parsed === null || parsed === undefined) {
+      return "";
+    }
+    return String(parsed);
+  } catch {
+    return valueJson;
+  }
 }

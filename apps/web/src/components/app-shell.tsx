@@ -3,7 +3,7 @@ import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
 import { useMutation } from "convex/react";
-import { ChevronRight, ChevronsUpDown, Ellipsis, LogOut, Menu, Palette, UserPen } from "lucide-react";
+import { ChevronRight, ChevronsUpDown, Ellipsis, LogOut, Menu, Palette, SlidersHorizontal, UserPen } from "lucide-react";
 import { toast } from "sonner";
 import { EditNameDialog } from "~/components/edit-name-dialog";
 import { useEffect, useState } from "react";
@@ -301,8 +301,10 @@ function pathIsActive(pathname: string, to: string) {
 function NavLeaf({ item, pathname }: { item: NavItem; pathname: string }) {
   const active = pathIsActive(pathname, item.to);
   const Icon = item.icon;
+  // Scan stays on the phone tab bar and in the phone sheet. The persistent
+  // sidebar (md and up) is for desk work, so the camera entry is hidden there.
   return (
-    <SidebarMenuItem>
+    <SidebarMenuItem className={item.to === "/scan" ? "md:hidden" : undefined}>
       <SidebarMenuButton asChild isActive={active} tooltip={item.label} className="max-md:h-11">
         <Link to={item.to} aria-current={active ? "page" : undefined}>
           <Icon />
@@ -432,6 +434,12 @@ function UserMenu({
                 My colors
               </DropdownMenuItem>
             ) : null}
+            <DropdownMenuItem asChild>
+              <Link to="/dashboard/customize">
+                <SlidersHorizontal />
+                Customize dashboard
+              </Link>
+            </DropdownMenuItem>
             <InstallAppMenuItem onInstall={onInstall} />
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />

@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { AssetInvoices } from "~/components/asset-invoices";
 import { DiscrepancyReview } from "~/components/discrepancy-review";
 import { OfflineCountPanel } from "~/components/offline-count-panel";
 import { PrintLabelButton } from "~/components/print-label";
@@ -100,6 +101,7 @@ function InventoryPage() {
           {canWrite && locations ? (
             <MoveForm stockItemId={detail.id} locations={locations.locations} />
           ) : null}
+          <AssetInvoices stockItemId={detail.id} canWrite={canWrite} />
           <ul className="text-sm text-muted-foreground">
             {detail.movements.map((movement) => (
               <li key={movement.id}>

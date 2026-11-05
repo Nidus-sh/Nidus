@@ -18,6 +18,7 @@ export type AssetDeleteCounts = {
   reliabilityReviews: number;
   sourceRecordsUnlinked: number;
   discoveryReturned: number;
+  invoiceLinks: number;
 };
 
 type Released = {
@@ -67,6 +68,7 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
     reliabilityReviews: 0,
     sourceRecordsUnlinked: 0,
     discoveryReturned: 0,
+    invoiceLinks: 0,
   };
 
   const serials = await capped(
@@ -107,6 +109,12 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
 
   const tagAliases = await capped(
     ctx.db.query("assetTagAliases").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const invoiceLinks = await capped(
+    ctx.db
+      .query("invoiceAssetLinks")
+      .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", asset._id))
+      .take(ASSET_DELETE_ROW_CAP + 1),
   );
 
   const mine = <T extends { tenantId: Id<"tenants"> }>(rows: T[]) => rows.filter((row) => row.tenantId === tenantId);
@@ -152,6 +160,10 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
   for (const link of mine(ticketLinks)) {
     await ctx.db.delete(link._id);
     counts.ticketLinks += 1;
+  }
+  for (const link of mine(invoiceLinks)) {
+    await ctx.db.delete(link._id);
+    counts.invoiceLinks += 1;
   }
   for (const review of mine(reviews)) {
     await ctx.db.delete(review._id);

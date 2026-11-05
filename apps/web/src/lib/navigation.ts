@@ -11,6 +11,7 @@ import {
   Palette,
   Plug,
   Radar,
+  Receipt,
   ScanLine,
   ScrollText,
   Settings,
@@ -24,6 +25,7 @@ import {
 export type NavPath =
   | "/dashboard"
   | "/assets"
+  | "/invoices"
   | "/scan"
   | "/categories"
   | "/locations"
@@ -170,6 +172,13 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Tagged devices and assignment history",
     icon: Boxes,
     permission: "assets.read",
+  },
+  {
+    to: "/invoices",
+    label: "Invoices",
+    description: "Purchase invoices linked to assets and stock",
+    icon: Receipt,
+    anyPermission: ["assets.read", "inventory.read"],
   },
   {
     to: "/categories",

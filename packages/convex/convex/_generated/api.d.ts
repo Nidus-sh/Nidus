@@ -26,6 +26,7 @@ import type * as discrepancies from "../discrepancies.js";
 import type * as entra from "../entra.js";
 import type * as entraConfig from "../entraConfig.js";
 import type * as http from "../http.js";
+import type * as invoices from "../invoices.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_alertEval from "../lib/alertEval.js";
 import type * as lib_appearance from "../lib/appearance.js";
@@ -130,6 +131,7 @@ declare const fullApi: ApiFromModules<{
   entra: typeof entra;
   entraConfig: typeof entraConfig;
   http: typeof http;
+  invoices: typeof invoices;
   "lib/access": typeof lib_access;
   "lib/alertEval": typeof lib_alertEval;
   "lib/appearance": typeof lib_appearance;

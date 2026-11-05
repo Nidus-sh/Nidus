@@ -326,6 +326,7 @@ export const ROBOTS_DISALLOW: readonly string[] = [
   "/access-denied",
   "/dashboard",
   "/assets",
+  "/invoices",
   "/inventory",
   "/locations",
   "/categories",

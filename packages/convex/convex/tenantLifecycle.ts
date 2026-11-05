@@ -326,6 +326,19 @@ const STEPS: Step[] = [
       return { deleted: rows.length, more: rows.length > 0 };
     },
   },
+  { table: "invoiceAssetLinks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("invoiceAssetLinks").withIndex("by_company_and_invoice", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "invoiceStockLinks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("invoiceStockLinks").withIndex("by_company_and_invoice", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  {
+    table: "invoices",
+    run: async (ctx, id) => {
+      const rows = await ctx.db.query("invoices").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH);
+      for (const row of rows) {
+        await deleteStorage(ctx, row.storageId);
+        await ctx.db.delete(row._id);
+      }
+      return { deleted: rows.length, more: rows.length > 0 };
+    },
+  },
   { table: "countLines", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("countLines").withIndex("by_company_session_line", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "countSessions", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("countSessions").withIndex("by_company_and_client_key", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "discrepancies", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("discrepancies").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },

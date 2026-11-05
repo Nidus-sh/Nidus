@@ -1,0 +1,671 @@
+import { LIST_CAP, canonicalAssetTag, canonicalSku } from "@itam/shared";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { mutation, query } from "./_generated/server";
+import { requireAnyPermission, requirePermission } from "./lib/access";
+import { findAssetByTag } from "./lib/assetTags";
+import { writeAudit } from "./lib/audit";
+import { requireCompanyDoc } from "./lib/company";
+import { itamError } from "./lib/errors";
+
+const INVOICE_MAX_BYTES = 25 * 1024 * 1024;
+const INVOICE_NUMBER_MAX = 64;
+const FILE_NAME_MAX = 120;
+const SCAN_CAP = 200;
+const LINKED_CAP = 20;
+
+const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
+
+type StoredFile = {
+  sha256?: string;
+  size: number;
+  contentType?: string | null;
+};
+
+export const generateUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    return { uploadUrl: await ctx.storage.generateUploadUrl() };
+  },
+});
+
+/**
+ * Store an uploaded invoice, or link an asset or stock item to the invoice
+ * already on file. The same bytes, or the same invoice number, are one invoice.
+ * A second upload of either is discarded and the existing invoice is reused.
+ * One invoice can be linked to many assets and many stock items.
+ */
+export const save = mutation({
+  args: {
+    storageId: v.id("_storage"),
+    fileName: v.string(),
+    contentType: v.string(),
+    invoiceNumber: v.optional(v.string()),
+    assetId: v.optional(v.id("assets")),
+    stockItemId: v.optional(v.id("stockItems")),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const tenantId = access.company._id;
+    const fileName = args.fileName.trim().slice(0, FILE_NAME_MAX);
+    if (!fileName) {
+      return reject(ctx, args.storageId, "A file name is required.");
+    }
+    const file = (await ctx.db.system.get("_storage", args.storageId)) as StoredFile | null;
+    if (!file) {
+      throw itamError("BAD_REQUEST", "Upload the invoice before saving it.");
+    }
+    if (file.size <= 0 || file.size > INVOICE_MAX_BYTES) {
+      return reject(ctx, args.storageId, "That invoice is empty or larger than 25 MB.");
+    }
+    const contentType = resolvedContentType(file.contentType, args.contentType);
+    if (!contentType) {
+      return reject(ctx, args.storageId, "Invoices must be a PDF or an image (JPEG, PNG, or WebP).");
+    }
+    const invoiceNumber = normalizeInvoiceNumber(args.invoiceNumber);
+    if (args.invoiceNumber?.trim() && !invoiceNumber) {
+      return reject(ctx, args.storageId, `Invoice number must be ${INVOICE_NUMBER_MAX} characters or fewer.`);
+    }
+    if (args.assetId && args.stockItemId) {
+      return reject(ctx, args.storageId, "Choose an asset or a stock item, not both.");
+    }
+    if (args.assetId && !access.permissions.includes("assets.write")) {
+      return reject(ctx, args.storageId, "You cannot link invoices to assets.");
+    }
+    if (args.stockItemId && !access.permissions.includes("inventory.write")) {
+      return reject(ctx, args.storageId, "You cannot link invoices to stock.");
+    }
+    let asset: Doc<"assets"> | null = null;
+    if (args.assetId) {
+      const found = await ctx.db.get(args.assetId);
+      if (!found || found.tenantId !== tenantId) {
+        return reject(ctx, args.storageId, "Asset was not found.");
+      }
+      asset = found;
+    }
+    let stock: Doc<"stockItems"> | null = null;
+    if (args.stockItemId) {
+      const found = await ctx.db.get(args.stockItemId);
+      if (!found || found.tenantId !== tenantId) {
+        return reject(ctx, args.storageId, "Stock item was not found.");
+      }
+      stock = found;
+    }
+
+    const sha256 = await fileSha256(ctx, args.storageId, file.sha256);
+    const byHash = await ctx.db
+      .query("invoices")
+      .withIndex("by_company_and_hash", (q) => q.eq("tenantId", tenantId).eq("contentSha256", sha256))
+      .unique();
+    const byNumber = invoiceNumber
+      ? await ctx.db
+          .query("invoices")
+          .withIndex("by_company_and_number", (q) => q.eq("tenantId", tenantId).eq("invoiceNumber", invoiceNumber))
+          .unique()
+      : null;
+    if (byHash && byNumber && byHash._id !== byNumber._id) {
+      await discardUpload(ctx, args.storageId);
+      return {
+        ok: false as const,
+        message: "That file and that invoice number are already on file as different invoices.",
+      };
+    }
+
+    const existing = byHash ?? byNumber;
+    if (existing) {
+      if (invoiceNumber && !existing.invoiceNumber && !byNumber) {
+        await ctx.db.patch(existing._id, {
+          invoiceNumber,
+          searchText: invoiceSearchText(invoiceNumber, existing.fileName),
+        });
+        await writeAudit(ctx, {
+          tenantId,
+          actorUserId: access.user._id,
+          action: "catalog.invoice_numbered",
+          entityTable: "invoices",
+          entityId: existing._id,
+          afterJson: JSON.stringify({ invoiceNumber }),
+        });
+      }
+      await discardUpload(ctx, args.storageId);
+      const link = await linkTarget(ctx, access, existing._id, asset, stock);
+      const stored = (await ctx.db.get(existing._id)) ?? existing;
+      return {
+        ok: true as const,
+        invoiceId: existing._id,
+        reused: true,
+        linked: link === "linked",
+        alreadyLinked: link === "already",
+        invoiceNumber: stored.invoiceNumber ?? null,
+        fileName: stored.fileName,
+      };
+    }
+
+    const invoiceId = await ctx.db.insert("invoices", {
+      tenantId,
+      ...(invoiceNumber ? { invoiceNumber } : {}),
+      fileName,
+      contentType,
+      storageId: args.storageId,
+      contentSha256: sha256,
+      searchText: invoiceSearchText(invoiceNumber, fileName),
+      uploadedByUserId: access.user._id,
+      createdAt: Date.now(),
+    });
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "catalog.invoice_recorded",
+      entityTable: "invoices",
+      entityId: invoiceId,
+      afterJson: JSON.stringify({ fileName, invoiceNumber: invoiceNumber ?? null, contentType }),
+    });
+    const link = await linkTarget(ctx, access, invoiceId, asset, stock);
+    return {
+      ok: true as const,
+      invoiceId,
+      reused: false,
+      linked: link === "linked",
+      alreadyLinked: link === "already",
+      invoiceNumber: invoiceNumber ?? null,
+      fileName,
+    };
+  },
+});
+
+export const link = mutation({
+  args: {
+    invoiceId: v.id("invoices"),
+    assetId: v.optional(v.id("assets")),
+    stockItemId: v.optional(v.id("stockItems")),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const target = await requireLinkTarget(ctx, access, args.assetId, args.stockItemId);
+    const invoice = await requireCompanyDoc(
+      await ctx.db.get(args.invoiceId),
+      access.company._id,
+      "Invoice was not found.",
+    );
+    const result =
+      target.kind === "asset"
+        ? await ensureLink(ctx, access, invoice._id, target.asset._id)
+        : await ensureStockLink(ctx, access, invoice._id, target.stock._id);
+    return {
+      invoiceId: invoice._id,
+      assetId: target.kind === "asset" ? target.asset._id : null,
+      stockItemId: target.kind === "stock" ? target.stock._id : null,
+      alreadyLinked: result === "already",
+    };
+  },
+});
+
+export const unlink = mutation({
+  args: {
+    invoiceId: v.id("invoices"),
+    assetId: v.optional(v.id("assets")),
+    stockItemId: v.optional(v.id("stockItems")),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const target = await requireLinkTarget(ctx, access, args.assetId, args.stockItemId);
+    await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
+    const existing =
+      target.kind === "asset"
+        ? await ctx.db
+            .query("invoiceAssetLinks")
+            .withIndex("by_company_invoice_asset", (q) =>
+              q.eq("tenantId", access.company._id).eq("invoiceId", args.invoiceId).eq("assetId", target.asset._id),
+            )
+            .unique()
+        : await ctx.db
+            .query("invoiceStockLinks")
+            .withIndex("by_company_invoice_stock", (q) =>
+              q.eq("tenantId", access.company._id).eq("invoiceId", args.invoiceId).eq("stockItemId", target.stock._id),
+            )
+            .unique();
+    if (!existing) {
+      return { removed: false };
+    }
+    await ctx.db.delete(existing._id);
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.invoice_unlinked",
+      entityTable: "invoices",
+      entityId: args.invoiceId,
+      afterJson: JSON.stringify(
+        target.kind === "asset" ? { assetId: target.asset._id } : { stockItemId: target.stock._id },
+      ),
+    });
+    return { removed: true };
+  },
+});
+
+export const get = query({
+  args: { invoiceId: v.id("invoices") },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
+    const invoice = await ctx.db.get(args.invoiceId);
+    if (!invoice || invoice.tenantId !== access.company._id) {
+      return null;
+    }
+    return await present(ctx, invoice);
+  },
+});
+
+export const search = query({
+  args: { query: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
+    const tenantId = access.company._id;
+    const term = args.query.trim();
+    const found = new Map<string, Doc<"invoices">>();
+    if (!term) {
+      const rows = await ctx.db
+        .query("invoices")
+        .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
+        .order("desc")
+        .take(LIST_CAP + 1);
+      for (const row of rows.slice(0, LIST_CAP)) {
+        found.set(row._id, row);
+      }
+      return { invoices: await presentMany(ctx, [...found.values()]), capped: rows.length > LIST_CAP };
+    }
+
+    const needle = term.toLowerCase();
+    const recent = await ctx.db
+      .query("invoices")
+      .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
+      .order("desc")
+      .take(SCAN_CAP);
+    for (const row of recent) {
+      if (invoiceMatchesText(row, needle)) {
+        found.set(row._id, row);
+      }
+    }
+    const searched = await ctx.db
+      .query("invoices")
+      .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("tenantId", tenantId))
+      .take(LIST_CAP);
+    for (const row of searched) {
+      if (invoiceMatchesText(row, needle)) {
+        found.set(row._id, row);
+      }
+    }
+    const number = normalizeInvoiceNumber(term);
+    if (number) {
+      const exact = await ctx.db
+        .query("invoices")
+        .withIndex("by_company_and_number", (q) => q.eq("tenantId", tenantId).eq("invoiceNumber", number))
+        .unique();
+      if (exact) {
+        found.set(exact._id, exact);
+      }
+    }
+    await addInvoicesForAssets(ctx, tenantId, term, found);
+    await addInvoicesForStock(ctx, tenantId, term, found);
+    const invoices = [...found.values()].slice(0, LIST_CAP);
+    return { invoices: await presentMany(ctx, invoices), capped: found.size > LIST_CAP };
+  },
+});
+
+export const listForAsset = query({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    await requireCompanyDoc(await ctx.db.get(args.assetId), access.company._id, "Asset was not found.");
+    const links = await ctx.db
+      .query("invoiceAssetLinks")
+      .withIndex("by_company_and_asset", (q) => q.eq("tenantId", access.company._id).eq("assetId", args.assetId))
+      .take(LIST_CAP + 1);
+    const invoices = [];
+    for (const link of links.slice(0, LIST_CAP)) {
+      const invoice = await ctx.db.get(link.invoiceId);
+      if (invoice && invoice.tenantId === access.company._id) {
+        invoices.push(await present(ctx, invoice));
+      }
+    }
+    return { invoices, capped: links.length > LIST_CAP };
+  },
+});
+
+export const listForStock = query({
+  args: { stockItemId: v.id("stockItems") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.read");
+    await requireCompanyDoc(await ctx.db.get(args.stockItemId), access.company._id, "Stock item was not found.");
+    const links = await ctx.db
+      .query("invoiceStockLinks")
+      .withIndex("by_company_and_stock", (q) =>
+        q.eq("tenantId", access.company._id).eq("stockItemId", args.stockItemId),
+      )
+      .take(LIST_CAP + 1);
+    const invoices = [];
+    for (const link of links.slice(0, LIST_CAP)) {
+      const invoice = await ctx.db.get(link.invoiceId);
+      if (invoice && invoice.tenantId === access.company._id) {
+        invoices.push(await present(ctx, invoice));
+      }
+    }
+    return { invoices, capped: links.length > LIST_CAP };
+  },
+});
+
+async function addInvoicesForAssets(
+  ctx: QueryCtx,
+  tenantId: Id<"tenants">,
+  term: string,
+  found: Map<string, Doc<"invoices">>,
+) {
+  const assetIds = new Set<Id<"assets">>();
+  const tag = canonicalAssetTag(term);
+  if (tag) {
+    const exact = (await findAssetByTag(ctx, tenantId, tag))?.asset;
+    if (exact) {
+      assetIds.add(exact._id);
+    }
+  }
+  const needle = term.toLowerCase();
+  const named = await ctx.db
+    .query("assets")
+    .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("tenantId", tenantId))
+    .take(10);
+  for (const asset of named) {
+    if (asset.assetTag.toLowerCase().includes(needle) || asset.name.toLowerCase().includes(needle)) {
+      assetIds.add(asset._id);
+    }
+  }
+  for (const assetId of assetIds) {
+    const links = await ctx.db
+      .query("invoiceAssetLinks")
+      .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", assetId))
+      .take(LIST_CAP);
+    for (const link of links) {
+      if (found.has(link.invoiceId)) {
+        continue;
+      }
+      const invoice = await ctx.db.get(link.invoiceId);
+      if (invoice && invoice.tenantId === tenantId) {
+        found.set(invoice._id, invoice);
+      }
+    }
+  }
+}
+
+async function addInvoicesForStock(
+  ctx: QueryCtx,
+  tenantId: Id<"tenants">,
+  term: string,
+  found: Map<string, Doc<"invoices">>,
+) {
+  const stockIds = new Set<Id<"stockItems">>();
+  const sku = canonicalSku(term);
+  if (sku) {
+    const exact = await ctx.db
+      .query("stockItems")
+      .withIndex("by_company_and_sku", (q) => q.eq("tenantId", tenantId).eq("sku", sku))
+      .unique();
+    if (exact) {
+      stockIds.add(exact._id);
+    }
+  }
+  const needle = term.toLowerCase();
+  const named = await ctx.db
+    .query("stockItems")
+    .withSearchIndex("search_text", (q) => q.search("searchText", term).eq("tenantId", tenantId))
+    .take(10);
+  for (const item of named) {
+    if (item.sku.toLowerCase().includes(needle) || item.name.toLowerCase().includes(needle)) {
+      stockIds.add(item._id);
+    }
+  }
+  for (const stockItemId of stockIds) {
+    const links = await ctx.db
+      .query("invoiceStockLinks")
+      .withIndex("by_company_and_stock", (q) => q.eq("tenantId", tenantId).eq("stockItemId", stockItemId))
+      .take(LIST_CAP);
+    for (const link of links) {
+      if (found.has(link.invoiceId)) {
+        continue;
+      }
+      const invoice = await ctx.db.get(link.invoiceId);
+      if (invoice && invoice.tenantId === tenantId) {
+        found.set(invoice._id, invoice);
+      }
+    }
+  }
+}
+
+async function presentMany(ctx: QueryCtx, rows: Doc<"invoices">[]) {
+  const invoices = [];
+  for (const row of rows) {
+    invoices.push(await present(ctx, row));
+  }
+  return invoices;
+}
+
+async function present(ctx: QueryCtx, invoice: Doc<"invoices">) {
+  const assetLinks = await ctx.db
+    .query("invoiceAssetLinks")
+    .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", invoice.tenantId).eq("invoiceId", invoice._id))
+    .take(LINKED_CAP + 1);
+  const stockLinks = await ctx.db
+    .query("invoiceStockLinks")
+    .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", invoice.tenantId).eq("invoiceId", invoice._id))
+    .take(LINKED_CAP + 1);
+  const assets = [];
+  for (const link of assetLinks.slice(0, LINKED_CAP)) {
+    const asset = await ctx.db.get(link.assetId);
+    if (asset && asset.tenantId === invoice.tenantId) {
+      assets.push({ id: asset._id, assetTag: asset.assetTag, name: asset.name });
+    }
+  }
+  const stock = [];
+  for (const link of stockLinks.slice(0, LINKED_CAP)) {
+    const item = await ctx.db.get(link.stockItemId);
+    if (item && item.tenantId === invoice.tenantId) {
+      stock.push({ id: item._id, sku: item.sku, name: item.name });
+    }
+  }
+  return {
+    id: invoice._id,
+    invoiceNumber: invoice.invoiceNumber ?? null,
+    fileName: invoice.fileName,
+    contentType: invoice.contentType,
+    url: await ctx.storage.getUrl(invoice.storageId),
+    createdAt: invoice.createdAt,
+    assets,
+    stock,
+    moreAssets: assetLinks.length > LINKED_CAP,
+    moreStock: stockLinks.length > LINKED_CAP,
+  };
+}
+
+type InvoiceActor = {
+  company: { _id: Id<"tenants"> };
+  user: { _id: Id<"users"> };
+  permissions: readonly string[];
+};
+
+async function linkTarget(
+  ctx: MutationCtx,
+  access: InvoiceActor,
+  invoiceId: Id<"invoices">,
+  asset: Doc<"assets"> | null,
+  stock: Doc<"stockItems"> | null,
+) {
+  if (asset) {
+    return ensureLink(ctx, access, invoiceId, asset._id);
+  }
+  if (stock) {
+    return ensureStockLink(ctx, access, invoiceId, stock._id);
+  }
+  return null;
+}
+
+async function requireLinkTarget(
+  ctx: MutationCtx | QueryCtx,
+  access: InvoiceActor,
+  assetId: Id<"assets"> | undefined,
+  stockItemId: Id<"stockItems"> | undefined,
+) {
+  if ((assetId === undefined) === (stockItemId === undefined)) {
+    throw itamError("BAD_REQUEST", "Choose an asset or a stock item.");
+  }
+  if (assetId) {
+    if (!access.permissions.includes("assets.write")) {
+      throw itamError("FORBIDDEN", "Missing permission assets.write.");
+    }
+    const asset = await requireCompanyDoc(await ctx.db.get(assetId), access.company._id, "Asset was not found.");
+    return { kind: "asset" as const, asset };
+  }
+  if (!access.permissions.includes("inventory.write")) {
+    throw itamError("FORBIDDEN", "Missing permission inventory.write.");
+  }
+  const stock = await requireCompanyDoc(
+    await ctx.db.get(stockItemId as Id<"stockItems">),
+    access.company._id,
+    "Stock item was not found.",
+  );
+  return { kind: "stock" as const, stock };
+}
+
+async function ensureStockLink(ctx: MutationCtx, access: InvoiceActor, invoiceId: Id<"invoices">, stockItemId: Id<"stockItems">) {
+  const existing = await ctx.db
+    .query("invoiceStockLinks")
+    .withIndex("by_company_invoice_stock", (q) =>
+      q.eq("tenantId", access.company._id).eq("invoiceId", invoiceId).eq("stockItemId", stockItemId),
+    )
+    .unique();
+  if (existing) {
+    return "already" as const;
+  }
+  await ctx.db.insert("invoiceStockLinks", {
+    tenantId: access.company._id,
+    invoiceId,
+    stockItemId,
+    linkedByUserId: access.user._id,
+    createdAt: Date.now(),
+  });
+  await writeAudit(ctx, {
+    tenantId: access.company._id,
+    actorUserId: access.user._id,
+    action: "catalog.invoice_linked",
+    entityTable: "invoices",
+    entityId: invoiceId,
+    afterJson: JSON.stringify({ stockItemId }),
+  });
+  return "linked" as const;
+}
+
+async function ensureLink(
+  ctx: MutationCtx,
+  access: InvoiceActor,
+  invoiceId: Id<"invoices">,
+  assetId: Id<"assets">,
+) {
+  const existing = await ctx.db
+    .query("invoiceAssetLinks")
+    .withIndex("by_company_invoice_asset", (q) =>
+      q.eq("tenantId", access.company._id).eq("invoiceId", invoiceId).eq("assetId", assetId),
+    )
+    .unique();
+  if (existing) {
+    return "already" as const;
+  }
+  await ctx.db.insert("invoiceAssetLinks", {
+    tenantId: access.company._id,
+    invoiceId,
+    assetId,
+    linkedByUserId: access.user._id,
+    createdAt: Date.now(),
+  });
+  await writeAudit(ctx, {
+    tenantId: access.company._id,
+    actorUserId: access.user._id,
+    action: "catalog.invoice_linked",
+    entityTable: "invoices",
+    entityId: invoiceId,
+    afterJson: JSON.stringify({ assetId }),
+  });
+  return "linked" as const;
+}
+
+function normalizeInvoiceNumber(raw: string | undefined) {
+  if (!raw) {
+    return undefined;
+  }
+  const normalized = raw.trim().replace(/\s+/g, " ").toUpperCase();
+  if (!normalized) {
+    return undefined;
+  }
+  if (normalized.length > INVOICE_NUMBER_MAX) {
+    return undefined;
+  }
+  return normalized;
+}
+
+function invoiceMatchesText(invoice: Doc<"invoices">, needle: string) {
+  return (invoice.invoiceNumber ?? "").toLowerCase().includes(needle) || invoice.fileName.toLowerCase().includes(needle);
+}
+
+function invoiceSearchText(invoiceNumber: string | undefined, fileName: string) {
+  return [invoiceNumber, fileName].filter(Boolean).join(" ").toLowerCase();
+}
+
+/** Hex from Convex storage, or the base64 digest the test runtime stores. */
+function contentDigest(declared: string | undefined) {
+  const raw = declared?.trim();
+  if (!raw || raw.length > 128) {
+    return null;
+  }
+  if (/^[0-9a-f]{64}$/i.test(raw)) {
+    return raw.toLowerCase();
+  }
+  return raw;
+}
+
+function resolvedContentType(stored: string | null | undefined, claimed: string) {
+  const meta = (stored ?? "").trim().toLowerCase();
+  const claim = claimed.trim().toLowerCase() === "image/jpg" ? "image/jpeg" : claimed.trim().toLowerCase();
+  if (meta && meta !== "application/octet-stream") {
+    return ALLOWED_TYPES.has(meta) ? meta : null;
+  }
+  return ALLOWED_TYPES.has(claim) ? claim : null;
+}
+
+async function fileSha256(ctx: MutationCtx, storageId: Id<"_storage">, declared: string | undefined) {
+  const digest = contentDigest(declared);
+  if (digest) {
+    return digest;
+  }
+  const blob = await ctx.storage.get(storageId);
+  if (!blob) {
+    throw itamError("BAD_REQUEST", "Upload the invoice before saving it.");
+  }
+  const hashed = await crypto.subtle.digest("SHA-256", await blob.arrayBuffer());
+  return [...new Uint8Array(hashed)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+}
+
+async function discardUpload(ctx: MutationCtx, storageId: Id<"_storage">) {
+  const referenced = await ctx.db
+    .query("invoices")
+    .withIndex("by_storage", (q) => q.eq("storageId", storageId))
+    .first();
+  if (referenced) {
+    return;
+  }
+  try {
+    await ctx.storage.delete(storageId);
+  } catch {
+    // Already gone.
+  }
+}
+
+async function reject(ctx: MutationCtx, storageId: Id<"_storage">, message: string) {
+  await discardUpload(ctx, storageId);
+  return { ok: false as const, message };
+}

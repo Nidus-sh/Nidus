@@ -6,6 +6,7 @@
     "node": ">=22"
   },
   "scripts": {
+    "dev": "pnpm --parallel --filter @itam/web --filter @itam/convex dev",
     "dev:web": "pnpm --filter @itam/web dev",
     "dev:convex": "pnpm --filter @itam/convex dev",
     "dev:mobile": "pnpm --filter @itam/mobile start",

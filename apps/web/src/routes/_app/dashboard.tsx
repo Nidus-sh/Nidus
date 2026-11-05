@@ -1,19 +1,25 @@
 import { api } from "@itam/convex/api";
 import { formatMinor, readConvexError } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
-import { CheckField } from "~/components/check-field";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Skeleton } from "~/components/ui/skeleton";
 
 export const Route = createFileRoute("/_app/dashboard")({
-  component: DashboardPage,
+  component: DashboardRoute,
 });
+
+function DashboardRoute() {
+  const customize = useMatch({ from: "/_app/dashboard/customize", shouldThrow: false });
+  if (customize) {
+    return <Outlet />;
+  }
+  return <DashboardPage />;
+}
 
 function DashboardPage() {
   const access = useQuery(api.authz.getMyAccess, {});
@@ -26,9 +32,7 @@ function DashboardPage() {
     api.notifications.deliveryMode,
     access?.permissions.includes("notifications.read") ? {} : "skip",
   );
-  const setLayout = useMutation(api.reporting.setDashboardLayout);
   const loadSample = useMutation(api.alerts.loadSample);
-  const [pendingLayout, setPendingLayout] = useState(false);
 
   // Wait for every query that inserts a section above the cards, so the
   // dashboard appears in one step instead of pushing the cards down.
@@ -45,7 +49,7 @@ function DashboardPage() {
   }
 
   const visible = dashboard.cards.filter((card) => card.available && !card.hidden);
-  const hiddenKeys = dashboard.cards.filter((card) => card.available && card.hidden).map((card) => card.key);
+  const openIntegrations = (dashboard.integrations ?? []).filter((row) => row.enabled);
 
   return (
     <div className="flex flex-col gap-6">
@@ -89,28 +93,6 @@ function DashboardPage() {
           </CardContent>
         </Card>
       ) : null}
-      <div className="flex flex-wrap gap-3">
-        {dashboard.cards
-          .filter((card) => card.available)
-          .map((card) => (
-            <CheckField
-              key={card.key}
-              id={`dashboard-${card.key}`}
-              label={card.label}
-              checked={!card.hidden}
-              disabled={pendingLayout}
-              onCheckedChange={() => {
-                const next = card.hidden
-                  ? hiddenKeys.filter((key) => key !== card.key)
-                  : [...hiddenKeys, card.key];
-                setPendingLayout(true);
-                void setLayout({ hiddenCardKeys: next })
-                  .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the dashboard.")))
-                  .finally(() => setPendingLayout(false));
-              }}
-            />
-          ))}
-      </div>
       {visible.some((card) => card.key === "tasks") && dashboard.tasks ? (
         <div className="grid gap-4 md:grid-cols-2">
           {dashboard.tasks.map((task) => (
@@ -187,19 +169,18 @@ function DashboardPage() {
           </CardContent>
         </Card>
       ) : null}
-      {visible.some((card) => card.key === "integrations") && dashboard.integrations ? (
+      {visible.some((card) => card.key === "integrations") && openIntegrations.length > 0 ? (
         <Card>
           <CardHeader>
             <CardTitle>Integration health</CardTitle>
-            <CardDescription>Last Intune, Datto, and Freshdesk sync for this company. Secrets stay off this page.</CardDescription>
+            <CardDescription>Last sync for the integrations that are turned on. Secrets stay off this page.</CardDescription>
           </CardHeader>
           <CardContent className="grid gap-3 md:grid-cols-3">
-            {dashboard.integrations.map((row) => (
+            {openIntegrations.map((row) => (
               <div key={row.provider} className="rounded-md border p-3">
                 <p className="text-sm font-medium capitalize">{row.provider}</p>
                 <p className="text-sm text-muted-foreground">
-                  {row.configured ? (row.enabled ? "Enabled" : "Saved, disabled") : "Not configured"}
-                  {row.lastStatus ? ` · ${row.lastStatus}` : ""}
+                  Enabled{row.lastStatus ? ` · ${row.lastStatus}` : ""}
                 </p>
                 <p className="text-xs text-muted-foreground">
                   {row.lastFinishedAt ? new Date(row.lastFinishedAt).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "No finished run"}

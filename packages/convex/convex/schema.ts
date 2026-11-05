@@ -895,6 +895,52 @@ export default defineSchema({
     .index("by_company_and_owner", ["tenantId", "ownerTable", "ownerId"])
     .index("by_company", ["tenantId"]),
 
+  /**
+   * A purchase invoice for the company. One file is stored once. Assets and
+   * stock items point at it through link rows, so one invoice can cover many of each.
+   */
+  invoices: defineTable({
+    tenantId: v.id("tenants"),
+    invoiceNumber: v.optional(v.string()),
+    fileName: v.string(),
+    contentType: v.string(),
+    storageId: v.id("_storage"),
+    contentSha256: v.string(),
+    searchText: v.string(),
+    uploadedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_company_and_hash", ["tenantId", "contentSha256"])
+    .index("by_company_and_number", ["tenantId", "invoiceNumber"])
+    .index("by_storage", ["storageId"])
+    .searchIndex("search_text", {
+      searchField: "searchText",
+      filterFields: ["tenantId"],
+    }),
+
+  invoiceAssetLinks: defineTable({
+    tenantId: v.id("tenants"),
+    invoiceId: v.id("invoices"),
+    assetId: v.id("assets"),
+    linkedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_company_invoice_asset", ["tenantId", "invoiceId", "assetId"])
+    .index("by_company_and_asset", ["tenantId", "assetId"])
+    .index("by_company_and_invoice", ["tenantId", "invoiceId"]),
+
+  invoiceStockLinks: defineTable({
+    tenantId: v.id("tenants"),
+    invoiceId: v.id("invoices"),
+    stockItemId: v.id("stockItems"),
+    linkedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_company_invoice_stock", ["tenantId", "invoiceId", "stockItemId"])
+    .index("by_company_and_stock", ["tenantId", "stockItemId"])
+    .index("by_company_and_invoice", ["tenantId", "invoiceId"]),
+
   countSessions: defineTable({
     tenantId: v.id("tenants"),
     locationId: v.optional(v.id("locations")),

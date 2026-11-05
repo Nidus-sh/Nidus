@@ -29,6 +29,55 @@ export const list = query({
   },
 });
 
+export const search = query({
+  args: {
+    query: v.string(),
+    includeArchived: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.read");
+    const term = args.query.trim();
+    const includeArchived = args.includeArchived === true;
+    if (!term) {
+      const rows = await ctx.db
+        .query("stockItems")
+        .withIndex("by_company_and_archived", (q) =>
+          q.eq("tenantId", access.company._id).eq("isArchived", includeArchived),
+        )
+        .take(LIST_CAP + 1);
+      return {
+        items: rows.slice(0, LIST_CAP).map(summarizeItem),
+        capped: rows.length > LIST_CAP,
+      };
+    }
+    const found = new Map<string, Doc<"stockItems">>();
+    const sku = canonicalSku(term);
+    if (sku) {
+      const exact = await ctx.db
+        .query("stockItems")
+        .withIndex("by_company_and_sku", (q) => q.eq("tenantId", access.company._id).eq("sku", sku))
+        .unique();
+      if (exact && (includeArchived || !exact.isArchived)) {
+        found.set(exact._id, exact);
+      }
+    }
+    const searched = await ctx.db
+      .query("stockItems")
+      .withSearchIndex("search_text", (q) => {
+        const searchedQuery = q.search("searchText", term).eq("tenantId", access.company._id);
+        return includeArchived ? searchedQuery : searchedQuery.eq("isArchived", false);
+      })
+      .take(LIST_CAP);
+    for (const item of searched) {
+      found.set(item._id, item);
+    }
+    return {
+      items: [...found.values()].slice(0, LIST_CAP).map(summarizeItem),
+      capped: found.size > LIST_CAP,
+    };
+  },
+});
+
 export const get = query({
   args: { stockItemId: v.id("stockItems") },
   handler: async (ctx, args) => {
