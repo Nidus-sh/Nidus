@@ -1,0 +1,200 @@
+# Deploy Nidus prod on push to main: Convex (tangible-hummingbird-508) then
+# Cloudflare Worker itam-web. Never targets the cloud-dev deployment
+# flippant-puma-801. Does not build or deploy apps/mobile.
+#
+# Required repo secrets (Settings → Secrets and variables → Actions):
+#   CONVEX_DEPLOY_KEY       Production deploy key for tangible-hummingbird-508
+#   CLOUDFLARE_API_TOKEN    Token with Workers Edit (and account read) on this CF account
+#   CLOUDFLARE_ACCOUNT_ID   Cloudflare account id that owns itam-web / nidus.sh
+# Required repo variable (optional but recommended):
+#   VITE_POSTHOG_KEY        Public PostHog project key (phc_…). Unset = analytics no-op.
+#
+# Convex env (BETTER_AUTH_SECRET, SITE_URL, ITAM_*, …) lives on the Convex
+# deployment and is NOT set here. Wrangler secrets (wrangler secret put) persist
+# across deploys; plain vars come from apps/web/wrangler.jsonc.
+name: Deploy prod
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "packages/convex/**"
+      - "packages/shared/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  check:
+    name: Typecheck and test
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4.1.0
+        with:
+          version: 10.33.4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Typecheck (shared, convex, web)
+        run: |
+          pnpm --filter @itam/shared typecheck
+          pnpm --filter @itam/convex typecheck
+          pnpm --filter @itam/web typecheck
+
+      - name: Test (convex, web)
+        run: |
+          pnpm --filter @itam/convex test
+          pnpm --filter @itam/web test
+
+  deploy-convex:
+    name: Deploy Convex prod
+    needs: check
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4.1.0
+        with:
+          version: 10.33.4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Guard Convex deploy key targets tangible-hummingbird-508
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
+            echo "CONVEX_DEPLOY_KEY secret is missing" >&2
+            exit 1
+          fi
+          # Deploy keys look like prod:<deployment-name>|… — assert the name
+          # without printing the secret. Wrong-project keys (e.g. careful-emu-106)
+          # must fail before any deploy.
+          expected_prefix="prod:tangible-hummingbird-508|"
+          case "${CONVEX_DEPLOY_KEY}" in
+            "${expected_prefix}"*)
+              echo "Convex deploy key targets tangible-hummingbird-508"
+              ;;
+            prod:*|dev:*|preview:*)
+              # Print only the deployment name segment (before |), never the key body.
+              name_part="${CONVEX_DEPLOY_KEY%%|*}"
+              echo "CONVEX_DEPLOY_KEY targets ${name_part}, expected prod:tangible-hummingbird-508" >&2
+              echo "Create a Production deploy key from the Nidus project tangible-hummingbird-508, not another Convex project." >&2
+              exit 1
+              ;;
+            *)
+              echo "CONVEX_DEPLOY_KEY is not a Convex deploy key (expected prefix prod:tangible-hummingbird-508|)" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Deploy Convex (prod deploy key only)
+        working-directory: packages/convex
+        env:
+          # Production deploy key for tangible-hummingbird-508 only.
+          # Do not set CONVEX_DEPLOYMENT here; the key selects the target.
+          # Never use a key for flippant-puma-801.
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: npx convex deploy -y
+
+  deploy-web:
+    name: Deploy Cloudflare Worker
+    needs: deploy-convex
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    environment: production
+    steps:
+      - name: Checkout
+        uses: actions/checkout@v4.2.2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@v4.1.0
+        with:
+          version: 10.33.4
+
+      - name: Setup Node
+        uses: actions/setup-node@v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web (Vite inlines VITE_*)
+        working-directory: apps/web
+        env:
+          VITE_CONVEX_URL: https://tangible-hummingbird-508.convex.cloud
+          VITE_CONVEX_SITE_URL: https://tangible-hummingbird-508.convex.site
+          VITE_SITE_URL: https://nidus.sh
+          VITE_APEX_DOMAIN: nidus.sh
+          VITE_POSTHOG_HOST: https://us.i.posthog.com
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+        run: pnpm run build
+
+      - name: Deploy Worker itam-web
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
+            echo "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are required" >&2
+            exit 1
+          fi
+          npx wrangler deploy
+
+  smoke:
+    name: Smoke check nidus.sh
+    needs: deploy-web
+    runs-on: ubuntu-latest
+    timeout-minutes: 5
+    steps:
+      - name: GET https://nidus.sh and /sw.js
+        run: |
+          set -euo pipefail
+          for url in https://nidus.sh https://nidus.sh/sw.js; do
+            code=$(curl -fsS -o /tmp/smoke-body -w "%{http_code}" --retry 3 --retry-delay 5 --retry-all-errors "$url")
+            echo "$url -> $code"
+            if [ "$code" != "200" ]; then
+              echo "Unexpected status $code for $url" >&2
+              exit 1
+            fi
+          done

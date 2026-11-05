@@ -509,7 +509,7 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 
 ## What this milestone does not do
 
-- No CI. §14 still asks for a CI strategy.
+- CI/CD for prod is drafted in `.github/workflows/deploy.yml` (branch `ci/auto-deploy` until merged). See **GitHub Actions prod deploy** below. §14’s broader CI strategy (PR checks on every branch, staging) is still open.
 - No live Teams or alert email unless that provider is configured. Acknowledgment email is sent only when `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` are set. Otherwise the row stays `not_configured`. Alert email uses the same two variables. Teams alerts use the company webhook. `ITAM_NOTIFY_DRY_RUN=fixtures`, or the localhost preview bypass, keeps those calls off and still writes the in-app alert. `ITAM_NOTIFY_DRY_RUN=fail` records a failed delivery without a network call. Intune and Datto sync runs when that company’s connector is enabled. Freshdesk sync and the new-ticket webhook run when that company’s connector is enabled. `ITAM_LOCAL_DEV_BYPASS`, or `ITAM_DISCOVERY_DRY_RUN=fixtures`, fills the discovery queue with sample devices and does not call Graph or Datto. `ITAM_DISCOVERY_DRY_RUN=fail` records a visible discovery failure without a network call. `ITAM_FRESHDESK_DRY_RUN=fixtures`, or the localhost preview bypass, loads sample tickets and does not call Freshdesk. `ITAM_FRESHDESK_DRY_RUN=fail` records a visible Freshdesk failure without a network call. A sample replay may add a missing tag link. It does not rewrite the stored ticket. Reports are on demand. There is no emailed report schedule and no currency conversion.
 - No automatic asset create, retire, archive, or custody assignment while platform tenets are unset. Those switches default to the rules above. An operator can turn a switch off from `/platform/settings`; the change is audited and then enforced. Discovery approval remains the path from a source device to an asset until that tenet is changed. Intune primary user stays a suggestion until IT submits the assignment, unless the operator turns the suggestion-only switch off. A Freshdesk review leaves the asset as it is unless the operator allows a review to set status `retired`.
 - No pagination cursors and no location-scope enforcement.
@@ -529,3 +529,40 @@ People search now uses the `search_text` index (it replaces `search_name`) on a 
 ### Personal dashboard colors (2026-11-04)
 
 Each company user can pick their own primary and accent color ("My colors" in the profile menu, web only). Stored in `userAppearance` (one row per user, scoped by `tenantId`), each color optional; `profile.setMyAppearance` writes only the caller's own row (`requireActor`, no permission), validates hex, and deletes the row when both are `null`. On save, a color equal to the company's is stored as `null` so the user keeps following the company for that color. Effective colors = user override per color, else the company branding (`effectiveColors` in `brand-theme.ts`), so new accounts and anyone after "Reset to company default" follow later admin branding changes. `authz.getMyAccess` returns `appearance` next to `company`; because the `_app` server render already fetches `getMyAccess`, the user's colors are in the first server-rendered shell (same no-flash path as company branding). The same `companyThemeVars` (WCAG-adjusted fills, focus ring, dark-mode tint toward the accent) applies, so any hex stays readable in light and dark; accent swatches come from `accentSuggestions(primary)`. While the dialog is open the whole app previews the draft live. The sign-in page, favicon, and PWA manifest keep the company branding. No audit event (personal preference).
+
+
+## GitHub Actions prod deploy (2026-11-05)
+
+Pushing (or merging) to `main` runs `.github/workflows/deploy.yml` when `apps/web/**`, `packages/convex/**`, `packages/shared/**`, the lockfile/workspace roots, or the workflow file itself change. `workflow_dispatch` can run it by hand. Concurrency group `deploy-prod` with `cancel-in-progress: false` so overlapping deploys queue instead of canceling a live deploy. Order: typecheck+tests (shared/convex/web only; **not** `apps/mobile`) → Convex prod → Cloudflare Worker `itam-web` → curl smoke of `https://nidus.sh` and `https://nidus.sh/sw.js`.
+
+**Target:** Convex production deployment `tangible-hummingbird-508` only. Never deploy `flippant-puma-801` (cloud-dev). The Worker name stays `itam-web`.
+
+**Where config lives**
+
+| Kind | Where | CI role |
+| --- | --- | --- |
+| Convex functions/schema | `packages/convex` via `npx convex deploy -y` | CI deploys code only |
+| Convex env (`BETTER_AUTH_SECRET`, `SITE_URL`, `ITAM_*`, email, …) | Convex dashboard / `convex env set` | **Not** in GitHub; deploy does not clobber them |
+| Vite `VITE_*` | Inlined at `vite build` time | CI sets prod URLs; PostHog key from a GitHub **variable** |
+| Worker plain vars (`VITE_SITE_URL`, `VITE_APEX_DOMAIN`, `CONTACT_*`) | `apps/web/wrangler.jsonc` | Applied on `wrangler deploy` |
+| Worker secrets (`wrangler secret put`) | Cloudflare Worker secrets | Persist across deploys; do not put them in the workflow |
+
+**Required GitHub Actions secrets** (repo → Settings → Secrets and variables → Actions):
+
+1. `CONVEX_DEPLOY_KEY` — Production deploy key for `tangible-hummingbird-508`. Convex dashboard → this deployment → **Settings → URL & Deploy Key → Production**. Use a **production** key, not a preview key, and not a key for `flippant-puma-801`.
+2. `CLOUDFLARE_API_TOKEN` — API token with permission to edit Workers on the account that owns `itam-web` / the `nidus.sh` zone (Cloudflare dashboard → My Profile → API Tokens, or Account API tokens).
+3. `CLOUDFLARE_ACCOUNT_ID` — that account’s id (Workers & Pages overview, or the URL after login).
+
+**Required GitHub Actions variable** (same Settings page → Variables):
+
+4. `VITE_POSTHOG_KEY` — public PostHog project key (`phc_…`). Safe as a variable (it is already in the client bundle). Leave unset to keep analytics a no-op. `VITE_POSTHOG_HOST` is hard-coded to `https://us.i.posthog.com` in the workflow.
+
+Build-time web env that is **not** secret (hard-coded in the workflow): `VITE_CONVEX_URL=https://tangible-hummingbird-508.convex.cloud`, `VITE_CONVEX_SITE_URL=https://tangible-hummingbird-508.convex.site`, `VITE_SITE_URL=https://nidus.sh`, `VITE_APEX_DOMAIN=nidus.sh`.
+
+**Risks / notes**
+
+- A wrong or expired `CONVEX_DEPLOY_KEY` fails the Convex job; the Worker is not updated (needs: deploy-convex).
+- `wrangler deploy` re-applies `wrangler.jsonc` `vars`. Dashboard-only plain vars that are **not** in that file can be dropped on deploy. Keep prod contact/site vars in `wrangler.jsonc`. Wrangler **secrets** are not overwritten by this workflow.
+- Path filters skip mobile-only and docs-only commits. When the workflow does run, it always deploys both Convex and the Worker (simple, matches the manual order).
+- No Cloudflare Workers Builds / Convex GitHub App integration is configured from the repo side; this workflow is the intended path.
+- First enablement needs the three secrets (and ideally the PostHog variable) set **before** merging to `main`, or the first push will fail the deploy jobs after checks pass.
