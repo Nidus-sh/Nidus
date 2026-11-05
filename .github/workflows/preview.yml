@@ -122,7 +122,7 @@ jobs:
           VITE_POSTHOG_KEY: ""   # keep preview traffic out of prod analytics
         run: pnpm run build
 
-      - name: Upload preview version (itam-web-preview, no routes)
+      - name: Deploy preview Worker + branch alias (itam-web-preview)
         id: cf
         working-directory: apps/web
         env:
@@ -140,7 +140,7 @@ jobs:
 
           # Patch redirected TanStack config: force preview Worker, drop prod routes.
           PREVIEW_BASE="$base" python3 -c '
-          import json, os
+          import json, os, sys
           base = os.environ["PREVIEW_BASE"]
           path = "dist/server/wrangler.json"
           with open(path) as f:
@@ -150,27 +150,58 @@ jobs:
           d["routes"] = []
           d["workers_dev"] = True
           d["preview_urls"] = True
+          d.pop("triggers", None)
+          d.pop("domains", None)
           vars_ = d.setdefault("vars", {})
           vars_["VITE_SITE_URL"] = base
-          d.pop("triggers", None)
           with open(path, "w") as f:
               json.dump(d, f)
-          print("Patched dist/server/wrangler.json -> itam-web-preview")
+
+          # Hard assertion BEFORE any wrangler call: never touch prod itam-web.
+          with open(path) as f:
+              check = json.load(f)
+          name = check.get("name")
+          top = check.get("topLevelName")
+          routes = check.get("routes") or []
+          domains = check.get("domains") or []
+          if name != "itam-web-preview" or top != "itam-web-preview":
+              print(f"Refusing: patched name={name!r} topLevelName={top!r}", file=sys.stderr)
+              sys.exit(1)
+          if name == "itam-web" or top == "itam-web":
+              print("Refusing: patched config still targets prod itam-web", file=sys.stderr)
+              sys.exit(1)
+          if routes:
+              print(f"Refusing: routes still set: {routes!r}", file=sys.stderr)
+              sys.exit(1)
+          if domains:
+              print(f"Refusing: custom domains still set: {domains!r}", file=sys.stderr)
+              sys.exit(1)
+          if not check.get("workers_dev"):
+              print("Refusing: workers_dev is not true", file=sys.stderr)
+              sys.exit(1)
+          print("Asserted dist/server/wrangler.json -> itam-web-preview, routes=[], workers_dev=true")
           '
 
-          # Always deploy: creates itam-web-preview on first run and refreshes
-          # its workers.dev traffic. --preview-alias adds the per-branch URL
-          # without needing a prior versions upload (which fails if the Worker
-          # does not exist yet). deployments list was an unreliable gate.
-          npx wrangler deploy --preview-alias "$slug" | tee /tmp/upload.log
-
-          # Guard: never accept a deploy that targeted prod itam-web.
-          if grep -E "Uploaded itam-web( |$)" /tmp/upload.log >/dev/null; then
+          # 1) Create/update itam-web-preview on workers.dev (deploy has no --preview-alias).
+          npx wrangler deploy | tee /tmp/deploy.log
+          if grep -E "Uploaded itam-web( |$)" /tmp/deploy.log >/dev/null; then
             echo "Refusing: deploy targeted prod Worker itam-web" >&2
             exit 1
           fi
-          if ! grep -E "Uploaded itam-web-preview( |$)" /tmp/upload.log >/dev/null; then
+          if ! grep -E "Uploaded itam-web-preview( |$)" /tmp/deploy.log >/dev/null; then
             echo "Refusing: deploy log did not confirm itam-web-preview" >&2
+            cat /tmp/deploy.log >&2
+            exit 1
+          fi
+
+          # 2) Per-branch alias (requires the Worker to already exist).
+          npx wrangler versions upload --preview-alias "$slug" | tee /tmp/upload.log
+          if grep -E "Uploaded itam-web( |$)" /tmp/upload.log >/dev/null; then
+            echo "Refusing: versions upload targeted prod Worker itam-web" >&2
+            exit 1
+          fi
+          if ! grep -E "Uploaded itam-web-preview( |$)" /tmp/upload.log >/dev/null; then
+            echo "Refusing: upload log did not confirm itam-web-preview" >&2
             cat /tmp/upload.log >&2
             exit 1
           fi
