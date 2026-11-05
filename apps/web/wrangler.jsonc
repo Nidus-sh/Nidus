@@ -49,5 +49,31 @@
       "namespace_id": "4271",
       "simple": { "limit": 3, "period": 60 }
     }
-  ]
+  ],
+  // PR previews (.github/workflows/preview.yml). A separate Worker
+  // (itam-web-preview) on workers.dev only: no routes, no custom domains, so
+  // nidus.sh / *.nidus.sh traffic can never reach it. vars, send_email and
+  // ratelimits are not inherited by envs, so they are restated here.
+  "env": {
+    "preview": {
+      "name": "itam-web-preview",
+      "routes": [],
+      "workers_dev": true,
+      "preview_urls": true,
+      "vars": {
+        "VITE_SITE_URL": "https://itam-web-preview.workers.dev",
+        "VITE_APEX_DOMAIN": "nidus.sh",
+        "CONTACT_TO_EMAIL": "made10223@gmail.com",
+        "CONTACT_FROM_EMAIL": "hello@nidus.sh"
+      },
+      "send_email": [{ "name": "CONTACT_MAILER" }],
+      "ratelimits": [
+        {
+          "name": "CONTACT_RATE_LIMITER",
+          "namespace_id": "4272",
+          "simple": { "limit": 3, "period": 60 }
+        }
+      ]
+    }
+  }
 }

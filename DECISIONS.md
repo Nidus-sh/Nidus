@@ -566,3 +566,16 @@ Build-time web env that is **not** secret (hard-coded in the workflow): `VITE_CO
 - Path filters skip mobile-only and docs-only commits. When the workflow does run, it always deploys both Convex and the Worker (simple, matches the manual order).
 - No Cloudflare Workers Builds / Convex GitHub App integration is configured from the repo side; this workflow is the intended path.
 - First enablement needs the three secrets (and ideally the PostHog variable) set **before** merging to `main`, or the first push will fail the deploy jobs after checks pass.
+
+## PR preview deploys (dev Convex + itam-web-preview)
+
+`.github/workflows/preview.yml`: on a same-repo PR to `main` (fork PRs skipped, no secrets), run typecheck/tests, deploy Convex to **dev `flippant-puma-801`** (key guarded to `dev:flippant-puma-801|`), build web with dev Convex URLs, and `wrangler versions upload --env preview --preview-alias <branch-slug>` to a **separate Worker `itam-web-preview`** (`env.preview` in `wrangler.jsonc`: `routes: []`, workers.dev only). Prod `itam-web`, `nidus.sh`, `*.nidus.sh/*` are never touched. Sticky PR comment with the URL. Merge → `deploy.yml` → prod. The prod `CONVEX_DEPLOY_KEY` is never referenced.
+
+Secrets: `CONVEX_DEV_DEPLOY_KEY` (Nidus project, not portfolio → Development `flippant-puma-801` → Settings → URL & Deploy Key → Generate Development key), plus existing `CLOUDFLARE_API_TOKEN` / `CLOUDFLARE_ACCOUNT_ID`. GitHub environment `preview` (auto-created; may add protection).
+
+Limits:
+- workers.dev is on the Public Suffix List, so the `.nidus.sh` cross-subdomain cookie can't apply and company subdomains (`acme.<host>`) don't exist. Previews render public/marketing pages and apex flows; sign-in only works if dev Convex `SITE_URL`/trusted origins include the preview origin and an email/password account exists on dev. Microsoft SSO won't work (redirect URIs are exact). Company-host pages can't be previewed (the `previewHost` override is loopback-only by design).
+- Dev Convex is a single deployment: every preview push (and anything else deploying to dev) overwrites its functions/schema. `concurrency: preview-dev, cancel-in-progress: true`; last push wins for all open PRs.
+- Schema risk: Convex validates the new schema against existing dev documents; an incompatible schema makes the deploy **fail** (dev stays on the old code, data not corrupted) rather than wedge. Data migrations a branch runs on dev are real and persist after the branch is abandoned; a later branch with the old schema may then fail to deploy until dev data is fixed/cleared.
+- Old preview versions/aliases accumulate on `itam-web-preview`; harmless, delete the Worker to clean up.
+- Possible upgrade: a `preview.nidus.sh` route (more specific than `*.nidus.sh/*`) on the preview Worker would give a real-domain preview, but it shares the prod cookie domain and slug shape; not done.
