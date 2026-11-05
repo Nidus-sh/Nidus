@@ -26,11 +26,13 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   2. **Convex prod deploy** with secret `CONVEX_DEPLOY_KEY`. A guard fails the run unless the key starts with `prod:tangible-hummingbird-508|`.
   3. **Worker deploy** of `itam-web` with secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, plus repo variable `VITE_POSTHOG_KEY`, which is inlined at build.
   4. **smoke**: GET nidus.sh and /sw.js.
-- `.github/workflows/preview.yml` is **PENDING**: it is on branch `ci/preview-deploy` and not live until merged.
-  - Runs on PRs to main: deploys **dev** Convex (`CONVEX_DEV_DEPLOY_KEY`, guarded to `dev:flippant-puma-801|`).
-  - Uploads a version of Worker **`itam-web-preview`** with a per-branch workers.dev alias, then posts the URL as a PR comment.
-  - Merging the PR promotes to prod through deploy.yml.
+- `.github/workflows/preview.yml` (PR #50, branch `ci/preview-deploy`; merge when Jonathen approves):
+  - PR pushes deploy Convex to **dev** (`flippant-puma-801`) only. The prod key is never used.
+  - Builds the web app against the account's `itam-web-preview.<subdomain>.workers.dev` URL, patches TanStack's redirected `dist/server/wrangler.json` (which drops `env.preview`) so the upload targets Worker **`itam-web-preview`** with no `nidus.sh` routes, then `versions upload --preview-alias <branch-slug>` and posts the URL as a PR comment.
+  - Merge to `main` still goes through `deploy.yml` (Convex prod, then Cloudflare).
   - Limits: no company subdomains on preview, no SSO, and dev Convex is shared, so the last preview push wins.
+  - Pitfall: never rely on `wrangler --env preview` after a TanStack Start build. The redirected config has no environments and would upload to prod `itam-web`.
+
 - Cloudflare's own Git build integration for `itam-web` fails at the repo root ("run in the root of a workspace"). Disconnect it (Workers & Pages → itam-web → Settings → Builds) so only GitHub Actions deploys.
 - Manual deploy is a **fallback only**. Follow DECISIONS.md and the workflow steps: Convex first (`npx convex deploy` with the prod key), then the web build with `VITE_POSTHOG_KEY`, then `wrangler deploy` from `apps/web`.
 
