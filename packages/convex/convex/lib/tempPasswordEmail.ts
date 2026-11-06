@@ -1,4 +1,6 @@
-import { emailOutbound, notifyDryRun } from "./notifyMode";
+import { DEFAULT_ACCENT_COLOR, DEFAULT_PRIMARY_COLOR } from "@itam/shared";
+import { sendEmail } from "./email/send";
+import { temporaryPasswordEmail } from "./email/templates";
 
 export type TempPasswordDelivery =
   | { delivery: "email" }
@@ -17,43 +19,16 @@ export async function sendTemporaryPasswordEmail(input: {
   password: string;
   reason: "provisioned" | "reset";
 }): Promise<TempPasswordDelivery> {
-  const dryRun = notifyDryRun();
-  if (dryRun) {
-    return { delivery: "shown", reason: "dry_run" };
+  const rendered = temporaryPasswordEmail(
+    { name: input.companyName, primaryColor: DEFAULT_PRIMARY_COLOR, accentColor: DEFAULT_ACCENT_COLOR },
+    { signInUrl: input.signInUrl, slug: input.slug, password: input.password, reason: input.reason },
+  );
+  const result = await sendEmail({ to: input.to, ...rendered, category: "temporary_password" });
+  if (result.status === "sent") {
+    return { delivery: "email" };
   }
-  const outbound = emailOutbound();
-  if (!outbound.configured) {
-    return { delivery: "shown", reason: "email_not_configured" };
+  if (result.status === "skipped") {
+    return { delivery: "shown", reason: result.reason === "dry_run" ? "dry_run" : result.reason === "not_configured" ? "email_not_configured" : "email_failed" };
   }
-  const where = input.signInUrl ?? `the Nidus sign-in page (company "${input.slug}")`;
-  const opening =
-    input.reason === "provisioned"
-      ? `A Nidus workspace was created for ${input.companyName}, and you are its owner.`
-      : `A platform operator issued a new temporary password for your ${input.companyName} owner account.`;
-  try {
-    const response = await fetch(outbound.url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${outbound.apiKey}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        from: outbound.from,
-        to: input.to,
-        subject: `Finish setting up ${input.companyName} on Nidus`,
-        text: [
-          opening,
-          "",
-          `Sign in at ${where} with this email address and the temporary password below.`,
-          `Company: ${input.slug}`,
-          `Temporary password: ${input.password}`,
-          "",
-          "You will be asked to choose a new password right after you sign in. The temporary password stops working once you do.",
-        ].join("\n"),
-      }),
-    });
-    return response.ok ? { delivery: "email" } : { delivery: "shown", reason: "email_failed" };
-  } catch {
-    return { delivery: "shown", reason: "email_failed" };
-  }
+  return { delivery: "shown", reason: "email_failed" };
 }

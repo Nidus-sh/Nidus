@@ -712,6 +712,14 @@ export default defineSchema({
     totpEnrolledAt: v.optional(v.number()),
     /** SHA-256 hashes of unused one-time recovery codes. Write-only. */
     recoveryCodeHashes: v.optional(v.array(v.string())),
+    /**
+     * Set when the person proved they read this address (accepted an invite,
+     * finished a reset, or clicked a confirmation link). Password reset links
+     * are only sent to confirmed addresses. Cleared if the email changes.
+     */
+    emailVerifiedAt: v.optional(v.number()),
+    /** True while the account exists but its owner has not set a password from the invite link. */
+    invitePending: v.optional(v.boolean()),
     disabledAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -908,6 +916,51 @@ export default defineSchema({
     failures: v.array(v.number()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
+
+  /**
+   * One-time emailed links: password reset, invite (set first password) and
+   * email confirmation. Only the SHA-256 of the token is stored; the token
+   * itself exists in the email and in the action that sent it. `tokenHash`
+   * is empty until the delivery action generates the token.
+   */
+  emailTokens: defineTable({
+    purpose: v.union(
+      v.literal("company_password_reset"),
+      v.literal("company_invite"),
+      v.literal("company_email_verify"),
+      v.literal("operator_password_reset"),
+      v.literal("operator_invite"),
+    ),
+    tokenHash: v.string(),
+    email: v.string(),
+    tenantId: v.optional(v.id("tenants")),
+    userId: v.optional(v.id("users")),
+    operatorId: v.optional(v.id("platformOperators")),
+    /** Display name of whoever sent an invite, for the email copy only. */
+    invitedBy: v.optional(v.string()),
+    expiresAt: v.number(),
+    usedAt: v.optional(v.number()),
+    /** Set when a newer link of the same purpose replaced this one. */
+    revokedAt: v.optional(v.number()),
+    createdAt: v.number(),
+  })
+    .index("by_token_hash", ["tokenHash"])
+    .index("by_user_and_purpose", ["userId", "purpose"])
+    .index("by_operator_and_purpose", ["operatorId", "purpose"])
+    .index("by_expires", ["expiresAt"]),
+
+  /** Outbound email log: what was sent, to whom, and the provider id. Never the body. */
+  emailLog: defineTable({
+    category: v.string(),
+    to: v.string(),
+    tenantId: v.optional(v.id("tenants")),
+    status: v.union(v.literal("sent"), v.literal("skipped"), v.literal("failed")),
+    reason: v.optional(v.string()),
+    providerId: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_created", ["createdAt"])
+    .index("by_tenant_and_created", ["tenantId", "createdAt"]),
 
   /** Singleton `global` row. Absent means every tenet uses the safe default. */
   platformSettings: defineTable({

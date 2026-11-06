@@ -3,6 +3,8 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
 import { emailOutbound, pushConfigured } from "./lib/notifyMode";
+import { sendEmail as sendMail } from "./lib/email/send";
+import { alertEmail, NIDUS_BRAND, type EmailBrand } from "./lib/email/templates";
 
 const EXPO_PUSH_URL = "https://exp.host/--/api/v2/push/send";
 
@@ -37,6 +39,8 @@ async function sendChannel(
     title: string;
     body: string;
     email: string | null;
+    brand: EmailBrand | null;
+    baseUrl: string | null;
     teamsWebhook: string | null;
     tokens: string[];
   },
@@ -51,48 +55,30 @@ async function sendChannel(
   return await sendPush(bundle);
 }
 
-async function sendEmail(bundle: { title: string; body: string; email: string | null }) {
-  const email = emailOutbound();
-  if (!email.configured) {
+async function sendEmail(bundle: { notificationId: string; title: string; body: string; email: string | null; href: string | null; brand: EmailBrand | null; baseUrl: string | null }) {
+  if (!emailOutbound().configured) {
     return { status: "not_configured" as const, detail: "email" };
   }
   if (!bundle.email || !bundle.email.includes("@")) {
     return { status: "skipped" as const, detail: "no_address" };
   }
-  try {
-    const response = await fetch(email.url, {
-      method: "POST",
-      headers: {
-        authorization: `Bearer ${email.apiKey}`,
-        "content-type": "application/json",
-      },
-      body: JSON.stringify({
-        from: email.from,
-        to: [bundle.email],
-        subject: bundle.title,
-        text: bundle.body,
-      }),
-    });
-    if (!response.ok) {
-      return { status: "failed" as const, detail: "rejected" };
-    }
-    const raw = await response.text();
-    let messageId = "";
-    try {
-      const parsed = JSON.parse(raw) as { id?: unknown };
-      if (typeof parsed.id === "string") {
-        messageId = parsed.id.trim();
-      }
-    } catch {
-      messageId = "";
-    }
-    if (!messageId) {
-      return { status: "failed" as const, detail: "no_id" };
-    }
+  const link = bundle.href && bundle.baseUrl ? `${bundle.baseUrl}${bundle.href.startsWith("/") ? "" : "/"}${bundle.href}` : bundle.baseUrl;
+  const rendered = alertEmail(bundle.brand ?? NIDUS_BRAND, { title: bundle.title, body: bundle.body, link });
+  const result = await sendMail({
+    to: bundle.email,
+    ...rendered,
+    category: "alert",
+    idempotencyKey: `alert:${bundle.notificationId}`,
+  });
+  if (result.status === "sent") {
     return { status: "sent" as const, detail: "accepted" };
-  } catch {
-    return { status: "failed" as const, detail: "network" };
   }
+  if (result.status === "skipped") {
+    return result.reason === "not_configured"
+      ? { status: "not_configured" as const, detail: "email" }
+      : { status: "skipped" as const, detail: result.reason };
+  }
+  return { status: "failed" as const, detail: result.reason };
 }
 
 async function sendTeams(bundle: { title: string; body: string; teamsWebhook: string | null }) {

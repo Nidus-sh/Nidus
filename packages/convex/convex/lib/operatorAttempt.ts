@@ -1,6 +1,7 @@
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
+import { queueSecurityNotice } from "./email/notices";
 import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./attemptWindow";
 import { normalizeClientIp } from "./clientIp";
 import { operatorByEmail, operatorBySubject } from "./platformAuth";
@@ -252,6 +253,7 @@ export async function commitTotpAttempt(
       entityId: operator._id,
       afterJson: JSON.stringify({ reset: true }),
     });
+    await queueSecurityNotice(ctx, { to: operator.email, event: "two_step_disabled", detail: "Authenticator app removed so a new one can be added" });
   } else {
     await ctx.db.patch(operator._id, { totpVerifiedAt: args.now, updatedAt: args.now });
   }

@@ -12,10 +12,13 @@ import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
 import { Route as AboutRouteImport } from './routes/about'
+import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as ManifestDotwebmanifestRouteImport } from './routes/manifest[.]webmanifest'
 import { Route as PricingRouteImport } from './routes/pricing'
+import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SignInRouteImport } from './routes/sign-in'
@@ -23,6 +26,7 @@ import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SiteDotwebmanifestRouteImport } from './routes/site[.]webmanifest'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StartRouteImport } from './routes/start'
+import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
 import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
@@ -44,6 +48,9 @@ import { Route as FeaturesCustodyAuditRouteImport } from './routes/features.cust
 import { Route as FeaturesMobileScanningRouteImport } from './routes/features.mobile-scanning'
 import { Route as FeaturesReportsAlertsRouteImport } from './routes/features.reports-alerts'
 import { Route as PlatformConsoleRouteImport } from './routes/platform/_console'
+import { Route as PlatformAcceptInviteRouteImport } from './routes/platform/accept-invite'
+import { Route as PlatformForgotPasswordRouteImport } from './routes/platform/forgot-password'
+import { Route as PlatformResetPasswordRouteImport } from './routes/platform/reset-password'
 import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
 import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
@@ -83,6 +90,11 @@ const AboutRoute = AboutRouteImport.update({
   path: '/about',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AcceptInviteRoute = AcceptInviteRouteImport.update({
+  id: '/accept-invite',
+  path: '/accept-invite',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AccessDeniedRoute = AccessDeniedRouteImport.update({
   id: '/access-denied',
   path: '/access-denied',
@@ -93,6 +105,11 @@ const ContactRoute = ContactRouteImport.update({
   path: '/contact',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
+  id: '/forgot-password',
+  path: '/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const ManifestDotwebmanifestRoute = ManifestDotwebmanifestRouteImport.update({
   id: '/manifest.webmanifest',
   path: '/manifest.webmanifest',
@@ -101,6 +118,11 @@ const ManifestDotwebmanifestRoute = ManifestDotwebmanifestRouteImport.update({
 const PricingRoute = PricingRouteImport.update({
   id: '/pricing',
   path: '/pricing',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const ResetPasswordRoute = ResetPasswordRouteImport.update({
+  id: '/reset-password',
+  path: '/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
@@ -136,6 +158,11 @@ const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
 const StartRoute = StartRouteImport.update({
   id: '/start',
   path: '/start',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const VerifyEmailRoute = VerifyEmailRouteImport.update({
+  id: '/verify-email',
+  path: '/verify-email',
   getParentRoute: () => rootRouteImport,
 } as any)
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
@@ -241,6 +268,21 @@ const FeaturesReportsAlertsRoute = FeaturesReportsAlertsRouteImport.update({
 const PlatformConsoleRoute = PlatformConsoleRouteImport.update({
   id: '/platform/_console',
   path: '/platform',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformAcceptInviteRoute = PlatformAcceptInviteRouteImport.update({
+  id: '/platform/accept-invite',
+  path: '/platform/accept-invite',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformForgotPasswordRoute = PlatformForgotPasswordRouteImport.update({
+  id: '/platform/forgot-password',
+  path: '/platform/forgot-password',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const PlatformResetPasswordRoute = PlatformResetPasswordRouteImport.update({
+  id: '/platform/reset-password',
+  path: '/platform/reset-password',
   getParentRoute: () => rootRouteImport,
 } as any)
 const PlatformSignInRoute = PlatformSignInRouteImport.update({
@@ -371,10 +413,13 @@ const PlatformConsoleTenantsSlugRoute =
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
   '/contact': typeof ContactRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
   '/pricing': typeof PricingRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
@@ -382,6 +427,7 @@ export interface FileRoutesByFullPath {
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
   '/categories': typeof AppCategoriesRoute
@@ -402,6 +448,9 @@ export interface FileRoutesByFullPath {
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/platform': typeof PlatformConsoleRouteWithChildren
+  '/platform/accept-invite': typeof PlatformAcceptInviteRoute
+  '/platform/forgot-password': typeof PlatformForgotPasswordRoute
+  '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/features/': typeof FeaturesIndexRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
@@ -431,10 +480,13 @@ export interface FileRoutesByFullPath {
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
   '/about': typeof AboutRoute
+  '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
   '/contact': typeof ContactRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
   '/pricing': typeof PricingRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
@@ -442,6 +494,7 @@ export interface FileRoutesByTo {
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
   '/categories': typeof AppCategoriesRoute
@@ -461,6 +514,9 @@ export interface FileRoutesByTo {
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
+  '/platform/accept-invite': typeof PlatformAcceptInviteRoute
+  '/platform/forgot-password': typeof PlatformForgotPasswordRoute
+  '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/features': typeof FeaturesIndexRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
@@ -492,10 +548,13 @@ export interface FileRoutesById {
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
   '/about': typeof AboutRoute
+  '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
   '/contact': typeof ContactRoute
+  '/forgot-password': typeof ForgotPasswordRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
   '/pricing': typeof PricingRoute
+  '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
@@ -503,6 +562,7 @@ export interface FileRoutesById {
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
+  '/verify-email': typeof VerifyEmailRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/categories': typeof AppCategoriesRoute
@@ -523,6 +583,9 @@ export interface FileRoutesById {
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/platform/_console': typeof PlatformConsoleRouteWithChildren
+  '/platform/accept-invite': typeof PlatformAcceptInviteRoute
+  '/platform/forgot-password': typeof PlatformForgotPasswordRoute
+  '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/features/': typeof FeaturesIndexRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
@@ -554,10 +617,13 @@ export interface FileRouteTypes {
   fullPaths:
     | '/'
     | '/about'
+    | '/accept-invite'
     | '/access-denied'
     | '/contact'
+    | '/forgot-password'
     | '/manifest.webmanifest'
     | '/pricing'
+    | '/reset-password'
     | '/robots.txt'
     | '/security'
     | '/sign-in'
@@ -565,6 +631,7 @@ export interface FileRouteTypes {
     | '/site.webmanifest'
     | '/sitemap.xml'
     | '/start'
+    | '/verify-email'
     | '/admin'
     | '/assets'
     | '/categories'
@@ -585,6 +652,9 @@ export interface FileRouteTypes {
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
     | '/platform'
+    | '/platform/accept-invite'
+    | '/platform/forgot-password'
+    | '/platform/reset-password'
     | '/platform/sign-in'
     | '/features/'
     | '/admin/alerts'
@@ -614,10 +684,13 @@ export interface FileRouteTypes {
   to:
     | '/'
     | '/about'
+    | '/accept-invite'
     | '/access-denied'
     | '/contact'
+    | '/forgot-password'
     | '/manifest.webmanifest'
     | '/pricing'
+    | '/reset-password'
     | '/robots.txt'
     | '/security'
     | '/sign-in'
@@ -625,6 +698,7 @@ export interface FileRouteTypes {
     | '/site.webmanifest'
     | '/sitemap.xml'
     | '/start'
+    | '/verify-email'
     | '/admin'
     | '/assets'
     | '/categories'
@@ -644,6 +718,9 @@ export interface FileRouteTypes {
     | '/features/custody-audit'
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
+    | '/platform/accept-invite'
+    | '/platform/forgot-password'
+    | '/platform/reset-password'
     | '/platform/sign-in'
     | '/features'
     | '/admin/alerts'
@@ -674,10 +751,13 @@ export interface FileRouteTypes {
     | '/'
     | '/_app'
     | '/about'
+    | '/accept-invite'
     | '/access-denied'
     | '/contact'
+    | '/forgot-password'
     | '/manifest.webmanifest'
     | '/pricing'
+    | '/reset-password'
     | '/robots.txt'
     | '/security'
     | '/sign-in'
@@ -685,6 +765,7 @@ export interface FileRouteTypes {
     | '/site.webmanifest'
     | '/sitemap.xml'
     | '/start'
+    | '/verify-email'
     | '/_app/admin'
     | '/_app/assets'
     | '/_app/categories'
@@ -705,6 +786,9 @@ export interface FileRouteTypes {
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
     | '/platform/_console'
+    | '/platform/accept-invite'
+    | '/platform/forgot-password'
+    | '/platform/reset-password'
     | '/platform/sign-in'
     | '/features/'
     | '/_app/admin/alerts'
@@ -736,10 +820,13 @@ export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
   AboutRoute: typeof AboutRoute
+  AcceptInviteRoute: typeof AcceptInviteRoute
   AccessDeniedRoute: typeof AccessDeniedRoute
   ContactRoute: typeof ContactRoute
+  ForgotPasswordRoute: typeof ForgotPasswordRoute
   ManifestDotwebmanifestRoute: typeof ManifestDotwebmanifestRoute
   PricingRoute: typeof PricingRoute
+  ResetPasswordRoute: typeof ResetPasswordRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SecurityRoute: typeof SecurityRoute
   SignInRoute: typeof SignInRoute
@@ -747,6 +834,7 @@ export interface RootRouteChildren {
   SiteDotwebmanifestRoute: typeof SiteDotwebmanifestRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StartRoute: typeof StartRoute
+  VerifyEmailRoute: typeof VerifyEmailRoute
   ApiContactRoute: typeof ApiContactRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
   FeaturesAssetInventoryRoute: typeof FeaturesAssetInventoryRoute
@@ -754,6 +842,9 @@ export interface RootRouteChildren {
   FeaturesMobileScanningRoute: typeof FeaturesMobileScanningRoute
   FeaturesReportsAlertsRoute: typeof FeaturesReportsAlertsRoute
   PlatformConsoleRoute: typeof PlatformConsoleRouteWithChildren
+  PlatformAcceptInviteRoute: typeof PlatformAcceptInviteRoute
+  PlatformForgotPasswordRoute: typeof PlatformForgotPasswordRoute
+  PlatformResetPasswordRoute: typeof PlatformResetPasswordRoute
   PlatformSignInRoute: typeof PlatformSignInRoute
   FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -782,6 +873,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/accept-invite': {
+      id: '/accept-invite'
+      path: '/accept-invite'
+      fullPath: '/accept-invite'
+      preLoaderRoute: typeof AcceptInviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/access-denied': {
       id: '/access-denied'
       path: '/access-denied'
@@ -796,6 +894,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ContactRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/forgot-password': {
+      id: '/forgot-password'
+      path: '/forgot-password'
+      fullPath: '/forgot-password'
+      preLoaderRoute: typeof ForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/manifest.webmanifest': {
       id: '/manifest.webmanifest'
       path: '/manifest.webmanifest'
@@ -808,6 +913,13 @@ declare module '@tanstack/react-router' {
       path: '/pricing'
       fullPath: '/pricing'
       preLoaderRoute: typeof PricingRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/reset-password': {
+      id: '/reset-password'
+      path: '/reset-password'
+      fullPath: '/reset-password'
+      preLoaderRoute: typeof ResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/robots.txt': {
@@ -857,6 +969,13 @@ declare module '@tanstack/react-router' {
       path: '/start'
       fullPath: '/start'
       preLoaderRoute: typeof StartRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/verify-email': {
+      id: '/verify-email'
+      path: '/verify-email'
+      fullPath: '/verify-email'
+      preLoaderRoute: typeof VerifyEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/admin': {
@@ -1004,6 +1123,27 @@ declare module '@tanstack/react-router' {
       path: '/platform'
       fullPath: '/platform'
       preLoaderRoute: typeof PlatformConsoleRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/accept-invite': {
+      id: '/platform/accept-invite'
+      path: '/platform/accept-invite'
+      fullPath: '/platform/accept-invite'
+      preLoaderRoute: typeof PlatformAcceptInviteRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/forgot-password': {
+      id: '/platform/forgot-password'
+      path: '/platform/forgot-password'
+      fullPath: '/platform/forgot-password'
+      preLoaderRoute: typeof PlatformForgotPasswordRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/platform/reset-password': {
+      id: '/platform/reset-password'
+      path: '/platform/reset-password'
+      fullPath: '/platform/reset-password'
+      preLoaderRoute: typeof PlatformResetPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/platform/sign-in': {
@@ -1321,10 +1461,13 @@ const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
   AboutRoute: AboutRoute,
+  AcceptInviteRoute: AcceptInviteRoute,
   AccessDeniedRoute: AccessDeniedRoute,
   ContactRoute: ContactRoute,
+  ForgotPasswordRoute: ForgotPasswordRoute,
   ManifestDotwebmanifestRoute: ManifestDotwebmanifestRoute,
   PricingRoute: PricingRoute,
+  ResetPasswordRoute: ResetPasswordRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
   SecurityRoute: SecurityRoute,
   SignInRoute: SignInRoute,
@@ -1332,6 +1475,7 @@ const rootRouteChildren: RootRouteChildren = {
   SiteDotwebmanifestRoute: SiteDotwebmanifestRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,
   StartRoute: StartRoute,
+  VerifyEmailRoute: VerifyEmailRoute,
   ApiContactRoute: ApiContactRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
   FeaturesAssetInventoryRoute: FeaturesAssetInventoryRoute,
@@ -1339,6 +1483,9 @@ const rootRouteChildren: RootRouteChildren = {
   FeaturesMobileScanningRoute: FeaturesMobileScanningRoute,
   FeaturesReportsAlertsRoute: FeaturesReportsAlertsRoute,
   PlatformConsoleRoute: PlatformConsoleRouteWithChildren,
+  PlatformAcceptInviteRoute: PlatformAcceptInviteRoute,
+  PlatformForgotPasswordRoute: PlatformForgotPasswordRoute,
+  PlatformResetPasswordRoute: PlatformResetPasswordRoute,
   PlatformSignInRoute: PlatformSignInRoute,
   FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

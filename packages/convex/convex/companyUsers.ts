@@ -11,6 +11,10 @@ import { assertUnderUserLimit } from "./lib/companyLimits";
 import { normalizeClientIp } from "./lib/clientIp";
 import { itamError } from "./lib/errors";
 import { hashPassword, isStoredPasswordHash } from "./lib/password";
+import { queueSecurityNotice } from "./lib/email/notices";
+import { emailReady } from "./lib/email/send";
+import { issueEmailToken } from "./lib/email/tokens";
+import { bytesToBase64Url } from "@itam/shared";
 import { seedSystemRoles } from "./lib/seed";
 import { microsoftSignInEnabled, passwordSignInEnabled, ssoAddonEnabled, ssoConfigured } from "./lib/sso";
 import { roleKey } from "./validators";
@@ -91,6 +95,8 @@ export const listUsers = query({
         accountEnabled: user.accountEnabled,
         isOwner: company.ownerUserId === user._id,
         hasPassword: Boolean(cred && !cred.disabledAt),
+        invitePending: Boolean(cred && !cred.disabledAt && cred.invitePending),
+        emailVerified: Boolean(cred && !cred.disabledAt && cred.emailVerifiedAt),
         fromDirectory: Boolean(user.entraObjectId),
         customName: user.displayNameEditedAt !== undefined,
         directoryDisplayName: user.directoryDisplayName ?? null,
@@ -103,12 +109,18 @@ export const listUsers = query({
       ssoAddonEnabled: ssoAddonEnabled(company),
       ssoConfigured: ssoConfigured(company),
       passwordEnabled: passwordSignInEnabled(company),
+      emailReady: emailReady(),
     };
   },
 });
 
+/**
+ * Admin adds a password user. With `password` the admin sets it (and passes
+ * it on); without it the person gets an emailed invite link and chooses
+ * their own. Invite requires outbound email.
+ */
 export const createUser = mutation({
-  args: { displayName: v.string(), email: v.string(), password: v.string(), roleKey },
+  args: { displayName: v.string(), email: v.string(), password: v.optional(v.string()), roleKey },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
     const company = access.company;
@@ -119,7 +131,11 @@ export const createUser = mutation({
     if (displayName.length < 2 || displayName.length > 80) throw itamError("BAD_REQUEST", "Display name must be 2–80 characters.");
     const email = normalizeCompanyEmail(args.email);
     if (!validCompanyEmail(email)) throw itamError("BAD_REQUEST", "Enter a valid email address.");
-    validatePassword(args.password, email);
+    const invite = args.password === undefined;
+    if (invite && !emailReady()) {
+      throw itamError("MISCONFIGURED", "Email is not set up on this deployment yet. Set a password instead.");
+    }
+    if (!invite) validatePassword(args.password as string, email);
     const existingCred = await ctx.db.query("companyCredentials").withIndex("by_company_and_email", (q) => q.eq("tenantId", company._id).eq("email", email)).unique();
     if (existingCred) throw itamError("BAD_REQUEST", "That email is already used in this company.");
     const tenantUsers = await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", company._id)).take(LIST_CAP);
@@ -143,18 +159,25 @@ export const createUser = mutation({
       createdAt: now,
       updatedAt: now,
     });
+    // An invited account gets a random password nobody knows until the link sets a real one.
+    const initialPassword = invite ? bytesToBase64Url(crypto.getRandomValues(new Uint8Array(24))) : (args.password as string);
     await ctx.db.insert("companyCredentials", {
-      tenantId: company._id, userId, email, passwordHash: await hashPassword(args.password), passwordSetAt: now, createdAt: now, updatedAt: now,
+      tenantId: company._id, userId, email, passwordHash: await hashPassword(initialPassword), passwordSetAt: now,
+      ...(invite ? { invitePending: true } : {}),
+      createdAt: now, updatedAt: now,
     });
+    if (invite) {
+      await issueEmailToken(ctx, { purpose: "company_invite", email, tenantId: company._id, userId, invitedBy: access.user.displayName });
+    }
     await ctx.db.insert("userRoleGrants", {
       tenantId: company._id, userId, roleId: role._id, source: "direct", locationScope: "all", grantedAt: now,
     });
     await writeAudit(ctx, {
       tenantId: company._id, actorUserId: access.user._id, action: "company_user.created",
       entityTable: "users", entityId: userId,
-      afterJson: JSON.stringify({ email, displayName, roleKey: args.roleKey }),
+      afterJson: JSON.stringify({ email, displayName, roleKey: args.roleKey, invited: invite }),
     });
-    return { userId, email };
+    return { userId, email, invited: invite };
   },
 });
 
@@ -228,7 +251,8 @@ export const resetUserPassword = mutation({
       // An admin reset is also the recovery path for a lost authenticator, so
       // it turns two-step verification off; the person can turn it on again.
       await ctx.db.patch(cred._id, {
-        email, passwordHash: hash, passwordSetAt: now, disabledAt: undefined, updatedAt: now,
+        email, passwordHash: hash, passwordSetAt: now, disabledAt: undefined, updatedAt: now, invitePending: undefined,
+        ...(cred.email !== email ? { emailVerifiedAt: undefined } : {}),
         totpSecret: undefined, totpEnrolledAt: undefined, recoveryCodeHashes: undefined,
       });
     } else {
@@ -239,6 +263,7 @@ export const resetUserPassword = mutation({
       entityTable: "users", entityId: target._id,
       afterJson: JSON.stringify({ email, twoStepCleared: Boolean(cred?.totpEnrolledAt) }),
     });
+    await queueSecurityNotice(ctx, { to: email, event: "password_reset_by_admin", tenantId: company._id });
     return { userId: target._id };
   },
 });
@@ -464,6 +489,9 @@ export const commitPasswordChange = internalMutation({
       entityId: found.user._id,
       metadataJson: JSON.stringify({ wasTemporary }),
     });
+    if (!wasTemporary) {
+      await queueSecurityNotice(ctx, { to: found.cred.email, event: "password_changed", tenantId: found.company._id });
+    }
     return { status: "ok" as const, retryAt: null };
   },
 });

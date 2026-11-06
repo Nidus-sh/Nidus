@@ -357,6 +357,13 @@ function SignInPage() {
                   <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
                   <Input id="sign-in-password" type="password" autoComplete="current-password" value={signInPassword} onChange={(e) => setSignInPassword(e.target.value)} required />
                 </Field>
+                <Link
+                  to="/forgot-password"
+                  search={company.trim() ? { company: company.trim().toLowerCase() } : {}}
+                  className="-mt-1 self-end text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                >
+                  Forgot password?
+                </Link>
               </>
             )}
             <Button type="submit" disabled={pending !== null}>

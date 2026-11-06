@@ -33,6 +33,7 @@ import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
 import { operatorSignInPlugin } from "./lib/operatorSignInPlugin";
 import { companySignInPlugin } from "./lib/companySignInPlugin";
 import { ownerRecoveryPlugin } from "./lib/ownerRecoveryPlugin";
+import { emailLinksPlugin } from "./lib/emailLinksPlugin";
 import { blockOperatorPasswordRoute } from "./lib/operatorRoute";
 import {
   clearPlatformTotp,
@@ -369,6 +370,8 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       companySignInPlugin(ctx),
       // Owner break-glass. Does not enable emailAndPassword for company users.
       ownerRecoveryPlugin(ctx),
+      // Forgot password + reset / invite links (company users and operators).
+      emailLinksPlugin(ctx),
     ],
   } satisfies BetterAuthOptions);
 };
