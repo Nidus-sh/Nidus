@@ -33,12 +33,32 @@ import {
   AlertDialogFooter,
   AlertDialogHeader,
   AlertDialogTitle,
-  AlertDialogTrigger,
 } from "~/components/ui/alert-dialog";
+import { Archive, ArchiveRestore, ChevronRight, MoreHorizontal, Tag, Trash2 } from "lucide-react";
+import { Initials } from "~/components/initials";
+import {
+  DetailList,
+  Page,
+  PageHeader,
+  Section,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  formatDate,
+} from "~/components/page-kit";
+import { AssetStatusBadge, ToneBadge } from "~/components/status-badges";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "~/components/ui/field";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export const Route = createFileRoute("/_app/assets/$assetId")({
   component: AssetDetailPage,
@@ -86,6 +106,9 @@ function AssetDetailPage() {
   );
   const canDelete = access?.permissions.includes("assets.archive") ?? false;
   const purge = useMutation(api.assets.purge);
+  const archive = useMutation(api.assets.archive);
+  const restore = useMutation(api.assets.restore);
+  const [confirmDelete, setConfirmDelete] = useState(false);
   const navigate = useNavigate();
 
   useEffect(() => {
@@ -107,302 +130,452 @@ function AssetDetailPage() {
   const active = history?.assignments.find((row) => row.status === "active") ?? null;
   const mine = (pending?.acknowledgments ?? []).filter((row) => row.assetId === asset.id);
   const suggestedUserId = suggestion?.suggestion?.userId ?? null;
+  const assigned = asset.status === "assigned" || active !== null;
+  const warrantyDays = asset.warrantyExpiresAt ? Math.ceil((asset.warrantyExpiresAt - Date.now()) / 86_400_000) : null;
+  const openReviews = support?.reviews.filter((review) => review.status === "open").length ?? 0;
+
+  function archiveAsset() {
+    void archive({ assetId: asset!.id })
+      .then(() =>
+        toast.success(`${asset!.assetTag} archived`, {
+          action: {
+            label: "Undo",
+            onClick: () => {
+              void restore({ assetId: asset!.id })
+                .then(() => toast.success(`${asset!.assetTag} restored`))
+                .catch((error: unknown) => toast.error(readConvexError(error, "Restore failed.")));
+            },
+          },
+        }),
+      )
+      .catch((error: unknown) => toast.error(readConvexError(error, "Archive failed.")));
+  }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <Link to="/assets" className="text-sm text-muted-foreground underline">
-          Assets
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">
-          <span className="font-mono text-lg">{asset.assetTag}</span> {asset.name}
-        </h1>
-        <div className="flex flex-wrap gap-2">
-          <Badge variant="outline">{asset.isArchived ? "Archived" : asset.statusLabel}</Badge>
-          <Badge variant="secondary">{asset.conditionLabel}</Badge>
-          {active ? (
-            <Badge variant="outline">{active.handoffComplete ? "Handoff signed" : "Acknowledgment pending"}</Badge>
-          ) : null}
-          {asset.sourceAbsentSince ? <Badge variant="outline">Missing from source</Badge> : null}
-        </div>
-      </div>
+    <Page>
+      <PageHeader
+        eyebrow={
+          <span className="flex items-center gap-1">
+            <Link to="/assets" className="hover:text-foreground hover:underline">
+              Assets
+            </Link>
+            <ChevronRight className="size-3" />
+            <span className="font-mono">{asset.assetTag}</span>
+          </span>
+        }
+        title={asset.name}
+        description={
+          <span className="mt-1 flex flex-wrap items-center gap-2">
+            <AssetStatusBadge status={asset.status} archived={asset.isArchived} />
+            <ToneBadge tone={asset.condition === "damaged" || asset.condition === "poor" ? "warn" : "neutral"}>
+              {asset.conditionLabel}
+            </ToneBadge>
+            {active ? (
+              <ToneBadge tone={active.handoffComplete ? "good" : "warn"}>
+                {active.handoffComplete ? "Handoff signed" : "Acknowledgment pending"}
+              </ToneBadge>
+            ) : null}
+            {asset.sourceAbsentSince ? <ToneBadge tone="warn">Missing from source</ToneBadge> : null}
+            {openReviews > 0 ? <ToneBadge tone="bad">Replacement review open</ToneBadge> : null}
+            <span className="text-muted-foreground">
+              {[asset.make, asset.model].filter(Boolean).join(" ") || asset.categoryName}
+            </span>
+          </span>
+        }
+        actions={
+          <>
+            <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
+            {canDelete && !asset.isArchived ? (
+              <Button
+                type="button"
+                variant="outline"
+                disabled={assigned}
+                title={assigned ? "Return the asset before archiving it." : undefined}
+                onClick={archiveAsset}
+              >
+                <Archive />
+                Archive
+              </Button>
+            ) : null}
+            {canDelete && asset.isArchived ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  void restore({ assetId: asset.id })
+                    .then(() => toast.success(`${asset.assetTag} restored`))
+                    .catch((error: unknown) => toast.error(readConvexError(error, "Restore failed.")));
+                }}
+              >
+                <ArchiveRestore />
+                Restore
+              </Button>
+            ) : null}
+            {(canTransfer && !asset.isArchived) || canDelete ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" size="icon" aria-label="More actions">
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  {canTransfer && !asset.isArchived ? (
+                    <DropdownMenuItem onSelect={() => setEditingTag(true)}>
+                      <Tag />
+                      Edit tag
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canDelete ? (
+                    <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
+                      <Trash2 />
+                      Delete permanently
+                    </DropdownMenuItem>
+                  ) : null}
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </>
+        }
+      />
+
       <AcknowledgmentSigner acknowledgments={mine} />
-      <div className="grid gap-4 lg:grid-cols-[minmax(0,1fr)_22rem]">
-        <div className="flex flex-col gap-4">
-          <AssetPhotos assetId={asset.id} canWrite={canRecordPhotos} />
-          <AssetInvoices assetId={asset.id} canWrite={canTransfer} />
-          <div className="grid gap-4 md:grid-cols-2">
-        <Card>
-          <CardHeader>
-            <CardTitle>Record</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2 text-sm">
-            <p>Category: {asset.categoryName}</p>
-            <p>Location: {asset.locationName ?? "—"}</p>
-            <div className="flex flex-wrap items-center gap-2">
-              <span>
-                Tag: <span className="font-mono">{asset.assetTag}</span>
-              </span>
-              {canTransfer && !asset.isArchived ? (
-                <Button type="button" variant="outline" size="sm" onClick={() => setEditingTag(true)}>
-                  Edit tag
-                </Button>
+
+      <StatGrid>
+        <StatTile label="Status" value={<span className="text-lg">{asset.isArchived ? "Archived" : asset.statusLabel}</span>} />
+        <StatTile
+          label="With"
+          value={<span className="truncate text-lg">{active?.assigneeName ?? "Nobody"}</span>}
+          hint={active ? `Since ${formatDate(active.assignedAt)}` : undefined}
+        />
+        <StatTile label="Location" value={<span className="truncate text-lg">{asset.locationName ?? "—"}</span>} />
+        <StatTile
+          label="Warranty"
+          value={
+            <span className="text-lg">
+              {warrantyDays === null ? "—" : warrantyDays < 0 ? "Expired" : `${warrantyDays} days left`}
+            </span>
+          }
+          tone={warrantyDays !== null && warrantyDays < 0 ? "bad" : warrantyDays !== null && warrantyDays <= 60 ? "warn" : undefined}
+          hint={asset.warrantyExpiresAt ? `Ends ${formatUtcDate(asset.warrantyExpiresAt)}` : undefined}
+        />
+      </StatGrid>
+
+      <Tabs defaultValue="overview" className="gap-4">
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+          <TabsTrigger value="overview">Overview</TabsTrigger>
+          <TabsTrigger value="history">History</TabsTrigger>
+          <TabsTrigger value="files">Photos and invoices</TabsTrigger>
+          {canReadSupport ? (
+            <TabsTrigger value="support">
+              Support
+              {support && support.tickets.length > 0 ? (
+                <Badge variant="secondary" className="ml-1 px-1.5 tabular-nums">
+                  {support.tickets.length}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
+          ) : null}
+        </TabsList>
+
+        <TabsContent value="overview">
+          <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
+            <div className="flex min-w-0 flex-col gap-6">
+              <Section title="Details">
+                <div className="rounded-lg border p-4">
+                  <DetailList
+                    items={[
+                      ["Tag", <span className="font-mono">{asset.assetTag}</span>],
+                      ["Category", asset.categoryName],
+                      ["Make and model", [asset.make, asset.model].filter(Boolean).join(" ") || null],
+                      [
+                        "Serial",
+                        asset.serials.length === 0 ? "None" : (
+                          <span className="font-mono">{asset.serials.map((serial) => serial.serialRaw).join(", ")}</span>
+                        ),
+                      ],
+                      ["Vendor", asset.vendor],
+                      ["Purchased", asset.purchaseDate ? formatUtcDate(asset.purchaseDate) : null],
+                      [
+                        "Cost",
+                        asset.purchaseCostMinor !== null && asset.purchaseCurrency
+                          ? formatMinor(asset.purchaseCostMinor, asset.purchaseCurrency)
+                          : null,
+                      ],
+                      ["Warranty ends", asset.warrantyExpiresAt ? formatUtcDate(asset.warrantyExpiresAt) : null],
+                      ...asset.customFields.map(
+                        (field): [string, string] => [field.key, readCustomValue(field.valueJson)],
+                      ),
+                    ]}
+                  />
+                  {asset.notes ? (
+                    <div className="mt-4 border-t pt-3 text-sm">
+                      <div className="text-xs text-muted-foreground">Notes</div>
+                      <p className="whitespace-pre-wrap">{asset.notes}</p>
+                    </div>
+                  ) : null}
+                  {asset.previousTags.length > 0 ? (
+                    <p className="mt-3 text-xs text-muted-foreground">
+                      Old labels that still scan here:{" "}
+                      <span className="font-mono">{asset.previousTags.map((row) => row.tag).join(", ")}</span>
+                    </p>
+                  ) : null}
+                </div>
+              </Section>
+              {canTransfer ? (
+                <AssetTransferForm
+                  key={asset.locationId ?? "unassigned"}
+                  assetId={asset.id}
+                  locationId={asset.locationId}
+                  locationName={asset.locationName}
+                  assigned={asset.status === "assigned"}
+                  archived={asset.isArchived}
+                />
               ) : null}
             </div>
-            {asset.previousTags.length > 0 ? (
-              <p className="text-muted-foreground">
-                Old labels that still scan here:{" "}
-                <span className="font-mono">{asset.previousTags.map((row) => row.tag).join(", ")}</span>
-              </p>
-            ) : null}
-            <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />
-            <div>
-              <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
-            </div>
-            <p>Serials: {asset.serials.length === 0 ? "None" : asset.serials.map((serial) => serial.serialRaw).join(", ")}</p>
-            {asset.make || asset.model ? <p>Make / model: {[asset.make, asset.model].filter(Boolean).join(" ")}</p> : null}
-            {asset.vendor ? <p>Vendor: {asset.vendor}</p> : null}
-            {asset.purchaseDate ? <p>Purchased: {formatUtcDate(asset.purchaseDate)}</p> : null}
-            {asset.purchaseCostMinor !== null && asset.purchaseCurrency ? (
-              <p>Cost: {formatMinor(asset.purchaseCostMinor, asset.purchaseCurrency)}</p>
-            ) : null}
-            {asset.warrantyExpiresAt ? <p>Warranty ends: {formatUtcDate(asset.warrantyExpiresAt)}</p> : null}
-            {asset.notes ? <p>Notes: {asset.notes}</p> : null}
-            {asset.customFields.length > 0 ? (
-              <ul>
-                {asset.customFields.map((field) => (
-                  <li key={field.key}>
-                    {field.key}: {readCustomValue(field.valueJson)}
-                  </li>
-                ))}
-              </ul>
-            ) : null}
-            <p className="text-muted-foreground">
-              The QR code is the tag. The permanent id is the database id. The tag can change. A serial is optional.
-            </p>
-            {canTransfer ? (
-              <EditAssetTagDialog
-                open={editingTag}
-                onOpenChange={setEditingTag}
-                assetId={asset.id}
-                currentTag={asset.assetTag}
-              />
-            ) : null}
-          </CardContent>
-        </Card>
-        <Card>
-          <CardHeader>
-            <CardTitle>Custody</CardTitle>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3 text-sm">
-            {history === undefined ? (
-              <p className="text-muted-foreground">Loading custody…</p>
-            ) : asset.status === "assigned" && active ? (
-              <form
-                className="flex flex-col gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  void returnToStock({ assetId: asset.id, returnCondition })
-                    .then(() => toast.success("Returned to stock"))
-                    .catch((error: unknown) => toast.error(readConvexError(error, "Return failed.")));
-                }}
-              >
-                <p>
-                  {active.assigneeName} holds this asset.
-                  {active.handoffComplete ? " The acknowledgment is signed." : " The handoff is not complete until they sign."}
-                  {active.returnRequestedAt ? " Offboarding asked for this return." : ""}
-                </p>
-                {active.emailDelivery ? <p className="text-muted-foreground">{EMAIL_LABELS[active.emailDelivery]}</p> : null}
-                <Field>
-                  <FieldLabel htmlFor="return-condition">Condition on return</FieldLabel>
-                  <OptionSelect
-                    id="return-condition"
-                    value={returnCondition}
-                    onValueChange={(value) => setReturnCondition(value as (typeof ASSET_CONDITIONS)[number])}
-                    options={ASSET_CONDITIONS.map((condition) => ({
-                      value: condition,
-                      label: ASSET_CONDITION_LABELS[condition],
-                    }))}
-                  />
-                </Field>
-                <Button type="submit" variant="outline" disabled={!canAssign}>
-                  Confirm return to stock
-                </Button>
-              </form>
-            ) : (
-              <form
-                className="flex flex-col gap-3"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  const acceptIntuneSuggestion = Boolean(suggestedUserId && assigneeId === suggestedUserId);
-                  void assign({
-                    assetId: asset.id,
-                    assigneeId: assigneeId as never,
-                    ...(acceptIntuneSuggestion ? { acceptIntuneSuggestion: true } : {}),
-                  })
-                    .then(() => toast.success("Assignment requested. The handoff stays open until they sign."))
-                    .catch((error: unknown) => toast.error(readConvexError(error, "Assign failed.")));
-                }}
-              >
-                {suggestion?.suggestion ? (
-                  <p>
-                    Intune primary user: {suggestion.suggestion.displayName ?? suggestion.suggestion.userPrincipalName}
-                    {suggestion.suggestion.matched
-                      ? ". Submitting that person confirms the suggestion. It is not assigned until you submit."
-                      : ". No directory person matches that account, so Intune will not create one."}
-                    {suggestion.suggestion.sourceAbsent ? " The source device is currently absent." : ""}
-                  </p>
-                ) : (
-                  <p className="text-muted-foreground">No Intune primary user is linked to this asset.</p>
-                )}
-                <Field>
-                  <FieldLabel htmlFor="assignee">Assignee</FieldLabel>
-                  <OptionSelect
-                    id="assignee"
-                    value={assigneeId}
-                    placeholder="Select a person"
-                    onValueChange={(value) => {
-                      setTouchedAssignee(true);
-                      setAssigneeId(value);
-                    }}
-                    options={(people?.people ?? [])
-                      .filter((person) => person.lifecycle === "active")
-                      .map((person) => ({ value: person.id, label: person.displayName }))}
-                  />
-                </Field>
-                <Button type="submit" disabled={!canAssign || !assigneeId || asset.isArchived}>
-                  {suggestedUserId && assigneeId === suggestedUserId
-                    ? "Confirm Intune user and request acknowledgment"
-                    : "Assign and request acknowledgment"}
-                </Button>
-              </form>
-            )}
-          </CardContent>
-        </Card>
-        {canTransfer ? (
-          <AssetTransferForm
-            key={asset.locationId ?? "unassigned"}
-            assetId={asset.id}
-            locationId={asset.locationId}
-            locationName={asset.locationName}
-            assigned={asset.status === "assigned"}
-            archived={asset.isArchived}
-          />
-        ) : null}
+
+            <aside className="flex flex-col gap-6">
+              <Section title="Custody">
+                <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
+                  {history === undefined ? (
+                    <p className="text-muted-foreground">Loading custody…</p>
+                  ) : asset.status === "assigned" && active ? (
+                    <form
+                      className="flex flex-col gap-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        void returnToStock({ assetId: asset.id, returnCondition })
+                          .then(() => toast.success("Returned to stock"))
+                          .catch((error: unknown) => toast.error(readConvexError(error, "Return failed.")));
+                      }}
+                    >
+                      <div className="flex items-center gap-3">
+                        <Initials name={active.assigneeName} />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{active.assigneeName}</div>
+                          <div className="text-xs text-muted-foreground">
+                            {active.handoffComplete ? "Signed for it" : "Has not signed yet"}
+                            {active.returnRequestedAt ? " · return requested" : ""}
+                          </div>
+                        </div>
+                      </div>
+                      {active.emailDelivery ? <p className="text-xs text-muted-foreground">{EMAIL_LABELS[active.emailDelivery]}</p> : null}
+                      <Field>
+                        <FieldLabel htmlFor="return-condition">Condition on return</FieldLabel>
+                        <OptionSelect
+                          id="return-condition"
+                          value={returnCondition}
+                          onValueChange={(value) => setReturnCondition(value as (typeof ASSET_CONDITIONS)[number])}
+                          options={ASSET_CONDITIONS.map((condition) => ({
+                            value: condition,
+                            label: ASSET_CONDITION_LABELS[condition],
+                          }))}
+                        />
+                      </Field>
+                      <Button type="submit" variant="outline" disabled={!canAssign}>
+                        Return to stock
+                      </Button>
+                    </form>
+                  ) : (
+                    <form
+                      className="flex flex-col gap-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        const acceptIntuneSuggestion = Boolean(suggestedUserId && assigneeId === suggestedUserId);
+                        void assign({
+                          assetId: asset.id,
+                          assigneeId: assigneeId as never,
+                          ...(acceptIntuneSuggestion ? { acceptIntuneSuggestion: true } : {}),
+                        })
+                          .then(() => toast.success("Assignment requested. The handoff stays open until they sign."))
+                          .catch((error: unknown) => toast.error(readConvexError(error, "Assign failed.")));
+                      }}
+                    >
+                      {suggestion?.suggestion ? (
+                        <p className="text-xs text-muted-foreground">
+                          Intune primary user: {suggestion.suggestion.displayName ?? suggestion.suggestion.userPrincipalName}
+                          {suggestion.suggestion.matched
+                            ? ". Submitting that person confirms the suggestion."
+                            : ". No directory person matches that account."}
+                          {suggestion.suggestion.sourceAbsent ? " The source device is currently absent." : ""}
+                        </p>
+                      ) : (
+                        <p className="text-muted-foreground">Not assigned to anyone.</p>
+                      )}
+                      <Field>
+                        <FieldLabel htmlFor="assignee">Assign to</FieldLabel>
+                        <OptionSelect
+                          id="assignee"
+                          value={assigneeId}
+                          placeholder="Select a person"
+                          onValueChange={(value) => {
+                            setTouchedAssignee(true);
+                            setAssigneeId(value);
+                          }}
+                          options={(people?.people ?? [])
+                            .filter((person) => person.lifecycle === "active")
+                            .map((person) => ({ value: person.id, label: person.displayName }))}
+                        />
+                      </Field>
+                      <Button type="submit" disabled={!canAssign || !assigneeId || asset.isArchived}>
+                        {suggestedUserId && assigneeId === suggestedUserId ? "Confirm Intune user" : "Assign"}
+                      </Button>
+                      <p className="text-xs text-muted-foreground">They are asked to sign for it.</p>
+                    </form>
+                  )}
+                </div>
+              </Section>
+              <Section title="Label">
+                <div className="rounded-lg border p-4">
+                  <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />
+                </div>
+              </Section>
+            </aside>
           </div>
-          <Card>
-            <CardHeader>
-              <CardTitle>Assignment history</CardTitle>
-            </CardHeader>
-            <CardContent>
-              {(history?.assignments ?? []).length === 0 ? (
-                <p className="text-sm text-muted-foreground">No assignments yet. A return stays in this list.</p>
-              ) : (
-                <ul className="flex flex-col gap-2 text-sm">
-                  {(history?.assignments ?? []).map((row) => (
-                    <li key={row.id} className="flex flex-col gap-1 border-b pb-2">
-                      <span>
-                        {row.assigneeName} · {row.status}
-                        {row.suggestedFromIntune ? " · Intune suggestion confirmed" : ""}
-                        {row.handoffComplete ? " · signed" : " · unsigned"}
-                      </span>
-                      <span className="text-muted-foreground">
-                        Assigned {new Date(row.assignedAt).toLocaleString()}
-                        {row.returnedAt ? ` · Returned ${new Date(row.returnedAt).toLocaleString()}` : ""}
-                        {row.returnCondition ? ` · ${ASSET_CONDITION_LABELS[row.returnCondition]}` : ""}
-                        {row.signerName ? ` · ${row.signerName}` : ""}
-                      </span>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
-          {canDelete ? (
-            <DeleteAssetCard
-              assetTag={asset.assetTag}
-              name={asset.name}
-              assigned={asset.status === "assigned" || active !== null}
-              enabled={asset.hardDeleteEnabled}
-              discoverySources={asset.discoverySources}
-              onDelete={async () => {
-                flushSync(() => setDeleting(true));
-                try {
-                  const result = await purge({ assetId: asset.id });
-                  toast.success(
-                    result.discoveryReturned > 0
-                      ? `${result.assetTag} deleted. Its device is back in Discovery for review.`
-                      : `${result.assetTag} deleted.`,
-                  );
-                  void navigate({ to: "/assets" });
-                } catch (error) {
-                  setDeleting(false);
-                  toast.error(readConvexError(error, "Delete failed."));
-                }
-              }}
-            />
-          ) : null}
-        </div>
-        {canReadSupport ? (
-          <aside className="flex flex-col gap-3">
-            <Card>
-              <CardHeader>
-                <CardTitle>Freshdesk</CardTitle>
-              </CardHeader>
-              <CardContent className="flex flex-col gap-3 text-sm">
-                <p className="text-muted-foreground">
-                  Ticket subject and status are Freshdesk data. Classification and replacement reviews are Nidus records.
-                  {RELIABILITY_QUALIFYING_THRESHOLD} qualifying tickets in {RELIABILITY_WINDOW_DAYS} days open a review.
-                  Archive and retire stay manual.
-                </p>
-                {support === undefined ? (
-                  <p className="text-muted-foreground">Loading support history…</p>
+        </TabsContent>
+
+        <TabsContent value="history">
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Person</TableHead>
+                  <TableHead>Assigned</TableHead>
+                  <TableHead className="hidden sm:table-cell">Returned</TableHead>
+                  <TableHead>Handoff</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {history === undefined ? (
+                  <TableMessage colSpan={4}>Loading history…</TableMessage>
+                ) : history.assignments.length === 0 ? (
+                  <TableMessage colSpan={4}>No assignments yet.</TableMessage>
                 ) : (
-                  <>
-                    <p>
-                      {support.live.qualifyingTicketCount} qualifying in the last {RELIABILITY_WINDOW_DAYS} days
-                      {support.live.recurringIncidentCount > 0
-                        ? ` · provisional recurring ${support.live.recurringClassification} × ${support.live.recurringIncidentCount}`
-                        : ""}
-                    </p>
-                    {support.reviews.map((review) => (
-                      <Badge key={review.id} variant={review.status === "open" ? "destructive" : "outline"}>
-                        {RELIABILITY_STATUS_LABELS[review.status]}
-                      </Badge>
-                    ))}
-                    {support.tickets.length === 0 ? (
-                      <p className="text-muted-foreground">No linked Freshdesk tickets.</p>
-                    ) : (
-                      <ul className="flex flex-col gap-2">
-                        {support.tickets.map((ticket) => (
-                          <li key={ticket.id} className="rounded-md border p-2">
-                            <p className="font-medium">{ticket.external.subject}</p>
-                            <p className="font-mono text-xs text-muted-foreground">
-                              {ticket.external.freshdeskTicketId} · {ticket.external.status}
-                            </p>
-                            <div className="mt-1 flex flex-wrap gap-1">
-                              <Badge variant="outline">Freshdesk</Badge>
-                              <Badge variant="secondary">{TICKET_CLASSIFICATION_LABELS[ticket.itam.classification]}</Badge>
-                            </div>
-                          </li>
-                        ))}
-                      </ul>
-                    )}
-                    <Link to="/support" className="text-sm underline">
-                      Open support
-                    </Link>
-                  </>
+                  history.assignments.map((row) => (
+                    <TableRow key={row.id}>
+                      <TableCell>
+                        <div className="font-medium">{row.assigneeName}</div>
+                        {row.suggestedFromIntune ? <div className="text-xs text-muted-foreground">From Intune suggestion</div> : null}
+                      </TableCell>
+                      <TableCell className="text-muted-foreground">{formatDate(row.assignedAt)}</TableCell>
+                      <TableCell className="hidden text-muted-foreground sm:table-cell">
+                        {row.returnedAt ? (
+                          <>
+                            {formatDate(row.returnedAt)}
+                            {row.returnCondition ? ` · ${ASSET_CONDITION_LABELS[row.returnCondition]}` : ""}
+                          </>
+                        ) : row.status === "active" ? (
+                          <ToneBadge tone="info">Current</ToneBadge>
+                        ) : (
+                          "—"
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <ToneBadge tone={row.handoffComplete ? "good" : "warn"}>{row.handoffComplete ? "Signed" : "Unsigned"}</ToneBadge>
+                      </TableCell>
+                    </TableRow>
+                  ))
                 )}
-              </CardContent>
-            </Card>
-          </aside>
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </TabsContent>
+
+        <TabsContent value="files" className="flex flex-col gap-6">
+          <AssetPhotos assetId={asset.id} canWrite={canRecordPhotos} />
+          <AssetInvoices assetId={asset.id} canWrite={canTransfer} />
+        </TabsContent>
+
+        {canReadSupport ? (
+          <TabsContent value="support" className="flex flex-col gap-3">
+            {support === undefined ? (
+              <p className="text-sm text-muted-foreground">Loading support history…</p>
+            ) : (
+              <>
+                <p className="text-sm text-muted-foreground">
+                  {support.live.qualifyingTicketCount} qualifying tickets in the last {RELIABILITY_WINDOW_DAYS} days.{" "}
+                  {RELIABILITY_QUALIFYING_THRESHOLD} opens a replacement review.
+                  {support.live.recurringIncidentCount > 0
+                    ? ` Provisional recurring ${support.live.recurringClassification} × ${support.live.recurringIncidentCount}.`
+                    : ""}
+                </p>
+                {support.reviews.length > 0 ? (
+                  <div className="flex flex-wrap gap-1">
+                    {support.reviews.map((review) => (
+                      <ToneBadge key={review.id} tone={review.status === "open" ? "bad" : "muted"}>
+                        {RELIABILITY_STATUS_LABELS[review.status]}
+                      </ToneBadge>
+                    ))}
+                  </div>
+                ) : null}
+                <TableFrame>
+                  <Table>
+                    <TableHeader>
+                      <TableRow>
+                        <TableHead>Ticket</TableHead>
+                        <TableHead>Classification</TableHead>
+                      </TableRow>
+                    </TableHeader>
+                    <TableBody>
+                      {support.tickets.length === 0 ? (
+                        <TableMessage colSpan={2}>No linked Freshdesk tickets.</TableMessage>
+                      ) : (
+                        support.tickets.map((ticket) => (
+                          <TableRow key={ticket.id}>
+                            <TableCell className="whitespace-normal">
+                              <div className="font-medium">{ticket.external.subject}</div>
+                              <div className="font-mono text-xs text-muted-foreground">
+                                #{ticket.external.freshdeskTicketId} · {ticket.external.status}
+                              </div>
+                            </TableCell>
+                            <TableCell>{TICKET_CLASSIFICATION_LABELS[ticket.itam.classification]}</TableCell>
+                          </TableRow>
+                        ))
+                      )}
+                    </TableBody>
+                  </Table>
+                </TableFrame>
+              </>
+            )}
+          </TabsContent>
         ) : null}
-      </div>
-    </div>
+      </Tabs>
+
+      {canTransfer ? (
+        <EditAssetTagDialog open={editingTag} onOpenChange={setEditingTag} assetId={asset.id} currentTag={asset.assetTag} />
+      ) : null}
+      {canDelete ? (
+        <DeleteAssetDialog
+          open={confirmDelete}
+          onOpenChange={setConfirmDelete}
+          assetTag={asset.assetTag}
+          name={asset.name}
+          assigned={assigned}
+          enabled={asset.hardDeleteEnabled}
+          discoverySources={asset.discoverySources}
+          onDelete={async () => {
+            flushSync(() => setDeleting(true));
+            try {
+              const result = await purge({ assetId: asset.id });
+              toast.success(
+                result.discoveryReturned > 0
+                  ? `${result.assetTag} deleted. Its device is back in Discovery for review.`
+                  : `${result.assetTag} deleted.`,
+              );
+              void navigate({ to: "/assets" });
+            } catch (error) {
+              setDeleting(false);
+              toast.error(readConvexError(error, "Delete failed."));
+            }
+          }}
+        />
+      ) : null}
+    </Page>
   );
 }
 
-function DeleteAssetCard({
+function DeleteAssetDialog({
+  open,
+  onOpenChange,
   assetTag,
   name,
   assigned,
@@ -410,6 +583,8 @@ function DeleteAssetCard({
   discoverySources,
   onDelete,
 }: {
+  open: boolean;
+  onOpenChange: (open: boolean) => void;
   assetTag: string;
   name: string;
   assigned: boolean;
@@ -424,50 +599,31 @@ function DeleteAssetCard({
       ? "Return the asset to stock before deleting it."
       : null;
   return (
-    <Card className="border-destructive/40">
-      <CardHeader>
-        <CardTitle>Delete asset</CardTitle>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3 text-sm">
-        <p className="text-muted-foreground">
-          Deleting removes the asset, its serials, photos, assignment history, transfers, and ticket links. The audit
-          log keeps a record. Archive instead if you may need it again.
-          {sourceLabel
-            ? ` This asset is linked to ${sourceLabel}. If the device is still there, it returns to Discovery for review.`
-            : ""}
-        </p>
-        {blocked ? <p className="text-muted-foreground">{blocked}</p> : null}
-        <div>
-          <AlertDialog>
-            <AlertDialogTrigger asChild>
-              <Button type="button" variant="destructive" disabled={blocked !== null}>
-                Delete permanently
-              </Button>
-            </AlertDialogTrigger>
-            <AlertDialogContent>
-              <AlertDialogHeader>
-                <AlertDialogTitle>
-                  Delete {assetTag} {name}?
-                </AlertDialogTitle>
-                <AlertDialogDescription>
-                  This cannot be undone. The asset, its serials, photos, assignment and transfer history, and ticket
-                  links are removed. The audit log keeps who deleted it.
-                  {sourceLabel
-                    ? ` The ${sourceLabel} device is unlinked and goes back to Discovery as pending review. It is not recreated automatically.`
-                    : ""}
-                </AlertDialogDescription>
-              </AlertDialogHeader>
-              <AlertDialogFooter>
-                <AlertDialogCancel>Cancel</AlertDialogCancel>
-                <AlertDialogAction variant="destructive" onClick={() => void onDelete()}>
-                  Delete permanently
-                </AlertDialogAction>
-              </AlertDialogFooter>
-            </AlertDialogContent>
-          </AlertDialog>
-        </div>
-      </CardContent>
-    </Card>
+    <AlertDialog open={open} onOpenChange={onOpenChange}>
+      <AlertDialogContent>
+        <AlertDialogHeader>
+          <AlertDialogTitle>
+            Delete {assetTag} {name}?
+          </AlertDialogTitle>
+          <AlertDialogDescription>
+            {blocked ??
+              `This cannot be undone. The asset, its serials, photos, assignment and transfer history, and ticket links are removed. The audit log keeps who deleted it. Archive instead if you may need it again.${
+                sourceLabel
+                  ? ` The ${sourceLabel} device is unlinked and goes back to Discovery as pending review.`
+                  : ""
+              }`}
+          </AlertDialogDescription>
+        </AlertDialogHeader>
+        <AlertDialogFooter>
+          <AlertDialogCancel>{blocked ? "Close" : "Cancel"}</AlertDialogCancel>
+          {blocked ? null : (
+            <AlertDialogAction variant="destructive" onClick={() => void onDelete()}>
+              Delete permanently
+            </AlertDialogAction>
+          )}
+        </AlertDialogFooter>
+      </AlertDialogContent>
+    </AlertDialog>
   );
 }
 

@@ -727,12 +727,16 @@ export const facets = query({
     let visible = 0;
     let excludedGuests = 0;
     let unlicensed = 0;
+    const statusCounts = { active: 0, disabled: 0, departed: 0 };
+    let departedWithAssets = 0;
     for (const person of rows) {
       if (person.excluded) {
         excludedGuests += 1;
         continue;
       }
       visible += 1;
+      statusCounts[person.status] += 1;
+      if ((person.departedWithAssets ?? 0) > 0) departedWithAssets += 1;
       if (isUnlicensed(person)) unlicensed += 1;
       if (person.department) departments.add(person.department);
       if (settings.syncCostCenter && person.costCenter) costCenters.add(person.costCenter);
@@ -742,6 +746,8 @@ export const facets = query({
       visible,
       excludedGuests,
       unlicensed,
+      statusCounts,
+      departedWithAssets,
       unlicensedHidden: settings.hideUnlicensed ? unlicensed : 0,
       departments: [...departments].sort(),
       costCenters: [...costCenters].sort(),

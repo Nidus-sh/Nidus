@@ -1,24 +1,25 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
-import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
-import { Boxes, Plus } from "lucide-react";
+import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/shared";
+import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
+import { useQuery } from "convex/react";
+import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
-import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
-import { SectionPlaceholder } from "~/components/section-placeholder";
-import { Badge } from "~/components/ui/badge";
-import { Button } from "~/components/ui/button";
-import { Field, FieldLabel } from "~/components/ui/field";
-import { Input } from "~/components/ui/input";
 import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "~/components/ui/table";
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  clickableRow,
+} from "~/components/page-kit";
+import { AssetStatusBadge } from "~/components/status-badges";
+import { Button } from "~/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 export const Route = createFileRoute("/_app/assets")({
   component: AssetsPage,
@@ -34,136 +35,133 @@ function AssetsPage() {
 }
 
 function AssetsList() {
+  const navigate = useNavigate();
   const access = useQuery(api.authz.getMyAccess, {});
+  const counts = useQuery(api.assets.statusCounts, {});
   const [term, setTerm] = useState("");
+  const [status, setStatus] = useState<AssetStatus | "all">("all");
   const [includeArchived, setIncludeArchived] = useState(false);
   const result = useQuery(api.assets.search, {
     query: term,
     includeArchived,
+    ...(status === "all" ? {} : { status }),
   });
   const canWrite = access?.permissions.includes("assets.write") ?? false;
-  const canArchive = access?.permissions.includes("assets.archive") ?? false;
+  const total = counts ? Object.values(counts.counts).reduce((sum, value) => sum + (value ?? 0), 0) : null;
+  const pick = (next: AssetStatus | "all") => setStatus((current) => (current === next && next !== "all" ? "all" : next));
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Assets</h1>
-        <p className="text-sm text-muted-foreground">
-          Official assets are created by a person in this company. Discovery can add one only after someone approves it.
-        </p>
-      </div>
-      <div className="flex flex-wrap items-end gap-3">
-        <Field className="min-w-64 flex-1">
-          <FieldLabel htmlFor="asset-search">Search tag, serial, or name</FieldLabel>
-          <Input
-            id="asset-search"
-            type="search"
-            value={term}
-            onChange={(event) => setTerm(event.target.value)}
-            placeholder="LAPTOP-1"
-            autoComplete="off"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="search"
-          />
-        </Field>
-        <CheckField
-          id="assets-archived"
-          label="Include archived"
-          checked={includeArchived}
-          onCheckedChange={setIncludeArchived}
+    <Page>
+      <PageHeader
+        title="Assets"
+        description="Tagged equipment the company owns, where it is, and who has it."
+        actions={
+          canWrite ? (
+            <Button asChild>
+              <Link to="/assets/new">
+                <Plus />
+                New asset
+              </Link>
+            </Button>
+          ) : null
+        }
+      />
+
+      <StatGrid>
+        <StatTile label="Active assets" value={total} onClick={() => pick("all")} active={status === "all"} />
+        <StatTile
+          label="Assigned"
+          value={counts?.counts.assigned ?? null}
+          onClick={() => pick("assigned")}
+          active={status === "assigned"}
         />
-        {canWrite ? (
-          <Button asChild>
-            <Link to="/assets/new">
-              <Plus />
-              New asset
-            </Link>
-          </Button>
+        <StatTile
+          label="In stock"
+          value={counts?.counts.in_stock ?? null}
+          onClick={() => pick("in_stock")}
+          active={status === "in_stock"}
+        />
+        <StatTile
+          label="In repair"
+          value={counts?.counts.in_repair ?? null}
+          tone={(counts?.counts.in_repair ?? 0) > 0 ? "warn" : undefined}
+          onClick={() => pick("in_repair")}
+          active={status === "in_repair"}
+        />
+      </StatGrid>
+
+      <div className="flex flex-col gap-3">
+        <Toolbar>
+          <SearchInput value={term} onChange={setTerm} placeholder="Search tag, serial, or name" />
+          <FilterSelect
+            ariaLabel="Status"
+            value={status}
+            onValueChange={(value) => setStatus(value as AssetStatus | "all")}
+            options={[
+              { value: "all", label: "Any status" },
+              ...ASSET_STATUSES.map((value) => ({ value, label: ASSET_STATUS_LABELS[value] })),
+            ]}
+          />
+          <CheckField
+            id="assets-archived"
+            label="Include archived"
+            checked={includeArchived}
+            onCheckedChange={setIncludeArchived}
+          />
+        </Toolbar>
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Tag</TableHead>
+                <TableHead>Name</TableHead>
+                <TableHead className="hidden lg:table-cell">Model</TableHead>
+                <TableHead className="hidden md:table-cell">Category</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="hidden sm:table-cell">With</TableHead>
+                <TableHead className="hidden xl:table-cell">Location</TableHead>
+                <TableHead className="w-8" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {result === undefined ? (
+                <TableMessage colSpan={8}>Loading assets…</TableMessage>
+              ) : result.assets.length === 0 ? (
+                <TableMessage colSpan={8}>
+                  {term.trim() || status !== "all"
+                    ? "No asset matches these filters."
+                    : "No assets yet. Use New asset to add a tagged asset."}
+                </TableMessage>
+              ) : (
+                result.assets.map((asset) => (
+                  <TableRow
+                    key={asset.id}
+                    {...clickableRow(() => void navigate({ to: "/assets/$assetId", params: { assetId: asset.id } }))}
+                  >
+                    <TableCell className="font-mono text-xs">{asset.assetTag}</TableCell>
+                    <TableCell className="max-w-[14rem] truncate font-medium">{asset.name}</TableCell>
+                    <TableCell className="hidden max-w-[14rem] truncate text-muted-foreground lg:table-cell">
+                      {[asset.make, asset.model].filter(Boolean).join(" ") || "—"}
+                    </TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">{asset.categoryName}</TableCell>
+                    <TableCell>
+                      <AssetStatusBadge status={asset.status} archived={asset.isArchived} />
+                    </TableCell>
+                    <TableCell className="hidden max-w-[10rem] truncate sm:table-cell">{asset.assigneeName ?? "—"}</TableCell>
+                    <TableCell className="hidden text-muted-foreground xl:table-cell">{asset.locationName ?? "—"}</TableCell>
+                    <TableCell>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+        {result?.capped ? (
+          <p className="text-sm text-muted-foreground">Showing the first 50. Search or filter to narrow the list.</p>
         ) : null}
       </div>
-      {result === undefined ? (
-        <p className="text-sm text-muted-foreground">Loading assets…</p>
-      ) : result.assets.length === 0 ? (
-        <SectionPlaceholder
-          icon={Boxes}
-          title="No matching assets"
-          body="Use New asset to add a tagged asset. Serial numbers stay optional and are not the identity of the record."
-        />
-      ) : (
-        <AssetTable assets={result.assets} canArchive={canArchive} capped={result.capped} />
-      )}
-    </div>
+    </Page>
   );
 }
-
-function AssetTable({
-  assets,
-  canArchive,
-  capped,
-}: {
-  assets: Array<{
-    id: string;
-    assetTag: string;
-    name: string;
-    categoryName: string;
-    statusLabel: string;
-    locationName: string | null;
-    isArchived: boolean;
-  }>;
-  canArchive: boolean;
-  capped: boolean;
-}) {
-  const archive = useMutation(api.assets.archive);
-  return (
-    <div className="flex flex-col gap-2">
-      <Table>
-        <TableHeader>
-          <TableRow>
-            <TableHead>Tag</TableHead>
-            <TableHead>Name</TableHead>
-            <TableHead>Category</TableHead>
-            <TableHead>Status</TableHead>
-            <TableHead>Location</TableHead>
-            <TableHead />
-          </TableRow>
-        </TableHeader>
-        <TableBody>
-          {assets.map((asset) => (
-            <TableRow key={asset.id}>
-              <TableCell className="font-mono text-xs">
-                <Link to="/assets/$assetId" params={{ assetId: asset.id }} className="underline">
-                  {asset.assetTag}
-                </Link>
-              </TableCell>
-              <TableCell>{asset.name}</TableCell>
-              <TableCell>{asset.categoryName}</TableCell>
-              <TableCell>
-                <Badge variant="outline">{asset.isArchived ? "Archived" : asset.statusLabel}</Badge>
-              </TableCell>
-              <TableCell>{asset.locationName ?? "—"}</TableCell>
-              <TableCell>
-                {canArchive && !asset.isArchived ? (
-                  <Button
-                    type="button"
-                    size="sm"
-                    variant="outline"
-                    onClick={() => {
-                      void archive({ assetId: asset.id as never })
-                        .then(() => toast.success(`${asset.assetTag} archived`))
-                        .catch((error: unknown) => toast.error(readConvexError(error, "Archive failed.")));
-                    }}
-                  >
-                    Archive
-                  </Button>
-                ) : null}
-              </TableCell>
-            </TableRow>
-          ))}
-        </TableBody>
-      </Table>
-      {capped ? <p className="text-xs text-muted-foreground">Showing the first 50 assets.</p> : null}
-    </div>
-  );
-}
-

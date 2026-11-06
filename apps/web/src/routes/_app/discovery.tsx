@@ -4,14 +4,23 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { OptionSelect } from "~/components/option-select";
+import { RefreshCw } from "lucide-react";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+} from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
+import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Input } from "~/components/ui/input";
-import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
-import { Field, FieldLabel } from "~/components/ui/field";
 import {
   Table,
   TableBody,
@@ -89,20 +98,79 @@ function DiscoveryQueue({
     (provider) => provider.lastStatus === "failed" || provider.problem,
   );
 
+  const syncButtons = canAdmin ? (
+    <>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => {
+          void syncNow({ provider: "intune" })
+            .then(() => toast.success("Intune sync started"))
+            .catch((error: unknown) => toast.error(readConvexError(error, "Intune sync was not started.")));
+        }}
+      >
+        <RefreshCw />
+        Sync Intune
+      </Button>
+      <Button
+        type="button"
+        variant="outline"
+        onClick={() => {
+          void syncNow({ provider: "datto" })
+            .then(() => toast.success("Datto sync started"))
+            .catch((error: unknown) => toast.error(readConvexError(error, "Datto sync was not started.")));
+        }}
+      >
+        <RefreshCw />
+        Sync Datto
+      </Button>
+    </>
+  ) : null;
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Discovery</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Intune and Datto devices stay source records until someone approves a create or a
-          link. Sync never assigns, retires, or deletes an official asset. A device that
-          disappears is flagged as missing.
-        </p>
-      </div>
-      <div className="grid gap-4 md:grid-cols-2">
-        <HealthCard title="Intune" health={queue.health.intune} />
-        <HealthCard title="Datto RMM" health={queue.health.datto} />
-      </div>
+    <Page>
+      <PageHeader
+        title="Discovery"
+        description="Devices Intune and Datto report. Nothing becomes an official asset until someone approves it."
+        actions={
+          <>
+            {canApprove && queue.sampleSyncAllowed ? (
+              <Button
+                type="button"
+                variant="outline"
+                onClick={() => {
+                  void loadSample({})
+                    .then(() => toast.success("Sample devices loaded. No assets were created."))
+                    .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")));
+                }}
+              >
+                Load sample devices
+              </Button>
+            ) : null}
+            {syncButtons}
+          </>
+        }
+      />
+
+      <StatGrid>
+        <StatTile
+          label="Waiting for review"
+          value={queue.counts.new + queue.counts.proposed}
+          tone={queue.counts.new + queue.counts.proposed > 0 ? "warn" : undefined}
+          onClick={() => onBucket("new")}
+          active={bucket === "new"}
+        />
+        <StatTile
+          label="Conflicts"
+          value={queue.counts.conflict}
+          tone={queue.counts.conflict > 0 ? "bad" : undefined}
+          onClick={() => onBucket("conflict")}
+          active={bucket === "conflict"}
+        />
+        <HealthTile title="Intune" health={queue.health.intune} />
+        <HealthTile title="Datto RMM" health={queue.health.datto} />
+      </StatGrid>
+
       {failures.length > 0 ? (
         <Alert variant="destructive">
           <AlertTitle>A source sync needs attention</AlertTitle>
@@ -119,33 +187,29 @@ function DiscoveryQueue({
           </AlertDescription>
         </Alert>
       ) : null}
-      <ToggleGroup
-        type="single"
-        variant="outline"
-        size="sm"
-        spacing={2}
-        value={bucket}
-        onValueChange={(value) => {
-          if (value) {
-            onBucket(value as Bucket);
-          }
-        }}
-        className="flex-wrap justify-start"
-        aria-label="Discovery queue"
-      >
-        {BUCKETS.map(([value, label]) => (
-          <ToggleGroupItem key={value} value={value}>
-            {label}
-            <span className="font-mono text-xs">{queue.counts[value]}</span>
-          </ToggleGroupItem>
-        ))}
-      </ToggleGroup>
-      <div className="flex flex-wrap items-end gap-3">
-        {canApprove ? (
-          <Field className="min-w-56">
-            <FieldLabel htmlFor="discovery-category">Category for a new asset</FieldLabel>
-            <OptionSelect
+
+      <Tabs value={bucket} onValueChange={(value) => onBucket(value as Bucket)} className="gap-4">
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+          {BUCKETS.map(([value, label]) => (
+            <TabsTrigger key={value} value={value}>
+              {label}
+              {queue.counts[value] > 0 ? (
+                <Badge variant="secondary" className="ml-1 px-1.5 tabular-nums">
+                  {queue.counts[value]}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      <div className="flex flex-col gap-3">
+        {canApprove && bucket !== "approved" && bucket !== "ignored" ? (
+          <Toolbar>
+            <span className="text-sm text-muted-foreground">New assets go in</span>
+            <FilterSelect
               id="discovery-category"
+              ariaLabel="Category for a new asset"
               value={categoryId}
               onValueChange={setCategoryId}
               placeholder="Choose a category"
@@ -153,115 +217,73 @@ function DiscoveryQueue({
                 .filter((category) => category.kind !== "stock" && !category.isArchived)
                 .map((category) => ({ value: category.id, label: category.name }))}
             />
-          </Field>
+          </Toolbar>
         ) : null}
-        {canApprove && queue.sampleSyncAllowed ? (
-          <Button
-            type="button"
-            variant="outline"
-            onClick={() => {
-              void loadSample({})
-                .then(() => toast.success("Sample devices loaded. No assets were created."))
-                .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")));
-            }}
-          >
-            Load sample devices
-          </Button>
-        ) : null}
-        {canAdmin ? (
-          <>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                void syncNow({ provider: "intune" })
-                  .then(() => toast.success("Intune sync started"))
-                  .catch((error: unknown) => toast.error(readConvexError(error, "Intune sync was not started.")));
-              }}
-            >
-              Sync Intune
-            </Button>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                void syncNow({ provider: "datto" })
-                  .then(() => toast.success("Datto sync started"))
-                  .catch((error: unknown) => toast.error(readConvexError(error, "Datto sync was not started.")));
-              }}
-            >
-              Sync Datto
-            </Button>
-          </>
-        ) : null}
-      </div>
-      {queue.candidates.length === 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Nothing in this queue</CardTitle>
-            <CardDescription>
-              {queue.sampleSyncAllowed
-                ? "Load sample devices to review matches without Intune or Datto credentials."
-                : "Hourly sync fills this queue. An empty source list flags absence and leaves assets in place."}
-            </CardDescription>
-          </CardHeader>
-        </Card>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Source</TableHead>
-              <TableHead>Device</TableHead>
-              <TableHead>Serial</TableHead>
-              <TableHead>Review</TableHead>
-              <TableHead />
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {queue.candidates.map((candidate) => (
-              <TableRow key={candidate.id}>
-                <TableCell className="capitalize">{candidate.source}</TableCell>
-                <TableCell>
-                  <div className="font-medium">{candidate.displayName}</div>
-                  <div className="text-xs text-muted-foreground">
-                    {[candidate.manufacturer, candidate.model].filter(Boolean).join(" ") || "No model"}
-                  </div>
-                </TableCell>
-                <TableCell className="font-mono text-xs">{candidate.serialRaw ?? "—"}</TableCell>
-                <TableCell>
-                  <div className="flex flex-wrap gap-1">
-                    {candidate.proposedAssetTag ? (
-                      <Badge variant="secondary">Link {candidate.proposedAssetTag}</Badge>
-                    ) : null}
-                    {candidate.absentSince ? <Badge variant="outline">Missing from source</Badge> : null}
-                    {candidate.assetDeletedAt ? (
-                      <Badge variant="destructive" title="A person deleted the asset. Auto-approve skips this device.">
-                        Asset deleted · needs review
-                      </Badge>
-                    ) : null}
-                    {candidate.conflictFlags.map((flag) => (
-                      <Badge key={flag} variant="outline">
-                        {flag}
-                      </Badge>
-                    ))}
-                  </div>
-                </TableCell>
-                <TableCell className="text-right">
-                  {canApprove ? (
-                    <CandidateActions candidate={candidate} categoryId={categoryId} bucket={bucket} />
-                  ) : (
-                    <span className="text-xs text-muted-foreground">Read only</span>
-                  )}
-                </TableCell>
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Device</TableHead>
+                <TableHead className="hidden md:table-cell">Serial</TableHead>
+                <TableHead className="hidden sm:table-cell">Source</TableHead>
+                <TableHead>Review</TableHead>
+                <TableHead className="text-right">{canApprove ? "Decide" : ""}</TableHead>
               </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-      {queue.capped ? (
-        <p className="text-xs text-muted-foreground">Showing the first 50 candidates in this queue.</p>
-      ) : null}
-    </div>
+            </TableHeader>
+            <TableBody>
+              {queue.candidates.length === 0 ? (
+                <TableMessage colSpan={5}>
+                  {queue.sampleSyncAllowed
+                    ? "Nothing here. Load sample devices to review matches without Intune or Datto credentials."
+                    : "Nothing in this queue. Hourly sync fills it."}
+                </TableMessage>
+              ) : (
+                queue.candidates.map((candidate) => (
+                  <TableRow key={candidate.id}>
+                    <TableCell>
+                      <div className="font-medium">{candidate.displayName}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {[candidate.manufacturer, candidate.model].filter(Boolean).join(" ") || "No model"}
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-xs md:table-cell">{candidate.serialRaw ?? "—"}</TableCell>
+                    <TableCell className="hidden sm:table-cell">
+                      <ToneBadge>{candidate.source === "intune" ? "Intune" : "Datto"}</ToneBadge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {candidate.proposedAssetTag ? <ToneBadge tone="info">Matches {candidate.proposedAssetTag}</ToneBadge> : null}
+                        {candidate.absentSince ? <ToneBadge tone="warn">Missing from source</ToneBadge> : null}
+                        {candidate.assetDeletedAt ? <ToneBadge tone="bad">Asset deleted · needs review</ToneBadge> : null}
+                        {candidate.conflictFlags.map((flag) => (
+                          <ToneBadge key={flag} tone="bad">
+                            {flag.replace(/_/g, " ")}
+                          </ToneBadge>
+                        ))}
+                        {!candidate.proposedAssetTag &&
+                        !candidate.absentSince &&
+                        !candidate.assetDeletedAt &&
+                        candidate.conflictFlags.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">New device</span>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {canApprove ? (
+                        <CandidateActions candidate={candidate} categoryId={categoryId} bucket={bucket} />
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Read only</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+        {queue.capped ? <p className="text-sm text-muted-foreground">Showing the first 50 devices in this queue.</p> : null}
+      </div>
+    </Page>
   );
 }
 
@@ -325,15 +347,15 @@ function CandidateActions({
   };
 
   return (
-    <div className="flex flex-col items-end gap-2">
+    <div className="flex flex-wrap items-center justify-end gap-1">
       <Input
         value={tag}
-        onChange={(event) => setTag(event.target.value)}
-        placeholder="Link tag"
+        onChange={(event) => setTag(event.target.value.toUpperCase())}
+        placeholder="Tag to link"
         className="h-8 w-28 font-mono text-xs"
         aria-label="Asset tag to link"
       />
-      <div className="flex flex-wrap justify-end gap-1">
+      <div className="flex gap-1">
         <Button type="button" size="sm" onClick={() => run("approve_link")}>
           Link
         </Button>
@@ -348,7 +370,7 @@ function CandidateActions({
   );
 }
 
-function HealthCard({
+function HealthTile({
   title,
   health,
 }: {
@@ -363,25 +385,25 @@ function HealthCard({
     lastError: string | null;
   };
 }) {
-  const tone = health.lastStatus === "failed" || health.problem ? "destructive" : "secondary";
+  const failed = health.lastStatus === "failed" || Boolean(health.problem);
+  const value = !health.configured
+    ? "Not set up"
+    : !health.enabled
+      ? "Off"
+      : failed
+        ? "Failing"
+        : health.lastStatus === "running"
+          ? "Syncing"
+          : health.lastStatus === "succeeded"
+            ? "Healthy"
+            : "No sync yet";
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{title}</CardTitle>
-        <CardDescription>
-          {health.enabled ? "Enabled" : "Disabled"} · {sourceLabel(health.source)}
-          {health.configured ? "" : " · credentials missing"}
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-2 text-sm">
-        <Badge variant={health.lastStatus === "failed" ? "outline" : tone}>
-          {health.lastStatus ? `Last sync ${health.lastStatus}` : "No sync yet"}
-        </Badge>
-        <p className="text-muted-foreground">Finished {formatTime(health.lastFinishedAt)}</p>
-        {health.lastError ? <p>{health.lastError}</p> : null}
-        {health.problem ? <p>{health.problem}</p> : null}
-      </CardContent>
-    </Card>
+    <StatTile
+      label={title}
+      value={<span className="text-lg">{value}</span>}
+      tone={failed ? "bad" : health.lastStatus === "succeeded" && health.enabled ? "good" : undefined}
+      hint={health.lastFinishedAt ? `Last sync ${formatTime(health.lastFinishedAt)}` : sourceLabel(health.source)}
+    />
   );
 }
 

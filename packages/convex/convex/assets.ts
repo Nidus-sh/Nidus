@@ -1,5 +1,6 @@
 import {
   ASSET_CONDITION_LABELS,
+  ASSET_STATUSES,
   ASSET_STATUS_LABELS,
   LIST_CAP,
   buildSearchText,
@@ -61,10 +62,25 @@ export const search = query({
   args: {
     query: v.string(),
     includeArchived: v.optional(v.boolean()),
+    /** Only assets in this status. Archived rows still follow includeArchived. */
+    status: v.optional(assetStatus),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.read");
     const term = args.query.trim();
+    const status = args.status;
+    if (!term && status) {
+      const rows = await ctx.db
+        .query("assets")
+        .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", status))
+        .filter((q) => q.eq(q.field("isArchived"), args.includeArchived === true))
+        .take(LIST_CAP + 1);
+      const assets = [];
+      for (const asset of rows.slice(0, LIST_CAP)) {
+        assets.push(await toListItem(ctx, asset));
+      }
+      return { assets, capped: rows.length > LIST_CAP };
+    }
     if (!term) {
       const rows = await ctx.db
         .query("assets")
@@ -112,11 +128,33 @@ export const search = query({
     for (const asset of searched) {
       found.set(asset._id, asset);
     }
+    const matched = [...found.values()].filter((asset) => !status || asset.status === status);
     const assets = [];
-    for (const asset of [...found.values()].slice(0, LIST_CAP)) {
+    for (const asset of matched.slice(0, LIST_CAP)) {
       assets.push(await toListItem(ctx, asset));
     }
-    return { assets, capped: found.size > LIST_CAP };
+    return { assets, capped: matched.length > LIST_CAP };
+  },
+});
+
+const COUNT_CAP = 5000;
+
+/** Active (not archived) asset counts per status, for the list page tiles. */
+export const statusCounts = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const counts: Partial<Record<Doc<"assets">["status"], number>> = {};
+    let capped = false;
+    for (const status of ASSET_STATUSES) {
+      const rows = await ctx.db
+        .query("assets")
+        .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", status))
+        .take(COUNT_CAP + 1);
+      if (rows.length > COUNT_CAP) capped = true;
+      counts[status] = rows.slice(0, COUNT_CAP).filter((asset) => !asset.isArchived).length;
+    }
+    return { counts, capped };
   },
 });
 
@@ -696,9 +734,13 @@ export const transferLocation = mutation({
 async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
   const category = await ctx.db.get(asset.categoryId);
   const location = asset.locationId ? await ctx.db.get(asset.locationId) : null;
+  const assignee = asset.assigneeId ? await ctx.db.get(asset.assigneeId) : null;
   return {
     id: asset._id,
     assetTag: asset.assetTag,
+    make: asset.make ?? null,
+    model: asset.model ?? null,
+    assigneeName: assignee && assignee.tenantId === asset.tenantId ? assignee.displayName : null,
     name: asset.name,
     status: asset.status,
     statusLabel: ASSET_STATUS_LABELS[asset.status],

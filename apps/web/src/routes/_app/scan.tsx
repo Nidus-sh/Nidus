@@ -10,6 +10,7 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
 import { cameraErrorMessage, createFrameDecoder, type FrameDecoder } from "~/lib/barcode-scanner";
+import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/scan")({
   head: () => ({ meta: [{ title: "Scan · Nidus" }] }),
@@ -58,12 +59,10 @@ function ScanPage() {
 
   return (
     <div className="mx-auto flex w-full max-w-xl flex-col gap-4">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Scan</h1>
-        <p className="text-sm text-muted-foreground">
-          Point the camera at an asset tag, a SKU label, or a location label. A USB or Bluetooth scanner works in the box below.
-        </p>
-      </div>
+      <PageHeader
+        title="Scan"
+        description={<>Point the camera at an asset tag, a SKU label, or a location label. A USB or Bluetooth scanner works in the box below.</>}
+      />
 
       <CameraScanner onCode={accept} />
 

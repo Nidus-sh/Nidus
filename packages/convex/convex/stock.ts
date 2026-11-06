@@ -22,8 +22,31 @@ export const list = query({
         q.eq("tenantId", access.company._id).eq("isArchived", false),
       )
       .take(LIST_CAP + 1);
+    const categoryNames = new Map<string, string | null>();
+    const items = [];
+    for (const row of rows.slice(0, LIST_CAP)) {
+      const balances = await ctx.db
+        .query("stockBalances")
+        .withIndex("by_item", (q) => q.eq("stockItemId", row._id))
+        .take(40);
+      const own = balances.filter((balance) => balance.tenantId === access.company._id);
+      let categoryName: string | null = null;
+      if (row.categoryId) {
+        if (!categoryNames.has(row.categoryId)) {
+          const category = await ctx.db.get(row.categoryId);
+          categoryNames.set(row.categoryId, category && category.tenantId === access.company._id ? category.name : null);
+        }
+        categoryName = categoryNames.get(row.categoryId) ?? null;
+      }
+      items.push({
+        ...summarizeItem(row),
+        categoryName,
+        onHand: own.reduce((sum, balance) => sum + balance.quantity, 0),
+        locationCount: own.filter((balance) => balance.quantity > 0).length,
+      });
+    }
     return {
-      items: rows.slice(0, LIST_CAP).map(summarizeItem),
+      items,
       capped: rows.length > LIST_CAP,
     };
   },
@@ -98,23 +121,51 @@ export const get = query({
       )
       .order("desc")
       .take(20);
-    return {
-      ...summarizeItem(item),
-      balances: balances
-        .filter((row) => row.tenantId === access.company._id)
-        .map((row) => ({
-          locationId: row.locationId,
-          quantity: row.quantity,
-        })),
-      movements: movements.map((row) => ({
+    const locationNames = new Map<string, string | null>();
+    const locationName = async (locationId: Id<"locations"> | undefined) => {
+      if (!locationId) return null;
+      if (!locationNames.has(locationId)) {
+        const location = await ctx.db.get(locationId);
+        locationNames.set(locationId, location && location.tenantId === access.company._id ? location.name : null);
+      }
+      return locationNames.get(locationId) ?? null;
+    };
+    const actorNames = new Map<string, string | null>();
+    const actorName = async (userId: Id<"users">) => {
+      if (!actorNames.has(userId)) {
+        const user = await ctx.db.get(userId);
+        actorNames.set(userId, user && user.tenantId === access.company._id ? user.displayName : null);
+      }
+      return actorNames.get(userId) ?? null;
+    };
+    const ownBalances = [];
+    for (const row of balances) {
+      if (row.tenantId !== access.company._id) continue;
+      ownBalances.push({
+        locationId: row.locationId,
+        locationName: await locationName(row.locationId),
+        quantity: row.quantity,
+      });
+    }
+    const movementRows = [];
+    for (const row of movements) {
+      movementRows.push({
         id: row._id,
         movementType: row.movementType,
         quantity: row.quantity,
         fromLocationId: row.fromLocationId ?? null,
         toLocationId: row.toLocationId ?? null,
+        fromLocationName: await locationName(row.fromLocationId),
+        toLocationName: await locationName(row.toLocationId),
+        actorName: await actorName(row.actorUserId),
         reason: row.reason ?? null,
         createdAt: row.createdAt,
-      })),
+      });
+    }
+    return {
+      ...summarizeItem(item),
+      balances: ownBalances,
+      movements: movementRows,
     };
   },
 });
@@ -173,7 +224,61 @@ export const create = mutation({
   },
 });
 
+/**
+ * Removes a stock item from the active catalog (soft archive). Remaining
+ * on-hand blocks it unless `writeOffRemaining` is set; then each location's
+ * balance is zeroed by an explicit adjustment movement in the same mutation,
+ * so the ledger still explains where the units went.
+ */
 export const archive = mutation({
+  args: { stockItemId: v.id("stockItems"), writeOffRemaining: v.optional(v.boolean()) },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.write");
+    const item = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Stock item was not found.",
+    );
+    if (item.isArchived) {
+      return { stockItemId: item._id, writtenOff: 0 };
+    }
+    const balances = await ctx.db
+      .query("stockBalances")
+      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
+      .take(40);
+    const remaining = balances.filter((row) => row.tenantId === item.tenantId && row.quantity > 0);
+    if (remaining.length > 0 && args.writeOffRemaining !== true) {
+      throw itamError("BAD_REQUEST", "Move the remaining quantity before archiving this item.");
+    }
+    let writtenOff = 0;
+    for (const row of remaining) {
+      await applyStockMovement(ctx, {
+        tenantId: item.tenantId,
+        actorUserId: access.user._id,
+        stockItemId: item._id,
+        movementType: "adjustment",
+        quantity: -row.quantity,
+        toLocationId: row.locationId,
+        reason: "Written off when the item was removed",
+      });
+      writtenOff += row.quantity;
+    }
+    const now = Date.now();
+    await ctx.db.patch(item._id, { isArchived: true, archivedAt: now, updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId: item.tenantId,
+      actorUserId: access.user._id,
+      action: "stock.item_archived",
+      entityTable: "stockItems",
+      entityId: item._id,
+      ...(writtenOff > 0 ? { metadataJson: JSON.stringify({ writtenOff }) } : {}),
+    });
+    return { stockItemId: item._id, writtenOff };
+  },
+});
+
+/** Puts an archived stock item back in the catalog. Written-off units stay written off. */
+export const restore = mutation({
   args: { stockItemId: v.id("stockItems") },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "inventory.write");
@@ -182,19 +287,14 @@ export const archive = mutation({
       access.company._id,
       "Stock item was not found.",
     );
-    const balances = await ctx.db
-      .query("stockBalances")
-      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
-      .take(40);
-    if (balances.some((row) => row.tenantId === item.tenantId && row.quantity > 0)) {
-      throw itamError("BAD_REQUEST", "Move the remaining quantity before archiving this item.");
+    if (!item.isArchived) {
+      return { stockItemId: item._id };
     }
-    const now = Date.now();
-    await ctx.db.patch(item._id, { isArchived: true, archivedAt: now, updatedAt: now });
+    await ctx.db.patch(item._id, { isArchived: false, archivedAt: undefined, updatedAt: Date.now() });
     await writeAudit(ctx, {
       tenantId: item.tenantId,
       actorUserId: access.user._id,
-      action: "stock.item_archived",
+      action: "stock.item_restored",
       entityTable: "stockItems",
       entityId: item._id,
     });

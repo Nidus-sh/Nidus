@@ -1,12 +1,25 @@
 import { api } from "@itam/convex/api";
 import type { FunctionReturnType } from "convex/server";
-import { Link } from "@tanstack/react-router";
+import { useNavigate } from "@tanstack/react-router";
 import { useConvex, usePaginatedQuery, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
-import { Badge } from "~/components/ui/badge";
+import { ChevronRight, Download } from "lucide-react";
+import { Initials } from "~/components/initials";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  clickableRow,
+} from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { csvCell, hiddenNotice } from "~/lib/people-visibility";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -26,37 +39,29 @@ function useDebounced<T>(value: T, ms = 250) {
   return debounced;
 }
 
-function NativeSelect(props: { label: string; value: string; onChange: (value: string) => void; options: Array<[string, string]> }) {
-  return (
-    <label className="flex flex-col gap-1 text-xs text-muted-foreground">
-      {props.label}
-      <select
-        aria-label={props.label}
-        className="h-9 rounded-md border bg-background px-2 text-sm text-foreground"
-        value={props.value}
-        onChange={(event) => props.onChange(event.target.value)}
-      >
-        <option value="">All</option>
-        {props.options.map(([value, label]) => (
-          <option key={value} value={value}>
-            {label}
-          </option>
-        ))}
-      </select>
-    </label>
-  );
-}
-
-function StatusBadge({ status, assets }: { status: Status; assets: number }) {
+function StatusBadge({
+  status,
+  assets,
+  guest,
+  unlicensed,
+}: {
+  status: Status;
+  assets: number;
+  guest?: boolean;
+  unlicensed?: boolean;
+}) {
   return (
     <span className="flex flex-wrap gap-1">
-      <Badge variant={status === "active" ? "outline" : "secondary"}>{STATUS_LABELS[status]}</Badge>
-      {assets > 0 ? <Badge variant="destructive">{assets} asset{assets === 1 ? "" : "s"} still held</Badge> : null}
+      <ToneBadge tone={status === "active" ? "good" : status === "disabled" ? "warn" : "muted"}>{STATUS_LABELS[status]}</ToneBadge>
+      {assets > 0 ? <ToneBadge tone="bad">{assets} asset{assets === 1 ? "" : "s"} held</ToneBadge> : null}
+      {guest ? <ToneBadge tone="info">Guest</ToneBadge> : null}
+      {unlicensed ? <ToneBadge tone="muted">Unlicensed</ToneBadge> : null}
     </span>
   );
 }
 
 export function DirectoryPeopleList({ facets }: { facets: Facets }) {
+  const navigate = useNavigate();
   const access = useQuery(api.authz.getMyAccess, {});
   const isAdmin = access?.permissions.includes("admin.access") ?? false;
   const convex = useConvex();
@@ -106,124 +111,172 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
     }
   };
 
+  const tileStatus = (next: Status | "") => setStatus((current) => (current === next ? "" : next));
+
   return (
-    <div className="flex flex-col gap-4">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">People</h1>
-          <p className="text-sm text-muted-foreground">
+    <Page>
+      <PageHeader
+        title="People"
+        description={
+          <>
             {facets.visible} people synced from your Entra directory
             {facets.excludedGuests > 0 ? ` · ${facets.excludedGuests} guests hidden by company setting` : ""}.
-          </p>
-          {hidesUnlicensed && notice ? (
-            <p className="mt-1 flex flex-wrap items-center gap-2 text-sm text-muted-foreground" data-testid="unlicensed-notice">
-              <span>{notice}</span>
-              {!searching ? (
-                <button type="button" className="underline" onClick={() => setShowHidden((value) => !value)}>
-                  {showHidden ? "hide" : "show"}
-                </button>
-              ) : null}
-            </p>
+            {hidesUnlicensed && notice ? (
+              <span className="ml-1" data-testid="unlicensed-notice">
+                {notice}{" "}
+                {!searching ? (
+                  <button type="button" className="underline" onClick={() => setShowHidden((value) => !value)}>
+                    {showHidden ? "hide" : "show"}
+                  </button>
+                ) : null}
+              </span>
+            ) : null}
+          </>
+        }
+        actions={
+          isAdmin ? (
+            <Button variant="outline" onClick={() => void onExport()}>
+              <Download />
+              Export CSV
+            </Button>
+          ) : null
+        }
+      />
+
+      <StatGrid>
+        <StatTile label="People" value={facets.visible} onClick={() => setStatus("")} active={status === ""} />
+        <StatTile
+          label="Active"
+          value={facets.statusCounts.active}
+          onClick={() => tileStatus("active")}
+          active={status === "active"}
+        />
+        <StatTile
+          label="Disabled"
+          value={facets.statusCounts.disabled}
+          onClick={() => tileStatus("disabled")}
+          active={status === "disabled"}
+        />
+        <StatTile
+          label="Departed"
+          value={facets.statusCounts.departed}
+          hint={facets.departedWithAssets > 0 ? `${facets.departedWithAssets} still hold assets` : undefined}
+          tone={facets.departedWithAssets > 0 ? "bad" : undefined}
+          onClick={() => tileStatus("departed")}
+          active={status === "departed"}
+        />
+      </StatGrid>
+
+      <div className="flex flex-col gap-3">
+        <Toolbar>
+          <SearchInput value={search} onChange={setSearch} placeholder="Search name, email, or UPN" />
+          <FilterSelect
+            ariaLabel="Department"
+            value={department}
+            onValueChange={setDepartment}
+            options={[{ value: "", label: "All departments" }, ...facets.departments.map((d) => ({ value: d, label: d }))]}
+          />
+          {showCostCenter ? (
+            <FilterSelect
+              ariaLabel="Cost center"
+              value={costCenter}
+              onValueChange={setCostCenter}
+              options={[{ value: "", label: "All cost centers" }, ...facets.costCenters.map((c) => ({ value: c, label: c }))]}
+            />
           ) : null}
-        </div>
-        {isAdmin ? (
-          <Button variant="outline" onClick={() => void onExport()}>
-            Export CSV
-          </Button>
-        ) : null}
-      </div>
+          <FilterSelect
+            ariaLabel="Status"
+            value={status}
+            onValueChange={setStatus}
+            options={[{ value: "", label: "Any status" }, ...Object.entries(STATUS_LABELS).map(([value, label]) => ({ value, label }))]}
+          />
+          {facets.settings.includeGuests ? (
+            <FilterSelect
+              ariaLabel="Type"
+              value={userType}
+              onValueChange={setUserType}
+              options={[
+                { value: "", label: "Members and guests" },
+                { value: "Member", label: "Members" },
+                { value: "Guest", label: "Guests" },
+              ]}
+            />
+          ) : null}
+          {hidesUnlicensed ? (
+            <label className="flex items-center gap-2 text-sm">
+              <Switch aria-label="Show hidden" checked={showHidden} onCheckedChange={setShowHidden} />
+              Show hidden
+            </label>
+          ) : null}
+        </Toolbar>
 
-      <div className="grid grid-cols-2 gap-2 md:grid-cols-[minmax(12rem,1fr)_repeat(5,minmax(8rem,auto))]">
-        <label className="col-span-2 flex flex-col gap-1 text-xs text-muted-foreground md:col-span-1">
-          Search
-          <Input type="search" placeholder="Search by name or email" value={search} onChange={(event) => setSearch(event.target.value)} />
-        </label>
-        <NativeSelect label="Department" value={department} onChange={setDepartment} options={facets.departments.map((d) => [d, d])} />
-        {showCostCenter ? (
-          <NativeSelect label="Cost center" value={costCenter} onChange={setCostCenter} options={facets.costCenters.map((c) => [c, c])} />
-        ) : null}
-        <NativeSelect label="Status" value={status} onChange={setStatus} options={Object.entries(STATUS_LABELS)} />
-        {facets.settings.includeGuests ? (
-          <NativeSelect label="Type" value={userType} onChange={setUserType} options={[["Member", "Member"], ["Guest", "Guest"]]} />
-        ) : null}
-        {hidesUnlicensed ? (
-          <label className="col-span-2 flex items-center gap-2 self-end pb-2 text-sm md:col-span-1">
-            <Switch aria-label="Show hidden" checked={showHidden} onCheckedChange={setShowHidden} />
-            Show hidden
-          </label>
-        ) : null}
-      </div>
-
-      {pageStatus === "LoadingFirstPage" ? (
-        <p className="text-sm text-muted-foreground">Loading people…</p>
-      ) : results.length === 0 ? (
-        <p className="text-sm text-muted-foreground">No people match these filters.</p>
-      ) : (
-        <>
-          <div className="hidden md:block">
-            <Table>
-              <TableHeader>
-                <TableRow>
-                  <TableHead>Name</TableHead>
-                  <TableHead>Job title</TableHead>
-                  <TableHead>Department</TableHead>
-                  {showCostCenter ? <TableHead>Cost center</TableHead> : null}
-                  <TableHead>Manager</TableHead>
-                  <TableHead>Status</TableHead>
-                </TableRow>
-              </TableHeader>
-              <TableBody>
-                {results.map((person) => (
-                  <TableRow key={person.id}>
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead className="hidden md:table-cell">Job title</TableHead>
+                <TableHead className="hidden lg:table-cell">Department</TableHead>
+                {showCostCenter ? <TableHead className="hidden xl:table-cell">Cost center</TableHead> : null}
+                <TableHead className="hidden xl:table-cell">Manager</TableHead>
+                <TableHead>Status</TableHead>
+                <TableHead className="w-8" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {pageStatus === "LoadingFirstPage" ? (
+                <TableMessage colSpan={7}>Loading people…</TableMessage>
+              ) : results.length === 0 ? (
+                <TableMessage colSpan={7}>No people match these filters.</TableMessage>
+              ) : (
+                results.map((person) => (
+                  <TableRow
+                    key={person.id}
+                    {...clickableRow(() => void navigate({ to: "/people/directory/$personId", params: { personId: person.id } }))}
+                  >
                     <TableCell>
-                      <Link to="/people/directory/$personId" params={{ personId: person.id }} className="font-medium underline">
-                        {person.displayName}
-                      </Link>
-                      <div className="text-xs text-muted-foreground">
-                        {person.mail ?? person.userPrincipalName}
-                        {person.userType === "Guest" ? " · Guest" : ""}
-                        {person.edited ? " · Edited" : ""}
+                      <div className="flex items-center gap-3">
+                        <Initials name={person.displayName} />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">{person.displayName}</div>
+                          <div className="truncate text-xs text-muted-foreground">
+                            {person.mail ?? person.userPrincipalName}
+                            {person.edited ? " · Edited" : ""}
+                          </div>
+                        </div>
                       </div>
-                      {person.unlicensed ? <Badge variant="outline" className="mt-1">Unlicensed</Badge> : null}
                     </TableCell>
-                    <TableCell>{person.jobTitle ?? "—"}</TableCell>
-                    <TableCell>{person.department ?? "—"}</TableCell>
-                    {showCostCenter ? <TableCell>{person.costCenter ?? "—"}</TableCell> : null}
-                    <TableCell>{person.manager?.displayName ?? "—"}</TableCell>
+                    <TableCell className="hidden max-w-[14rem] truncate md:table-cell">{person.jobTitle ?? "—"}</TableCell>
+                    <TableCell className="hidden text-muted-foreground lg:table-cell">{person.department ?? "—"}</TableCell>
+                    {showCostCenter ? (
+                      <TableCell className="hidden text-muted-foreground xl:table-cell">{person.costCenter ?? "—"}</TableCell>
+                    ) : null}
+                    <TableCell className="hidden text-muted-foreground xl:table-cell">{person.manager?.displayName ?? "—"}</TableCell>
                     <TableCell>
-                      <StatusBadge status={person.status} assets={person.departedWithAssets} />
+                      <StatusBadge
+                        status={person.status}
+                        assets={person.departedWithAssets}
+                        guest={person.userType === "Guest"}
+                        unlicensed={person.unlicensed}
+                      />
+                    </TableCell>
+                    <TableCell>
+                      <ChevronRight className="size-4 text-muted-foreground" />
                     </TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          </div>
-          <ul className="flex flex-col gap-2 md:hidden">
-            {results.map((person) => (
-              <li key={person.id} className="rounded-md border p-3">
-                <Link to="/people/directory/$personId" params={{ personId: person.id }} className="font-medium underline">
-                  {person.displayName}
-                </Link>
-                <p className="text-sm">{[person.jobTitle, person.department].filter(Boolean).join(" · ") || "—"}</p>
-                <p className="text-xs text-muted-foreground break-all">{person.mail ?? person.userPrincipalName}</p>
-                <div className="mt-1 flex flex-wrap items-center gap-1 text-xs text-muted-foreground">
-                  <StatusBadge status={person.status} assets={person.departedWithAssets} />
-                  {person.userType === "Guest" ? <Badge variant="outline">Guest</Badge> : null}
-                  {person.unlicensed ? <Badge variant="outline">Unlicensed</Badge> : null}
-                  {showCostCenter && person.costCenter ? <span>{person.costCenter}</span> : null}
-                </div>
-              </li>
-            ))}
-          </ul>
-          {pageStatus === "CanLoadMore" ? (
-            <Button variant="outline" onClick={() => loadMore(50)}>
-              Load more
-            </Button>
-          ) : pageStatus === "LoadingMore" ? (
-            <p className="text-sm text-muted-foreground">Loading…</p>
-          ) : null}
-        </>
-      )}
-    </div>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+        {pageStatus === "CanLoadMore" ? (
+          <Button variant="outline" className="self-center" onClick={() => loadMore(50)}>
+            Load more
+          </Button>
+        ) : pageStatus === "LoadingMore" ? (
+          <p className="text-center text-sm text-muted-foreground">Loading…</p>
+        ) : null}
+      </div>
+    </Page>
   );
 }

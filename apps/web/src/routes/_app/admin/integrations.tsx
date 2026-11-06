@@ -9,9 +9,9 @@ import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/admin/integrations")({
   component: IntegrationsPage,
@@ -37,14 +37,10 @@ function IntegrationsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Integrations</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Each company stores its own Intune, Datto, and Freshdesk connection. Secrets are write-only.
-          Hourly discovery writes source devices only. Freshdesk imports new tickets and links them by asset tag.
-          A person still approves every official asset.
-        </p>
-      </div>
+      <PageHeader
+        title="Integrations"
+        description={<>Each company stores its own Intune, Datto, and Freshdesk connection. Secrets are write-only. Hourly discovery writes source devices only. Freshdesk imports new tickets and links them by asset tag. A person still approves every official asset.</>}
+      />
       <IntuneForm
         key={`intune:${settings.intune.updatedAt ?? "none"}:${settings.intune.clientSecretLast4 ?? "none"}`}
         settings={settings.intune}
@@ -85,15 +81,15 @@ function IntuneForm({
   const [pending, setPending] = useState(false);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Intune</CardTitle>
-        <CardDescription>
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Intune</h2>
+        <p className="text-sm text-muted-foreground">
           Microsoft Graph managed devices. Use this company’s Entra app when that app has
           DeviceManagementManagedDevices.Read.All, or save a separate application.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+        </p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <StatusLine
           source={settings.source}
           problem={settings.problem}
@@ -176,8 +172,8 @@ function IntuneForm({
             </Button>
           </FieldGroup>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -208,15 +204,15 @@ function DattoForm({
   const [pending, setPending] = useState(false);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Datto RMM</CardTitle>
-        <CardDescription>
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Datto RMM</h2>
+        <p className="text-sm text-muted-foreground">
           API URL on centrastage.net or datto.com, plus the API key, API secret, username, and
           password. All three secrets stay write-only.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+        </p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <StatusLine
           source={settings.source}
           problem={settings.problem}
@@ -273,8 +269,8 @@ function DattoForm({
             </Button>
           </FieldGroup>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -310,16 +306,16 @@ function FreshdeskForm({
   const [pending, setPending] = useState(false);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Freshdesk</CardTitle>
-        <CardDescription>
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Freshdesk</h2>
+        <p className="text-sm text-muted-foreground">
           Domain, API key, and webhook secret for this company. Import keeps tickets created after the
           connector is enabled and links a recognized asset tag. Historical tickets stay untouched, and a
           ticket never creates an asset.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+        </p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <StatusLine
           source={settings.source}
           problem={settings.problem}
@@ -441,8 +437,8 @@ function FreshdeskForm({
             {settings.fixtureTags.review}, and {settings.fixtureTags.unknown} exercise linking and the five-in-90 review.
           </p>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 

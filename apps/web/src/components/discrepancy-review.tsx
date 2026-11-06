@@ -43,7 +43,7 @@ export function DiscrepancyReview({
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div>
-          <h2 className="font-medium">Discrepancies</h2>
+          <h2 className="text-sm font-medium">Discrepancies</h2>
           <p className="text-sm text-muted-foreground">
             Expected and actual stay on the record. Dismiss leaves balances alone. Adjust is an explicit stock movement.
           </p>
@@ -61,6 +61,7 @@ export function DiscrepancyReview({
       {rows === undefined ? (
         <p className="text-sm text-muted-foreground">Loading discrepancies…</p>
       ) : (
+        <div className="rounded-lg border">
         <Table>
           <TableHeader>
             <TableRow>
@@ -119,6 +120,7 @@ export function DiscrepancyReview({
             ) : null}
           </TableBody>
         </Table>
+        </div>
       )}
     </div>
   );

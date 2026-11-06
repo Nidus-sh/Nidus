@@ -1,12 +1,24 @@
 import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
-import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
+import { ChevronRight, FileText, Upload } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
+import {
+  Page,
+  PageHeader,
+  SearchInput,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  clickableRow,
+  formatDate,
+} from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
@@ -26,16 +38,125 @@ function InvoicesPage() {
 }
 
 function InvoicesList() {
+  const navigate = useNavigate();
   const access = useQuery(api.authz.getMyAccess, {});
   const [query, setQuery] = useState("");
+  const [uploading, setUploading] = useState(false);
   const listed = useQuery(api.invoices.search, access ? { query } : "skip");
+  const canUpload =
+    access?.permissions.some((permission) => permission === "assets.write" || permission === "inventory.write") ?? false;
+  const rows = [...(listed?.invoices ?? [])].sort((a, b) => b.createdAt - a.createdAt);
+
+  return (
+    <Page>
+      <PageHeader
+        title="Invoices"
+        description="One invoice can cover many assets and stock items. The file is stored once."
+        actions={
+          canUpload ? (
+            <Button type="button" onClick={() => setUploading(true)}>
+              <Upload />
+              Upload invoice
+            </Button>
+          ) : null
+        }
+      />
+      <div className="flex flex-col gap-3">
+        <Toolbar>
+          <SearchInput value={query} onChange={setQuery} placeholder="Invoice number, file, asset tag, or SKU" className="sm:max-w-sm" />
+        </Toolbar>
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Invoice</TableHead>
+                <TableHead className="hidden md:table-cell">File</TableHead>
+                <TableHead>Covers</TableHead>
+                <TableHead className="hidden sm:table-cell text-right">Added</TableHead>
+                <TableHead className="w-8" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {listed === undefined ? (
+                <TableMessage colSpan={5}>Loading invoices…</TableMessage>
+              ) : rows.length === 0 ? (
+                <TableMessage colSpan={5}>
+                  {query.trim() ? "No invoice matches that search." : "No invoices yet. Upload one to start the library."}
+                </TableMessage>
+              ) : (
+                rows.map((invoice) => (
+                  <TableRow
+                    key={invoice.id}
+                    {...clickableRow(() => void navigate({ to: "/invoices/$invoiceId", params: { invoiceId: invoice.id } }))}
+                  >
+                    <TableCell>
+                      <div className="flex items-center gap-3">
+                        <span className="flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-muted-foreground">
+                          <FileText className="size-4" />
+                        </span>
+                        <span className="font-medium">{invoice.invoiceNumber ?? "No number"}</span>
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden max-w-[16rem] truncate text-muted-foreground md:table-cell">
+                      {invoice.fileName}
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex flex-wrap gap-1">
+                        {invoice.assets.length > 0 ? (
+                          <ToneBadge tone="info">
+                            {invoice.assets.length}
+                            {invoice.moreAssets ? "+" : ""} asset{invoice.assets.length === 1 && !invoice.moreAssets ? "" : "s"}
+                          </ToneBadge>
+                        ) : null}
+                        {invoice.stock.length > 0 ? (
+                          <ToneBadge tone="good">
+                            {invoice.stock.length}
+                            {invoice.moreStock ? "+" : ""} stock item{invoice.stock.length === 1 && !invoice.moreStock ? "" : "s"}
+                          </ToneBadge>
+                        ) : null}
+                        {invoice.assets.length === 0 && invoice.stock.length === 0 ? (
+                          <ToneBadge tone="warn">Not linked</ToneBadge>
+                        ) : null}
+                      </span>
+                    </TableCell>
+                    <TableCell className="hidden text-right text-muted-foreground sm:table-cell">
+                      {formatDate(invoice.createdAt)}
+                    </TableCell>
+                    <TableCell>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+        {listed?.capped ? (
+          <p className="text-sm text-muted-foreground">Showing the first matches. Search to narrow the list.</p>
+        ) : null}
+      </div>
+
+      <Dialog open={uploading} onOpenChange={setUploading}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Upload invoice</DialogTitle>
+            <DialogDescription>
+              PDF, JPEG, PNG, or WebP, up to 25 MB. The same file or invoice number links the invoice already on file.
+            </DialogDescription>
+          </DialogHeader>
+          <UploadInvoiceForm onDone={() => setUploading(false)} />
+        </DialogContent>
+      </Dialog>
+    </Page>
+  );
+}
+
+function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
   const generateUploadUrl = useMutation(api.invoices.generateUploadUrl);
   const save = useMutation(api.invoices.save);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [file, setFile] = useState<File | null>(null);
-  const [fileKey, setFileKey] = useState(0);
   const [busy, setBusy] = useState(false);
-  const canUpload = access?.permissions.some((permission) => permission === "assets.write" || permission === "inventory.write") ?? false;
 
   async function upload(event: FormEvent) {
     event.preventDefault();
@@ -63,10 +184,8 @@ function InvoicesList() {
         toast.error(result.message);
         return;
       }
-      setFile(null);
-      setFileKey((current) => current + 1);
-      setInvoiceNumber("");
       toast.success(invoiceSaveMessage(result));
+      onDone();
     } catch (error) {
       toast.error(readConvexError(error, "Invoice upload failed."));
     } finally {
@@ -75,97 +194,32 @@ function InvoicesList() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Invoices</h1>
-        <p className="text-sm text-muted-foreground">
-          One invoice can cover many assets and stock items. Uploading the same file or the same invoice number links the invoice that is already on file.
-        </p>
-      </div>
-      {canUpload ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Upload</CardTitle>
-            <CardDescription>PDF, JPEG, PNG, or WebP, up to 25 MB. The invoice number is optional.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form className="grid gap-3 md:grid-cols-[1fr_12rem_auto] md:items-end" onSubmit={(event) => void upload(event)}>
-              <Field>
-                <FieldLabel htmlFor="invoice-file">Invoice file</FieldLabel>
-                <Input
-                  key={fileKey}
-                  id="invoice-file"
-                  type="file"
-                  accept={INVOICE_ACCEPT}
-                  onChange={(event) => setFile(event.target.files?.[0] ?? null)}
-                />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="invoice-number">Invoice number</FieldLabel>
-                <Input
-                  id="invoice-number"
-                  value={invoiceNumber}
-                  onChange={(event) => setInvoiceNumber(event.target.value)}
-                  placeholder="INV-1042"
-                  autoComplete="off"
-                />
-              </Field>
-              <Button type="submit" disabled={busy}>
-                {busy ? <Spinner /> : null}
-                Upload
-              </Button>
-            </form>
-          </CardContent>
-        </Card>
-      ) : null}
-      <Field className="max-w-md">
-        <FieldLabel htmlFor="invoice-search">Search</FieldLabel>
+    <form className="flex flex-col gap-4" onSubmit={(event) => void upload(event)}>
+      <Field>
+        <FieldLabel htmlFor="invoice-file">Invoice file</FieldLabel>
         <Input
-          id="invoice-search"
-          value={query}
-          onChange={(event) => setQuery(event.target.value)}
-          placeholder="Invoice number, file name, asset tag, or SKU"
+          id="invoice-file"
+          type="file"
+          accept={INVOICE_ACCEPT}
+          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
         />
       </Field>
-      {listed === undefined ? (
-        <p className="text-sm text-muted-foreground">Loading invoices…</p>
-      ) : listed.invoices.length === 0 ? (
-        <p className="text-sm text-muted-foreground">
-          {query.trim() ? "No invoice matches that search." : "No invoices yet. Upload one to start the library."}
-        </p>
-      ) : (
-        <Table>
-          <TableHeader>
-            <TableRow>
-              <TableHead>Invoice</TableHead>
-              <TableHead>File</TableHead>
-            </TableRow>
-          </TableHeader>
-          <TableBody>
-            {listed.invoices.map((invoice) => (
-              <TableRow key={invoice.id}>
-                <TableCell>
-                  <Link to="/invoices/$invoiceId" params={{ invoiceId: invoice.id }} className="font-medium underline">
-                    {invoice.invoiceNumber ?? "No number"}
-                  </Link>
-                </TableCell>
-                <TableCell>
-                  {invoice.url ? (
-                    <a href={invoice.url} target="_blank" rel="noreferrer" className="underline">
-                      {invoice.fileName}
-                    </a>
-                  ) : (
-                    invoice.fileName
-                  )}
-                </TableCell>
-              </TableRow>
-            ))}
-          </TableBody>
-        </Table>
-      )}
-      {listed?.capped ? (
-        <p className="text-sm text-muted-foreground">Showing the first matches. Search to narrow the list.</p>
-      ) : null}
-    </div>
+      <Field className="max-w-56">
+        <FieldLabel htmlFor="invoice-number">Invoice number</FieldLabel>
+        <Input
+          id="invoice-number"
+          value={invoiceNumber}
+          onChange={(event) => setInvoiceNumber(event.target.value)}
+          placeholder="INV-1042"
+          autoComplete="off"
+        />
+      </Field>
+      <div className="flex justify-end">
+        <Button type="submit" disabled={busy}>
+          {busy ? <Spinner /> : null}
+          Upload
+        </Button>
+      </div>
+    </form>
   );
 }

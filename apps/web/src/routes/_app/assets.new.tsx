@@ -20,11 +20,11 @@ import { track } from "~/lib/analytics";
 import { OptionSelect } from "~/components/option-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Textarea } from "~/components/ui/textarea";
+import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/assets/new")({
   head: () => ({ meta: [{ title: "New asset · Nidus" }] }),
@@ -97,7 +97,7 @@ function NewAssetPage() {
 
   return (
     <form
-      className="mx-auto flex w-full max-w-3xl flex-col gap-6"
+      className="mx-auto flex w-full max-w-5xl flex-col gap-6"
       onSubmit={(event) => {
         event.preventDefault();
         if (!categoryId) {
@@ -192,23 +192,22 @@ function NewAssetPage() {
           .finally(() => setPending(false));
       }}
     >
-      <div className="flex flex-col gap-2">
-        <Link to="/assets" className="text-sm text-muted-foreground underline">
-          Assets
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">New asset</h1>
-        <p className="text-sm text-muted-foreground">
-          Fill in the catalog record for this company. A serial is optional unless the company requires one.
-          Custom fields come from the category you choose.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow={
+          <Link to="/assets" className="hover:text-foreground hover:underline">
+            Assets
+          </Link>
+        }
+        title="New asset"
+        description={<>Fill in the catalog record for this company. A serial is optional unless the company requires one. Custom fields come from the category you choose.</>}
+      />
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Identity</CardTitle>
-          <CardDescription>The tag is what a label and a scan look up. The name is what people read.</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Identity</h2>
+          <p className="text-sm text-muted-foreground">The tag is what a label and a scan look up. The name is what people read.</p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <FieldGroup className="grid gap-3 md:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="new-tag">Asset tag</FieldLabel>
@@ -299,15 +298,15 @@ function NewAssetPage() {
               />
             </Field>
           </FieldGroup>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Purchase</CardTitle>
-          <CardDescription>Cost and currency are saved together. Leave both blank if you do not have them yet.</CardDescription>
-        </CardHeader>
-        <CardContent>
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Purchase</h2>
+          <p className="text-sm text-muted-foreground">Cost and currency are saved together. Leave both blank if you do not have them yet.</p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <FieldGroup className="grid gap-3 md:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="new-purchased">Purchase date</FieldLabel>
@@ -347,19 +346,19 @@ function NewAssetPage() {
               <Input id="new-vendor" value={vendor} onChange={(event) => setVendor(event.target.value)} autoComplete="organization" />
             </Field>
           </FieldGroup>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       {categoryId && category === undefined ? (
         <p className="text-sm text-muted-foreground">Loading category fields…</p>
       ) : null}
       {fields.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Category fields</CardTitle>
-            <CardDescription>These belong to {category?.name ?? "the category"}.</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">Category fields</h2>
+            <p className="text-sm text-muted-foreground">These belong to {category?.name ?? "the category"}.</p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
             <FieldGroup className="grid gap-3 md:grid-cols-2">
               {fields.map((field) => (
                 <CustomFieldControl
@@ -370,18 +369,18 @@ function NewAssetPage() {
                 />
               ))}
             </FieldGroup>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Invoice</CardTitle>
-          <CardDescription>
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Invoice</h2>
+          <p className="text-sm text-muted-foreground">
             Optional. The same file or invoice number is stored once and can also be linked to other assets and stock.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <FieldGroup className="grid gap-3 md:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="new-invoice-file">Invoice file</FieldLabel>
@@ -404,20 +403,20 @@ function NewAssetPage() {
               />
             </Field>
           </FieldGroup>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Notes</CardTitle>
-        </CardHeader>
-        <CardContent>
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Notes</h2>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <Field>
             <FieldLabel htmlFor="new-notes">Notes</FieldLabel>
             <Textarea id="new-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
           </Field>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
 
       <div className="flex flex-wrap gap-2">
         <Button type="submit" disabled={pending}>

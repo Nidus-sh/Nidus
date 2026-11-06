@@ -1,14 +1,27 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { readConvexError } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
+import { ChevronRight, ExternalLink, Link2, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import {
+  Page,
+  PageHeader,
+  SearchInput,
+  Section,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  formatDate,
+} from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
-import { Field, FieldLabel } from "~/components/ui/field";
-import { Input } from "~/components/ui/input";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export const Route = createFileRoute("/_app/invoices/$invoiceId")({
   head: () => ({ meta: [{ title: "Invoice · Nidus" }] }),
@@ -17,72 +30,22 @@ export const Route = createFileRoute("/_app/invoices/$invoiceId")({
 
 function InvoicePage() {
   const { invoiceId } = Route.useParams();
+  const navigate = useNavigate();
   const access = useQuery(api.authz.getMyAccess, {});
-  const invoice = useQuery(
-    api.invoices.get,
-    access ? { invoiceId: invoiceId as Id<"invoices"> } : "skip",
-  );
-  const link = useMutation(api.invoices.link);
+  const invoice = useQuery(api.invoices.get, access ? { invoiceId: invoiceId as Id<"invoices"> } : "skip");
   const unlink = useMutation(api.invoices.unlink);
-  const [assetQuery, setAssetQuery] = useState("");
-  const [stockQuery, setStockQuery] = useState("");
   const [busy, setBusy] = useState(false);
+  const [linking, setLinking] = useState(false);
   const canReadAssets = access?.permissions.includes("assets.read") ?? false;
   const canReadStock = access?.permissions.includes("inventory.read") ?? false;
   const canWriteAssets = access?.permissions.includes("assets.write") ?? false;
   const canWriteStock = access?.permissions.includes("inventory.write") ?? false;
-  const showAssetPicker = canReadAssets && canWriteAssets;
-  const showStockPicker = canReadStock && canWriteStock;
-  const canLink = showAssetPicker || showStockPicker;
-  const assets = useQuery(
-    api.assets.search,
-    showAssetPicker && assetQuery.trim() ? { query: assetQuery.trim(), includeArchived: false } : "skip",
-  );
-  const stock = useQuery(
-    api.stock.search,
-    showStockPicker && stockQuery.trim() ? { query: stockQuery.trim(), includeArchived: false } : "skip",
-  );
+  const canLink = (canReadAssets && canWriteAssets) || (canReadStock && canWriteStock);
 
-  async function linkAsset(assetId: Id<"assets">) {
+  async function remove(target: { assetId: Id<"assets"> } | { stockItemId: Id<"stockItems"> }) {
     setBusy(true);
     try {
-      const result = await link({ invoiceId: invoiceId as Id<"invoices">, assetId });
-      toast.success(result.alreadyLinked ? "That asset is already linked to this invoice." : "Invoice linked to the asset.");
-    } catch (error) {
-      toast.error(readConvexError(error, "Could not link the invoice."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function linkStock(stockItemId: Id<"stockItems">) {
-    setBusy(true);
-    try {
-      const result = await link({ invoiceId: invoiceId as Id<"invoices">, stockItemId });
-      toast.success(result.alreadyLinked ? "That stock item is already linked to this invoice." : "Invoice linked to the stock item.");
-    } catch (error) {
-      toast.error(readConvexError(error, "Could not link the invoice."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function unlinkAsset(assetId: Id<"assets">) {
-    setBusy(true);
-    try {
-      await unlink({ invoiceId: invoiceId as Id<"invoices">, assetId });
-      toast.success("Unlinked. The invoice stays in the library.");
-    } catch (error) {
-      toast.error(readConvexError(error, "Could not unlink the invoice."));
-    } finally {
-      setBusy(false);
-    }
-  }
-
-  async function unlinkStock(stockItemId: Id<"stockItems">) {
-    setBusy(true);
-    try {
-      await unlink({ invoiceId: invoiceId as Id<"invoices">, stockItemId });
+      await unlink({ invoiceId: invoiceId as Id<"invoices">, ...target });
       toast.success("Unlinked. The invoice stays in the library.");
     } catch (error) {
       toast.error(readConvexError(error, "Could not unlink the invoice."));
@@ -96,164 +59,306 @@ function InvoicePage() {
   }
   if (invoice === null) {
     return (
-      <div className="flex flex-col gap-3">
-        <Link to="/invoices" className="text-sm text-muted-foreground underline">
-          Invoices
-        </Link>
-        <p className="text-sm text-muted-foreground">This invoice was not found in your company.</p>
-      </div>
+      <Page>
+        <PageHeader
+          eyebrow={
+            <Link to="/invoices" className="hover:text-foreground hover:underline">
+              Invoices
+            </Link>
+          }
+          title="Invoice not found"
+          description="This invoice was not found in your company."
+        />
+      </Page>
     );
   }
 
+  const isPdf = invoice.contentType === "application/pdf";
+  const isImage = invoice.contentType.startsWith("image/");
   const nothingLinked = invoice.assets.length === 0 && invoice.stock.length === 0;
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <Link to="/invoices" className="text-sm text-muted-foreground underline">
-          Invoices
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">{invoice.invoiceNumber ?? "No number"}</h1>
-        <p className="text-sm text-muted-foreground">
-          {invoice.url ? (
-            <a href={invoice.url} target="_blank" rel="noreferrer" className="underline">
-              {invoice.fileName}
-            </a>
+    <Page>
+      <PageHeader
+        eyebrow={
+          <span className="flex items-center gap-1">
+            <Link to="/invoices" className="hover:text-foreground hover:underline">
+              Invoices
+            </Link>
+            <ChevronRight className="size-3" />
+          </span>
+        }
+        title={invoice.invoiceNumber ?? "No number"}
+        description={`${invoice.fileName} · added ${formatDate(invoice.createdAt)}`}
+        actions={
+          <>
+            {invoice.url ? (
+              <Button asChild variant="outline">
+                <a href={invoice.url} target="_blank" rel="noreferrer">
+                  <ExternalLink />
+                  Open file
+                </a>
+              </Button>
+            ) : null}
+            {canLink ? (
+              <Button type="button" onClick={() => setLinking(true)}>
+                <Link2 />
+                Link items
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      <StatGrid className="lg:grid-cols-3">
+        <StatTile
+          label="Assets"
+          value={`${invoice.assets.length}${invoice.moreAssets ? "+" : ""}`}
+          hint="Covered by this invoice"
+        />
+        <StatTile
+          label="Stock items"
+          value={`${invoice.stock.length}${invoice.moreStock ? "+" : ""}`}
+          hint="Covered by this invoice"
+        />
+        <StatTile
+          label="File"
+          value={<span className="text-lg">{isPdf ? "PDF" : isImage ? "Image" : "File"}</span>}
+          tone={nothingLinked ? "warn" : undefined}
+          hint={nothingLinked ? "Not linked to anything yet" : undefined}
+        />
+      </StatGrid>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
+        <Section title="Covers">
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Item</TableHead>
+                  <TableHead className="hidden sm:table-cell">Type</TableHead>
+                  <TableHead className="w-10" />
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {nothingLinked ? (
+                  <TableMessage colSpan={3}>Nothing is linked to this invoice yet.</TableMessage>
+                ) : (
+                  <>
+                    {invoice.assets.map((asset) => (
+                      <TableRow
+                        key={asset.id}
+                        className="cursor-pointer"
+                        onClick={() => void navigate({ to: "/assets/$assetId", params: { assetId: asset.id } })}
+                      >
+                        <TableCell>
+                          <div className="font-medium">{asset.name}</div>
+                          <div className="font-mono text-xs text-muted-foreground">{asset.assetTag}</div>
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">
+                          <ToneBadge tone="info">Asset</ToneBadge>
+                        </TableCell>
+                        <TableCell>
+                          {canWriteAssets ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-8"
+                              aria-label={`Unlink ${asset.assetTag}`}
+                              disabled={busy}
+                              onClick={(event) => {
+                                event.stopPropagation();
+                                void remove({ assetId: asset.id });
+                              }}
+                            >
+                              <X />
+                            </Button>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                    {invoice.stock.map((item) => (
+                      <TableRow key={item.id}>
+                        <TableCell>
+                          <div className="font-medium">{item.name}</div>
+                          <div className="font-mono text-xs text-muted-foreground">{item.sku}</div>
+                        </TableCell>
+                        <TableCell className="hidden sm:table-cell">
+                          <ToneBadge tone="good">Stock</ToneBadge>
+                        </TableCell>
+                        <TableCell>
+                          {canWriteStock ? (
+                            <Button
+                              type="button"
+                              variant="ghost"
+                              size="icon"
+                              className="size-8"
+                              aria-label={`Unlink ${item.sku}`}
+                              disabled={busy}
+                              onClick={() => void remove({ stockItemId: item.id })}
+                            >
+                              <X />
+                            </Button>
+                          ) : null}
+                        </TableCell>
+                      </TableRow>
+                    ))}
+                  </>
+                )}
+              </TableBody>
+            </Table>
+          </TableFrame>
+          {invoice.moreAssets || invoice.moreStock ? (
+            <p className="text-sm text-muted-foreground">More items are linked than shown here.</p>
+          ) : null}
+        </Section>
+
+        <Section title="Preview">
+          {invoice.url && isPdf ? (
+            <iframe
+              title={`Invoice ${invoice.invoiceNumber ?? invoice.fileName}`}
+              src={invoice.url}
+              className="h-[36rem] w-full rounded-lg border bg-muted"
+            />
+          ) : invoice.url && isImage ? (
+            <img src={invoice.url} alt={invoice.fileName} className="w-full rounded-lg border object-contain" />
           ) : (
-            invoice.fileName
+            <p className="rounded-lg border px-4 py-10 text-center text-sm text-muted-foreground">No preview for this file.</p>
           )}
-        </p>
+        </Section>
       </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Linked</CardTitle>
-          <CardDescription>Assets and stock covered by this invoice.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          {nothingLinked ? (
-            <p className="text-sm text-muted-foreground">Nothing is linked to this invoice yet.</p>
-          ) : (
-            <ul className="flex flex-col gap-2 text-sm">
-              {invoice.assets.map((asset) => (
-                <li key={asset.id} className="flex flex-wrap items-center gap-2">
-                  <Link to="/assets/$assetId" params={{ assetId: asset.id }} className="font-mono underline">
-                    {asset.assetTag}
-                  </Link>
-                  <span>{asset.name}</span>
-                  {canWriteAssets ? (
-                    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void unlinkAsset(asset.id)}>
-                      Unlink
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-              {invoice.moreAssets ? <li className="text-muted-foreground">More assets are linked.</li> : null}
-              {invoice.stock.map((item) => (
-                <li key={item.id} className="flex flex-wrap items-center gap-2">
-                  <span className="font-mono">{item.sku}</span>
-                  <span>{item.name}</span>
-                  {canWriteStock ? (
-                    <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => void unlinkStock(item.id)}>
-                      Unlink
-                    </Button>
-                  ) : null}
-                </li>
-              ))}
-              {invoice.moreStock ? <li className="text-muted-foreground">More stock items are linked.</li> : null}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-      {canLink ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>
-              {showAssetPicker && showStockPicker ? "Link assets and stock" : showStockPicker ? "Link stock" : "Link an asset"}
-            </CardTitle>
-            <CardDescription>Search, then link. You can attach several records to this invoice.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
-            {showAssetPicker ? (
-              <div className="flex flex-col gap-2">
-                <Field className="max-w-md">
-                  <FieldLabel htmlFor="invoice-asset-search">Asset</FieldLabel>
-                  <Input
-                    id="invoice-asset-search"
-                    value={assetQuery}
-                    onChange={(event) => setAssetQuery(event.target.value)}
-                    placeholder="Asset tag or name"
-                  />
-                </Field>
-                {assetQuery.trim() ? (
-                  assets === undefined ? (
-                    <p className="text-sm text-muted-foreground">Searching assets…</p>
-                  ) : assets.assets.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No asset matches that search.</p>
-                  ) : (
-                    <ul className="flex flex-col gap-2 text-sm">
-                      {assets.assets.map((asset) => {
-                        const linked = invoice.assets.some((row) => row.id === asset.id);
-                        return (
-                          <li key={asset.id} className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono">{asset.assetTag}</span>
-                            <span>{asset.name}</span>
-                            {linked ? (
-                              <span className="text-muted-foreground">Linked</span>
-                            ) : (
-                              <Button type="button" size="sm" disabled={busy} onClick={() => void linkAsset(asset.id)}>
-                                Link
-                              </Button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )
-                ) : null}
-              </div>
-            ) : null}
-            {showStockPicker ? (
-              <div className="flex flex-col gap-2">
-                <Field className="max-w-md">
-                  <FieldLabel htmlFor="invoice-stock-search">Stock</FieldLabel>
-                  <Input
-                    id="invoice-stock-search"
-                    value={stockQuery}
-                    onChange={(event) => setStockQuery(event.target.value)}
-                    placeholder="SKU or name"
-                  />
-                </Field>
-                {stockQuery.trim() ? (
-                  stock === undefined ? (
-                    <p className="text-sm text-muted-foreground">Searching stock…</p>
-                  ) : stock.items.length === 0 ? (
-                    <p className="text-sm text-muted-foreground">No stock item matches that search.</p>
-                  ) : (
-                    <ul className="flex flex-col gap-2 text-sm">
-                      {stock.items.map((item) => {
-                        const linked = invoice.stock.some((row) => row.id === item.id);
-                        return (
-                          <li key={item.id} className="flex flex-wrap items-center gap-2">
-                            <span className="font-mono">{item.sku}</span>
-                            <span>{item.name}</span>
-                            {linked ? (
-                              <span className="text-muted-foreground">Linked</span>
-                            ) : (
-                              <Button type="button" size="sm" disabled={busy} onClick={() => void linkStock(item.id)}>
-                                Link
-                              </Button>
-                            )}
-                          </li>
-                        );
-                      })}
-                    </ul>
-                  )
-                ) : null}
-              </div>
-            ) : null}
-          </CardContent>
-        </Card>
-      ) : null}
+
+      <Dialog open={linking} onOpenChange={setLinking}>
+        <DialogContent className="sm:max-w-xl">
+          <DialogHeader>
+            <DialogTitle>Link items</DialogTitle>
+            <DialogDescription>Search, then link. One invoice can cover many assets and stock items.</DialogDescription>
+          </DialogHeader>
+          <LinkPicker
+            invoiceId={invoiceId as Id<"invoices">}
+            linkedAssetIds={invoice.assets.map((row) => row.id)}
+            linkedStockIds={invoice.stock.map((row) => row.id)}
+            showAssets={canReadAssets && canWriteAssets}
+            showStock={canReadStock && canWriteStock}
+          />
+        </DialogContent>
+      </Dialog>
+    </Page>
+  );
+}
+
+function LinkPicker({
+  invoiceId,
+  linkedAssetIds,
+  linkedStockIds,
+  showAssets,
+  showStock,
+}: {
+  invoiceId: Id<"invoices">;
+  linkedAssetIds: string[];
+  linkedStockIds: string[];
+  showAssets: boolean;
+  showStock: boolean;
+}) {
+  const link = useMutation(api.invoices.link);
+  const [assetQuery, setAssetQuery] = useState("");
+  const [stockQuery, setStockQuery] = useState("");
+  const [busy, setBusy] = useState(false);
+  const assets = useQuery(
+    api.assets.search,
+    showAssets && assetQuery.trim() ? { query: assetQuery.trim(), includeArchived: false } : "skip",
+  );
+  const stock = useQuery(
+    api.stock.search,
+    showStock && stockQuery.trim() ? { query: stockQuery.trim(), includeArchived: false } : "skip",
+  );
+
+  async function run(target: { assetId: Id<"assets"> } | { stockItemId: Id<"stockItems"> }) {
+    setBusy(true);
+    try {
+      const result = await link({ invoiceId, ...target });
+      toast.success(result.alreadyLinked ? "Already linked to this invoice." : "Linked.");
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not link the invoice."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const results = (
+    rows: Array<{ id: string; code: string; name: string; linked: boolean; onLink: () => void }> | undefined,
+    query: string,
+    noun: string,
+  ) =>
+    !query.trim() ? null : rows === undefined ? (
+      <p className="text-sm text-muted-foreground">Searching…</p>
+    ) : rows.length === 0 ? (
+      <p className="text-sm text-muted-foreground">No {noun} matches that search.</p>
+    ) : (
+      <ul className="max-h-72 divide-y overflow-y-auto rounded-lg border text-sm">
+        {rows.map((row) => (
+          <li key={row.id} className="flex items-center gap-3 px-3 py-2">
+            <div className="min-w-0 flex-1">
+              <div className="truncate font-medium">{row.name}</div>
+              <div className="font-mono text-xs text-muted-foreground">{row.code}</div>
+            </div>
+            {row.linked ? (
+              <ToneBadge tone="good">Linked</ToneBadge>
+            ) : (
+              <Button type="button" size="sm" variant="outline" disabled={busy} onClick={row.onLink}>
+                Link
+              </Button>
+            )}
+          </li>
+        ))}
+      </ul>
+    );
+
+  const assetPane = (
+    <div className="flex flex-col gap-3">
+      <SearchInput value={assetQuery} onChange={setAssetQuery} placeholder="Asset tag, serial, or name" className="sm:max-w-none" />
+      {results(
+        assets?.assets.map((asset) => ({
+          id: asset.id,
+          code: asset.assetTag,
+          name: asset.name,
+          linked: linkedAssetIds.includes(asset.id),
+          onLink: () => void run({ assetId: asset.id }),
+        })),
+        assetQuery,
+        "asset",
+      )}
     </div>
   );
+  const stockPane = (
+    <div className="flex flex-col gap-3">
+      <SearchInput value={stockQuery} onChange={setStockQuery} placeholder="SKU or name" className="sm:max-w-none" />
+      {results(
+        stock?.items.map((item) => ({
+          id: item.id,
+          code: item.sku,
+          name: item.name,
+          linked: linkedStockIds.includes(item.id),
+          onLink: () => void run({ stockItemId: item.id }),
+        })),
+        stockQuery,
+        "stock item",
+      )}
+    </div>
+  );
+
+  if (showAssets && showStock) {
+    return (
+      <Tabs defaultValue="assets" className="gap-3">
+        <TabsList>
+          <TabsTrigger value="assets">Assets</TabsTrigger>
+          <TabsTrigger value="stock">Stock</TabsTrigger>
+        </TabsList>
+        <TabsContent value="assets">{assetPane}</TabsContent>
+        <TabsContent value="stock">{stockPane}</TabsContent>
+      </Tabs>
+    );
+  }
+  return showAssets ? assetPane : stockPane;
 }

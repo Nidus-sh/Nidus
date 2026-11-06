@@ -36,9 +36,9 @@ export function OfflineCountPanel() {
   }
 
   return (
-    <div className="flex flex-col gap-3 rounded-md border p-4">
+    <div className="flex flex-col gap-3 rounded-lg border p-4">
       <div>
-        <h2 className="font-medium">Offline count</h2>
+        <h2 className="text-sm font-medium">Offline count</h2>
         <p className="text-sm text-muted-foreground">
           Lines stay in this browser until you sync. Type a tag, SKU: code, or LOC: code to simulate a scan.
           Sync records variances and does not change on-hand.

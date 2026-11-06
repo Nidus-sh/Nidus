@@ -1,12 +1,14 @@
 import { api } from "@itam/convex/api";
 import { formatMinor, readConvexError } from "@itam/shared";
-import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
-import { Badge } from "~/components/ui/badge";
+import { ChevronRight, Settings2 } from "lucide-react";
+import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import { cn } from "~/lib/utils";
 import { Skeleton } from "~/components/ui/skeleton";
 
 export const Route = createFileRoute("/_app/dashboard")({
@@ -22,6 +24,7 @@ function DashboardRoute() {
 }
 
 function DashboardPage() {
+  const navigate = useNavigate();
   const access = useQuery(api.authz.getMyAccess, {});
   const dashboard = useQuery(api.reporting.dashboard, access?.status === "allowed" ? {} : "skip");
   const pending = useQuery(
@@ -49,185 +52,234 @@ function DashboardPage() {
   }
 
   const visible = dashboard.cards.filter((card) => card.available && !card.hidden);
+  const shows = (key: string) => visible.some((card) => card.key === key);
   const openIntegrations = (dashboard.integrations ?? []).filter((row) => row.enabled);
+  const firstName = access.user.displayName.split(" ")[0] ?? access.user.displayName;
+  const hour = new Date().getHours();
+  const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
+  const kpis = dashboard.assetKpis;
+  const tasks = shows("tasks") && dashboard.tasks ? dashboard.tasks : [];
+  const sideCards = [
+    shows("reliability") && dashboard.reliability,
+    shows("financial") && dashboard.financial,
+    shows("integrations") && openIntegrations.length > 0,
+  ].some(Boolean);
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">
-          {access.company?.brandName ?? "Nidus"} · {access.user.displayName}
-        </h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Tasks and KPIs stay inside {access.company?.name ?? "this company"}. Archived assets are counted
-          separately and are not retired by an alert.
-        </p>
-        <div className="flex flex-wrap gap-2">
-          {access.roles.map((role) => (
-            <Badge key={role.key} variant="secondary">
-              {role.name}
-            </Badge>
-          ))}
-        </div>
-      </div>
-      <AcknowledgmentSigner acknowledgments={pending?.acknowledgments ?? []} />
-      {delivery?.mode === "fixtures" ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Local notification preview</CardTitle>
-            <CardDescription>
-              Sample alerts stay in this company and do not call email, Teams, or Expo. They do not create assets.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
-            <Button
-              type="button"
-              variant="outline"
-              onClick={() => {
-                void loadSample({})
-                  .then((result) => toast.success(result.created > 0 ? "Sample alerts are in your inbox." : "Sample alerts were already loaded."))
-                  .catch((error: unknown) => toast.error(readConvexError(error, "Could not load sample alerts.")));
-              }}
-            >
-              Load sample alerts
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
-      {visible.some((card) => card.key === "tasks") && dashboard.tasks ? (
-        <div className="grid gap-4 md:grid-cols-2">
-          {dashboard.tasks.map((task) => (
-            <Card key={task.key}>
-              <CardHeader>
-                <CardTitle>{task.title}</CardTitle>
-                <CardDescription>{task.count} in this company</CardDescription>
-              </CardHeader>
-              <CardContent>
-                {task.href === "/inventory" || task.href === "/discovery" || task.href === "/support" ? (
-                  <Button asChild variant="outline" size="sm">
-                    <Link to={task.href}>Open</Link>
-                  </Button>
-                ) : (
-                  <p className="text-sm text-muted-foreground">Shown above when it is yours to sign.</p>
-                )}
-              </CardContent>
-            </Card>
-          ))}
-        </div>
-      ) : null}
-      {visible.some((card) => card.key === "asset_kpis") && dashboard.assetKpis ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Asset KPIs</CardTitle>
-            <CardDescription>
-              Active assets only. {dashboard.assetKpis.archivedExcluded} archived
-              {dashboard.assetKpis.archivedExcluded === 1 ? " asset is" : " assets are"} excluded.
-              {dashboard.assetKpis.capped ? " Counts stop at the scan cap." : ""}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 sm:grid-cols-4">
-            <Metric label="Active" value={dashboard.assetKpis.active} />
-            <Metric label="Assigned" value={dashboard.assetKpis.assigned} />
-            <Metric label="In stock" value={dashboard.assetKpis.inStock} />
-            <Metric label="Source absent" value={dashboard.assetKpis.sourceAbsent} />
-          </CardContent>
-        </Card>
-      ) : null}
-      {visible.some((card) => card.key === "alerts") && dashboard.alertSummary ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Alerts</CardTitle>
-            <CardDescription>
-              {dashboard.alertSummary.unread} unread, {dashboard.alertSummary.urgentUnread} urgent.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            {dashboard.alertSummary.latest.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No unread alerts.</p>
-            ) : (
-              dashboard.alertSummary.latest.map((alert) => (
-                <p key={alert.id} className="text-sm">
-                  <Badge variant={alert.severity === "urgent" ? "destructive" : "secondary"}>{alert.severity}</Badge>{" "}
-                  {alert.title}
-                </p>
-              ))
-            )}
-          </CardContent>
-        </Card>
-      ) : null}
-      {visible.some((card) => card.key === "reliability") && dashboard.reliability ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Reliability</CardTitle>
-            <CardDescription>Five qualifying Freshdesk tickets in 90 days open a review. Tickets do not archive the asset.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-wrap gap-6">
-            <Metric label="Open reviews" value={dashboard.reliability.openReviews} />
-            <Metric label="Replacement recommended" value={dashboard.reliability.replacementRecommended} />
-            <Button asChild variant="outline" size="sm">
-              <Link to="/support">Open support</Link>
-            </Button>
-          </CardContent>
-        </Card>
-      ) : null}
-      {visible.some((card) => card.key === "integrations") && openIntegrations.length > 0 ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Integration health</CardTitle>
-            <CardDescription>Last sync for the integrations that are turned on. Secrets stay off this page.</CardDescription>
-          </CardHeader>
-          <CardContent className="grid gap-3 md:grid-cols-3">
-            {openIntegrations.map((row) => (
-              <div key={row.provider} className="rounded-md border p-3">
-                <p className="text-sm font-medium capitalize">{row.provider}</p>
-                <p className="text-sm text-muted-foreground">
-                  Enabled{row.lastStatus ? ` · ${row.lastStatus}` : ""}
-                </p>
-                <p className="text-xs text-muted-foreground">
-                  {row.lastFinishedAt ? new Date(row.lastFinishedAt).toISOString().slice(0, 16).replace("T", " ") + " UTC" : "No finished run"}
-                </p>
-                {row.lastError ? <p className="text-xs text-destructive">{row.lastError}</p> : null}
-              </div>
-            ))}
-          </CardContent>
-        </Card>
-      ) : null}
-      {visible.some((card) => card.key === "financial") && dashboard.financial ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Financial snapshot</CardTitle>
-            <CardDescription>
-              Straight-line book value over 36 months where purchase date and cost exist.{" "}
-              {dashboard.financial.missingPurchaseData} active assets are missing purchase data.{" "}
-              {dashboard.financial.warrantyExpiring30} warranties end within 30 days.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-2">
-            {dashboard.financial.currencies.length === 0 ? (
-              <p className="text-sm text-muted-foreground">No purchase amounts to total yet.</p>
-            ) : (
-              dashboard.financial.currencies.map((row) => (
-                <p key={row.currency} className="text-sm">
-                  {row.currency}: book {formatMinor(row.bookValueMinor, row.currency)} across {row.assetCount} assets
-                </p>
-              ))
-            )}
-            {access.permissions.includes("reports.read") ? (
-              <Button asChild variant="outline" size="sm" className="w-fit">
-                <Link to="/reports">Open reports</Link>
+    <Page>
+      <PageHeader
+        title={`${greeting}, ${firstName}`}
+        description={
+          <>
+            {access.company?.name ?? "This company"} · {access.roles.map((role) => role.name).join(", ") || "No role"}
+          </>
+        }
+        actions={
+          <>
+            {delivery?.mode === "fixtures" ? (
+              <Button
+                type="button"
+                variant="outline"
+                title="Sample alerts stay in this company and do not call email, Teams, or Expo."
+                onClick={() => {
+                  void loadSample({})
+                    .then((result) =>
+                      toast.success(result.created > 0 ? "Sample alerts are in your inbox." : "Sample alerts were already loaded."),
+                    )
+                    .catch((error: unknown) => toast.error(readConvexError(error, "Could not load sample alerts.")));
+                }}
+              >
+                Load sample alerts
               </Button>
             ) : null}
-          </CardContent>
-        </Card>
+            <Button asChild variant="outline">
+              <Link to="/dashboard/customize">
+                <Settings2 />
+                Customize
+              </Link>
+            </Button>
+          </>
+        }
+      />
+
+      <AcknowledgmentSigner acknowledgments={pending?.acknowledgments ?? []} />
+
+      {shows("asset_kpis") && kpis ? (
+        <StatGrid>
+          <StatTile label="Active assets" value={kpis.active} onClick={() => void navigate({ to: "/assets" })} />
+          <StatTile label="Assigned" value={kpis.assigned} onClick={() => void navigate({ to: "/assets" })} />
+          <StatTile label="In stock" value={kpis.inStock} onClick={() => void navigate({ to: "/assets" })} />
+          <StatTile
+            label="Missing from source"
+            value={kpis.sourceAbsent}
+            tone={kpis.sourceAbsent > 0 ? "warn" : undefined}
+            hint={`${kpis.archivedExcluded} archived not counted${kpis.capped ? " · capped" : ""}`}
+          />
+        </StatGrid>
       ) : null}
+
+      <div className={sideCards ? "grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]" : "grid gap-6"}>
+        <div className="flex min-w-0 flex-col gap-6">
+          {tasks.length > 0 ? (
+            <Section title="Needs attention">
+              <ul className="divide-y rounded-lg border">
+                {tasks.map((task) => {
+                  const linked = task.href === "/inventory" || task.href === "/discovery" || task.href === "/support";
+                  const body = (
+                    <>
+                      <span
+                        className={cn(
+                          "flex size-9 shrink-0 items-center justify-center rounded-md text-sm font-semibold tabular-nums",
+                          task.count > 0 ? "bg-amber-500/15 text-amber-700 dark:text-amber-300" : "bg-muted text-muted-foreground",
+                        )}
+                      >
+                        {task.count}
+                      </span>
+                      <span className="min-w-0 flex-1">
+                        <span className="block font-medium">{task.title}</span>
+                        <span className="block text-xs text-muted-foreground">
+                          {linked ? "Open to review" : "Shown above when it is yours to sign"}
+                        </span>
+                      </span>
+                      {linked ? <ChevronRight className="size-4 text-muted-foreground" /> : null}
+                    </>
+                  );
+                  return (
+                    <li key={task.key}>
+                      {linked ? (
+                        <Link to={task.href as "/inventory"} className="flex items-center gap-3 px-4 py-3 text-sm hover:bg-accent/50">
+                          {body}
+                        </Link>
+                      ) : (
+                        <div className="flex items-center gap-3 px-4 py-3 text-sm">{body}</div>
+                      )}
+                    </li>
+                  );
+                })}
+              </ul>
+            </Section>
+          ) : null}
+
+          {shows("alerts") && dashboard.alertSummary ? (
+            <Section
+              title="Alerts"
+              description={`${dashboard.alertSummary.unread} unread, ${dashboard.alertSummary.urgentUnread} urgent`}
+            >
+              {dashboard.alertSummary.latest.length === 0 ? (
+                <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">No unread alerts.</p>
+              ) : (
+                <ul className="divide-y rounded-lg border">
+                  {dashboard.alertSummary.latest.map((alert) => (
+                    <li key={alert.id} className="flex items-center gap-3 px-4 py-3 text-sm">
+                      <span
+                        className={cn(
+                          "size-2 shrink-0 rounded-full",
+                          alert.severity === "urgent" ? "bg-destructive" : "bg-sky-500",
+                        )}
+                        aria-hidden
+                      />
+                      <span className="min-w-0 flex-1 truncate">{alert.title}</span>
+                      <ToneBadge tone={alert.severity === "urgent" ? "bad" : "info"}>
+                        {alert.severity === "urgent" ? "Urgent" : "Info"}
+                      </ToneBadge>
+                    </li>
+                  ))}
+                </ul>
+              )}
+            </Section>
+          ) : null}
+        </div>
+
+        {sideCards ? (
+          <aside className="flex flex-col gap-4">
+            {shows("reliability") && dashboard.reliability ? (
+              <SideCard title="Reliability" href="/support" linkLabel="Open support">
+                <MiniStat label="Open reviews" value={dashboard.reliability.openReviews} tone="bad" />
+                <MiniStat label="Replacement recommended" value={dashboard.reliability.replacementRecommended} tone="warn" />
+              </SideCard>
+            ) : null}
+            {shows("financial") && dashboard.financial ? (
+              <SideCard
+                title="Book value"
+                href={access.permissions.includes("reports.read") ? "/reports" : undefined}
+                linkLabel="Open reports"
+              >
+                {dashboard.financial.currencies.length === 0 ? (
+                  <p className="text-sm text-muted-foreground">No purchase amounts yet.</p>
+                ) : (
+                  dashboard.financial.currencies.map((row) => (
+                    <div key={row.currency}>
+                      <p className="text-2xl font-semibold tabular-nums">{formatMinor(row.bookValueMinor, row.currency)}</p>
+                      <p className="text-xs text-muted-foreground">
+                        {row.assetCount} assets · 36-month straight line
+                      </p>
+                    </div>
+                  ))
+                )}
+                <MiniStat label="Warranties ending in 30 days" value={dashboard.financial.warrantyExpiring30} tone="warn" />
+                <MiniStat label="Missing purchase data" value={dashboard.financial.missingPurchaseData} />
+              </SideCard>
+            ) : null}
+            {shows("integrations") && openIntegrations.length > 0 ? (
+              <SideCard title="Integrations">
+                {openIntegrations.map((row) => (
+                  <div key={row.provider} className="flex items-center justify-between gap-2 text-sm">
+                    <span className="capitalize">{row.provider}</span>
+                    <ToneBadge
+                      tone={row.lastStatus === "failed" ? "bad" : row.lastStatus === "succeeded" ? "good" : "neutral"}
+                    >
+                      {row.lastStatus ?? "No run yet"}
+                    </ToneBadge>
+                  </div>
+                ))}
+              </SideCard>
+            ) : null}
+          </aside>
+        ) : null}
+      </div>
+    </Page>
+  );
+}
+
+function SideCard({
+  title,
+  href,
+  linkLabel,
+  children,
+}: {
+  title: string;
+  href?: "/support" | "/reports";
+  linkLabel?: string;
+  children: React.ReactNode;
+}) {
+  return (
+    <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="text-sm font-medium">{title}</h2>
+        {href ? (
+          <Link to={href} className="text-xs text-muted-foreground hover:text-foreground hover:underline">
+            {linkLabel}
+          </Link>
+        ) : null}
+      </div>
+      {children}
     </div>
   );
 }
 
-function Metric({ label, value }: { label: string; value: number }) {
+function MiniStat({ label, value, tone }: { label: string; value: number; tone?: "warn" | "bad" }) {
   return (
-    <div>
-      <p className="text-2xl font-semibold tabular-nums">{value}</p>
-      <p className="text-xs text-muted-foreground">{label}</p>
+    <div className="flex items-center justify-between gap-2 text-sm">
+      <span className="text-muted-foreground">{label}</span>
+      <span
+        className={cn(
+          "font-semibold tabular-nums",
+          value > 0 && tone === "bad" && "text-destructive",
+          value > 0 && tone === "warn" && "text-amber-600 dark:text-amber-400",
+        )}
+      >
+        {value}
+      </span>
     </div>
   );
 }

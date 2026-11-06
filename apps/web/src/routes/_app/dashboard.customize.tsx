@@ -6,6 +6,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
 import { Skeleton } from "~/components/ui/skeleton";
+import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/dashboard/customize")({
   head: () => ({ meta: [{ title: "Customize dashboard · Nidus" }] }),
@@ -42,16 +43,15 @@ function CustomizeDashboardPage() {
 
   return (
     <div className="flex max-w-2xl flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <Link to="/dashboard" className="text-sm text-muted-foreground underline">
-          Dashboard
-        </Link>
-        <h1 className="text-2xl font-semibold tracking-tight">Customize dashboard</h1>
-        <p className="text-sm text-muted-foreground">
-          Choose which sections appear on your dashboard. This is saved for you in{" "}
-          {access.company?.name ?? "this company"}.
-        </p>
-      </div>
+      <PageHeader
+        eyebrow={
+          <Link to="/dashboard" className="hover:text-foreground hover:underline">
+            Dashboard
+          </Link>
+        }
+        title="Customize dashboard"
+        description={<>Choose which sections appear on your dashboard. This is saved for you in{" "} {access.company?.name ?? "this company"}.</>}
+      />
       {cards.length === 0 ? (
         <p className="text-sm text-muted-foreground">No dashboard sections are available for your role.</p>
       ) : (
