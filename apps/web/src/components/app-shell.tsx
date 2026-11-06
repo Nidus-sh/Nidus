@@ -3,7 +3,7 @@ import type { ComponentProps, CSSProperties, ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
 import { useMutation } from "convex/react";
-import { ChevronRight, ChevronsUpDown, Ellipsis, LogOut, Menu, Palette, SlidersHorizontal, UserPen } from "lucide-react";
+import { ChevronDown, ChevronsUpDown, Ellipsis, LogOut, Menu, Palette, SlidersHorizontal, UserPen } from "lucide-react";
 import { toast } from "sonner";
 import { EditNameDialog } from "~/components/edit-name-dialog";
 import { useEffect, useState } from "react";
@@ -25,14 +25,12 @@ import {
   SidebarFooter,
   SidebarGroup,
   SidebarGroupContent,
+  SidebarGroupLabel,
   SidebarHeader,
   SidebarInset,
   SidebarMenu,
   SidebarMenuButton,
   SidebarMenuItem,
-  SidebarMenuSub,
-  SidebarMenuSubButton,
-  SidebarMenuSubItem,
   SidebarProvider,
   SidebarTrigger,
   useSidebar,
@@ -42,7 +40,8 @@ import { CompanyLogo } from "~/components/company-logo";
 import { AppearanceDialog } from "~/components/appearance-dialog";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
-import { activeNavLabel, mobileTabItems, visibleNavItems, type NavItem } from "~/lib/navigation";
+import { activeNavLabel, mobileTabItems, navSections, visibleNavItems, type NavItem, type NavSection } from "~/lib/navigation";
+import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
 
 export function AppShell({
@@ -90,6 +89,7 @@ export function AppShell({
   useCompanyFavicon(company?.slug ? { ...company, slug: company.slug } : null);
   const { install, hintOpen, setHintOpen } = useInstallAction();
   const tabs = mobileTabItems(visible);
+  const sections = navSections(visible);
   const appTitle = company?.brandName ?? "Nidus";
 
   // iOS reads this when "Add to Home Screen" is tapped, so the icon label is the company brand.
@@ -105,7 +105,8 @@ export function AppShell({
 
   return (
     <SidebarProvider className={brand ? "brand-tint" : undefined} style={brand ? (brand as CSSProperties) : undefined}>
-      <Sidebar collapsible="icon">
+      <GlobalSearchProvider sections={sections} permissions={permissions}>
+      <Sidebar collapsible="icon" variant="floating">
         <SidebarHeader>
           <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
             <SidebarMenu className="min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
@@ -131,21 +132,12 @@ export function AppShell({
             </SidebarMenu>
             <SidebarTrigger className="shrink-0 max-md:size-10" aria-label="Toggle navigation" />
           </div>
+          <SidebarSearch />
         </SidebarHeader>
         <SidebarContent>
-          <SidebarGroup>
-            <SidebarGroupContent>
-              <SidebarMenu>
-                {visible.map((item) =>
-                  item.children && item.children.length > 0 ? (
-                    <AdminNavGroup key={item.to} item={item} pathname={pathname} />
-                  ) : (
-                    <NavLeaf key={item.to} item={item} pathname={pathname} />
-                  ),
-                )}
-              </SidebarMenu>
-            </SidebarGroupContent>
-          </SidebarGroup>
+          {sections.map((section) => (
+            <NavSectionGroup key={section.key} section={section} pathname={pathname} />
+          ))}
         </SidebarContent>
         <SidebarFooter>
           <UserMenu
@@ -187,6 +179,7 @@ export function AppShell({
         </div>
         <MobileTabBar tabs={tabs} pathname={pathname} />
       </SidebarInset>
+      </GlobalSearchProvider>
     </SidebarProvider>
   );
 }
@@ -204,6 +197,7 @@ function MobileTopBar({ title, companyName }: { title: string; companyName: stri
         <span className="truncate text-sm font-semibold">{title}</span>
         <span className="truncate text-xs text-muted-foreground">{companyName}</span>
       </div>
+      <SearchTrigger compact className="ml-auto" />
     </header>
   );
 }
@@ -315,65 +309,93 @@ function NavLeaf({ item, pathname }: { item: NavItem; pathname: string }) {
   );
 }
 
-function AdminNavGroup({ item, pathname }: { item: NavItem; pathname: string }) {
-  const children = item.children ?? [];
-  const sectionActive = children.some((child) => pathIsActive(pathname, child.to));
-  const [open, setOpen] = useState(sectionActive);
-  useEffect(() => {
-    if (sectionActive) {
-      setOpen(true);
-    }
-  }, [sectionActive]);
-  const { state, isMobile } = useSidebar();
-  const Icon = item.icon;
-  const first = children[0];
-  // Compact (icon) sidebar hides the sub-list, so the icon goes straight to
-  // the first section instead of toggling a list nobody can see.
-  if (state === "collapsed" && !isMobile && first) {
-    return (
-      <SidebarMenuItem>
-        <SidebarMenuButton asChild isActive={sectionActive} tooltip={item.label} className="max-md:h-11">
-          <Link to={first.to} aria-current={pathIsActive(pathname, first.to) ? "page" : undefined}>
-            <Icon />
-            <span>{item.label}</span>
-          </Link>
-        </SidebarMenuButton>
-      </SidebarMenuItem>
-    );
+const SECTION_STATE_KEY = "nidus.sidebar.sections";
+
+function readClosedSections(): string[] {
+  try {
+    const raw = window.localStorage.getItem(SECTION_STATE_KEY);
+    const parsed: unknown = raw ? JSON.parse(raw) : [];
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : [];
+  } catch {
+    return [];
   }
+}
+
+function writeClosedSections(keys: string[]) {
+  try {
+    window.localStorage.setItem(SECTION_STATE_KEY, JSON.stringify(keys));
+  } catch {
+    // Private windows and blocked storage just forget the choice.
+  }
+}
+
+/**
+ * One collapsible sidebar section. The section holding the current page is
+ * always open. In the icon-only sidebar the headings are hidden, so every
+ * section stays open and all icons show.
+ */
+function NavSectionGroup({ section, pathname }: { section: NavSection; pathname: string }) {
+  const { state, isMobile } = useSidebar();
+  const containsActive = section.items.some((item) => pathIsActive(pathname, item.to));
+  const [open, setOpen] = useState(true);
+  useEffect(() => {
+    setOpen(!readClosedSections().includes(section.key));
+  }, [section.key]);
+  const iconOnly = state === "collapsed" && !isMobile;
+  const shown = iconOnly || containsActive || open;
+  const toggle = (next: boolean) => {
+    setOpen(next);
+    const closed = new Set(readClosedSections());
+    if (next) closed.delete(section.key);
+    else closed.add(section.key);
+    writeClosedSections([...closed]);
+  };
   return (
-    <Collapsible asChild open={open} onOpenChange={setOpen}>
-      <SidebarMenuItem>
-        <CollapsibleTrigger asChild>
-          <SidebarMenuButton isActive={sectionActive} tooltip={item.label} className="max-md:h-11">
-            <Icon />
-            <span>{item.label}</span>
-            <ChevronRight
-              className={`ml-auto transition-transform duration-200 group-data-[collapsible=icon]:hidden ${open ? "rotate-90" : ""}`}
+    <Collapsible open={shown} onOpenChange={toggle} className="group/section">
+      <SidebarGroup className="py-1">
+        <SidebarGroupLabel asChild>
+          <CollapsibleTrigger
+            className="w-full gap-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+            disabled={containsActive}
+            aria-label={`${section.label} section`}
+          >
+            {section.label}
+            <ChevronDown
+              className={`ml-auto transition-transform duration-200 ${shown ? "" : "-rotate-90"} ${containsActive ? "opacity-40" : ""}`}
             />
-          </SidebarMenuButton>
-        </CollapsibleTrigger>
+          </CollapsibleTrigger>
+        </SidebarGroupLabel>
         <CollapsibleContent>
-          <SidebarMenuSub>
-            {children.map((child) => {
-              const active = pathIsActive(pathname, child.to);
-              const ChildIcon = child.icon;
-              return (
-                <SidebarMenuSubItem key={child.to}>
-                  <SidebarMenuSubButton asChild isActive={active} className="max-md:h-10">
-                    <Link to={child.to} aria-current={active ? "page" : undefined}>
-                      <ChildIcon />
-                      <span>{child.label}</span>
-                    </Link>
-                  </SidebarMenuSubButton>
-                </SidebarMenuSubItem>
-              );
-            })}
-          </SidebarMenuSub>
+          <SidebarGroupContent>
+            <SidebarMenu>
+              {section.items.map((item) => (
+                <NavLeaf key={item.to} item={item} pathname={pathname} />
+              ))}
+            </SidebarMenu>
+          </SidebarGroupContent>
         </CollapsibleContent>
-      </SidebarMenuItem>
+      </SidebarGroup>
     </Collapsible>
   );
+}
+
+/** Search box under the logo; a search icon with a tooltip in the icon-only sidebar. */
+function SidebarSearch() {
+  const { state, isMobile } = useSidebar();
+  if (state === "collapsed" && !isMobile) {
+    return (
+      <SidebarMenu>
+        <SidebarMenuItem>
+          <SearchIconButton />
+        </SidebarMenuItem>
+      </SidebarMenu>
+    );
+  }
+  return <SearchTrigger />;
+}
+
+function SearchIconButton() {
+  return <SearchTrigger compact className="size-8 rounded-md [&_svg]:size-4" />;
 }
 
 function UserMenu({

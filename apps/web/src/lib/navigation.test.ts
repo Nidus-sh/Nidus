@@ -8,6 +8,7 @@ import {
   isSsoOnlyAdminPath,
   MOBILE_TAB_LIMIT,
   mobileTabItems,
+  navSections,
   visibleNavItems,
 } from "./navigation.ts";
 
@@ -135,4 +136,28 @@ test("phone tab bar uses only visible items and caps at the limit", () => {
   const nobody = visibleNavItems([], false);
   assert.deepEqual(mobileTabItems(nobody).map((item) => item.to), ["/dashboard"]);
   assert.ok(!mobileTabItems(full).some((item) => item.children));
+});
+
+test("sidebar sections group pages and turn Administration into its own section", () => {
+  const all = visibleNavItems(
+    ["assets.read", "inventory.read", "discovery.read", "people.read", "support.read", "reports.read", "admin.access"],
+    false,
+  );
+  const sections = navSections(all);
+  assert.deepEqual(
+    sections.map((section) => section.key),
+    ["overview", "catalog", "operations", "admin"],
+  );
+  assert.deepEqual(
+    sections.find((section) => section.key === "catalog")?.items.map((item) => item.to),
+    ["/assets", "/invoices", "/categories", "/locations", "/inventory"],
+  );
+  const admin = sections.find((section) => section.key === "admin")!;
+  assert.ok(admin.items.some((item) => item.to === "/admin/users"));
+  assert.ok(!admin.items.some((item) => item.to === "/admin/groups"));
+});
+
+test("sidebar sections drop empty groups", () => {
+  const sections = navSections(visibleNavItems([], undefined));
+  assert.deepEqual(sections.map((section) => section.key), ["overview"]);
 });

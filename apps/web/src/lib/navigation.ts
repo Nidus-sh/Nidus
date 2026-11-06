@@ -303,3 +303,47 @@ export function mobileTabItems(visible: readonly NavItem[]): NavItem[] {
   }
   return picks.slice(0, MOBILE_TAB_LIMIT);
 }
+
+export type NavSectionKey = "overview" | "catalog" | "operations" | "admin";
+export type NavSection = { key: NavSectionKey; label: string; items: NavItem[] };
+
+const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
+  "/dashboard": "overview",
+  "/scan": "overview",
+  "/assets": "catalog",
+  "/inventory": "catalog",
+  "/invoices": "catalog",
+  "/locations": "catalog",
+  "/categories": "catalog",
+  "/discovery": "operations",
+  "/people": "operations",
+  "/support": "operations",
+  "/reports": "operations",
+};
+
+const NAV_SECTION_LABELS: Record<NavSectionKey, string> = {
+  overview: "Overview",
+  catalog: "Catalog",
+  operations: "Operations",
+  admin: "Administration",
+};
+
+/**
+ * Sidebar sections, in order, for the items the person can see. The
+ * Administration item becomes its own section of admin pages. Empty
+ * sections are dropped.
+ */
+export function navSections(visible: readonly NavItem[]): NavSection[] {
+  const order: NavSectionKey[] = ["overview", "catalog", "operations", "admin"];
+  const buckets = new Map<NavSectionKey, NavItem[]>(order.map((key) => [key, []]));
+  for (const item of visible) {
+    if (item.children) {
+      buckets.get("admin")!.push(...item.children);
+      continue;
+    }
+    buckets.get(NAV_SECTION_OF[item.to] ?? "operations")!.push(item);
+  }
+  return order
+    .map((key) => ({ key, label: NAV_SECTION_LABELS[key], items: buckets.get(key)! }))
+    .filter((section) => section.items.length > 0);
+}

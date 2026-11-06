@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { STOCK_MOVEMENT_TYPES, STOCK_MOVEMENT_LABELS, readConvexError, stockLabelPayload } from "@itam/shared";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ArrowLeftRight, ChevronRight, PackagePlus, Trash2 } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
@@ -35,6 +35,9 @@ import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export const Route = createFileRoute("/_app/inventory")({
+  /** `item` opens that stock item's side sheet, so search and links can point at one. */
+  validateSearch: (search: Record<string, unknown>): { item?: string } =>
+    typeof search.item === "string" && search.item ? { item: search.item } : {},
   component: InventoryPage,
 });
 
@@ -68,7 +71,11 @@ function InventoryPage() {
   const canCount = canWrite || canWriteAssets;
   const [tab, setTab] = useState("stock");
   const [filter, setFilter] = useState<StockFilter>("all");
-  const [selected, setSelected] = useState<string | null>(null);
+  const search = Route.useSearch();
+  const navigate = useNavigate({ from: Route.fullPath });
+  const selected = search.item ?? null;
+  const setSelected = (item: string | null) =>
+    void navigate({ search: item ? { item } : {}, replace: true });
   const [creating, setCreating] = useState(false);
   const [transferring, setTransferring] = useState(false);
 
