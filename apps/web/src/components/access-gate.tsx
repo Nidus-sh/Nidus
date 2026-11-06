@@ -48,7 +48,9 @@ export function AccessGate({ children }: { children: ReactNode }) {
     setAttempted(true);
     void refresh({})
       .then((result) => {
-        if (result.status === "error") {
+        // "denied" (for example a platform operator session on a company page)
+        // never turns into a role, so leave the spinner and show the reason.
+        if (result.status !== "synced") {
           setRefreshError(result.message);
         }
       })
@@ -95,7 +97,6 @@ export function AccessGate({ children }: { children: ReactNode }) {
       company={access.company ? effectiveColors(access.company, access.appearance) : null}
       companyColors={access.company ? { primaryColor: access.company.primaryColor, accentColor: access.company.accentColor } : null}
       appearance={access.appearance ?? null}
-      nameProfile={{ customName: access.user.customName, directoryDisplayName: access.user.directoryDisplayName }}
       onRefreshAccess={() => {
         void refresh({}).catch((error: unknown) => {
           setRefreshError(error instanceof Error ? error.message : "Access check failed.");

@@ -95,3 +95,11 @@ export async function getOperatorPasskey(options: PasskeyAssertionOptions) {
     signature: encode(response.signature),
   };
 }
+
+/** The same ceremonies serve company users; these names read better outside the operator console. */
+export const createPasskey = createOperatorPasskey;
+export const getPasskey = getOperatorPasskey;
+
+export function passkeysSupported() {
+  return typeof window !== "undefined" && typeof window.PublicKeyCredential !== "undefined";
+}

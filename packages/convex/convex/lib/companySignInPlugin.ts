@@ -27,6 +27,15 @@ function changeProblem(message: string) {
 function tooMany() {
   return APIError.from("TOO_MANY_REQUESTS", { code: "COMPANY_PASSWORD_CHANGE_LOCKED", message: "Too many attempts. Wait a few minutes and try again." });
 }
+function codeWrong() {
+  return APIError.from("UNAUTHORIZED", { code: "COMPANY_SECOND_FACTOR_FAILED", message: "That verification code is not right. Try the current code from your app, or a recovery code." });
+}
+function codeLocked() {
+  return APIError.from("TOO_MANY_REQUESTS", { code: "COMPANY_SECOND_FACTOR_LOCKED", message: "Too many codes tried. Wait a few minutes and try again." });
+}
+function passkeyFailure() {
+  return APIError.from("UNAUTHORIZED", { code: "COMPANY_PASSKEY_FAILED", message: "Passkey sign-in failed. Use a passkey saved for this company, or sign in with your password." });
+}
 function field(body: unknown, key: string, max: number) {
   if (!body || typeof body !== "object") return null;
   const v = (body as Record<string, unknown>)[key];
@@ -58,9 +67,27 @@ export function companySignInPlugin(ctx: GenericCtx<DataModel>) {
           if (!gate.allowed) throw failure();
           const material = (await bridge.runQuery(internal.companyUsers.signInMaterial, { slug, email })) as {
             ready: boolean; betterAuthUserId: string | null; email: string | null; displayName: string | null; passwordHash: string | null; userId: string | null;
+            secondFactor: boolean;
           };
           const matched = Boolean(material.ready && material.passwordHash && (await verifyPassword(material.passwordHash, password)));
-          const committed = (await bridge.runMutation(internal.companyUsers.commitSignIn, { slug, email, clientIp, matched, nowMs })) as {
+          let secondFactorMethod: "totp" | "recovery" | null = null;
+          if (matched && material.secondFactor) {
+            // Right password, two-step verification on: no session without a code.
+            const code = field(authCtx.body, "code", 40);
+            if (!code) {
+              return authCtx.json({ ok: false, secondFactorRequired: true });
+            }
+            const checked = (await bridge.runMutation(internal.account.verifySignInSecondFactor, { slug, email, code, nowMs })) as {
+              status: "ok" | "mismatch" | "locked" | "unavailable"; method: "totp" | "recovery" | null;
+            };
+            if (checked.status === "locked") throw codeLocked();
+            if (checked.status === "mismatch") throw codeWrong();
+            if (checked.status !== "ok") throw failure();
+            secondFactorMethod = checked.method;
+          }
+          const committed = (await bridge.runMutation(internal.companyUsers.commitSignIn, {
+            slug, email, clientIp, matched, nowMs, ...(secondFactorMethod ? { secondFactor: secondFactorMethod } : {}),
+          })) as {
             status: string; betterAuthUserId: string | null; email: string | null; displayName: string | null; userId: string | null;
             mustChangePassword?: boolean;
           };
@@ -94,6 +121,35 @@ export function companySignInPlugin(ctx: GenericCtx<DataModel>) {
           if (error instanceof APIError) throw error;
           throw failure();
         }
+      }),
+      /**
+       * Company passkey sign-in. The assertion is verified in Convex
+       * (account.consumePasskeyAssertion), which also checks the passkey
+       * belongs to this host's company. A passkey stands in for password and
+       * code together.
+       */
+      signInCompanyPasskey: createAuthEndpoint("/company/passkey/sign-in", { method: "POST" }, async (authCtx) => {
+        const bridge = caller(ctx);
+        const slug = currentCompanySlug();
+        const credentialId = field(authCtx.body, "credentialId", 1024);
+        const clientDataJSON = field(authCtx.body, "clientDataJSON", 4096);
+        const authenticatorData = field(authCtx.body, "authenticatorData", 1024);
+        const signature = field(authCtx.body, "signature", 1024);
+        if (!bridge || !slug || !credentialId || !clientDataJSON || !authenticatorData || !signature) throw passkeyFailure();
+        let verified: { betterAuthUserId: string; mustChangePassword: boolean };
+        try {
+          verified = (await bridge.runMutation(internal.account.consumePasskeyAssertion, {
+            slug, credentialId, clientDataJSON, authenticatorData, signature,
+          })) as { betterAuthUserId: string; mustChangePassword: boolean };
+        } catch {
+          throw passkeyFailure();
+        }
+        const user = await authCtx.context.internalAdapter.findUserById(verified.betterAuthUserId).catch(() => null);
+        if (!user) throw passkeyFailure();
+        const session = await authCtx.context.internalAdapter.createSession(user.id);
+        if (!session) throw passkeyFailure();
+        await setSessionCookie(authCtx, { session, user });
+        return authCtx.json({ ok: true, mustChangePassword: verified.mustChangePassword });
       }),
       /**
        * Change the signed-in company user's password. Required after an

@@ -55,6 +55,59 @@ function loopback(host: string) {
 }
 
 /**
+ * WebAuthn origin and relying party id for a company user's passkey.
+ * Company subdomains and the apex (where the company is picked by slug) are
+ * accepted; the relying party is the apex so one passkey works on both.
+ * Operator hosts, unknown hosts, and http on a public apex fail closed.
+ * The server still binds every credential to one company and user.
+ */
+export function resolveCompanyPasskeyCeremony(input: {
+  origin: string;
+  search?: string;
+  apexDomain: string;
+}): PasskeyCeremony {
+  const apex = canonicalApex(input.apexDomain);
+  if (!apex || input.origin.length > 300) {
+    return { ok: false };
+  }
+  let url: URL;
+  try {
+    url = new URL(input.origin);
+  } catch {
+    return { ok: false };
+  }
+  if (url.origin !== input.origin || url.username || url.password) {
+    return { ok: false };
+  }
+  const host = url.hostname.toLowerCase();
+  const localName = loopback(host) || host.endsWith(".localhost");
+  if (url.protocol === "http:") {
+    if (!localName) {
+      return { ok: false };
+    }
+  } else if (url.protocol !== "https:") {
+    return { ok: false };
+  }
+  if (loopback(host) && !apexIsLocal(apex)) {
+    return { ok: false };
+  }
+  const resolved = resolveHostWithPreview(host, input.search ?? "", apex);
+  if (resolved.kind !== "apex" && resolved.kind !== "company") {
+    return { ok: false };
+  }
+  let rpId = "";
+  if (loopback(host)) {
+    rpId = "localhost";
+  } else if (host === apex || host.endsWith(`.${apex}`)) {
+    rpId = apex;
+  }
+  if (!rpId) {
+    return { ok: false };
+  }
+  return { ok: true, origin: url.origin, rpId, hostKind: "apex" };
+}
+
+/**
  * WebAuthn origin and relying party id for an operator ceremony.
  * Unknown hosts, customer companies, and http on a public apex fail closed.
  * Loopback (`localhost`, `?previewHost=`) is accepted only while the apex is local.

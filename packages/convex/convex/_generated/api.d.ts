@@ -8,6 +8,7 @@
  * @module
  */
 
+import type * as account from "../account.js";
 import type * as alerts from "../alerts.js";
 import type * as alertsDispatch from "../alertsDispatch.js";
 import type * as assets from "../assets.js";
@@ -27,6 +28,7 @@ import type * as discovery from "../discovery.js";
 import type * as discrepancies from "../discrepancies.js";
 import type * as entra from "../entra.js";
 import type * as entraConfig from "../entraConfig.js";
+import type * as featureRequests from "../featureRequests.js";
 import type * as http from "../http.js";
 import type * as invoices from "../invoices.js";
 import type * as lib_access from "../lib/access.js";
@@ -56,6 +58,7 @@ import type * as lib_entraSave from "../lib/entraSave.js";
 import type * as lib_entraSettings from "../lib/entraSettings.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_extraTrustedOrigins from "../lib/extraTrustedOrigins.js";
+import type * as lib_featureSimilarity from "../lib/featureSimilarity.js";
 import type * as lib_freshdeskAuth from "../lib/freshdeskAuth.js";
 import type * as lib_freshdeskFetch from "../lib/freshdeskFetch.js";
 import type * as lib_freshdeskIngest from "../lib/freshdeskIngest.js";
@@ -77,6 +80,7 @@ import type * as lib_password from "../lib/password.js";
 import type * as lib_photos from "../lib/photos.js";
 import type * as lib_platformAuth from "../lib/platformAuth.js";
 import type * as lib_provisionCompany from "../lib/provisionCompany.js";
+import type * as lib_recoveryCodes from "../lib/recoveryCodes.js";
 import type * as lib_reportBuild from "../lib/reportBuild.js";
 import type * as lib_seed from "../lib/seed.js";
 import type * as lib_signatureEvidence from "../lib/signatureEvidence.js";
@@ -115,6 +119,7 @@ import type {
 } from "convex/server";
 
 declare const fullApi: ApiFromModules<{
+  account: typeof account;
   alerts: typeof alerts;
   alertsDispatch: typeof alertsDispatch;
   assets: typeof assets;
@@ -134,6 +139,7 @@ declare const fullApi: ApiFromModules<{
   discrepancies: typeof discrepancies;
   entra: typeof entra;
   entraConfig: typeof entraConfig;
+  featureRequests: typeof featureRequests;
   http: typeof http;
   invoices: typeof invoices;
   "lib/access": typeof lib_access;
@@ -163,6 +169,7 @@ declare const fullApi: ApiFromModules<{
   "lib/entraSettings": typeof lib_entraSettings;
   "lib/errors": typeof lib_errors;
   "lib/extraTrustedOrigins": typeof lib_extraTrustedOrigins;
+  "lib/featureSimilarity": typeof lib_featureSimilarity;
   "lib/freshdeskAuth": typeof lib_freshdeskAuth;
   "lib/freshdeskFetch": typeof lib_freshdeskFetch;
   "lib/freshdeskIngest": typeof lib_freshdeskIngest;
@@ -184,6 +191,7 @@ declare const fullApi: ApiFromModules<{
   "lib/photos": typeof lib_photos;
   "lib/platformAuth": typeof lib_platformAuth;
   "lib/provisionCompany": typeof lib_provisionCompany;
+  "lib/recoveryCodes": typeof lib_recoveryCodes;
   "lib/reportBuild": typeof lib_reportBuild;
   "lib/seed": typeof lib_seed;
   "lib/signatureEvidence": typeof lib_signatureEvidence;

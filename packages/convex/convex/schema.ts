@@ -703,6 +703,15 @@ export default defineSchema({
      * company function refuses this user until they choose a new password.
      */
     mustChangePassword: v.optional(v.boolean()),
+    /**
+     * Authenticator-app second factor for password sign-in. The secret is
+     * write-only: queries must not return it. `totpEnrolledAt` absent means a
+     * started but unconfirmed enrollment (or none), so sign-in does not ask.
+     */
+    totpSecret: v.optional(v.string()),
+    totpEnrolledAt: v.optional(v.number()),
+    /** SHA-256 hashes of unused one-time recovery codes. Write-only. */
+    recoveryCodeHashes: v.optional(v.array(v.string())),
     disabledAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -710,6 +719,87 @@ export default defineSchema({
     .index("by_company_and_email", ["tenantId", "email"])
     .index("by_user", ["userId"])
     .index("by_company", ["tenantId"]),
+
+  /**
+   * Passkeys for company password users (not Entra users, not operators).
+   * Public COSE key only; queries must not return `publicKeyCose`. A passkey
+   * signs in only on its own company, and replaces password plus code.
+   */
+  companyPasskeys: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    credentialId: v.string(),
+    publicKeyCose: v.string(),
+    algorithm: v.union(v.literal("ES256"), v.literal("RS256")),
+    signCount: v.number(),
+    nickname: v.string(),
+    aaguid: v.string(),
+    backedUp: v.boolean(),
+    discoverable: v.optional(v.boolean()),
+    transports: v.optional(v.array(v.string())),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_credential_id", ["credentialId"])
+    .index("by_user", ["userId"]),
+
+  /**
+   * Product feature requests from company admins to the platform operators.
+   * Global (not per company): a similar request from another company becomes
+   * a vote on the same row. Other companies only ever see the title, status,
+   * vote count and the operator's note; each company's own wording stays in
+   * its vote's `note`. `description` is the first company's wording.
+   */
+  featureRequests: defineTable({
+    title: v.string(),
+    description: v.string(),
+    /** Stemmed title and description words for the search index. */
+    searchText: v.string(),
+    status: v.union(
+      v.literal("open"),
+      v.literal("planned"),
+      v.literal("in_progress"),
+      v.literal("shipped"),
+      v.literal("declined"),
+      v.literal("merged"),
+    ),
+    /** Number of companies voting (one vote per company). */
+    voteCount: v.number(),
+    createdByTenantId: v.id("tenants"),
+    createdByUserId: v.id("users"),
+    /** Shown to every voting company, e.g. "Planned for March". */
+    operatorNote: v.optional(v.string()),
+    mergedIntoId: v.optional(v.id("featureRequests")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+    lastVotedAt: v.number(),
+  })
+    .index("by_last_voted", ["lastVotedAt"])
+    .index("by_creator_company_and_created", ["createdByTenantId", "createdAt"])
+    .searchIndex("search_text", { searchField: "searchText", filterFields: ["status"] }),
+
+  /** One row per company per request. `note` is that company's own wording. */
+  featureRequestVotes: defineTable({
+    requestId: v.id("featureRequests"),
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    note: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_request", ["requestId"])
+    .index("by_company", ["tenantId"])
+    .index("by_request_and_company", ["requestId", "tenantId"]),
+
+  companyPasskeyChallenges: defineTable({
+    challenge: v.string(),
+    purpose: v.union(v.literal("register"), v.literal("authenticate")),
+    /** Registration only: the signed-in user the passkey is being added for. */
+    userId: v.optional(v.id("users")),
+    rpId: v.string(),
+    origin: v.string(),
+    expiresAt: v.number(),
+  }).index("by_challenge", ["challenge"]),
 
   /**
    * Platform operators are not tenant users and do not receive company grants.

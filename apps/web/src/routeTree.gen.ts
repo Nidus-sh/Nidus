@@ -32,6 +32,7 @@ import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
 import { Route as AppInvoicesRouteImport } from './routes/_app/invoices'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
+import { Route as AppProfileRouteImport } from './routes/_app/profile'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppScanRouteImport } from './routes/_app/scan'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
@@ -48,18 +49,19 @@ import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
 import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
+import { Route as AppAdminFeatureRequestsRouteImport } from './routes/_app/admin/feature-requests'
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
 import { Route as AppAdminIntegrationsRouteImport } from './routes/_app/admin/integrations'
 import { Route as AppAdminOwnerRecoveryRouteImport } from './routes/_app/admin/owner-recovery'
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppAssetsNewRouteImport } from './routes/_app/assets.new'
-import { Route as AppDashboardCustomizeRouteImport } from './routes/_app/dashboard.customize'
 import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
 import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
+import { Route as PlatformConsoleFeatureRequestsRouteImport } from './routes/platform/_console/feature-requests'
 import { Route as PlatformConsoleMessagesRouteImport } from './routes/platform/_console/messages'
 import { Route as PlatformConsoleOperatorsRouteImport } from './routes/platform/_console/operators'
 import { Route as PlatformConsoleSettingsRouteImport } from './routes/platform/_console/settings'
@@ -181,6 +183,11 @@ const AppPeopleRoute = AppPeopleRouteImport.update({
   path: '/people',
   getParentRoute: () => AppRoute,
 } as any)
+const AppProfileRoute = AppProfileRouteImport.update({
+  id: '/profile',
+  path: '/profile',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppReportsRoute = AppReportsRouteImport.update({
   id: '/reports',
   path: '/reports',
@@ -261,6 +268,11 @@ const AppAdminEntraRoute = AppAdminEntraRouteImport.update({
   path: '/entra',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
+const AppAdminFeatureRequestsRoute = AppAdminFeatureRequestsRouteImport.update({
+  id: '/feature-requests',
+  path: '/feature-requests',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminGroupsRoute = AppAdminGroupsRouteImport.update({
   id: '/groups',
   path: '/groups',
@@ -291,11 +303,6 @@ const AppAssetsNewRoute = AppAssetsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AppAssetsRoute,
 } as any)
-const AppDashboardCustomizeRoute = AppDashboardCustomizeRouteImport.update({
-  id: '/customize',
-  path: '/customize',
-  getParentRoute: () => AppDashboardRoute,
-} as any)
 const AppInvoicesInvoiceIdRoute = AppInvoicesInvoiceIdRouteImport.update({
   id: '/$invoiceId',
   path: '/$invoiceId',
@@ -321,6 +328,12 @@ const PlatformConsoleAuditRoute = PlatformConsoleAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => PlatformConsoleRoute,
 } as any)
+const PlatformConsoleFeatureRequestsRoute =
+  PlatformConsoleFeatureRequestsRouteImport.update({
+    id: '/feature-requests',
+    path: '/feature-requests',
+    getParentRoute: () => PlatformConsoleRoute,
+  } as any)
 const PlatformConsoleMessagesRoute = PlatformConsoleMessagesRouteImport.update({
   id: '/messages',
   path: '/messages',
@@ -372,12 +385,13 @@ export interface FileRoutesByFullPath {
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
   '/categories': typeof AppCategoriesRoute
-  '/dashboard': typeof AppDashboardRouteWithChildren
+  '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/inventory': typeof AppInventoryRoute
   '/invoices': typeof AppInvoicesRouteWithChildren
   '/locations': typeof AppLocationsRoute
   '/people': typeof AppPeopleRouteWithChildren
+  '/profile': typeof AppProfileRoute
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
@@ -394,17 +408,18 @@ export interface FileRoutesByFullPath {
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
+  '/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
-  '/dashboard/customize': typeof AppDashboardCustomizeRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
+  '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/settings': typeof PlatformConsoleSettingsRoute
@@ -430,12 +445,13 @@ export interface FileRoutesByTo {
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
   '/categories': typeof AppCategoriesRoute
-  '/dashboard': typeof AppDashboardRouteWithChildren
+  '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/inventory': typeof AppInventoryRoute
   '/invoices': typeof AppInvoicesRouteWithChildren
   '/locations': typeof AppLocationsRoute
   '/people': typeof AppPeopleRouteWithChildren
+  '/profile': typeof AppProfileRoute
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
@@ -451,17 +467,18 @@ export interface FileRoutesByTo {
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
+  '/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
   '/admin/users': typeof AppAdminUsersRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
-  '/dashboard/customize': typeof AppDashboardCustomizeRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
+  '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/settings': typeof PlatformConsoleSettingsRoute
@@ -489,12 +506,13 @@ export interface FileRoutesById {
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/categories': typeof AppCategoriesRoute
-  '/_app/dashboard': typeof AppDashboardRouteWithChildren
+  '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
   '/_app/inventory': typeof AppInventoryRoute
   '/_app/invoices': typeof AppInvoicesRouteWithChildren
   '/_app/locations': typeof AppLocationsRoute
   '/_app/people': typeof AppPeopleRouteWithChildren
+  '/_app/profile': typeof AppProfileRoute
   '/_app/reports': typeof AppReportsRoute
   '/_app/scan': typeof AppScanRoute
   '/_app/support': typeof AppSupportRoute
@@ -511,17 +529,18 @@ export interface FileRoutesById {
   '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
+  '/_app/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
   '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/assets/new': typeof AppAssetsNewRoute
-  '/_app/dashboard/customize': typeof AppDashboardCustomizeRoute
   '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
+  '/platform/_console/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/_console/messages': typeof PlatformConsoleMessagesRoute
   '/platform/_console/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/_console/settings': typeof PlatformConsoleSettingsRoute
@@ -555,6 +574,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/locations'
     | '/people'
+    | '/profile'
     | '/reports'
     | '/scan'
     | '/support'
@@ -571,17 +591,18 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/branding'
     | '/admin/entra'
+    | '/admin/feature-requests'
     | '/admin/groups'
     | '/admin/integrations'
     | '/admin/owner-recovery'
     | '/admin/users'
     | '/assets/$assetId'
     | '/assets/new'
-    | '/dashboard/customize'
     | '/invoices/$invoiceId'
     | '/people/$userId'
     | '/api/auth/$'
     | '/platform/audit'
+    | '/platform/feature-requests'
     | '/platform/messages'
     | '/platform/operators'
     | '/platform/settings'
@@ -613,6 +634,7 @@ export interface FileRouteTypes {
     | '/invoices'
     | '/locations'
     | '/people'
+    | '/profile'
     | '/reports'
     | '/scan'
     | '/support'
@@ -628,17 +650,18 @@ export interface FileRouteTypes {
     | '/admin/audit'
     | '/admin/branding'
     | '/admin/entra'
+    | '/admin/feature-requests'
     | '/admin/groups'
     | '/admin/integrations'
     | '/admin/owner-recovery'
     | '/admin/users'
     | '/assets/$assetId'
     | '/assets/new'
-    | '/dashboard/customize'
     | '/invoices/$invoiceId'
     | '/people/$userId'
     | '/api/auth/$'
     | '/platform/audit'
+    | '/platform/feature-requests'
     | '/platform/messages'
     | '/platform/operators'
     | '/platform/settings'
@@ -671,6 +694,7 @@ export interface FileRouteTypes {
     | '/_app/invoices'
     | '/_app/locations'
     | '/_app/people'
+    | '/_app/profile'
     | '/_app/reports'
     | '/_app/scan'
     | '/_app/support'
@@ -687,17 +711,18 @@ export interface FileRouteTypes {
     | '/_app/admin/audit'
     | '/_app/admin/branding'
     | '/_app/admin/entra'
+    | '/_app/admin/feature-requests'
     | '/_app/admin/groups'
     | '/_app/admin/integrations'
     | '/_app/admin/owner-recovery'
     | '/_app/admin/users'
     | '/_app/assets/$assetId'
     | '/_app/assets/new'
-    | '/_app/dashboard/customize'
     | '/_app/invoices/$invoiceId'
     | '/_app/people/$userId'
     | '/api/auth/$'
     | '/platform/_console/audit'
+    | '/platform/_console/feature-requests'
     | '/platform/_console/messages'
     | '/platform/_console/operators'
     | '/platform/_console/settings'
@@ -897,6 +922,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPeopleRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/profile': {
+      id: '/_app/profile'
+      path: '/profile'
+      fullPath: '/profile'
+      preLoaderRoute: typeof AppProfileRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/reports': {
       id: '/_app/reports'
       path: '/reports'
@@ -1009,6 +1041,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminEntraRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/feature-requests': {
+      id: '/_app/admin/feature-requests'
+      path: '/feature-requests'
+      fullPath: '/admin/feature-requests'
+      preLoaderRoute: typeof AppAdminFeatureRequestsRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/groups': {
       id: '/_app/admin/groups'
       path: '/groups'
@@ -1051,13 +1090,6 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAssetsNewRouteImport
       parentRoute: typeof AppAssetsRoute
     }
-    '/_app/dashboard/customize': {
-      id: '/_app/dashboard/customize'
-      path: '/customize'
-      fullPath: '/dashboard/customize'
-      preLoaderRoute: typeof AppDashboardCustomizeRouteImport
-      parentRoute: typeof AppDashboardRoute
-    }
     '/_app/invoices/$invoiceId': {
       id: '/_app/invoices/$invoiceId'
       path: '/$invoiceId'
@@ -1091,6 +1123,13 @@ declare module '@tanstack/react-router' {
       path: '/audit'
       fullPath: '/platform/audit'
       preLoaderRoute: typeof PlatformConsoleAuditRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
+    '/platform/_console/feature-requests': {
+      id: '/platform/_console/feature-requests'
+      path: '/feature-requests'
+      fullPath: '/platform/feature-requests'
+      preLoaderRoute: typeof PlatformConsoleFeatureRequestsRouteImport
       parentRoute: typeof PlatformConsoleRoute
     }
     '/platform/_console/messages': {
@@ -1143,6 +1182,7 @@ interface AppAdminRouteRouteChildren {
   AppAdminAuditRoute: typeof AppAdminAuditRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
   AppAdminEntraRoute: typeof AppAdminEntraRoute
+  AppAdminFeatureRequestsRoute: typeof AppAdminFeatureRequestsRoute
   AppAdminGroupsRoute: typeof AppAdminGroupsRoute
   AppAdminIntegrationsRoute: typeof AppAdminIntegrationsRoute
   AppAdminOwnerRecoveryRoute: typeof AppAdminOwnerRecoveryRoute
@@ -1154,6 +1194,7 @@ const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
   AppAdminAuditRoute: AppAdminAuditRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
   AppAdminEntraRoute: AppAdminEntraRoute,
+  AppAdminFeatureRequestsRoute: AppAdminFeatureRequestsRoute,
   AppAdminGroupsRoute: AppAdminGroupsRoute,
   AppAdminIntegrationsRoute: AppAdminIntegrationsRoute,
   AppAdminOwnerRecoveryRoute: AppAdminOwnerRecoveryRoute,
@@ -1176,18 +1217,6 @@ const AppAssetsRouteChildren: AppAssetsRouteChildren = {
 
 const AppAssetsRouteWithChildren = AppAssetsRoute._addFileChildren(
   AppAssetsRouteChildren,
-)
-
-interface AppDashboardRouteChildren {
-  AppDashboardCustomizeRoute: typeof AppDashboardCustomizeRoute
-}
-
-const AppDashboardRouteChildren: AppDashboardRouteChildren = {
-  AppDashboardCustomizeRoute: AppDashboardCustomizeRoute,
-}
-
-const AppDashboardRouteWithChildren = AppDashboardRoute._addFileChildren(
-  AppDashboardRouteChildren,
 )
 
 interface AppInvoicesRouteChildren {
@@ -1220,12 +1249,13 @@ interface AppRouteChildren {
   AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
   AppCategoriesRoute: typeof AppCategoriesRoute
-  AppDashboardRoute: typeof AppDashboardRouteWithChildren
+  AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
   AppInventoryRoute: typeof AppInventoryRoute
   AppInvoicesRoute: typeof AppInvoicesRouteWithChildren
   AppLocationsRoute: typeof AppLocationsRoute
   AppPeopleRoute: typeof AppPeopleRouteWithChildren
+  AppProfileRoute: typeof AppProfileRoute
   AppReportsRoute: typeof AppReportsRoute
   AppScanRoute: typeof AppScanRoute
   AppSupportRoute: typeof AppSupportRoute
@@ -1235,12 +1265,13 @@ const AppRouteChildren: AppRouteChildren = {
   AppAdminRouteRoute: AppAdminRouteRouteWithChildren,
   AppAssetsRoute: AppAssetsRouteWithChildren,
   AppCategoriesRoute: AppCategoriesRoute,
-  AppDashboardRoute: AppDashboardRouteWithChildren,
+  AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,
   AppInventoryRoute: AppInventoryRoute,
   AppInvoicesRoute: AppInvoicesRouteWithChildren,
   AppLocationsRoute: AppLocationsRoute,
   AppPeopleRoute: AppPeopleRouteWithChildren,
+  AppProfileRoute: AppProfileRoute,
   AppReportsRoute: AppReportsRoute,
   AppScanRoute: AppScanRoute,
   AppSupportRoute: AppSupportRoute,
@@ -1264,6 +1295,7 @@ const PlatformConsoleTenantsRouteWithChildren =
 
 interface PlatformConsoleRouteChildren {
   PlatformConsoleAuditRoute: typeof PlatformConsoleAuditRoute
+  PlatformConsoleFeatureRequestsRoute: typeof PlatformConsoleFeatureRequestsRoute
   PlatformConsoleMessagesRoute: typeof PlatformConsoleMessagesRoute
   PlatformConsoleOperatorsRoute: typeof PlatformConsoleOperatorsRoute
   PlatformConsoleSettingsRoute: typeof PlatformConsoleSettingsRoute
@@ -1273,6 +1305,7 @@ interface PlatformConsoleRouteChildren {
 
 const PlatformConsoleRouteChildren: PlatformConsoleRouteChildren = {
   PlatformConsoleAuditRoute: PlatformConsoleAuditRoute,
+  PlatformConsoleFeatureRequestsRoute: PlatformConsoleFeatureRequestsRoute,
   PlatformConsoleMessagesRoute: PlatformConsoleMessagesRoute,
   PlatformConsoleOperatorsRoute: PlatformConsoleOperatorsRoute,
   PlatformConsoleSettingsRoute: PlatformConsoleSettingsRoute,

@@ -1,12 +1,9 @@
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
-import type { ComponentProps, CSSProperties, ReactNode } from "react";
+import type { CSSProperties, ReactNode } from "react";
 import { Link, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
-import { useMutation } from "convex/react";
-import { ChevronDown, ChevronsUpDown, Ellipsis, LogOut, Menu, Palette, SlidersHorizontal, UserPen } from "lucide-react";
-import { toast } from "sonner";
-import { EditNameDialog } from "~/components/edit-name-dialog";
-import { useEffect, useState } from "react";
+import { ChevronDown, ChevronsUpDown, Ellipsis, LogOut, Menu, UserRound } from "lucide-react";
+import { useEffect, useMemo, useState } from "react";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import {
@@ -37,7 +34,7 @@ import {
 } from "~/components/ui/sidebar";
 import { authClient } from "~/lib/auth-client";
 import { CompanyLogo } from "~/components/company-logo";
-import { AppearanceDialog } from "~/components/appearance-dialog";
+import { MyColorsContext, type MyColorsValue } from "~/lib/my-colors";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import { activeNavLabel, mobileTabItems, navSections, visibleNavItems, type NavItem, type NavSection } from "~/lib/navigation";
@@ -51,7 +48,6 @@ export function AppShell({
   permissions,
   company,
   onRefreshAccess,
-  nameProfile,
   children,
   companyColors,
   appearance,
@@ -60,7 +56,6 @@ export function AppShell({
   email: string | null;
   roles: string[];
   /** Whether the name was edited in Nidus and the latest Entra name, if any. */
-  nameProfile?: { customName: boolean; directoryDisplayName: string | null };
   permissions: Permission[];
   company: {
     brandName: string;
@@ -86,6 +81,20 @@ export function AppShell({
   const visible = visibleNavItems(permissions, company?.ssoAddonEnabled);
   const [preview, setPreview] = useState<{ primaryColor: string; accentColor: string } | null>(null);
   const brand = useCompanyTheme(preview ?? company);
+  const myColors = useMemo<MyColorsValue | null>(
+    () =>
+      company
+        ? {
+            company: companyColors ?? company,
+            current: { primaryColor: company.primaryColor, accentColor: company.accentColor },
+            hasOverride: Boolean(appearance),
+            brandName: company.brandName,
+            name: company.name,
+            onPreview: setPreview,
+          }
+        : null,
+    [company, companyColors, appearance],
+  );
   useCompanyFavicon(company?.slug ? { ...company, slug: company.slug } : null);
   const { install, hintOpen, setHintOpen } = useInstallAction();
   const tabs = mobileTabItems(visible);
@@ -140,32 +149,14 @@ export function AppShell({
           ))}
         </SidebarContent>
         <SidebarFooter>
-          <UserMenu
-            displayName={displayName}
-            email={email}
-            roles={roles}
-            nameProfile={nameProfile}
-            colors={
-              company
-                ? {
-                    company: companyColors ?? company,
-                    current: company,
-                    hasOverride: Boolean(appearance),
-                    brandName: company.brandName,
-                    name: company.name,
-                    onPreview: setPreview,
-                  }
-                : null
-            }
-            onInstall={() => void install()}
-          />
+          <UserMenu displayName={displayName} email={email} roles={roles} onInstall={() => void install()} />
         </SidebarFooter>
       </Sidebar>
       <CloseMobileNavOnNavigate pathname={pathname} />
       <IosInstallDialog open={hintOpen} onOpenChange={setHintOpen} />
       <SidebarInset className="min-w-0" data-theme-color-source="">
         <MobileTopBar
-          title={activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus"}
+          title={pathname === "/profile" ? "Profile" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus")}
           companyName={company ? company.name : "Organization sign-in"}
         />
         <div className="hidden px-4 pt-4 md:block md:px-6">
@@ -175,7 +166,7 @@ export function AppShell({
         </div>
         <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
           <InstallBanner onInstall={() => void install()} />
-          {children}
+          <MyColorsContext.Provider value={myColors}>{children}</MyColorsContext.Provider>
         </div>
         <MobileTabBar tabs={tabs} pathname={pathname} />
       </SidebarInset>
@@ -407,37 +398,16 @@ function UserMenu({
   displayName,
   email,
   roles,
-  nameProfile,
-  colors,
   onInstall,
 }: {
   displayName: string;
   email: string | null;
   roles: string[];
-  nameProfile?: { customName: boolean; directoryDisplayName: string | null };
-  colors: Omit<ComponentProps<typeof AppearanceDialog>, "open" | "onOpenChange"> | null;
   onInstall: () => void;
 }) {
-  const [colorsOpen, setColorsOpen] = useState(false);
   const { choice, setChoice } = useThemeChoice();
-  const [editing, setEditing] = useState(false);
-  const updateName = useMutation(api.profile.updateMyDisplayName);
   return (
     <SidebarMenu>
-      <EditNameDialog
-        open={editing}
-        onOpenChange={setEditing}
-        title="Your profile"
-        description="This name shows in people lists, assignments, and the activity log for this company."
-        currentName={displayName}
-        directoryName={nameProfile?.directoryDisplayName ?? null}
-        customName={nameProfile?.customName ?? false}
-        onSave={async (name) => {
-          await updateName({ displayName: name });
-          toast.success("Name saved.");
-        }}
-      />
-      {colors ? <AppearanceDialog open={colorsOpen} onOpenChange={setColorsOpen} {...colors} /> : null}
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
@@ -467,20 +437,10 @@ function UserMenu({
               </span>
             </DropdownMenuLabel>
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => setEditing(true)}>
-              <UserPen />
-              Edit name
-            </DropdownMenuItem>
-            {colors ? (
-              <DropdownMenuItem onSelect={() => setColorsOpen(true)}>
-                <Palette />
-                My colors
-              </DropdownMenuItem>
-            ) : null}
             <DropdownMenuItem asChild>
-              <Link to="/dashboard/customize">
-                <SlidersHorizontal />
-                Customize dashboard
+              <Link to="/profile">
+                <UserRound />
+                Profile
               </Link>
             </DropdownMenuItem>
             <InstallAppMenuItem onInstall={onInstall} />

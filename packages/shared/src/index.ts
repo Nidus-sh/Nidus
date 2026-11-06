@@ -129,6 +129,7 @@ export { base64UrlToBytes, bytesToBase64Url } from "./base64url";
 export {
   canonicalApex,
   operatorAuthOriginPatterns,
+  resolveCompanyPasskeyCeremony,
   resolvePasskeyCeremony,
   type PasskeyCeremony,
 } from "./passkey";

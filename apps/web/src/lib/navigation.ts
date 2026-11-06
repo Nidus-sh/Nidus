@@ -4,6 +4,7 @@ import {
   Boxes,
   ChartColumn,
   KeyRound,
+  Lightbulb,
   LockKeyhole,
   LayoutDashboard,
   LifeBuoy,
@@ -41,7 +42,8 @@ export type NavPath =
   | "/admin/alerts"
   | "/admin/audit"
   | "/admin/branding"
-  | "/admin/owner-recovery";
+  | "/admin/owner-recovery"
+  | "/admin/feature-requests";
 
 export type NavItem = {
   to: NavPath;
@@ -109,6 +111,13 @@ export const ADMIN_SECTIONS = [
     sectionLabel: "Owner recovery",
     description: "Email and verification-app sign-in for the company owner",
     icon: LockKeyhole,
+  },
+  {
+    to: "/admin/feature-requests",
+    label: "Feature requests",
+    sectionLabel: "Feature requests",
+    description: "Ask for features and upvote what other companies asked for",
+    icon: Lightbulb,
   },
 ] as const satisfies ReadonlyArray<{
   to: NavPath;

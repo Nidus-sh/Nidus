@@ -225,13 +225,19 @@ export const resetUserPassword = mutation({
     if (!isStoredPasswordHash(hash)) throw itamError("BAD_REQUEST", "Password could not be saved.");
     const cred = await ctx.db.query("companyCredentials").withIndex("by_user", (q) => q.eq("userId", target._id)).unique();
     if (cred) {
-      await ctx.db.patch(cred._id, { email, passwordHash: hash, passwordSetAt: now, disabledAt: undefined, updatedAt: now });
+      // An admin reset is also the recovery path for a lost authenticator, so
+      // it turns two-step verification off; the person can turn it on again.
+      await ctx.db.patch(cred._id, {
+        email, passwordHash: hash, passwordSetAt: now, disabledAt: undefined, updatedAt: now,
+        totpSecret: undefined, totpEnrolledAt: undefined, recoveryCodeHashes: undefined,
+      });
     } else {
       await ctx.db.insert("companyCredentials", { tenantId: company._id, userId: target._id, email, passwordHash: hash, passwordSetAt: now, createdAt: now, updatedAt: now });
     }
     await writeAudit(ctx, {
       tenantId: company._id, actorUserId: access.user._id, action: "company_user.password_reset",
-      entityTable: "users", entityId: target._id, afterJson: JSON.stringify({ email }),
+      entityTable: "users", entityId: target._id,
+      afterJson: JSON.stringify({ email, twoStepCleared: Boolean(cred?.totpEnrolledAt) }),
     });
     return { userId: target._id };
   },
@@ -277,19 +283,25 @@ export const signInMaterial = internalQuery({
   returns: v.object({
     ready: v.boolean(), betterAuthUserId: v.union(v.string(), v.null()), email: v.union(v.string(), v.null()),
     displayName: v.union(v.string(), v.null()), passwordHash: v.union(v.string(), v.null()), userId: v.union(v.id("users"), v.null()),
+    /** True when this user turned on two-step verification: the password alone does not sign in. */
+    secondFactor: v.boolean(),
   }),
   handler: async (ctx, args) => {
-    const empty = { ready: false, betterAuthUserId: null, email: null, displayName: null, passwordHash: null, userId: null };
+    const empty = { ready: false, betterAuthUserId: null, email: null, displayName: null, passwordHash: null, userId: null, secondFactor: false };
     const company = await companyBySlug(ctx, args.slug);
     if (!company || company.status !== "active" || !passwordSignInEnabled(company)) return empty;
     const found = await credentialFor(ctx, company, normalizeCompanyEmail(args.email));
     if (!found) return empty;
-    return { ready: true, betterAuthUserId: found.user.betterAuthUserId, email: found.cred.email, displayName: found.user.displayName, passwordHash: found.cred.passwordHash, userId: found.user._id };
+    return { ready: true, betterAuthUserId: found.user.betterAuthUserId, email: found.cred.email, displayName: found.user.displayName, passwordHash: found.cred.passwordHash, userId: found.user._id, secondFactor: Boolean(found.cred.totpEnrolledAt && found.cred.totpSecret) };
   },
 });
 
 export const commitSignIn = internalMutation({
-  args: { slug: v.string(), email: v.string(), clientIp: v.optional(v.string()), matched: v.boolean(), nowMs: v.optional(v.number()) },
+  args: {
+    slug: v.string(), email: v.string(), clientIp: v.optional(v.string()), matched: v.boolean(), nowMs: v.optional(v.number()),
+    /** Set when the plugin also checked an authenticator or recovery code. Audit only. */
+    secondFactor: v.optional(v.union(v.literal("totp"), v.literal("recovery"))),
+  },
   returns: v.object({
     status: v.union(v.literal("ok"), v.literal("mismatch"), v.literal("unavailable"), v.literal("locked")),
     betterAuthUserId: v.union(v.string(), v.null()), email: v.union(v.string(), v.null()),
@@ -321,7 +333,8 @@ export const commitSignIn = internalMutation({
     await ctx.db.patch(found.user._id, { lastMembershipSyncAt: now, lastSignInAt: now, membershipSyncError: undefined, updatedAt: now });
     await writeAudit(ctx, {
       tenantId: company._id, actorUserId: found.user._id, action: "auth.company_signed_in",
-      entityTable: "users", entityId: found.user._id, metadataJson: JSON.stringify({ method: "password" }),
+      entityTable: "users", entityId: found.user._id,
+      metadataJson: JSON.stringify({ method: args.secondFactor ? `password+${args.secondFactor}` : "password" }),
     });
     return { status: "ok" as const, betterAuthUserId: found.user.betterAuthUserId, email: found.cred.email, displayName: found.user.displayName, userId: found.user._id, retryAt: null, mustChangePassword: found.cred.mustChangePassword === true };
   },

@@ -1,9 +1,10 @@
-import { canonicalAssetTag, isCompanySlug, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
+import { canonicalAssetTag, isCompanySlug, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
 import { createAuth } from "./auth";
 import { runWithCompanySlug } from "./lib/companyRequest";
+import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { bearerToken, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
 
@@ -244,13 +245,25 @@ http.route({
 
 export default http;
 
+/**
+ * `local-preview` is a reserved slug, so it is never a real company. While the
+ * localhost bypass is on it still routes, so password users an admin adds to
+ * the local preview company can sign in (and test account security) locally.
+ */
+function routableSlug(value: string) {
+  if (isCompanySlug(value)) {
+    return true;
+  }
+  return normalizeCompanySlug(value) === LOCAL_PREVIEW_SLUG && localDevBypassEnabled();
+}
+
 function readCompanySlug(request: Request) {
   const header = request.headers.get("x-itam-company")?.trim() ?? "";
-  if (header && isCompanySlug(header)) {
+  if (header && routableSlug(header)) {
     return normalizeCompanySlug(header);
   }
   const cookie = readCookie(request, "itam_company");
-  if (cookie && isCompanySlug(cookie)) {
+  if (cookie && routableSlug(cookie)) {
     return normalizeCompanySlug(cookie);
   }
   return null;

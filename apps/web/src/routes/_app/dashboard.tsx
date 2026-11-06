@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { formatMinor, readConvexError } from "@itam/shared";
-import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
@@ -12,16 +12,9 @@ import { cn } from "~/lib/utils";
 import { Skeleton } from "~/components/ui/skeleton";
 
 export const Route = createFileRoute("/_app/dashboard")({
-  component: DashboardRoute,
+  component: DashboardPage,
 });
 
-function DashboardRoute() {
-  const customize = useMatch({ from: "/_app/dashboard/customize", shouldThrow: false });
-  if (customize) {
-    return <Outlet />;
-  }
-  return <DashboardPage />;
-}
 
 function DashboardPage() {
   const navigate = useNavigate();
@@ -93,7 +86,7 @@ function DashboardPage() {
               </Button>
             ) : null}
             <Button asChild variant="outline">
-              <Link to="/dashboard/customize">
+              <Link to="/profile" hash="dashboard">
                 <Settings2 />
                 Customize
               </Link>

@@ -19,6 +19,7 @@ const ALWAYS_VISIBLE = [
   "/admin/audit",
   "/admin/branding",
   "/admin/owner-recovery",
+  "/admin/feature-requests",
 ];
 
 test("non-SSO company hides only Group mappings and Entra sign-in sections", () => {
@@ -66,7 +67,15 @@ test("sidebar Administration children are filtered by SSO state", () => {
   assert.ok(admin?.children);
   assert.deepEqual(
     admin.children.map((c) => c.to),
-    ["/admin/users", "/admin/integrations", "/admin/alerts", "/admin/audit", "/admin/branding", "/admin/owner-recovery"],
+    [
+      "/admin/users",
+      "/admin/integrations",
+      "/admin/alerts",
+      "/admin/audit",
+      "/admin/branding",
+      "/admin/owner-recovery",
+      "/admin/feature-requests",
+    ],
   );
 
   const sso = visibleNavItems(["admin.access"], true);

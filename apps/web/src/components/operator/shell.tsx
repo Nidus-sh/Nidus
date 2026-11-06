@@ -5,6 +5,7 @@ import {
   Building2,
   ChevronsUpDown,
   Inbox,
+  Lightbulb,
   KeyRound,
   LayoutDashboard,
   LogOut,
@@ -57,6 +58,7 @@ const sections: Array<{ label: string; items: OperatorNavItem[] }> = [
       { to: "/platform", label: "Overview", icon: LayoutDashboard, exact: true },
       { to: "/platform/tenants", label: "Tenants", icon: Building2 },
       { to: "/platform/messages", label: "Messages", icon: Inbox },
+      { to: "/platform/feature-requests", label: "Feature requests", icon: Lightbulb },
     ],
   },
   {

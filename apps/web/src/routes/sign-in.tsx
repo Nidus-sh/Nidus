@@ -10,6 +10,8 @@ import {
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { useMutation } from "convex/react";
+import { KeyRound } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -23,6 +25,7 @@ import { CompanyLogo } from "~/components/company-logo";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import { authClient } from "~/lib/auth-client";
+import { getPasskey, passkeyErrorMessage, passkeysSupported } from "~/lib/passkey-browser";
 import { setCompanySlug } from "~/lib/company-session";
 import { initialSignInCompany } from "~/lib/sign-in-company";
 import { signInMode } from "~/lib/sign-in-mode";
@@ -88,6 +91,19 @@ async function prefetchSignIn(queryClient: QueryClient, company: string) {
   ]);
 }
 
+/** A short server message from a Better Auth error response, or the fallback. */
+async function responseMessage(response: Response, fallback: string) {
+  try {
+    const payload = (await response.json()) as { message?: unknown };
+    if (typeof payload.message === "string" && payload.message.length > 0 && payload.message.length < 200) {
+      return payload.message;
+    }
+  } catch {
+    // Not JSON: use the fallback.
+  }
+  return fallback;
+}
+
 function authErrorMessage(error: { message?: string } | null | undefined, fallback: string) {
   return error?.message ?? fallback;
 }
@@ -122,7 +138,12 @@ function SignInPage() {
   const returnTo = sanitizeReturnPath(search.redirect);
   const [company, setCompany] = useState(initialCompany);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
-  const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | "password" | null>(null);
+  const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | "password" | "passkey" | null>(null);
+  // Set after a correct password when the account has two-step verification on.
+  const [codeStep, setCodeStep] = useState(false);
+  const [signInCode, setSignInCode] = useState("");
+  const [canUsePasskey, setCanUsePasskey] = useState(false);
+  const beginPasskey = useMutation(api.account.beginPasskeyAuthentication);
   const [signInEmail, setSignInEmail] = useState("");
   const [signInPassword, setSignInPassword] = useState("");
   const [recoveryEmail, setRecoveryEmail] = useState("");
@@ -142,7 +163,48 @@ function SignInPage() {
 
   useEffect(() => {
     setCompanySlug(company);
+    setCodeStep(false);
+    setSignInCode("");
   }, [company]);
+
+  useEffect(() => {
+    setCanUsePasskey(passkeysSupported());
+  }, []);
+
+  async function signInWithPasskey() {
+    setPending("passkey");
+    setError(null);
+    const slug = company.trim().toLowerCase();
+    setCompanySlug(slug);
+    try {
+      const started = await beginPasskey({ origin: window.location.origin, search: window.location.search });
+      const assertion = await getPasskey(started);
+      const response = await fetch("/api/auth/company/passkey/sign-in", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json", "x-itam-company": slug },
+        body: JSON.stringify(assertion),
+      });
+      if (!response.ok) {
+        throw new Error(
+          await responseMessage(response, "Passkey sign-in failed. Use a passkey saved for this company, or sign in with your password."),
+        );
+      }
+      track("sign_in_succeeded", { method: "passkey" });
+      window.location.assign(returnTo);
+    } catch (caught) {
+      setError({
+        title: "Passkey sign-in did not complete",
+        message:
+          caught instanceof DOMException
+            ? passkeyErrorMessage(caught)
+            : caught instanceof Error
+              ? caught.message
+              : "Passkey sign-in failed.",
+      });
+      setPending(null);
+    }
+  }
 
   return (
     <main
@@ -231,10 +293,26 @@ function SignInPage() {
                 method: "POST",
                 credentials: "include",
                 headers: { "content-type": "application/json", "x-itam-company": slug },
-                body: JSON.stringify({ email: signInEmail, password: signInPassword }),
+                body: JSON.stringify({
+                  email: signInEmail,
+                  password: signInPassword,
+                  ...(codeStep ? { code: signInCode } : {}),
+                }),
               })
                 .then(async (response) => {
-                  if (!response.ok) throw new Error("Sign-in failed. Check your email and password for this company.");
+                  if (!response.ok) {
+                    throw new Error(
+                      codeStep
+                        ? await responseMessage(response, "That verification code is not right.")
+                        : "Sign-in failed. Check your email and password for this company.",
+                    );
+                  }
+                  const payload = (await response.json().catch(() => null)) as { secondFactorRequired?: boolean } | null;
+                  if (payload?.secondFactorRequired) {
+                    setCodeStep(true);
+                    setPending(null);
+                    return;
+                  }
                   track("sign_in_succeeded", { method: "password" });
                   window.location.assign(returnTo);
                 })
@@ -247,17 +325,62 @@ function SignInPage() {
                 });
             }}
           >
-            <Field>
-              <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
-              <Input id="sign-in-email" type="email" autoComplete="username" value={signInEmail} onChange={(e) => setSignInEmail(e.target.value)} required />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
-              <Input id="sign-in-password" type="password" autoComplete="current-password" value={signInPassword} onChange={(e) => setSignInPassword(e.target.value)} required />
-            </Field>
+            {codeStep ? (
+              <>
+                <p className="text-sm">
+                  Enter the 6-digit code from your authenticator app for <span className="font-medium">{signInEmail}</span>.
+                </p>
+                <Field>
+                  <FieldLabel htmlFor="sign-in-code">Verification code</FieldLabel>
+                  <Input
+                    id="sign-in-code"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    autoFocus
+                    maxLength={20}
+                    value={signInCode}
+                    onChange={(e) => setSignInCode(e.target.value)}
+                    required
+                  />
+                </Field>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  No phone? Enter one of your recovery codes instead. If you have none left, ask a company admin to reset your password.
+                </p>
+              </>
+            ) : (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
+                  <Input id="sign-in-email" type="email" autoComplete="username webauthn" value={signInEmail} onChange={(e) => setSignInEmail(e.target.value)} required />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+                  <Input id="sign-in-password" type="password" autoComplete="current-password" value={signInPassword} onChange={(e) => setSignInPassword(e.target.value)} required />
+                </Field>
+              </>
+            )}
             <Button type="submit" disabled={pending !== null}>
-              {pending === "password" ? "Signing in…" : "Sign in"}
+              {pending === "password" ? (codeStep ? "Checking…" : "Signing in…") : codeStep ? "Verify and sign in" : "Sign in"}
             </Button>
+            {codeStep ? (
+              <Button
+                type="button"
+                variant="ghost"
+                onClick={() => {
+                  setCodeStep(false);
+                  setSignInCode("");
+                  setSignInPassword("");
+                  setError(null);
+                }}
+              >
+                Use a different account
+              </Button>
+            ) : canUsePasskey ? (
+              <Button type="button" variant="outline" disabled={pending !== null} onClick={() => void signInWithPasskey()}>
+                <KeyRound />
+                {pending === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
+              </Button>
+            ) : null}
             <p className="text-xs leading-5 text-muted-foreground">
               This password works only for this company. The same email in another company has a separate password.
             </p>
