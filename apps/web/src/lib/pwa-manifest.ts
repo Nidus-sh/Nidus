@@ -6,9 +6,9 @@
  * company's, not Nidus's.
  */
 
-export const PWA_BACKGROUND_LIGHT = "#f7faf9";
-export const PWA_BACKGROUND_DARK = "#0f1c1d";
-export const PWA_THEME_DEFAULT = "#143531";
+export const PWA_BACKGROUND_LIGHT = "#fafafa";
+export const PWA_BACKGROUND_DARK = "#0f0f11";
+export const PWA_THEME_DEFAULT = "#18181b";
 
 export type ManifestIcon = { src: string; sizes: string; type: string; purpose: "any" | "maskable" | "monochrome" };
 export type ManifestShortcut = { name: string; short_name?: string; description?: string; url: string; icons?: ManifestIcon[] };

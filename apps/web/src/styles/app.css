@@ -4,33 +4,34 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  /* Nidus default: graphite + amber. Company branding overrides the brand variables (lib/brand-theme.ts). */
   --radius: 0.75rem;
-  --background: oklch(0.985 0.004 180);
-  --foreground: oklch(0.22 0.02 190);
+  --background: oklch(0.985 0.002 286);
+  --foreground: oklch(0.21 0.006 286);
   --card: oklch(1 0 0);
-  --card-foreground: oklch(0.22 0.02 190);
+  --card-foreground: oklch(0.21 0.006 286);
   --popover: oklch(1 0 0);
-  --popover-foreground: oklch(0.22 0.02 190);
-  --primary: oklch(0.42 0.07 180);
-  --primary-foreground: oklch(0.985 0.01 180);
-  --secondary: oklch(0.95 0.01 180);
-  --secondary-foreground: oklch(0.28 0.03 190);
-  --muted: oklch(0.96 0.006 180);
-  --muted-foreground: oklch(0.48 0.02 190);
-  --accent: oklch(0.94 0.02 180);
-  --accent-foreground: oklch(0.28 0.04 190);
+  --popover-foreground: oklch(0.21 0.006 286);
+  --primary: oklch(0.21 0.006 286);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.955 0.003 286);
+  --secondary-foreground: oklch(0.27 0.006 286);
+  --muted: oklch(0.965 0.002 286);
+  --muted-foreground: oklch(0.5 0.01 286);
+  --accent: oklch(0.955 0.03 85);
+  --accent-foreground: oklch(0.3 0.05 60);
   --destructive: oklch(0.55 0.18 25);
-  --border: oklch(0.9 0.01 190);
-  --input: oklch(0.9 0.01 190);
-  --ring: oklch(0.55 0.07 180);
-  --sidebar: oklch(0.24 0.03 190);
-  --sidebar-foreground: oklch(0.95 0.01 180);
-  --sidebar-primary: oklch(0.78 0.09 175);
-  --sidebar-primary-foreground: oklch(0.2 0.03 190);
-  --sidebar-accent: oklch(0.32 0.03 190);
-  --sidebar-accent-foreground: oklch(0.97 0.01 180);
-  --sidebar-border: oklch(0.34 0.02 190);
-  --sidebar-ring: oklch(0.78 0.09 175);
+  --border: oklch(0.91 0.004 286);
+  --input: oklch(0.91 0.004 286);
+  --ring: oklch(0.62 0.16 55);
+  --sidebar: oklch(0.21 0.006 286);
+  --sidebar-foreground: oklch(0.96 0.003 286);
+  --sidebar-primary: oklch(0.77 0.165 70);
+  --sidebar-primary-foreground: oklch(0.21 0.006 286);
+  --sidebar-accent: oklch(0.29 0.006 286);
+  --sidebar-accent-foreground: oklch(0.97 0 0);
+  --sidebar-border: oklch(0.32 0.006 286);
+  --sidebar-ring: oklch(0.77 0.165 70);
 }
 
 @theme inline {
@@ -69,32 +70,32 @@
 }
 
 .dark {
-  --background: oklch(0.18 0.02 190);
-  --foreground: oklch(0.96 0.01 180);
-  --card: oklch(0.22 0.022 190);
-  --card-foreground: oklch(0.96 0.01 180);
-  --popover: oklch(0.22 0.022 190);
-  --popover-foreground: oklch(0.96 0.01 180);
-  --primary: oklch(0.78 0.09 175);
-  --primary-foreground: oklch(0.2 0.03 190);
-  --secondary: oklch(0.28 0.02 190);
-  --secondary-foreground: oklch(0.96 0.01 180);
-  --muted: oklch(0.28 0.02 190);
-  --muted-foreground: oklch(0.75 0.02 180);
-  --accent: oklch(0.32 0.03 185);
-  --accent-foreground: oklch(0.96 0.01 180);
+  --background: oklch(0.17 0.004 286);
+  --foreground: oklch(0.96 0.003 286);
+  --card: oklch(0.21 0.005 286);
+  --card-foreground: oklch(0.96 0.003 286);
+  --popover: oklch(0.21 0.005 286);
+  --popover-foreground: oklch(0.96 0.003 286);
+  --primary: oklch(0.77 0.165 70);
+  --primary-foreground: oklch(0.21 0.006 286);
+  --secondary: oklch(0.27 0.005 286);
+  --secondary-foreground: oklch(0.96 0.003 286);
+  --muted: oklch(0.27 0.005 286);
+  --muted-foreground: oklch(0.74 0.01 286);
+  --accent: oklch(0.31 0.012 70);
+  --accent-foreground: oklch(0.96 0.003 286);
   --destructive: oklch(0.65 0.18 25);
   --border: oklch(1 0 0 / 12%);
   --input: oklch(1 0 0 / 16%);
-  --ring: oklch(0.78 0.09 175);
-  --sidebar: oklch(0.16 0.025 190);
-  --sidebar-foreground: oklch(0.95 0.01 180);
-  --sidebar-primary: oklch(0.78 0.09 175);
-  --sidebar-primary-foreground: oklch(0.2 0.03 190);
-  --sidebar-accent: oklch(0.28 0.03 190);
-  --sidebar-accent-foreground: oklch(0.97 0.01 180);
+  --ring: oklch(0.77 0.165 70);
+  --sidebar: oklch(0.15 0.004 286);
+  --sidebar-foreground: oklch(0.95 0.003 286);
+  --sidebar-primary: oklch(0.77 0.165 70);
+  --sidebar-primary-foreground: oklch(0.21 0.006 286);
+  --sidebar-accent: oklch(0.26 0.005 286);
+  --sidebar-accent-foreground: oklch(0.97 0 0);
   --sidebar-border: oklch(1 0 0 / 12%);
-  --sidebar-ring: oklch(0.78 0.09 175);
+  --sidebar-ring: oklch(0.77 0.165 70);
 }
 
 /*
@@ -147,8 +148,8 @@
   /* Top-of-page glow for the whole marketing layout, so it runs under the floating header and the hero. */
   .mk-backdrop {
     background:
-      radial-gradient(56rem 26rem at 80% -6rem, color-mix(in oklch, var(--primary) 18%, transparent), transparent 70%),
-      radial-gradient(40rem 22rem at 5% 4rem, color-mix(in oklch, #7ecfc4 14%, transparent), transparent 70%);
+      radial-gradient(56rem 26rem at 80% -6rem, color-mix(in oklch, #f59e0b 14%, transparent), transparent 70%),
+      radial-gradient(40rem 22rem at 5% 4rem, color-mix(in oklch, #fbbf24 12%, transparent), transparent 70%);
   }
   /* Soft panel behind a product mock. */
   .mk-stage {
@@ -172,9 +173,9 @@
   }
   .mk-cta {
     background:
-      radial-gradient(36rem 20rem at 100% 0%, rgb(126 207 196 / 28%), transparent 70%),
-      radial-gradient(30rem 18rem at 0% 100%, rgb(31 138 123 / 35%), transparent 70%),
-      #143531;
+      radial-gradient(36rem 20rem at 100% 0%, rgb(251 191 36 / 22%), transparent 70%),
+      radial-gradient(30rem 18rem at 0% 100%, rgb(245 158 11 / 18%), transparent 70%),
+      #18181b;
   }
   .mk-scanline {
     top: 20%;

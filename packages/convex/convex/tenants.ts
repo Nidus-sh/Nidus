@@ -2,6 +2,8 @@ import {
   checkFaviconFile,
   DEFAULT_ACCENT_COLOR,
   DEFAULT_PRIMARY_COLOR,
+  LEGACY_DEFAULT_ACCENT_COLOR,
+  LEGACY_DEFAULT_PRIMARY_COLOR,
   LOCAL_PREVIEW_SLUG,
   OAUTH_STATE_TTL_MS,
   isCompanySlug,
@@ -371,6 +373,47 @@ export const provision = mutation({
     }
     const created = await provisionCompany(ctx, args, { apexDomain: policy.apexDomain });
     return { slug: created.slug, url: created.url, ssoAddonEnabled: created.ssoAddonEnabled };
+  },
+});
+
+/**
+ * One-off (2026-11-06): move companies still on the old teal defaults
+ * (#143531 / #1f8a7b, both untouched) to the graphite + amber defaults.
+ * A company that changed either color keeps both. Idempotent; run with
+ * `npx convex run tenants:migrateLegacyDefaultColors '{"dryRun":true}'` first.
+ */
+export const migrateLegacyDefaultColors = internalMutation({
+  args: { dryRun: v.optional(v.boolean()) },
+  returns: v.object({ migrated: v.array(v.string()), dryRun: v.boolean() }),
+  handler: async (ctx, args) => {
+    const dryRun = args.dryRun ?? false;
+    const migrated: string[] = [];
+    for (const company of await ctx.db.query("tenants").collect()) {
+      if (
+        company.primaryColor.toLowerCase() !== LEGACY_DEFAULT_PRIMARY_COLOR ||
+        company.accentColor.toLowerCase() !== LEGACY_DEFAULT_ACCENT_COLOR
+      ) {
+        continue;
+      }
+      migrated.push(company.slug);
+      if (dryRun) {
+        continue;
+      }
+      await ctx.db.patch(company._id, {
+        primaryColor: DEFAULT_PRIMARY_COLOR,
+        accentColor: DEFAULT_ACCENT_COLOR,
+        updatedAt: Date.now(),
+      });
+      await writeAudit(ctx, {
+        tenantId: company._id,
+        action: "admin.branding_default_migrated",
+        entityTable: "tenants",
+        entityId: company._id,
+        beforeJson: JSON.stringify({ primaryColor: company.primaryColor, accentColor: company.accentColor }),
+        afterJson: JSON.stringify({ primaryColor: DEFAULT_PRIMARY_COLOR, accentColor: DEFAULT_ACCENT_COLOR }),
+      });
+    }
+    return { migrated, dryRun };
   },
 });
 

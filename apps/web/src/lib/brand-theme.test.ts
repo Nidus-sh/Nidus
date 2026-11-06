@@ -17,8 +17,8 @@ import {
   toHex,
 } from "./brand-theme.ts";
 
-const DEFAULT_PRIMARY = "#143531";
-const DEFAULT_ACCENT = "#1f8a7b";
+const DEFAULT_PRIMARY = "#18181b";
+const DEFAULT_ACCENT = "#f59e0b";
 
 test("default theme colors keep their hue and clear WCAG AA", () => {
   const vars = brandCssVars(DEFAULT_PRIMARY, DEFAULT_ACCENT);
@@ -96,7 +96,7 @@ test("brand vars never repaint semantic or neutral surfaces", () => {
 
 test("sidebar brand text and focus rings stay visible for extreme colors", () => {
   const white = parseHexColor("#ffffff");
-  const ink = parseHexColor("#121c1b");
+  const ink = parseHexColor("#18181b");
   assert.ok(white && ink);
   const combos: Array<[string, string]> = [
     [DEFAULT_PRIMARY, DEFAULT_ACCENT],
@@ -162,7 +162,7 @@ test("dark surfaces keep the accent hue with low chroma and the default lightnes
       assert.ok(hueDistance(color.h, accentHue) < 12, `${accent} ${name} keeps hue (${color.h} vs ${accentHue})`);
     }
     const background = rgbToOklch(parseHexColor(surfaces["--background"])!);
-    assert.ok(Math.abs(background.l - 0.18) < 0.01);
+    assert.ok(Math.abs(background.l - 0.17) < 0.01);
   }
   // Different accents give visibly different backgrounds.
   const backgrounds = Object.values(accents).map((accent) => darkSurfaces(accent)!["--background"]);

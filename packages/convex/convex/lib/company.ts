@@ -94,7 +94,7 @@ export function requireColor(value: string | undefined, fallback: string) {
   }
   const color = normalizeHexColor(trimmed);
   if (!color) {
-    throw itamError("BAD_REQUEST", "Brand colors must be hex values like #143531.");
+    throw itamError("BAD_REQUEST", "Brand colors must be hex values like #18181b.");
   }
   return color;
 }

@@ -25,7 +25,7 @@ import { cn } from "~/lib/utils";
 
 function Qr({ value, className }: { value: string; className?: string }) {
   const svg = useMemo(
-    () => renderSVG(value, { border: 1, whiteColor: "#ffffff", blackColor: "#0d2421" }),
+    () => renderSVG(value, { border: 1, whiteColor: "#ffffff", blackColor: "#18181b" }),
     [value],
   );
   return <span className={cn("block [&>svg]:size-full", className)} dangerouslySetInnerHTML={{ __html: svg }} />;
@@ -193,8 +193,8 @@ export function AppWindowMock({ className, withPhone = true }: { className?: str
 
 export function PhoneScanMock({ className, compact }: { className?: string; compact?: boolean }) {
   return (
-    <div aria-hidden className={cn("rounded-[2rem] border-[6px] border-[#0d2421] bg-[#0d2421] shadow-2xl", className)}>
-      <div className="overflow-hidden rounded-[1.55rem] bg-[#102c28] text-white">
+    <div aria-hidden className={cn("rounded-[2rem] border-[6px] border-[#18181b] bg-[#18181b] shadow-2xl", className)}>
+      <div className="overflow-hidden rounded-[1.55rem] bg-[#1f1f23] text-white">
         <div className="flex items-center justify-between px-4 pt-2.5 pb-1 text-[9px] text-white/60">
           <span>9:41</span>
           <span className="h-3 w-12 rounded-full bg-black/60" />
@@ -202,18 +202,18 @@ export function PhoneScanMock({ className, compact }: { className?: string; comp
         </div>
         <div className="px-3 pb-3">
           <p className={cn("font-semibold", compact ? "text-[11px]" : "text-sm")}>Scan a label</p>
-          <div className="relative mt-2 aspect-square overflow-hidden rounded-xl bg-gradient-to-br from-[#1d3f3a] to-[#0b1f1c]">
+          <div className="relative mt-2 aspect-square overflow-hidden rounded-xl bg-gradient-to-br from-[#2a2a2e] to-[#111113]">
             <div className="absolute inset-[18%] rounded-lg bg-white p-1.5">
               <Qr value="LAP-1042" />
             </div>
-            <span className="absolute top-[12%] left-[12%] size-5 rounded-tl-lg border-t-2 border-l-2 border-[#7ecfc4]" />
-            <span className="absolute top-[12%] right-[12%] size-5 rounded-tr-lg border-t-2 border-r-2 border-[#7ecfc4]" />
-            <span className="absolute bottom-[12%] left-[12%] size-5 rounded-bl-lg border-b-2 border-l-2 border-[#7ecfc4]" />
-            <span className="absolute right-[12%] bottom-[12%] size-5 rounded-br-lg border-r-2 border-b-2 border-[#7ecfc4]" />
-            <span className="mk-scanline absolute inset-x-[14%] h-0.5 rounded-full bg-[#7ecfc4] shadow-[0_0_12px_#7ecfc4]" />
+            <span className="absolute top-[12%] left-[12%] size-5 rounded-tl-lg border-t-2 border-l-2 border-[#fbbf24]" />
+            <span className="absolute top-[12%] right-[12%] size-5 rounded-tr-lg border-t-2 border-r-2 border-[#fbbf24]" />
+            <span className="absolute bottom-[12%] left-[12%] size-5 rounded-bl-lg border-b-2 border-l-2 border-[#fbbf24]" />
+            <span className="absolute right-[12%] bottom-[12%] size-5 rounded-br-lg border-r-2 border-b-2 border-[#fbbf24]" />
+            <span className="mk-scanline absolute inset-x-[14%] h-0.5 rounded-full bg-[#fbbf24] shadow-[0_0_12px_#fbbf24]" />
           </div>
           <div className="mt-2 rounded-lg bg-white/8 p-2">
-            <p className="font-mono text-[10px] text-[#7ecfc4]">LAP-1042</p>
+            <p className="font-mono text-[10px] text-[#fbbf24]">LAP-1042</p>
             <p className={cn("text-white/80", compact ? "text-[9px]" : "text-xs")}>Field laptop · Assigned to A. Okonkwo</p>
           </div>
         </div>
@@ -225,13 +225,13 @@ export function PhoneScanMock({ className, compact }: { className?: string; comp
 export function DymoLabelMock({ className }: { className?: string }) {
   return (
     <div aria-hidden className={cn("relative", className)}>
-      <div className="mx-auto flex aspect-[2.25/1.25] w-full max-w-sm items-center gap-4 rounded-lg border border-black/10 bg-white p-4 text-[#0d2421] shadow-xl ring-1 ring-black/5">
+      <div className="mx-auto flex aspect-[2.25/1.25] w-full max-w-sm items-center gap-4 rounded-lg border border-black/10 bg-white p-4 text-[#18181b] shadow-xl ring-1 ring-black/5">
         <Qr value="LAP-1042" className="h-full shrink-0 aspect-square" />
         <div className="min-w-0">
           <p className="font-mono text-xl font-semibold tracking-tight">LAP-1042</p>
-          <p className="mt-1 text-sm text-[#0d2421]/70">Field laptop</p>
-          <p className="mt-3 flex items-center gap-1.5 text-[11px] text-[#0d2421]/60">
-            <BrandMark className="size-3.5 text-[#1f8a7b]" /> Acme IT
+          <p className="mt-1 text-sm text-[#18181b]/70">Field laptop</p>
+          <p className="mt-3 flex items-center gap-1.5 text-[11px] text-[#18181b]/60">
+            <BrandMark className="size-3.5 text-[#f59e0b]" /> Acme IT
           </p>
         </div>
       </div>
@@ -335,7 +335,7 @@ export function ReportMock({ className }: { className?: string }) {
         {bars.map((height, index) => (
           <span
             key={index}
-            className="flex-1 rounded-t-md bg-gradient-to-t from-primary/70 to-[#7ecfc4]"
+            className="flex-1 rounded-t-md bg-gradient-to-t from-primary/70 to-[#fbbf24]"
             style={{ height: `${height}%` }}
           />
         ))}
