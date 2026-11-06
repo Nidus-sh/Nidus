@@ -6,7 +6,6 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -88,9 +87,9 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
   }
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
-        <CardTitle>Photos</CardTitle>
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <h2 className="text-sm font-medium">Photos</h2>
         {canWrite ? (
           <>
             <input
@@ -112,8 +111,8 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
             </Button>
           </>
         ) : null}
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+      </div>
+      <div className="rounded-lg border p-4 flex flex-col gap-3">
         {listed === undefined ? (
           <p className="text-sm text-muted-foreground">Loading photos…</p>
         ) : photos.length === 0 || !selected ? (
@@ -170,8 +169,8 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
             ) : null}
           </>
         )}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 

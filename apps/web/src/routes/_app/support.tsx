@@ -10,16 +10,31 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
+import { ExternalLink, Link2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  formatDate,
+} from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export const Route = createFileRoute("/_app/support")({
   component: SupportPage,
@@ -30,6 +45,11 @@ function SupportPage() {
   const allowed = access?.permissions.includes("support.read") ?? false;
   const overview = useQuery(api.support.overview, allowed ? {} : "skip");
   const canWrite = access?.permissions.includes("support.write") ?? false;
+  const [tab, setTab] = useState("tickets");
+  const [linking, setLinking] = useState(false);
+  const [search, setSearch] = useState("");
+  const [classification, setClassification] = useState<TicketClassification | "">("");
+  const [unmatchedOnly, setUnmatchedOnly] = useState(false);
 
   if (access === undefined || (allowed && overview === undefined)) {
     return <p className="text-sm text-muted-foreground">Loading support…</p>;
@@ -45,251 +65,340 @@ function SupportPage() {
 
   const openReviews = overview.reviews.filter((review) => review.status === "open");
   const decided = overview.reviews.filter((review) => review.status !== "open");
+  const unmatched = overview.tickets.filter((ticket) => ticket.itam.links.length === 0);
+  const term = search.trim().toLowerCase();
+  const tickets = overview.tickets
+    .filter((ticket) => !unmatchedOnly || ticket.itam.links.length === 0)
+    .filter((ticket) => !classification || ticket.itam.classification === classification)
+    .filter(
+      (ticket) =>
+        !term ||
+        ticket.external.subject.toLowerCase().includes(term) ||
+        ticket.external.freshdeskTicketId.includes(term) ||
+        ticket.itam.links.some((link) => link.assetTag.toLowerCase().includes(term)),
+    );
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Support</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          New Freshdesk tickets link by asset tag. {RELIABILITY_QUALIFYING_THRESHOLD} qualifying tickets in{" "}
-          {RELIABILITY_WINDOW_DAYS} days open a replacement review. Archive and retire stay manual.
-        </p>
-      </div>
-      {overview.sampleAllowed ? (
-        <SampleCard tags={overview.fixtureTags} canWrite={canWrite} />
-      ) : null}
-      <ManualLink canWrite={canWrite} />
-      <Card>
-        <CardHeader>
-          <CardTitle>Linked tickets</CardTitle>
-          <CardDescription>
-            Subject, status, and requester come from Freshdesk. Classification and the asset link are Nidus records.
-            {overview.connector.enabled
-              ? " Automatic import is on for tickets created after the connector was enabled."
-              : " Automatic import is off until an admin enables Freshdesk."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {overview.tickets.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No Freshdesk tickets are stored for this company yet.</p>
-          ) : (
+    <Page>
+      <PageHeader
+        title="Support"
+        description={`Freshdesk tickets linked to assets. ${RELIABILITY_QUALIFYING_THRESHOLD} hardware tickets in ${RELIABILITY_WINDOW_DAYS} days opens a replacement review.`}
+        actions={
+          <>
+            {overview.sampleAllowed ? <SampleButton tags={overview.fixtureTags} canWrite={canWrite} /> : null}
+            {canWrite ? (
+              <Button type="button" onClick={() => setLinking(true)}>
+                <Link2 />
+                Link ticket
+              </Button>
+            ) : null}
+          </>
+        }
+      />
+
+      <StatGrid>
+        <StatTile
+          label="Tickets"
+          value={overview.tickets.length}
+          hint={overview.connector.enabled ? "Freshdesk import on" : "Freshdesk import off"}
+          onClick={() => {
+            setTab("tickets");
+            setUnmatchedOnly(false);
+          }}
+          active={tab === "tickets" && !unmatchedOnly}
+        />
+        <StatTile
+          label="No asset linked"
+          value={unmatched.length}
+          tone={unmatched.length > 0 ? "warn" : undefined}
+          onClick={() => {
+            setTab("tickets");
+            setUnmatchedOnly((value) => !value);
+          }}
+          active={tab === "tickets" && unmatchedOnly}
+        />
+        <StatTile
+          label="Open reviews"
+          value={openReviews.length}
+          tone={openReviews.length > 0 ? "bad" : undefined}
+          onClick={() => setTab("reviews")}
+          active={tab === "reviews"}
+        />
+        <StatTile
+          label="Recurring signals"
+          value={overview.recurringSignals.length}
+          hint="Provisional"
+          onClick={() => setTab("recurring")}
+          active={tab === "recurring"}
+        />
+      </StatGrid>
+
+      <Tabs value={tab} onValueChange={setTab} className="gap-4">
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+          <TabsTrigger value="tickets">Tickets</TabsTrigger>
+          <TabsTrigger value="reviews">
+            Reviews
+            {openReviews.length > 0 ? (
+              <Badge variant="secondary" className="ml-1 px-1.5 tabular-nums">
+                {openReviews.length}
+              </Badge>
+            ) : null}
+          </TabsTrigger>
+          <TabsTrigger value="recurring">Recurring</TabsTrigger>
+        </TabsList>
+
+        <TabsContent value="tickets" className="flex flex-col gap-3">
+          <Toolbar>
+            <SearchInput value={search} onChange={setSearch} placeholder="Search subject, ticket, or tag" />
+            <FilterSelect
+              ariaLabel="Classification"
+              value={classification}
+              onValueChange={(value) => setClassification(value as TicketClassification | "")}
+              options={[
+                { value: "", label: "Any classification" },
+                ...TICKET_CLASSIFICATIONS.map((value) => ({ value, label: TICKET_CLASSIFICATION_LABELS[value] })),
+              ]}
+            />
+          </Toolbar>
+          <TableFrame>
             <Table>
               <TableHeader>
                 <TableRow>
                   <TableHead>Ticket</TableHead>
-                  <TableHead>Assets</TableHead>
-                  <TableHead>Classification</TableHead>
-                  <TableHead>Opened</TableHead>
+                  <TableHead>Asset</TableHead>
+                  <TableHead className="w-44">Classification</TableHead>
+                  <TableHead className="hidden text-right sm:table-cell">Opened</TableHead>
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {overview.tickets.map((ticket) => (
-                  <TableRow key={ticket.id}>
-                    <TableCell className="whitespace-normal">
-                      <div className="flex flex-col gap-1">
-                        <span className="font-medium">{ticket.external.subject}</span>
-                        <span className="font-mono text-xs text-muted-foreground">
-                          {ticket.external.freshdeskTicketId} · {ticket.external.status}
-                        </span>
-                        <div className="flex flex-wrap gap-1">
-                          <Badge variant="outline">Freshdesk</Badge>
-                          <Badge variant="secondary">{ticket.itam.origin === "manual" ? "Nidus link" : "New ticket"}</Badge>
+                {tickets.length === 0 ? (
+                  <TableMessage colSpan={4}>
+                    {overview.tickets.length === 0
+                      ? "No Freshdesk tickets are stored for this company yet."
+                      : "No ticket matches these filters."}
+                  </TableMessage>
+                ) : (
+                  tickets.map((ticket) => (
+                    <TableRow key={ticket.id}>
+                      <TableCell className="whitespace-normal">
+                        <div className="flex flex-col gap-0.5">
+                          <span className="font-medium">{ticket.external.subject}</span>
+                          <span className="flex flex-wrap items-center gap-2 text-xs text-muted-foreground">
+                            {ticket.external.url ? (
+                              <a
+                                href={ticket.external.url}
+                                target="_blank"
+                                rel="noreferrer"
+                                className="inline-flex items-center gap-1 font-mono hover:underline"
+                              >
+                                #{ticket.external.freshdeskTicketId}
+                                <ExternalLink className="size-3" />
+                              </a>
+                            ) : (
+                              <span className="font-mono">#{ticket.external.freshdeskTicketId}</span>
+                            )}
+                            <TicketStatus status={ticket.external.status} />
+                            {ticket.itam.origin === "manual" ? <span>Linked by hand</span> : null}
+                          </span>
                         </div>
-                      </div>
-                    </TableCell>
-                    <TableCell className="whitespace-normal">
-                      {ticket.itam.links.length === 0 ? (
-                        <span className="text-muted-foreground">
-                          {ticket.itam.assetTagsSeen.length === 0
-                            ? "No tag"
-                            : `Unmatched ${ticket.itam.assetTagsSeen.join(", ")}`}
-                        </span>
-                      ) : (
-                        <div className="flex flex-col gap-1">
-                          {ticket.itam.links.map((link) => (
-                            <Link
-                              key={link.id}
-                              to="/assets/$assetId"
-                              params={{ assetId: link.assetId }}
-                              className="font-mono text-sm underline"
-                            >
-                              {link.assetTag}
-                            </Link>
-                          ))}
-                        </div>
-                      )}
-                    </TableCell>
-                    <TableCell>
-                      <ClassifyControl
-                        ticketId={ticket.id}
-                        classification={ticket.itam.classification}
-                        canWrite={canWrite}
-                      />
-                    </TableCell>
-                    <TableCell>{new Date(ticket.external.openedAt).toLocaleDateString()}</TableCell>
-                  </TableRow>
-                ))}
+                      </TableCell>
+                      <TableCell className="whitespace-normal">
+                        {ticket.itam.links.length === 0 ? (
+                          <span className="text-sm text-muted-foreground">
+                            {ticket.itam.assetTagsSeen.length === 0
+                              ? "—"
+                              : `Unmatched ${ticket.itam.assetTagsSeen.join(", ")}`}
+                          </span>
+                        ) : (
+                          <div className="flex flex-col gap-1">
+                            {ticket.itam.links.map((link) => (
+                              <Link
+                                key={link.id}
+                                to="/assets/$assetId"
+                                params={{ assetId: link.assetId }}
+                                className="font-mono text-sm hover:underline"
+                              >
+                                {link.assetTag}
+                              </Link>
+                            ))}
+                          </div>
+                        )}
+                      </TableCell>
+                      <TableCell>
+                        <ClassifyControl
+                          ticketId={ticket.id}
+                          classification={ticket.itam.classification}
+                          canWrite={canWrite}
+                        />
+                      </TableCell>
+                      <TableCell className="hidden text-right text-muted-foreground sm:table-cell">
+                        {formatDate(ticket.external.openedAt)}
+                      </TableCell>
+                    </TableRow>
+                  ))
+                )}
               </TableBody>
             </Table>
-          )}
+          </TableFrame>
           {overview.capped ? (
-            <p className="mt-3 text-xs text-muted-foreground">Showing the latest {overview.tickets.length} tickets.</p>
+            <p className="text-sm text-muted-foreground">Showing the latest {overview.tickets.length} tickets.</p>
           ) : null}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Replacement reviews</CardTitle>
-          <CardDescription>
-            A review opens at {RELIABILITY_QUALIFYING_THRESHOLD} qualifying tickets in a rolling{" "}
-            {RELIABILITY_WINDOW_DAYS}-day window. Dismiss and recommend leave the asset in its current status.
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          {openReviews.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No open replacement reviews.</p>
-          ) : (
-            openReviews.map((review) => (
-              <ReviewRow key={review.id} review={review} canWrite={canWrite} />
-            ))
-          )}
-          {decided.length > 0 ? (
-            <div className="flex flex-col gap-2">
-              <p className="text-sm font-medium">Decisions</p>
-              {decided.map((review) => (
-                <ReviewRow key={review.id} review={review} canWrite={false} />
-              ))}
-            </div>
-          ) : null}
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Recurring-issue signal</CardTitle>
-          <CardDescription>
-            Provisional: three tickets in {RELIABILITY_WINDOW_DAYS} days that share a hardware, software, or access
-            classification. This signal does not open a replacement review. The confirmed rule remains five qualifying
-            tickets.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
-          {overview.recurringSignals.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No provisional recurring signal under the five-ticket line.</p>
-          ) : (
-            <ul className="flex flex-col gap-2 text-sm">
-              {overview.recurringSignals.map((signal) => (
-                <li key={signal.assetId}>
-                  <Link to="/assets/$assetId" params={{ assetId: signal.assetId }} className="font-mono underline">
-                    {signal.assetTag}
-                  </Link>{" "}
-                  · {signal.recurringIncidentCount} {signal.recurringClassification} tickets ·{" "}
-                  {signal.qualifyingTicketCount} qualifying
-                </li>
-              ))}
-            </ul>
-          )}
-        </CardContent>
-      </Card>
-    </div>
+        </TabsContent>
+
+        <TabsContent value="reviews" className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">
+            Dismiss and recommend leave the asset in its current status. Archive and retire stay manual.
+          </p>
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead className="text-right">Tickets</TableHead>
+                  <TableHead>Review</TableHead>
+                  <TableHead className="text-right">{canWrite ? "Decide" : ""}</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {overview.reviews.length === 0 ? (
+                  <TableMessage colSpan={4}>No replacement reviews.</TableMessage>
+                ) : (
+                  [...openReviews, ...decided].map((review) => (
+                    <ReviewRow key={review.id} review={review} canWrite={canWrite} />
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </TabsContent>
+
+        <TabsContent value="recurring" className="flex flex-col gap-3">
+          <p className="text-sm text-muted-foreground">
+            Provisional: three tickets in {RELIABILITY_WINDOW_DAYS} days with the same classification. This does not open a
+            review on its own.
+          </p>
+          <TableFrame>
+            <Table>
+              <TableHeader>
+                <TableRow>
+                  <TableHead>Asset</TableHead>
+                  <TableHead>Pattern</TableHead>
+                  <TableHead className="text-right">Qualifying</TableHead>
+                </TableRow>
+              </TableHeader>
+              <TableBody>
+                {overview.recurringSignals.length === 0 ? (
+                  <TableMessage colSpan={3}>No recurring signal under the five-ticket line.</TableMessage>
+                ) : (
+                  overview.recurringSignals.map((signal) => (
+                    <TableRow key={signal.assetId}>
+                      <TableCell>
+                        <Link to="/assets/$assetId" params={{ assetId: signal.assetId }} className="font-mono hover:underline">
+                          {signal.assetTag}
+                        </Link>
+                      </TableCell>
+                      <TableCell>
+                        {signal.recurringIncidentCount} {signal.recurringClassification} tickets
+                      </TableCell>
+                      <TableCell className="text-right tabular-nums">{signal.qualifyingTicketCount}</TableCell>
+                    </TableRow>
+                  ))
+                )}
+              </TableBody>
+            </Table>
+          </TableFrame>
+        </TabsContent>
+      </Tabs>
+
+      <Dialog open={linking} onOpenChange={setLinking}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Link a ticket</DialogTitle>
+            <DialogDescription>Attach a Freshdesk ticket to an asset that already exists in this company.</DialogDescription>
+          </DialogHeader>
+          <ManualLinkForm onDone={() => setLinking(false)} />
+        </DialogContent>
+      </Dialog>
+    </Page>
   );
 }
 
-function SampleCard({
-  tags,
-  canWrite,
-}: {
-  tags: { link: string; review: string; unknown: string };
-  canWrite: boolean;
-}) {
+function TicketStatus({ status }: { status: string }) {
+  const lower = status.toLowerCase();
+  const tone = lower === "open" ? "warn" : lower === "pending" ? "info" : "muted";
+  return <ToneBadge tone={tone}>{status}</ToneBadge>;
+}
+
+function SampleButton({ tags, canWrite }: { tags: { link: string; review: string; unknown: string }; canWrite: boolean }) {
   const loadSample = useMutation(api.support.loadSample);
   const [pending, setPending] = useState(false);
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Local Freshdesk sample</CardTitle>
-        <CardDescription>
-          Sample tickets use tags {tags.link}, {tags.review} (five recent tickets plus one older than 90 days), and{" "}
-          {tags.unknown}. Create the first two assets to see a link and a replacement review. {tags.unknown} stays a
-          ticket with no asset.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <Button
-          type="button"
-          disabled={!canWrite || pending}
-          onClick={() => {
-            setPending(true);
-            void loadSample({})
-              .then((stats) => {
-                toast.success(
-                  `Sample stored ${stats.inserted} tickets, linked ${stats.linked}, opened ${stats.reviewsOpened} reviews.`,
-                );
-              })
-              .catch((error: unknown) => toast.error(readConvexError(error, "Sample tickets were rejected.")))
-              .finally(() => setPending(false));
-          }}
-        >
-          {pending ? "Loading…" : "Load sample tickets"}
-        </Button>
-      </CardContent>
-    </Card>
+    <Button
+      type="button"
+      variant="outline"
+      title={`Sample tickets use tags ${tags.link}, ${tags.review}, and ${tags.unknown}.`}
+      disabled={!canWrite || pending}
+      onClick={() => {
+        setPending(true);
+        void loadSample({})
+          .then((stats) => {
+            toast.success(`Sample stored ${stats.inserted} tickets, linked ${stats.linked}, opened ${stats.reviewsOpened} reviews.`);
+          })
+          .catch((error: unknown) => toast.error(readConvexError(error, "Sample tickets were rejected.")))
+          .finally(() => setPending(false));
+      }}
+    >
+      {pending ? "Loading…" : "Load sample tickets"}
+    </Button>
   );
 }
 
-function ManualLink({ canWrite }: { canWrite: boolean }) {
+function ManualLinkForm({ onDone }: { onDone: () => void }) {
   const linkManual = useMutation(api.support.linkManual);
   const [ticketId, setTicketId] = useState("");
   const [subject, setSubject] = useState("");
   const [assetTag, setAssetTag] = useState("");
   const [pending, setPending] = useState(false);
-  if (!canWrite) {
-    return null;
-  }
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Link a ticket</CardTitle>
-        <CardDescription>
-          A person can attach a Freshdesk ticket to an asset that already exists. The tag must match this company.
-        </CardDescription>
-      </CardHeader>
-      <CardContent>
-        <form
-          className="grid gap-3 md:grid-cols-4"
-          onSubmit={(event) => {
-            event.preventDefault();
-            setPending(true);
-            void linkManual({ freshdeskTicketId: ticketId, subject, assetTag })
-              .then((result) => {
-                setTicketId("");
-                setSubject("");
-                setAssetTag("");
-                toast.success(result.linked ? "Ticket linked" : "Ticket was already linked");
-              })
-              .catch((error: unknown) => toast.error(readConvexError(error, "Ticket was not linked.")))
-              .finally(() => setPending(false));
-          }}
-        >
-          <Field>
-            <FieldLabel htmlFor="manual-ticket">Freshdesk ticket id</FieldLabel>
-            <Input id="manual-ticket" value={ticketId} onChange={(event) => setTicketId(event.target.value)} className="font-mono" />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="manual-subject">Subject</FieldLabel>
-            <Input id="manual-subject" value={subject} onChange={(event) => setSubject(event.target.value)} />
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="manual-tag">Asset tag</FieldLabel>
-            <Input id="manual-tag" value={assetTag} onChange={(event) => setAssetTag(event.target.value)} className="font-mono" />
-          </Field>
-          <div className="flex items-end">
-            <Button type="submit" disabled={pending}>
-              {pending ? "Linking…" : "Link ticket"}
-            </Button>
-          </div>
-        </form>
-      </CardContent>
-    </Card>
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setPending(true);
+        void linkManual({ freshdeskTicketId: ticketId, subject, assetTag })
+          .then((result) => {
+            toast.success(result.linked ? "Ticket linked" : "Ticket was already linked");
+            onDone();
+          })
+          .catch((error: unknown) => toast.error(readConvexError(error, "Ticket was not linked.")))
+          .finally(() => setPending(false));
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="manual-ticket">Freshdesk ticket id</FieldLabel>
+          <Input id="manual-ticket" value={ticketId} onChange={(event) => setTicketId(event.target.value)} className="font-mono" />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="manual-tag">Asset tag</FieldLabel>
+          <Input
+            id="manual-tag"
+            value={assetTag}
+            onChange={(event) => setAssetTag(event.target.value.toUpperCase())}
+            className="font-mono"
+          />
+        </Field>
+      </div>
+      <Field>
+        <FieldLabel htmlFor="manual-subject">Subject</FieldLabel>
+        <Input id="manual-subject" value={subject} onChange={(event) => setSubject(event.target.value)} />
+      </Field>
+      <div className="flex justify-end">
+        <Button type="submit" disabled={pending}>
+          {pending ? "Linking…" : "Link ticket"}
+        </Button>
+      </div>
+    </form>
   );
 }
 
@@ -309,6 +418,7 @@ function ClassifyControl({
   return (
     <OptionSelect
       ariaLabel="Issue classification"
+      className="h-8"
       value={classification}
       onValueChange={(next) => {
         void classify({ ticketId: ticketId as never, classification: next as TicketClassification })
@@ -343,50 +453,50 @@ function ReviewRow({
   const dismiss = useMutation(api.support.dismissReview);
   const recommend = useMutation(api.support.recommendReplacement);
   return (
-    <div className="flex flex-col gap-2 rounded-md border p-3 text-sm md:flex-row md:items-center md:justify-between">
-      <div className="flex flex-col gap-1">
-        <div className="flex flex-wrap items-center gap-2">
-          <Link to="/assets/$assetId" params={{ assetId: review.assetId }} className="font-mono underline">
-            {review.assetTag}
-          </Link>
-          <span>{review.assetName}</span>
-          <Badge variant={review.status === "open" ? "destructive" : "outline"}>
-            {RELIABILITY_STATUS_LABELS[review.status]}
-          </Badge>
+    <TableRow>
+      <TableCell>
+        <Link to="/assets/$assetId" params={{ assetId: review.assetId }} className="font-mono hover:underline">
+          {review.assetTag}
+        </Link>
+        <div className="text-xs text-muted-foreground">
+          {review.assetName} · {review.assetArchived ? "archived" : review.assetStatus.replace(/_/g, " ")}
         </div>
-        <p className="text-muted-foreground">
-          {review.qualifyingTicketCount} qualifying tickets
-          {review.recurringIncidentCount > 0 ? ` · provisional recurring count ${review.recurringIncidentCount}` : ""}.
-          Asset is {review.assetArchived ? "archived" : review.assetStatus}.
-        </p>
-      </div>
-      {canWrite && review.status === "open" ? (
-        <div className="flex gap-2">
-          <Button
-            type="button"
-            variant="outline"
-            size="sm"
-            onClick={() => {
-              void dismiss({ reviewId: review.id as never })
-                .then(() => toast.success("Review dismissed"))
-                .catch((error: unknown) => toast.error(readConvexError(error, "Review was not dismissed.")));
-            }}
-          >
-            Dismiss
-          </Button>
-          <Button
-            type="button"
-            size="sm"
-            onClick={() => {
-              void recommend({ reviewId: review.id as never })
-                .then(() => toast.success("Replacement recommended"))
-                .catch((error: unknown) => toast.error(readConvexError(error, "Review was not updated.")));
-            }}
-          >
-            Recommend replacement
-          </Button>
-        </div>
-      ) : null}
-    </div>
+      </TableCell>
+      <TableCell className="text-right tabular-nums">{review.qualifyingTicketCount}</TableCell>
+      <TableCell>
+        <ToneBadge tone={review.status === "open" ? "bad" : review.status === "replacement_recommended" ? "warn" : "muted"}>
+          {RELIABILITY_STATUS_LABELS[review.status]}
+        </ToneBadge>
+      </TableCell>
+      <TableCell className="text-right">
+        {canWrite && review.status === "open" ? (
+          <div className="flex justify-end gap-1">
+            <Button
+              type="button"
+              variant="outline"
+              size="sm"
+              onClick={() => {
+                void dismiss({ reviewId: review.id as never })
+                  .then(() => toast.success("Review dismissed"))
+                  .catch((error: unknown) => toast.error(readConvexError(error, "Review was not dismissed.")));
+              }}
+            >
+              Dismiss
+            </Button>
+            <Button
+              type="button"
+              size="sm"
+              onClick={() => {
+                void recommend({ reviewId: review.id as never })
+                  .then(() => toast.success("Replacement recommended"))
+                  .catch((error: unknown) => toast.error(readConvexError(error, "Review was not updated.")));
+              }}
+            >
+              Recommend replacement
+            </Button>
+          </div>
+        ) : null}
+      </TableCell>
+    </TableRow>
   );
 }

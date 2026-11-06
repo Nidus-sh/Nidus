@@ -15,7 +15,6 @@ import {
   AlertDialogTrigger,
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
@@ -183,12 +182,12 @@ export function FaviconSettings({
   }
 
   return (
-    <Card data-testid="favicon-settings">
-      <CardHeader>
-        <CardTitle>Favicon</CardTitle>
-        <CardDescription>The small icon in browser tabs and bookmarks on your company address.</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+    <section data-testid="favicon-settings" className="grid gap-4 border-t pt-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Favicon</h2>
+        <p className="text-sm text-muted-foreground">The small icon in browser tabs and bookmarks on your company address.</p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <div className="flex flex-col gap-2" data-testid="favicon-preview">
           <TabPreview src={src} background={tile} title={brandName || "Nidus"} dark={false} />
           <TabPreview src={src} background={tile} title={brandName || "Nidus"} dark />
@@ -354,7 +353,7 @@ export function FaviconSettings({
         >
           Save favicon settings
         </Button>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

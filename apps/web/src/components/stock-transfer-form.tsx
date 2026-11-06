@@ -14,9 +14,12 @@ type LocationChoice = { id: string; name: string; path: string };
 export function StockTransferForm({
   items,
   locations,
+  embedded = false,
 }: {
   items: StockChoice[];
   locations: LocationChoice[];
+  /** Inside a dialog that already has a title: no border or heading. */
+  embedded?: boolean;
 }) {
   const confirm = useMutation(api.stock.confirmTransfer);
   const [stockItemId, setStockItemId] = useState("");
@@ -28,7 +31,7 @@ export function StockTransferForm({
 
   return (
     <form
-      className="flex flex-col gap-3 rounded-md border p-4"
+      className={embedded ? "flex flex-col gap-3" : "flex flex-col gap-3 rounded-md border p-4"}
       onSubmit={(event) => {
         event.preventDefault();
         void confirm({
@@ -54,12 +57,14 @@ export function StockTransferForm({
           .catch((error: unknown) => toast.error(readConvexError(error, "Transfer failed.")));
       }}
     >
-      <div>
-        <h2 className="font-medium">Confirm a stock transfer</h2>
-        <p className="text-sm text-muted-foreground">
-          The confirmed quantity is what moves. A difference from the expected quantity is saved and is not dropped.
-        </p>
-      </div>
+      {embedded ? null : (
+        <div>
+          <h2 className="text-sm font-medium">Confirm a stock transfer</h2>
+          <p className="text-sm text-muted-foreground">
+            The confirmed quantity is what moves. A difference from the expected quantity is saved and is not dropped.
+          </p>
+        </div>
+      )}
       <div className="flex flex-wrap items-end gap-3">
         <Field>
           <FieldLabel htmlFor="xfer-sku">SKU</FieldLabel>

@@ -20,6 +20,8 @@ import type * as contact from "../contact.js";
 import type * as counts from "../counts.js";
 import type * as crons from "../crons.js";
 import type * as custody from "../custody.js";
+import type * as devSeed from "../devSeed.js";
+import type * as devSeedInvoices from "../devSeedInvoices.js";
 import type * as directory from "../directory.js";
 import type * as discovery from "../discovery.js";
 import type * as discrepancies from "../discrepancies.js";
@@ -125,6 +127,8 @@ declare const fullApi: ApiFromModules<{
   counts: typeof counts;
   crons: typeof crons;
   custody: typeof custody;
+  devSeed: typeof devSeed;
+  devSeedInvoices: typeof devSeedInvoices;
   directory: typeof directory;
   discovery: typeof discovery;
   discrepancies: typeof discrepancies;

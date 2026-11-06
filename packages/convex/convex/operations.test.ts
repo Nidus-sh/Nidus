@@ -141,8 +141,8 @@ describe("operations", () => {
     const detail = await admin.query(api.stock.get, { stockItemId: item.stockItemId });
     expect(detail.balances).toEqual(
       expect.arrayContaining([
-        { locationId: cage.locationId, quantity: 8 },
-        { locationId: bin.locationId, quantity: 2 },
+        { locationId: cage.locationId, locationName: "Cage", quantity: 8 },
+        { locationId: bin.locationId, locationName: "Bin A", quantity: 2 },
       ]),
     );
     expect(detail.balances).toHaveLength(2);
@@ -477,5 +477,41 @@ describe("operations", () => {
     expect((await other.query(api.discrepancies.list, {})).discrepancies).toEqual([]);
     expect((await other.query(api.operations.list, {})).stockTransfers).toEqual([]);
     expect((await other.query(api.counts.list, {})).sessions).toEqual([]);
+  });
+  test("removes a stock item: blocks remaining stock, writes it off on request, and restores", async () => {
+    const { admin, other } = await boot();
+    const { bin, cage, item } = await layout(admin);
+    await admin.mutation(api.stock.move, {
+      stockItemId: item.stockItemId,
+      movementType: "receipt",
+      quantity: 3,
+      toLocationId: bin.locationId,
+    });
+
+    await expect(admin.mutation(api.stock.archive, { stockItemId: item.stockItemId })).rejects.toThrow(
+      /remaining quantity/,
+    );
+    await expect(
+      other.mutation(api.stock.archive, { stockItemId: item.stockItemId, writeOffRemaining: true }),
+    ).rejects.toThrow();
+
+    const removed = await admin.mutation(api.stock.archive, {
+      stockItemId: item.stockItemId,
+      writeOffRemaining: true,
+    });
+    expect(removed.writtenOff).toBe(13);
+    expect((await admin.query(api.stock.list, {})).items).toEqual([]);
+    const detail = await admin.query(api.stock.get, { stockItemId: item.stockItemId });
+    expect(detail.balances.every((row) => row.quantity === 0)).toBe(true);
+    const writeOffs = detail.movements.filter((row) => row.movementType === "adjustment");
+    expect(writeOffs.map((row) => row.quantity).sort((a, b) => a - b)).toEqual([-10, -3]);
+    expect(new Set(writeOffs.map((row) => row.toLocationId))).toEqual(new Set([cage.locationId, bin.locationId]));
+
+    const again = await admin.mutation(api.stock.archive, { stockItemId: item.stockItemId });
+    expect(again.writtenOff).toBe(0);
+
+    await admin.mutation(api.stock.restore, { stockItemId: item.stockItemId });
+    const listed = (await admin.query(api.stock.list, {})).items;
+    expect(listed.map((row) => [row.sku, row.onHand])).toEqual([["CABLE-HDMI", 0]]);
   });
 });

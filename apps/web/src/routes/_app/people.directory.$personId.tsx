@@ -6,10 +6,15 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { ChevronRight } from "lucide-react";
+import { Initials } from "~/components/initials";
+import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
+import { LIFECYCLE_LABELS, LifecycleActions, PersonAssets, lifecycleTone } from "~/components/person-assets";
+import { ToneBadge } from "~/components/status-badges";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
+import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export const Route = createFileRoute("/_app/people/directory/$personId")({
   component: DirectoryPersonPage,
@@ -37,83 +42,139 @@ function errorText(error: unknown) {
 function DirectoryPersonPage() {
   const { personId } = Route.useParams();
   const data = useQuery(api.directory.getPerson, { personId: personId as Id<"directoryPeople"> });
+  const account = useQuery(api.people.get, data?.person.userId ? { userId: data.person.userId } : "skip");
   if (data === undefined) return <p className="text-sm text-muted-foreground">Loading person…</p>;
   const { person, overrides, canEdit, editingEnabled, syncCostCenter, directReports } = data;
   const fields: Field[] = ["displayName", "jobTitle", "department", "officeLocation", ...(syncCostCenter ? (["costCenter"] as const) : []), "managerEntraId"];
   const current = (field: Field) => (field === "managerEntraId" ? (person.manager?.displayName ?? null) : (person[field] ?? null));
+  const holding = account?.currentAssets.length ?? 0;
+  const unsigned = account?.currentAssets.filter((row) => !row.handoffComplete).length ?? 0;
 
   return (
-    <div className="flex max-w-3xl flex-col gap-4">
-      <Link to="/people" className="text-sm underline">
-        ← People
-      </Link>
-      <div className="flex flex-wrap items-center gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">{person.displayName}</h1>
-        <Badge variant={person.status === "active" ? "outline" : "secondary"}>{person.status}</Badge>
-        {person.userType === "Guest" ? <Badge variant="outline">Guest</Badge> : null}
-        {person.unlicensed ? <Badge variant="outline">Unlicensed</Badge> : null}
-      </div>
-      <p className="break-all text-sm text-muted-foreground">{person.mail ?? person.userPrincipalName}</p>
+    <Page>
+      <PageHeader
+        eyebrow={
+          <span className="flex items-center gap-1">
+            <Link to="/people" className="hover:text-foreground hover:underline">
+              People
+            </Link>
+            <ChevronRight className="size-3" />
+          </span>
+        }
+        title={
+          <span className="flex items-center gap-3">
+            <Initials name={person.displayName} className="size-10 text-sm" />
+            {person.displayName}
+          </span>
+        }
+        description={
+          <span className="mt-1 flex flex-wrap items-center gap-2">
+            <ToneBadge tone={person.status === "active" ? "good" : person.status === "disabled" ? "warn" : "muted"}>
+              {person.status.charAt(0).toUpperCase() + person.status.slice(1)}
+            </ToneBadge>
+            {person.userType === "Guest" ? <ToneBadge tone="info">Guest</ToneBadge> : null}
+            {person.unlicensed ? <ToneBadge tone="muted">Unlicensed</ToneBadge> : null}
+            {account ? (
+              <ToneBadge tone={lifecycleTone(account.person.lifecycle)}>{LIFECYCLE_LABELS[account.person.lifecycle]}</ToneBadge>
+            ) : null}
+            <span className="break-all">{person.mail ?? person.userPrincipalName}</span>
+          </span>
+        }
+        actions={
+          account && person.userId ? <LifecycleActions userId={person.userId} lifecycle={account.person.lifecycle} /> : null
+        }
+      />
+
       {person.departedWithAssets > 0 ? (
         <Alert variant="destructive">
           <AlertTitle>Left the directory with assets</AlertTitle>
           <AlertDescription>
-            {person.departedWithAssets} asset{person.departedWithAssets === 1 ? " is" : "s are"} still assigned. Recover them from
-            the person's account page.
+            {person.departedWithAssets} asset{person.departedWithAssets === 1 ? " is" : "s are"} still assigned. Return each one
+            from its asset page.
           </AlertDescription>
         </Alert>
       ) : null}
-      {!editingEnabled ? (
-        <p className="text-sm text-muted-foreground">Editing is turned off for this company. These fields follow the directory.</p>
-      ) : null}
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Profile</CardTitle>
-        </CardHeader>
-        <CardContent className="flex flex-col divide-y">
-          {fields.map((field) => (
-            <FieldRow
-              key={field}
-              personId={person.id}
-              field={field}
-              value={current(field)}
-              override={overrides[field]}
-              canEdit={canEdit}
-            />
-          ))}
-        </CardContent>
-      </Card>
+      <StatGrid>
+        <StatTile label="Holding" value={account ? holding : "—"} hint={person.userId ? "Assets assigned now" : "No Nidus account"} />
+        <StatTile label="Unsigned" value={account ? unsigned : "—"} tone={unsigned > 0 ? "warn" : undefined} hint="Handoffs not signed" />
+        <StatTile label="Direct reports" value={directReports.length} />
+        <StatTile
+          label="Last synced"
+          value={<span className="text-lg">{formatWhen(person.lastSyncedAt)}</span>}
+          hint={person.accountEnabled ? "Account enabled" : "Account disabled"}
+        />
+      </StatGrid>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>From the directory</CardTitle>
-        </CardHeader>
-        <CardContent>
-          <dl className="grid grid-cols-1 gap-2 text-sm sm:grid-cols-2">
-            {[
-              ["Employee ID", person.employeeId],
-              ["Company", person.companyName],
-              ...(syncCostCenter ? [["Division", person.division]] : []),
-              ["City", [person.city, person.country].filter(Boolean).join(", ") || null],
-              ["Account", person.accountEnabled ? "Enabled" : "Disabled"],
-              ["Last synced", new Date(person.lastSyncedAt).toLocaleString()],
-              ["Direct reports", directReports.map((r) => r.displayName).join(", ") || null],
-            ].map(([label, value]) => (
-              <div key={label as string}>
-                <dt className="text-xs text-muted-foreground">{label}</dt>
-                <dd>{value ?? "—"}</dd>
+      <Tabs defaultValue={account && holding > 0 ? "assets" : "profile"} className="gap-4">
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+          <TabsTrigger value="profile">Profile</TabsTrigger>
+          {person.userId ? <TabsTrigger value="assets">Assets</TabsTrigger> : null}
+        </TabsList>
+        <TabsContent value="profile">
+          <div className="grid gap-6 lg:grid-cols-2">
+            <Section
+              title="Profile"
+              description={editingEnabled ? "Edits here stay in Nidus. The directory value is kept." : "Editing is off. These follow the directory."}
+            >
+              <div className="flex flex-col divide-y rounded-lg border px-4 pt-3">
+                {fields.map((field) => (
+                  <FieldRow
+                    key={field}
+                    personId={person.id}
+                    field={field}
+                    value={current(field)}
+                    override={overrides[field]}
+                    canEdit={canEdit}
+                  />
+                ))}
               </div>
-            ))}
-          </dl>
-          {person.userId ? (
-            <Link to="/people/$userId" params={{ userId: person.userId }} className="mt-3 inline-block text-sm underline">
-              Assets and account →
-            </Link>
-          ) : null}
-        </CardContent>
-      </Card>
-    </div>
+            </Section>
+            <Section title="From the directory">
+              <div className="rounded-lg border p-4">
+                <DetailList
+                  items={[
+                    ["Employee ID", person.employeeId],
+                    ["Company", person.companyName],
+                    ...(syncCostCenter ? ([["Division", person.division]] as Array<[string, string | null | undefined]>) : []),
+                    ["City", [person.city, person.country].filter(Boolean).join(", ") || null],
+                    ["Account", person.accountEnabled ? "Enabled" : "Disabled"],
+                    ["Last synced", new Date(person.lastSyncedAt).toLocaleString()],
+                  ]}
+                />
+                {directReports.length > 0 ? (
+                  <div className="mt-4 border-t pt-3">
+                    <div className="mb-2 text-xs text-muted-foreground">Direct reports</div>
+                    <ul className="flex flex-col gap-1 text-sm">
+                      {directReports.map((report) => (
+                        <li key={report.id}>
+                          <Link
+                            to="/people/directory/$personId"
+                            params={{ personId: report.id }}
+                            className="hover:underline"
+                          >
+                            {report.displayName}
+                          </Link>
+                        </li>
+                      ))}
+                    </ul>
+                  </div>
+                ) : null}
+              </div>
+            </Section>
+          </div>
+        </TabsContent>
+        {person.userId ? (
+          <TabsContent value="assets" className="flex flex-col gap-6">
+            {account ? (
+              <PersonAssets current={account.currentAssets} history={account.history} />
+            ) : (
+              <p className="text-sm text-muted-foreground">Loading assets…</p>
+            )}
+          </TabsContent>
+        ) : null}
+      </Tabs>
+    </Page>
   );
 }
 

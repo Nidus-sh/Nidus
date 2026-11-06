@@ -1,18 +1,32 @@
 import { api } from "@itam/convex/api";
-import { ROLE_KEYS, type RoleKey } from "@itam/shared";
+import type { Id } from "@itam/convex/dataModel";
+import { ROLE_DETAILS, ROLE_KEYS, type RoleKey } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
+import { ChevronRight, Pencil, UserPlus } from "lucide-react";
 import { useState } from "react";
-import { Pencil } from "lucide-react";
 import { toast } from "sonner";
 import { EditNameDialog } from "~/components/edit-name-dialog";
+import { Initials } from "~/components/initials";
+import { OptionSelect } from "~/components/option-select";
+import {
+  Page,
+  PageHeader,
+  SearchInput,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  clickableRow,
+} from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
-import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
+import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Select, SelectContent, SelectGroup, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
+import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "~/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { track } from "~/lib/analytics";
 
@@ -20,22 +34,19 @@ export const Route = createFileRoute("/_app/admin/users")({
   component: UsersPage,
 });
 
+const roleName = (key: string) => (ROLE_DETAILS as Record<string, { name: string } | undefined>)[key]?.name ?? key;
+const roleOptions = ROLE_KEYS.map((key) => ({ value: key, label: roleName(key) }));
+
 function UsersPage() {
   const access = useQuery(api.authz.getMyAccess, {});
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const data = useQuery(api.companyUsers.listUsers, allowed ? {} : "skip");
-  const createUser = useMutation(api.companyUsers.createUser);
-  const setRole = useMutation(api.companyUsers.setUserRole);
-  const resetPassword = useMutation(api.companyUsers.resetUserPassword);
   const setName = useMutation(api.companyUsers.setUserDisplayName);
   const [renaming, setRenaming] = useState<NonNullable<typeof data>["users"][number] | null>(null);
-  const [displayName, setDisplayName] = useState("");
-  const [email, setEmail] = useState("");
-  const [password, setPassword] = useState("");
-  const [roleKey, setRoleKey] = useState<RoleKey>("viewer");
-  const [newPasswords, setNewPasswords] = useState<Record<string, string>>({});
-  const [error, setError] = useState<string | null>(null);
-  const [pending, setPending] = useState(false);
+  const [adding, setAdding] = useState(false);
+  const [selected, setSelected] = useState<string | null>(null);
+  const [search, setSearch] = useState("");
+  const [role, setRoleFilter] = useState<RoleKey | "">("");
 
   if (access && !allowed) {
     return (
@@ -48,96 +59,118 @@ function UsersPage() {
   // SSO-only once the add-on is enabled and a directory is configured;
   // until then password sign-in (and direct roles) stay available.
   const sso = (data?.ssoAddonEnabled ?? false) && (data?.ssoConfigured ?? false);
+  const users = data?.users ?? [];
+  const term = search.trim().toLowerCase();
+  const visible = users
+    .filter((user) => !role || user.roles.some((row) => row.key === role))
+    .filter((user) => !term || user.displayName.toLowerCase().includes(term) || (user.email ?? "").toLowerCase().includes(term));
+  const withRole = (key: RoleKey) => users.filter((user) => user.roles.some((row) => row.key === key)).length;
+  const noRole = users.filter((user) => user.roles.length === 0).length;
+  const current = users.find((user) => user.id === selected) ?? null;
+  const pick = (key: RoleKey) => setRoleFilter((now) => (now === key ? "" : key));
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Users</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          {sso
-            ? "This company uses Microsoft Entra single sign-on. People sign in with Microsoft, and roles come from Entra group mappings."
-            : "Add people for this company, set their first password, and assign a role directly. The same email in another company is a separate account."}
-        </p>
-      </div>
-      {!sso ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Add a person</CardTitle>
-            <CardDescription>They sign in on this company host with this email and password.</CardDescription>
-          </CardHeader>
-          <CardContent>
-            <form
-              onSubmit={(e) => {
-                e.preventDefault();
-                setPending(true);
-                setError(null);
-                void createUser({ displayName, email, password, roleKey })
-                  .then(() => { track("user_added"); setDisplayName(""); setEmail(""); setPassword(""); toast.success("User created"); })
-                  .catch((c: unknown) => setError(c instanceof Error ? c.message : "User could not be created."))
-                  .finally(() => setPending(false));
-              }}
-            >
-              <FieldGroup>
-                <Field><FieldLabel htmlFor="u-name">Name</FieldLabel><Input id="u-name" value={displayName} onChange={(e) => setDisplayName(e.target.value)} required /></Field>
-                <Field><FieldLabel htmlFor="u-email">Email</FieldLabel><Input id="u-email" type="email" value={email} onChange={(e) => setEmail(e.target.value)} required /></Field>
-                <Field><FieldLabel htmlFor="u-password">First password (12+ characters)</FieldLabel><Input id="u-password" type="password" autoComplete="new-password" minLength={12} value={password} onChange={(e) => setPassword(e.target.value)} required /></Field>
-                <Field>
-                  <FieldLabel>Role</FieldLabel>
-                  <Select value={roleKey} onValueChange={(v) => setRoleKey(v as RoleKey)}>
-                    <SelectTrigger><SelectValue /></SelectTrigger>
-                    <SelectContent><SelectGroup>{ROLE_KEYS.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectGroup></SelectContent>
-                  </Select>
-                </Field>
-                {error ? <Alert variant="destructive"><AlertDescription>{error}</AlertDescription></Alert> : null}
-                <Button type="submit" disabled={pending}>{pending ? "Adding…" : "Add person"}</Button>
-              </FieldGroup>
-            </form>
-          </CardContent>
-        </Card>
-      ) : null}
-      <Card>
-        <CardHeader><CardTitle>People in this company</CardTitle><CardDescription>{data?.capped ? "Showing the first 50 people." : "Roles below are the effective Nidus roles."}</CardDescription></CardHeader>
-        <CardContent>
-          {data === undefined ? <p className="text-sm text-muted-foreground">Loading…</p> : (
-            <Table>
-              <TableHeader><TableRow><TableHead>Name</TableHead><TableHead>Email</TableHead><TableHead>Roles</TableHead>{!sso ? <><TableHead>Set role</TableHead><TableHead>Reset password</TableHead></> : null}</TableRow></TableHeader>
-              <TableBody>
-                {data.users.map((u) => (
-                  <TableRow key={u.id}>
+    <Page>
+      <PageHeader
+        title="Users"
+        description={
+          sso
+            ? "People sign in with Microsoft. Roles come from Entra group mappings."
+            : "People who can sign in to this company, and the role each one has."
+        }
+        actions={
+          !sso ? (
+            <Button type="button" onClick={() => setAdding(true)}>
+              <UserPlus />
+              Add person
+            </Button>
+          ) : null
+        }
+      />
+
+      <StatGrid>
+        <StatTile label="Users" value={data ? users.length : null} onClick={() => setRoleFilter("")} active={role === ""} />
+        <StatTile label="Admins" value={data ? withRole("admin") : null} onClick={() => pick("admin")} active={role === "admin"} />
+        <StatTile label="Techs" value={data ? withRole("tech") : null} onClick={() => pick("tech")} active={role === "tech"} />
+        <StatTile label="No role" value={data ? noRole : null} tone={noRole > 0 ? "warn" : undefined} hint="Cannot see company data" />
+      </StatGrid>
+
+      <div className="flex flex-col gap-3">
+        <Toolbar>
+          <SearchInput value={search} onChange={setSearch} placeholder="Search name or email" />
+        </Toolbar>
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Name</TableHead>
+                <TableHead>Roles</TableHead>
+                <TableHead className="w-8" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {data === undefined ? (
+                <TableMessage colSpan={3}>Loading users…</TableMessage>
+              ) : visible.length === 0 ? (
+                <TableMessage colSpan={3}>No user matches these filters.</TableMessage>
+              ) : (
+                visible.map((user) => (
+                  <TableRow key={user.id} {...clickableRow(() => setSelected(user.id))}>
                     <TableCell>
-                      <span className="flex items-center gap-1">
-                        <span>{u.displayName}{u.isOwner ? " (owner)" : ""}</span>
-                        <Button type="button" variant="ghost" size="icon" className="size-7" aria-label={`Edit name for ${u.displayName}`} onClick={() => setRenaming(u)}>
-                          <Pencil />
-                        </Button>
+                      <div className="flex items-center gap-3">
+                        <Initials name={user.displayName} />
+                        <div className="min-w-0">
+                          <div className="truncate font-medium">
+                            {user.displayName}
+                            {user.isOwner ? <span className="ml-2 text-xs font-normal text-muted-foreground">Owner</span> : null}
+                          </div>
+                          <div className="truncate text-xs text-muted-foreground">{user.email ?? "—"}</div>
+                        </div>
+                      </div>
+                    </TableCell>
+                    <TableCell>
+                      <span className="flex flex-wrap gap-1">
+                        {user.roles.length === 0 ? <ToneBadge tone="muted">No role</ToneBadge> : null}
+                        {user.roles.map((row) => (
+                          <ToneBadge key={`${row.key}-${row.source}`} tone={row.key === "admin" ? "info" : "neutral"}>
+                            {roleName(row.key)}
+                          </ToneBadge>
+                        ))}
                       </span>
                     </TableCell>
-                    <TableCell>{u.email ?? "—"}</TableCell>
-                    <TableCell><span className="flex flex-wrap gap-1">{u.roles.map((r) => <Badge key={`${r.key}-${r.source}`} variant="secondary">{r.key}</Badge>)}</span></TableCell>
-                    {!sso ? (
-                      <>
-                        <TableCell>
-                          <span className="flex items-center gap-2">
-                            <Select value={u.roles[0]?.key ?? "viewer"} onValueChange={(v) => { void setRole({ userId: u.id, roleKey: v as RoleKey }).then(() => toast.success("Role saved")).catch((c: unknown) => toast.error(c instanceof Error ? c.message : "Role failed")); }}>
-                              <SelectTrigger className="w-32"><SelectValue /></SelectTrigger>
-                              <SelectContent><SelectGroup>{ROLE_KEYS.map((k) => <SelectItem key={k} value={k}>{k}</SelectItem>)}</SelectGroup></SelectContent>
-                            </Select>
-                          </span>
-                        </TableCell>
-                        <TableCell>
-                          <span className="flex items-center gap-2">
-                            <Input type="password" placeholder="New password" value={newPasswords[u.id] ?? ""} onChange={(e) => setNewPasswords((p) => ({ ...p, [u.id]: e.target.value }))} className="w-36" />
-                            <Button type="button" variant="outline" size="sm" disabled={(newPasswords[u.id] ?? "").length < 12} onClick={() => { void resetPassword({ userId: u.id, password: newPasswords[u.id] ?? "" }).then(() => { toast.success("Password reset"); setNewPasswords((p) => ({ ...p, [u.id]: "" })); }).catch((c: unknown) => toast.error(c instanceof Error ? c.message : "Reset failed")); }}>Reset</Button>
-                          </span>
-                        </TableCell>
-                      </>
-                    ) : null}
+                    <TableCell>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </TableCell>
                   </TableRow>
-                ))}
-              </TableBody>
-            </Table>
-          )}
-        </CardContent>
-      </Card>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+        {data?.capped ? <p className="text-sm text-muted-foreground">Showing the first 50 people.</p> : null}
+      </div>
+
+      <Sheet open={current !== null} onOpenChange={(open) => (open ? null : setSelected(null))}>
+        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
+          {current ? (
+            <UserDetail user={current} sso={sso} onRename={() => setRenaming(current)} />
+          ) : null}
+        </SheetContent>
+      </Sheet>
+
+      <Dialog open={adding} onOpenChange={setAdding}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Add a person</DialogTitle>
+            <DialogDescription>
+              They sign in on this company host with this email and password. The same email in another company is a separate
+              account.
+            </DialogDescription>
+          </DialogHeader>
+          <AddUserForm onDone={() => setAdding(false)} />
+        </DialogContent>
+      </Dialog>
+
       <EditNameDialog
         open={renaming !== null}
         onOpenChange={(open) => (open ? undefined : setRenaming(null))}
@@ -152,6 +185,160 @@ function UsersPage() {
           toast.success("Name saved");
         }}
       />
-    </div>
+    </Page>
+  );
+}
+
+function UserDetail({
+  user,
+  sso,
+  onRename,
+}: {
+  user: { id: Id<"users">; displayName: string; email: string | null; isOwner: boolean; roles: Array<{ key: string; source: string }> };
+  sso: boolean;
+  onRename: () => void;
+}) {
+  const setRole = useMutation(api.companyUsers.setUserRole);
+  const resetPassword = useMutation(api.companyUsers.resetUserPassword);
+  const [password, setPassword] = useState("");
+  return (
+    <>
+      <SheetHeader className="border-b">
+        <div className="flex items-center gap-3">
+          <Initials name={user.displayName} className="size-10 text-sm" />
+          <div className="min-w-0">
+            <SheetTitle className="truncate text-lg">{user.displayName}</SheetTitle>
+            <SheetDescription className="truncate">
+              {user.email ?? "No email"}
+              {user.isOwner ? " · Company owner" : ""}
+            </SheetDescription>
+          </div>
+        </div>
+      </SheetHeader>
+      <div className="flex flex-col gap-6 p-4">
+        <Button type="button" variant="outline" className="self-start" onClick={onRename}>
+          <Pencil />
+          Edit name
+        </Button>
+        <section className="flex flex-col gap-2">
+          <h3 className="text-sm font-medium">Role</h3>
+          {sso ? (
+            <div className="flex flex-wrap gap-1">
+              {user.roles.length === 0 ? <ToneBadge tone="muted">No role</ToneBadge> : null}
+              {user.roles.map((row) => (
+                <ToneBadge key={`${row.key}-${row.source}`}>{roleName(row.key)}</ToneBadge>
+              ))}
+              <p className="w-full text-xs text-muted-foreground">Set by Entra group mappings.</p>
+            </div>
+          ) : (
+            <OptionSelect
+              ariaLabel="Role"
+              value={user.roles[0]?.key ?? "viewer"}
+              onValueChange={(value) => {
+                void setRole({ userId: user.id, roleKey: value as RoleKey })
+                  .then(() => toast.success("Role saved"))
+                  .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Role failed"));
+              }}
+              options={roleOptions}
+            />
+          )}
+        </section>
+        {!sso ? (
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Reset password</h3>
+            <form
+              className="flex gap-2"
+              onSubmit={(event) => {
+                event.preventDefault();
+                void resetPassword({ userId: user.id, password })
+                  .then(() => {
+                    toast.success("Password reset");
+                    setPassword("");
+                  })
+                  .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Reset failed"));
+              }}
+            >
+              <Input
+                type="password"
+                aria-label="New password"
+                placeholder="New password (12+ characters)"
+                autoComplete="new-password"
+                value={password}
+                onChange={(event) => setPassword(event.target.value)}
+              />
+              <Button type="submit" variant="outline" disabled={password.length < 12}>
+                Reset
+              </Button>
+            </form>
+          </section>
+        ) : null}
+      </div>
+    </>
+  );
+}
+
+function AddUserForm({ onDone }: { onDone: () => void }) {
+  const createUser = useMutation(api.companyUsers.createUser);
+  const [displayName, setDisplayName] = useState("");
+  const [email, setEmail] = useState("");
+  const [password, setPassword] = useState("");
+  const [roleKey, setRoleKey] = useState<RoleKey>("viewer");
+  const [error, setError] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        setPending(true);
+        setError(null);
+        void createUser({ displayName, email, password, roleKey })
+          .then(() => {
+            track("user_added");
+            toast.success("User created");
+            onDone();
+          })
+          .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "User could not be created."))
+          .finally(() => setPending(false));
+      }}
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="u-name">Name</FieldLabel>
+          <Input id="u-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} required />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="u-email">Email</FieldLabel>
+          <Input id="u-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="u-password">First password</FieldLabel>
+          <Input
+            id="u-password"
+            type="password"
+            autoComplete="new-password"
+            minLength={12}
+            placeholder="12+ characters"
+            value={password}
+            onChange={(event) => setPassword(event.target.value)}
+            required
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="u-role">Role</FieldLabel>
+          <OptionSelect id="u-role" value={roleKey} onValueChange={(value) => setRoleKey(value as RoleKey)} options={roleOptions} />
+        </Field>
+      </div>
+      {error ? (
+        <Alert variant="destructive">
+          <AlertDescription>{error}</AlertDescription>
+        </Alert>
+      ) : null}
+      <div className="flex justify-end">
+        <Button type="submit" disabled={pending}>
+          {pending ? "Adding…" : "Add person"}
+        </Button>
+      </div>
+    </form>
   );
 }

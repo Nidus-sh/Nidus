@@ -22,9 +22,9 @@ import {
   AlertDialogTrigger,
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/admin/branding")({
   component: BrandingPage,
@@ -37,12 +37,10 @@ function BrandingPage() {
   }
   return (
     <div className="flex flex-col gap-6">
-      <div>
-        <h1 className="text-2xl font-semibold tracking-tight">Branding</h1>
-        <p className="text-sm text-muted-foreground">
-          These colors and the logo apply to this company only. The same deployment serves every company.
-        </p>
-      </div>
+      <PageHeader
+        title="Branding"
+        description={<>These colors and the logo apply to this company only. The same deployment serves every company.</>}
+      />
       <BrandingForm
         key={`${access.company.name}:${access.company.brandName}:${access.company.primaryColor}:${access.company.accentColor}:${access.company.logoBackgroundColor ?? ""}`}
         name={access.company.name}
@@ -122,12 +120,12 @@ function BrandingForm({
             .catch((error: unknown) => toast.error(readConvexError(error, "Could not save branding.")));
         }}
       >
-        <Card>
-          <CardHeader>
-            <CardTitle>Names</CardTitle>
-            <CardDescription>The brand name is what users see in the sidebar and on sign-in.</CardDescription>
-          </CardHeader>
-          <CardContent>
+        <section className="grid gap-4 border-t pt-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">Names</h2>
+            <p className="text-sm text-muted-foreground">The brand name is what users see in the sidebar and on sign-in.</p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="company-name">Company name</FieldLabel>
@@ -138,17 +136,17 @@ function BrandingForm({
                 <Input id="brand-name" value={draftBrand} onChange={(event) => setBrand(event.target.value)} />
               </Field>
             </FieldGroup>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
-        <Card>
-          <CardHeader>
-            <CardTitle>Colors</CardTitle>
-            <CardDescription>
+        <section className="grid gap-4 border-t pt-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">Colors</h2>
+            <p className="text-sm text-muted-foreground">
               Pick a swatch, use the color picker, or type a hex value. The preview updates as you type.
-            </CardDescription>
-          </CardHeader>
-          <CardContent>
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
             <FieldGroup>
               <ColorField
                 id="primary"
@@ -169,8 +167,8 @@ function BrandingForm({
                 onChange={setAccent}
               />
             </FieldGroup>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
 
         <LogoColorSuggestions
           logoUrl={logoUrl}
@@ -213,12 +211,12 @@ function BrandingForm({
           logoUrl={logoUrl}
           logoBackground={logoBgNormalized}
         />
-        <Card>
-          <CardHeader>
-            <CardTitle>Logo</CardTitle>
-            <CardDescription>Replaces the default mark in the sidebar and on sign-in.</CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
+        <section className="grid gap-4 border-t pt-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">Logo</h2>
+            <p className="text-sm text-muted-foreground">Replaces the default mark in the sidebar and on sign-in.</p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
             {logoUrl ? (
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2" data-testid="logo-preview">
@@ -379,8 +377,8 @@ function BrandingForm({
                 }}
               />
             </Field>
-          </CardContent>
-        </Card>
+          </div>
+        </section>
         <FaviconSettings
           key={`${favicon.faviconUrl ?? ""}:${favicon.faviconBackgroundColor ?? ""}:${favicon.faviconUseLogo}`}
           brandName={brandName}

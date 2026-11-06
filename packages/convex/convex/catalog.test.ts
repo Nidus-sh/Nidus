@@ -255,7 +255,7 @@ describe("tenant catalog", () => {
       fromLocationId: location.locationId,
     });
     const detail = await admin.query(api.stock.get, { stockItemId: item.stockItemId });
-    expect(detail.balances).toEqual([{ locationId: location.locationId, quantity: 3 }]);
+    expect(detail.balances).toEqual([{ locationId: location.locationId, locationName: "Cage", quantity: 3 }]);
     expect(detail.movements.map((movement) => movement.quantity).sort()).toEqual([-2, 5]);
     await expect(
       admin.mutation(api.stock.move, {

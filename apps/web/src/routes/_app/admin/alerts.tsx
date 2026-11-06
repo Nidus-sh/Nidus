@@ -8,9 +8,9 @@ import { OptionSelect } from "~/components/option-select";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/admin/alerts")({
   component: AlertsPage,
@@ -36,24 +36,20 @@ function AlertsPage() {
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Alerts</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Rules fan out only to people in this company. Info mail waits for the 07:15 UTC digest during quiet hours
-          (20:00–07:00 UTC). Urgent alerts, including acknowledgment reminders, still go out. A missing device is
-          flagged and is not retired.
-        </p>
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>Run a check</CardTitle>
-          <CardDescription>
+      <PageHeader
+        title="Alerts"
+        description={<>Rules fan out only to people in this company. Info mail waits for the 07:15 UTC digest during quiet hours (20:00–07:00 UTC). Urgent alerts, including acknowledgment reminders, still go out. A missing device is flagged and is not retired.</>}
+      />
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Run a check</h2>
+          <p className="text-sm text-muted-foreground">
             {settings.sampleAllowed
               ? "Local preview records deliveries as a dry run and does not call email, Teams, or Expo."
               : "Live delivery still needs the email, Teams, or Expo credentials. In-app alerts are stored either way."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <Button
             type="button"
             onClick={() => {
@@ -64,8 +60,8 @@ function AlertsPage() {
           >
             Run alert check
           </Button>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
       {settings.rules.map((rule) => (
         <RuleCard key={`${rule.key}:${rule.updatedAt ?? "default"}`} rule={rule} />
       ))}
@@ -100,12 +96,12 @@ function RuleCard({
   const [pending, setPending] = useState(false);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>{rule.label}</CardTitle>
-        <CardDescription>{rule.description}</CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">{rule.label}</h2>
+        <p className="text-sm text-muted-foreground">{rule.description}</p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <SwitchField id={`${rule.key}-enabled`} label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Field className="max-w-xs">
           <FieldLabel htmlFor={`${rule.key}-severity`}>Severity</FieldLabel>
@@ -134,8 +130,8 @@ function RuleCard({
         >
           Save rule
         </Button>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
@@ -156,15 +152,15 @@ function TeamsCard({
   const [pending, setPending] = useState(false);
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Teams webhook</CardTitle>
-        <CardDescription>
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Teams webhook</h2>
+        <p className="text-sm text-muted-foreground">
           Write-only https URL for this company. {teams.configured && teams.last4 ? `Saved URL ends in ${teams.last4}.` : "No URL is stored yet."}{" "}
           Source: {teams.source}. Leave the field blank to keep the saved URL.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-3">
+        </p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <SwitchField id="teams-enabled" label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Input
           type="password"
@@ -189,7 +185,7 @@ function TeamsCard({
         >
           Save webhook
         </Button>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

@@ -154,6 +154,15 @@ pnpm exec convex env set BETTER_AUTH_SECRET "$(openssl rand -base64 32)"
 
 Restart `convex dev` after the env change. `/sign-in` then shows **Continue as local admin** beside Microsoft. The button signs in `local-admin@nidus.localhost` with password `local-admin-dev-only`, writes the Nidus user and Admin grant, and does not call Microsoft Graph. Microsoft tenant, client id, and secret are not required for that button. The password is a local preview value, not a production secret. Unset `ITAM_LOCAL_DEV_BYPASS` (or point `SITE_URL` at any other host) and the control disappears; email/password stays disabled and sign-in is Microsoft only. Do not set the flag on a deployed site.
 
+To fill the preview company with lived-in demo data, sign in once as the local admin, then run:
+
+```bash
+pnpm exec convex run devSeed:run            # locations, categories, people, assets with custody history, stock, tickets, discovery, notifications
+pnpm exec convex run devSeedInvoices:run    # sample PDF invoices that match the seeded purchases, linked to assets and stock
+```
+
+Both run only while `ITAM_LOCAL_DEV_BYPASS` is on with a localhost `SITE_URL`. `devSeed:run` refuses a company that already has assets. Seeded people are accounts for people in the local fake directory, so the hourly directory sync keeps them active. `devSeedInvoices:clear` removes only the seeded invoices, their files, and links.
+
 Local company links stay on loopback when `ITAM_APEX_DOMAIN` and `VITE_APEX_DOMAIN` are `nidus.localhost`. `http://acme.nidus.localhost:43123` then resolves in the browser. Leave both unset to use `nidus.sh`. `localhost` and `127.0.0.1` are still the marketing site either way. `?previewHost=acme.nidus.sh` on loopback demos a company host without DNS.
 
 Check the public health query after the backend is up:

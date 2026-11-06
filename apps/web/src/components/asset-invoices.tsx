@@ -7,7 +7,6 @@ import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
@@ -115,17 +114,17 @@ export function AssetInvoices({
   const linkedIds = new Set((listed?.invoices ?? []).map((invoice) => invoice.id));
 
   return (
-    <Card>
-      <CardHeader className="flex flex-row items-center justify-between gap-2">
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
         <div>
-          <CardTitle>Invoices</CardTitle>
-          <CardDescription>One invoice can cover many assets and stock items. The file is stored once.</CardDescription>
+          <h2 className="text-sm font-medium">Invoices</h2>
+          <p className="text-sm text-muted-foreground">One invoice can cover many assets and stock items. The file is stored once.</p>
         </div>
         <Button variant="outline" size="sm" asChild>
           <Link to="/invoices">All invoices</Link>
         </Button>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-4">
+      </div>
+      <div className="rounded-lg border p-4 flex flex-col gap-4">
         {listed === undefined ? (
           <p className="text-sm text-muted-foreground">Loading invoices…</p>
         ) : listed.invoices.length === 0 ? (
@@ -230,7 +229,7 @@ export function AssetInvoices({
             ) : null}
           </>
         ) : null}
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

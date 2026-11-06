@@ -21,9 +21,9 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/admin/owner-recovery")({
   component: OwnerRecoveryPage,
@@ -121,29 +121,26 @@ function OwnerRecoveryPanel({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Owner recovery</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Microsoft Entra stays the sign-in for this company. The owner can also enroll an email,
-          password, and verification app, and use them on this company's host if Entra is unavailable.
-        </p>
-      </div>
+      <PageHeader
+        title="Owner recovery"
+        description={<>Microsoft Entra stays the sign-in for this company. The owner can also enroll an email, password, and verification app, and use them on this company's host if Entra is unavailable.</>}
+      />
       {error ? (
         <Alert variant="destructive">
           <AlertTitle>Owner recovery was not saved</AlertTitle>
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      <Card>
-        <CardHeader>
-          <CardTitle>Owner</CardTitle>
-          <CardDescription>
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Owner</h2>
+          <p className="text-sm text-muted-foreground">
             {status.owner
               ? `${status.owner.displayName}${status.owner.email ? ` · ${status.owner.email}` : ""}`
               : "No owner is designated yet."}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col text-sm">
           <div className="flex flex-wrap gap-2">
             <Badge variant={status.recovery.ready ? "secondary" : "outline"}>
               {status.recovery.ready ? "Recovery enrolled" : "Recovery not enrolled"}
@@ -165,19 +162,19 @@ function OwnerRecoveryPanel({
               with Microsoft.
             </p>
           ) : null}
-        </CardContent>
-      </Card>
+        </div>
+      </section>
       {status.isOwner ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Password and verification app</CardTitle>
-            <CardDescription>
+        <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">Password and verification app</h2>
+            <p className="text-sm text-muted-foreground">
               {status.recovery.email
                 ? `Recovery email: ${status.recovery.email}. The secret is shown once and is not stored in the browser after you leave.`
                 : "Set a password, then confirm a code from an authenticator app. The secret is shown once."}
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-4">
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="owner-password">
@@ -302,19 +299,19 @@ function OwnerRecoveryPanel({
                 </AlertDialogContent>
               </AlertDialog>
             ) : null}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       ) : null}
       {status.isOwner ? (
-        <Card>
-          <CardHeader>
-            <CardTitle>Transfer ownership</CardTitle>
-            <CardDescription>
+        <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">Transfer ownership</h2>
+            <p className="text-sm text-muted-foreground">
               The next owner must already be an Admin. Their recovery enrollment starts over, and this
               password stops working.
-            </CardDescription>
-          </CardHeader>
-          <CardContent className="flex flex-col gap-3">
+            </p>
+          </div>
+          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
             {status.transferCandidates.length === 0 ? (
               <p className="text-sm text-muted-foreground">Add another Admin before ownership can move.</p>
             ) : (
@@ -345,8 +342,8 @@ function OwnerRecoveryPanel({
                 </Button>
               </>
             )}
-          </CardContent>
-        </Card>
+          </div>
+        </section>
       ) : null}
     </div>
   );

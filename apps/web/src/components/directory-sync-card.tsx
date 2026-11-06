@@ -5,7 +5,6 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Switch } from "~/components/ui/switch";
 
 type SettingKey = "syncEnabled" | "includeGuests" | "hideUnlicensed" | "syncCostCenter" | "allowEditing";
@@ -59,9 +58,9 @@ export function DirectorySyncCard() {
   };
 
   return (
-    <Card data-testid="directory-sync-card">
-      <CardHeader>
-        <CardTitle className="flex flex-wrap items-center gap-2">
+    <section data-testid="directory-sync-card" className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="flex flex-wrap items-center gap-2 font-medium">
           Directory people sync
           {!settings.syncEnabled ? (
             <Badge variant="outline">Off</Badge>
@@ -74,13 +73,13 @@ export function DirectorySyncCard() {
           ) : (
             <Badge variant="outline">Not synced yet</Badge>
           )}
-        </CardTitle>
-        <CardDescription>
+        </h2>
+        <p className="text-sm text-muted-foreground">
           Imports everyone in your Entra directory into People every hour, using the sign-in app registration with
           the Microsoft Graph application permission User.Read.All. Sign-in does not depend on it.
-        </CardDescription>
-      </CardHeader>
-      <CardContent className="flex flex-col gap-5">
+        </p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         {blocker ? (
           <Alert>
             <AlertTitle>Sync can't run yet</AlertTitle>
@@ -146,7 +145,7 @@ export function DirectorySyncCard() {
             </label>
           ))}
         </div>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }

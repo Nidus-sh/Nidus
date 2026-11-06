@@ -7,12 +7,12 @@ import { toast } from "sonner";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { DirectorySyncCard } from "~/components/directory-sync-card";
 import { SsoAddonNotice } from "~/components/sso-addon-notice";
 import { Textarea } from "~/components/ui/textarea";
+import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/admin/entra")({
   component: EntraSettingsPage,
@@ -83,26 +83,22 @@ function EntraSettingsForm({
 
   return (
     <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Entra sign-in</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Organization tenant, application id, and client secret used for new Microsoft
-          sign-ins. Saving here takes effect without a Worker redeploy. The Better Auth
-          session secret stays on the Convex deployment.
-        </p>
-      </div>
+      <PageHeader
+        title="Entra sign-in"
+        description={<>Organization tenant, application id, and client secret used for new Microsoft sign-ins. Saving here takes effect without a Worker redeploy. The Better Auth session secret stays on the Convex deployment.</>}
+      />
       {settings.problem ? (
         <Alert variant="destructive">
           <AlertTitle>Saved settings need attention</AlertTitle>
           <AlertDescription>{settings.problem}</AlertDescription>
         </Alert>
       ) : null}
-      <Card>
-        <CardHeader>
-          <CardTitle>Status</CardTitle>
-          <CardDescription>{sourceDescription(settings.source)}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3 text-sm">
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Status</h2>
+          <p className="text-sm text-muted-foreground">{sourceDescription(settings.source)}</p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={settings.source === "database" ? "secondary" : "outline"}>
               {sourceLabel(settings.source)}
@@ -142,17 +138,17 @@ function EntraSettingsForm({
             </Link>
             .
           </p>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Application</CardTitle>
-          <CardDescription>
+        </div>
+      </section>
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Application</h2>
+          <p className="text-sm text-muted-foreground">
             Changing the tenant rejects tokens from the previous tenant on the next access
             refresh. Group mappings stay on the tenant they were saved with.
-          </CardDescription>
-        </CardHeader>
-        <CardContent>
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <form
             onSubmit={(event) => {
               event.preventDefault();
@@ -267,8 +263,8 @@ function EntraSettingsForm({
               </Button>
             </FieldGroup>
           </form>
-        </CardContent>
-      </Card>
+        </div>
+      </section>
     </div>
   );
 }

@@ -13,11 +13,11 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
-import { OptionSelect } from "~/components/option-select";
+import { FileDown, FileSpreadsheet, X } from "lucide-react";
+import { FilterSelect, Page, PageHeader, TableFrame, TableMessage, Toolbar } from "~/components/page-kit";
+import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
-import { Field, FieldLabel } from "~/components/ui/field";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
@@ -79,64 +79,69 @@ function ReportsPage() {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-col gap-2">
-        <h1 className="text-2xl font-semibold tracking-tight">Reports</h1>
-        <p className="max-w-2xl text-sm text-muted-foreground">
-          Six families for this company. Excel is a SpreadsheetML file and PDF is text. Financial rows use a
-          provisional 36-month straight-line policy and skip assets without purchase data. Archived rows stay out
-          until you include them.
-        </p>
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>{REPORT_FAMILY_LABELS[family]}</CardTitle>
-          <CardDescription>{report.summary.join(" ")}</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-4">
-          <div className="flex flex-wrap items-end gap-3">
-            <Field>
-              <FieldLabel htmlFor="report-family">Family</FieldLabel>
-              <OptionSelect
-                id="report-family"
-                value={family}
-                onValueChange={(value) => setFamily(value as ReportFamily)}
-                options={REPORT_FAMILIES.map((item) => ({ value: item, label: REPORT_FAMILY_LABELS[item] }))}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="report-status">Status</FieldLabel>
-              <OptionSelect
-                id="report-status"
-                value={status}
-                onValueChange={(value) => setStatus(value as AssetStatus | "")}
-                placeholder="Any"
-                options={[
-                  { value: "", label: "Any" },
-                  ...ASSET_STATUSES.map((item) => ({ value: item, label: ASSET_STATUS_LABELS[item] })),
-                ]}
-              />
-            </Field>
-            <Field>
-              <FieldLabel htmlFor="report-warranty">Warranty within days</FieldLabel>
+    <Page>
+      <PageHeader
+        title="Reports"
+        description="Asset, custody, stock, and financial views for this company. Archived rows stay out until you include them."
+        actions={
+          <>
+            <Button type="button" variant="outline" onClick={() => setExportJob({ format: "excel" })}>
+              <FileSpreadsheet />
+              Excel
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setExportJob({ format: "pdf" })}>
+              <FileDown />
+              PDF
+            </Button>
+          </>
+        }
+      />
+
+      <Tabs value={family} onValueChange={(value) => setFamily(value as ReportFamily)} className="gap-4">
+        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+          {REPORT_FAMILIES.map((item) => (
+            <TabsTrigger key={item} value={item}>
+              {REPORT_FAMILY_LABELS[item]}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_16rem]">
+        <div className="flex min-w-0 flex-col gap-3">
+          <Toolbar>
+            <FilterSelect
+              id="report-status"
+              ariaLabel="Status"
+              value={status}
+              onValueChange={(value) => setStatus(value as AssetStatus | "")}
+              placeholder="Any status"
+              options={[
+                { value: "", label: "Any status" },
+                ...ASSET_STATUSES.map((item) => ({ value: item, label: ASSET_STATUS_LABELS[item] })),
+              ]}
+            />
+            <div className="flex items-center gap-2">
               <Input
                 id="report-warranty"
+                aria-label="Warranty ends within days"
                 value={warrantyDays}
                 onChange={(event) => setWarrantyDays(event.target.value)}
                 inputMode="numeric"
+                placeholder="Any"
+                className="w-20"
               />
-            </Field>
+              <span className="text-sm text-muted-foreground">days to warranty end</span>
+            </div>
             <CheckField
               id="report-archived"
               label="Include archived"
               checked={includeArchived}
               onCheckedChange={setIncludeArchived}
             />
-          </div>
-          {report.capped ? <p className="text-sm text-muted-foreground">This view is capped. Export includes a wider cap.</p> : null}
-          {report.rows.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No rows for this filter. Sample alerts do not invent assets.</p>
-          ) : (
+          </Toolbar>
+          {report.summary.length > 0 ? <p className="text-sm text-muted-foreground">{report.summary.join(" ")}</p> : null}
+          <TableFrame className="overflow-x-auto">
             <Table>
               <TableHeader>
                 <TableRow>
@@ -146,87 +151,89 @@ function ReportsPage() {
                 </TableRow>
               </TableHeader>
               <TableBody>
-                {report.rows.map((row, index) => (
-                  <TableRow key={`${row[0] ?? "row"}-${index}`}>
-                    {row.map((cell, cellIndex) => (
-                      <TableCell key={`${cellIndex}-${cell}`}>{cell}</TableCell>
-                    ))}
-                  </TableRow>
-                ))}
+                {report.rows.length === 0 ? (
+                  <TableMessage colSpan={Math.max(1, report.headers.length)}>No rows for this filter.</TableMessage>
+                ) : (
+                  report.rows.map((row, index) => (
+                    <TableRow key={`${row[0] ?? "row"}-${index}`}>
+                      {row.map((cell, cellIndex) => (
+                        <TableCell key={`${cellIndex}-${cell}`} className={cellIndex === 0 ? "font-medium" : undefined}>
+                          {cell}
+                        </TableCell>
+                      ))}
+                    </TableRow>
+                  ))
+                )}
               </TableBody>
             </Table>
+          </TableFrame>
+          {report.capped ? (
+            <p className="text-sm text-muted-foreground">This view is capped. Exports include a wider cap.</p>
+          ) : null}
+        </div>
+
+        <aside className="flex flex-col gap-3">
+          <div>
+            <h2 className="text-sm font-medium">Saved filters</h2>
+            <p className="text-xs text-muted-foreground">Only you can see these.</p>
+          </div>
+          <form
+            className="flex gap-2"
+            onSubmit={(event) => {
+              event.preventDefault();
+              void save({ name, family, filters })
+                .then(() => {
+                  setName("");
+                  toast.success("Filter saved.");
+                })
+                .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the filter.")));
+            }}
+          >
+            <Input value={name} placeholder="Name this view" aria-label="Filter name" onChange={(event) => setName(event.target.value)} />
+            <Button type="submit" variant="outline" disabled={!name.trim()}>
+              Save
+            </Button>
+          </form>
+          {saved.saved.length === 0 ? (
+            <p className="text-sm text-muted-foreground">No saved filters yet.</p>
+          ) : (
+            <ul className="divide-y rounded-lg border text-sm">
+              {saved.saved.map((item) => (
+                <li key={item.id} className="flex items-center gap-1 pr-1">
+                  <button
+                    type="button"
+                    className="min-w-0 flex-1 px-3 py-2 text-left hover:bg-accent/50"
+                    onClick={() => {
+                      setFamily(item.family);
+                      setIncludeArchived(item.filters.includeArchived);
+                      setStatus(item.filters.assetStatus ?? "");
+                      setWarrantyDays(item.filters.warrantyWithinDays ? String(item.filters.warrantyWithinDays) : "");
+                    }}
+                  >
+                    <div className="truncate font-medium">{item.name}</div>
+                    <div className="text-xs text-muted-foreground">{REPORT_FAMILY_LABELS[item.family]}</div>
+                  </button>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8 shrink-0"
+                    aria-label={`Remove ${item.name}`}
+                    onClick={() => {
+                      void removeSaved({ savedId: item.id }).catch((error: unknown) =>
+                        toast.error(readConvexError(error, "Could not remove the filter.")),
+                      );
+                    }}
+                  >
+                    <X />
+                  </Button>
+                </li>
+              ))}
+            </ul>
           )}
-          <div className="flex flex-wrap gap-2">
-            <Button type="button" variant="outline" onClick={() => setExportJob({ format: "excel" })}>
-              Export Excel
-            </Button>
-            <Button type="button" variant="outline" onClick={() => setExportJob({ format: "pdf" })}>
-              Export PDF
-            </Button>
-          </div>
-        </CardContent>
-      </Card>
-      <Card>
-        <CardHeader>
-          <CardTitle>Saved filters</CardTitle>
-          <CardDescription>Filters belong to you inside this company. Another person cannot open them.</CardDescription>
-        </CardHeader>
-        <CardContent className="flex flex-col gap-3">
-          <div className="flex flex-wrap gap-2">
-            <Input value={name} placeholder="Filter name" onChange={(event) => setName(event.target.value)} />
-            <Button
-              type="button"
-              onClick={() => {
-                void save({ name, family, filters })
-                  .then(() => {
-                    setName("");
-                    toast.success("Filter saved.");
-                  })
-                  .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the filter.")));
-              }}
-            >
-              Save current filter
-            </Button>
-          </div>
-          {saved.saved.length === 0 ? <p className="text-sm text-muted-foreground">No saved filters yet.</p> : null}
-          {saved.saved.map((item) => (
-            <div key={item.id} className="flex flex-wrap items-center justify-between gap-2 rounded-md border p-3">
-              <div>
-                <p className="text-sm font-medium">{item.name}</p>
-                <p className="text-xs text-muted-foreground">{REPORT_FAMILY_LABELS[item.family]}</p>
-              </div>
-              <div className="flex gap-2">
-                <Button
-                  type="button"
-                  variant="outline"
-                  size="sm"
-                  onClick={() => {
-                    setFamily(item.family);
-                    setIncludeArchived(item.filters.includeArchived);
-                    setStatus(item.filters.assetStatus ?? "");
-                    setWarrantyDays(item.filters.warrantyWithinDays ? String(item.filters.warrantyWithinDays) : "");
-                  }}
-                >
-                  Apply
-                </Button>
-                <Button
-                  type="button"
-                  variant="ghost"
-                  size="sm"
-                  onClick={() => {
-                    void removeSaved({ savedId: item.id }).catch((error: unknown) =>
-                      toast.error(readConvexError(error, "Could not remove the filter.")),
-                    );
-                  }}
-                >
-                  Remove
-                </Button>
-              </div>
-            </div>
-          ))}
-        </CardContent>
-      </Card>
-    </div>
+        </aside>
+      </div>
+    </Page>
   );
 }
 

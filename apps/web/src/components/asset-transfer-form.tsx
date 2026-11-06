@@ -5,7 +5,6 @@ import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldLabel } from "~/components/ui/field";
 
 export function AssetTransferForm({
@@ -28,11 +27,11 @@ export function AssetTransferForm({
   const idempotencyKey = useRef(newKey());
 
   return (
-    <Card>
-      <CardHeader>
-        <CardTitle>Transfer</CardTitle>
-      </CardHeader>
-      <CardContent>
+    <section className="flex flex-col gap-3">
+      <div className="flex flex-wrap items-end justify-between gap-2">
+        <h2 className="text-sm font-medium">Transfer</h2>
+      </div>
+      <div className="rounded-lg border p-4">
         <form
           className="flex flex-col gap-3 text-sm"
           onSubmit={(event) => {
@@ -90,8 +89,8 @@ export function AssetTransferForm({
             Confirm location
           </Button>
         </form>
-      </CardContent>
-    </Card>
+      </div>
+    </section>
   );
 }
 
