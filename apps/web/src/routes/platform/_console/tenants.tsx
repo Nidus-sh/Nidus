@@ -1,10 +1,21 @@
 import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
-import { createFileRoute, Link, Outlet, useMatch } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useAction, useQuery } from "convex/react";
+import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { formatWhen, StageBadge } from "~/components/operator/format";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+  clickableRow,
+} from "~/components/page-kit";
 import { TempPasswordResult, type TempPasswordOutcome } from "~/components/operator/temp-password-result";
 import { Button } from "~/components/ui/button";
 import {
@@ -15,11 +26,9 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { OptionSelect } from "~/components/option-select";
-import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 type SortKey = "name" | "slug" | "created" | "status";
@@ -37,6 +46,7 @@ function TenantsPage() {
 }
 
 function TenantsList() {
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [sort, setSort] = useState<SortKey>("created");
   const [direction, setDirection] = useState<"asc" | "desc">("desc");
@@ -55,36 +65,34 @@ function TenantsList() {
     setDirection(next === "name" || next === "slug" ? "asc" : "desc");
   }
 
+  const pageCount = listed ? Math.max(1, Math.ceil(listed.total / listed.pageSize)) : 1;
+
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Tenants</h1>
-          <p className="mt-1 text-sm text-muted-foreground">
-            Search, sort, and open a company. Pending means the company is active and still has no directory user.
-          </p>
-        </div>
-        <Button type="button" onClick={() => setOpen(true)}>
-          Provision tenant
-        </Button>
-      </div>
-      <div className="flex flex-col gap-3 sm:flex-row sm:items-end">
-        <Field className="sm:max-w-sm">
-          <FieldLabel htmlFor="tenant-search">Search</FieldLabel>
-          <Input
-            id="tenant-search"
+    <Page>
+      <PageHeader
+        title="Tenants"
+        description="Search, sort, and open a company. Pending means the company is active and still has no directory user."
+        actions={
+          <Button type="button" onClick={() => setOpen(true)}>
+            <Plus />
+            Provision tenant
+          </Button>
+        }
+      />
+      <div className="flex flex-col gap-3">
+        <Toolbar>
+          <SearchInput
             value={search}
-            placeholder="Name, slug, brand, or contact email"
-            onChange={(event) => {
-              setSearch(event.target.value);
+            onChange={(next) => {
+              setSearch(next);
               setPage(1);
             }}
+            placeholder="Name, slug, brand, or contact email"
+            label="Search tenants"
+            className="sm:max-w-sm"
           />
-        </Field>
-        <Field className="sm:w-56">
-          <FieldLabel htmlFor="tenant-lifecycle">Show</FieldLabel>
-          <OptionSelect
-            id="tenant-lifecycle"
+          <FilterSelect
+            ariaLabel="Show"
             value={lifecycle}
             onValueChange={(next) => {
               setLifecycle(next === "archived" || next === "all" ? next : "current");
@@ -96,95 +104,100 @@ function TenantsList() {
               { value: "all", label: "All companies" },
             ]}
           />
-        </Field>
-      </div>
-      {listed === undefined ? (
-        <Skeleton className="h-64" />
-      ) : listed.total === 0 ? (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyTitle>
-              {search.trim() ? "No companies match" : lifecycle === "archived" ? "No archived companies" : "No companies in this scan"}
-            </EmptyTitle>
-            <EmptyDescription>
-              {search.trim()
-                ? "Try another name or slug."
-                : lifecycle === "current" && listed.archivedCount > 0
-                  ? `${listed.archivedCount} archived ${listed.archivedCount === 1 ? "company is" : "companies are"} hidden. Choose Archived under Show to see ${listed.archivedCount === 1 ? "it" : "them"}.`
-                  : "Provision a tenant to create a subdomain. Public signup uses the same company record."}
-            </EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
-        <>
+        </Toolbar>
+        <TableFrame>
           <Table>
             <TableHeader>
               <TableRow>
                 <SortHead label="Company" column="name" sort={sort} direction={direction} onSort={toggleSort} />
-                <SortHead label="Slug" column="slug" sort={sort} direction={direction} onSort={toggleSort} />
+                <SortHead label="Slug" column="slug" sort={sort} direction={direction} onSort={toggleSort} className="hidden md:table-cell" />
                 <SortHead label="Stage" column="status" sort={sort} direction={direction} onSort={toggleSort} />
-                <TableHead>Plan</TableHead>
-                <TableHead>Users</TableHead>
-                <TableHead>Assets</TableHead>
-                <SortHead label="Created" column="created" sort={sort} direction={direction} onSort={toggleSort} />
+                <TableHead className="hidden lg:table-cell">Plan</TableHead>
+                <TableHead className="hidden sm:table-cell">Users</TableHead>
+                <TableHead className="hidden sm:table-cell">Assets</TableHead>
+                <SortHead label="Created" column="created" sort={sort} direction={direction} onSort={toggleSort} className="hidden xl:table-cell" />
+                <TableHead className="w-8" />
               </TableRow>
             </TableHeader>
             <TableBody>
-              {listed.companies.map((company) => (
-                <TableRow key={company.id}>
-                  <TableCell>
-                    <Link
-                      to="/platform/tenants/$slug"
-                      params={{ slug: company.slug }}
-                      className="font-medium underline-offset-4 hover:underline"
-                    >
-                      {company.name}
-                    </Link>
-                    <div className="text-xs text-muted-foreground">{company.brandName}</div>
-                  </TableCell>
-                  <TableCell className="font-mono text-xs">
-                    {company.originalSlug ?? company.slug}
-                    {company.slugReleased ? <div className="font-sans text-muted-foreground">released</div> : null}
-                  </TableCell>
-                  <TableCell>
-                    <StageBadge stage={company.stage} />
-                  </TableCell>
-                  <TableCell className="capitalize">{company.plan}</TableCell>
-                  <TableCell className="tabular-nums">{company.userCount}</TableCell>
-                  <TableCell className="tabular-nums">{company.assetCount}</TableCell>
-                  <TableCell className="text-xs text-muted-foreground">{formatWhen(company.createdAt)}</TableCell>
-                </TableRow>
-              ))}
+              {listed === undefined ? (
+                <TableMessage colSpan={8}>Loading companies…</TableMessage>
+              ) : listed.total === 0 ? (
+                <TableMessage colSpan={8}>
+                  <span className="block font-medium text-foreground">
+                    {search.trim()
+                      ? "No companies match"
+                      : lifecycle === "archived"
+                        ? "No archived companies"
+                        : "No companies in this scan"}
+                  </span>
+                  {search.trim()
+                    ? "Try another name or slug."
+                    : lifecycle === "current" && listed.archivedCount > 0
+                      ? `${listed.archivedCount} archived ${listed.archivedCount === 1 ? "company is" : "companies are"} hidden. Choose Archived to see ${listed.archivedCount === 1 ? "it" : "them"}.`
+                      : "Provision a tenant to create a subdomain. Public signup uses the same company record."}
+                </TableMessage>
+              ) : (
+                listed.companies.map((company) => (
+                  <TableRow
+                    key={company.id}
+                    {...clickableRow(() => void navigate({ to: "/platform/tenants/$slug", params: { slug: company.slug } }))}
+                  >
+                    <TableCell className="max-w-[16rem]">
+                      <div className="truncate font-medium">{company.name}</div>
+                      <div className="truncate text-xs text-muted-foreground">{company.brandName}</div>
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-xs md:table-cell">
+                      {company.originalSlug ?? company.slug}
+                      {company.slugReleased ? <div className="font-sans text-muted-foreground">released</div> : null}
+                    </TableCell>
+                    <TableCell>
+                      <StageBadge stage={company.stage} />
+                    </TableCell>
+                    <TableCell className="hidden capitalize text-muted-foreground lg:table-cell">{company.plan}</TableCell>
+                    <TableCell className="hidden tabular-nums sm:table-cell">{company.userCount}</TableCell>
+                    <TableCell className="hidden tabular-nums sm:table-cell">{company.assetCount}</TableCell>
+                    <TableCell className="hidden text-xs text-muted-foreground xl:table-cell">{formatWhen(company.createdAt)}</TableCell>
+                    <TableCell>
+                      <ChevronRight className="size-4 text-muted-foreground" />
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
             </TableBody>
           </Table>
+        </TableFrame>
+        {listed && listed.total > 0 ? (
           <div className="flex flex-wrap items-center justify-between gap-3 text-sm">
             <p className="text-muted-foreground">
               {listed.total} {listed.total === 1 ? "company" : "companies"}
               {lifecycle === "current" && listed.archivedCount > 0 ? ` · ${listed.archivedCount} archived hidden` : ""}
               {listed.capped ? " · the scan reached its cap, so older rows may be missing" : ""}
             </p>
-            <div className="flex items-center gap-2">
-              <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>
-                Previous
-              </Button>
-              <span className="tabular-nums">
-                Page {listed.page} of {Math.max(1, Math.ceil(listed.total / listed.pageSize))}
-              </span>
-              <Button
-                type="button"
-                variant="outline"
-                size="sm"
-                disabled={page * listed.pageSize >= listed.total}
-                onClick={() => setPage((current) => current + 1)}
-              >
-                Next
-              </Button>
-            </div>
+            {pageCount > 1 ? (
+              <div className="flex items-center gap-2">
+                <Button type="button" variant="outline" size="sm" disabled={page <= 1} onClick={() => setPage((current) => current - 1)}>
+                  Previous
+                </Button>
+                <span className="tabular-nums text-muted-foreground">
+                  Page {listed.page} of {pageCount}
+                </span>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  disabled={page * listed.pageSize >= listed.total}
+                  onClick={() => setPage((current) => current + 1)}
+                >
+                  Next
+                </Button>
+              </div>
+            ) : null}
           </div>
-        </>
-      )}
+        ) : null}
+      </div>
       <ProvisionDialog open={open} onOpenChange={setOpen} />
-    </div>
+    </Page>
   );
 }
 
@@ -194,19 +207,26 @@ function SortHead({
   sort,
   direction,
   onSort,
+  className,
 }: {
   label: string;
   column: SortKey;
   sort: SortKey;
   direction: "asc" | "desc";
   onSort: (column: SortKey) => void;
+  className?: string;
 }) {
   const active = sort === column;
+  const Icon = active ? (direction === "asc" ? ArrowUp : ArrowDown) : ArrowUpDown;
   return (
-    <TableHead aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"}>
-      <button type="button" className="font-medium underline-offset-4 hover:underline" onClick={() => onSort(column)}>
+    <TableHead aria-sort={active ? (direction === "asc" ? "ascending" : "descending") : "none"} className={className}>
+      <button
+        type="button"
+        className="-ml-1 inline-flex items-center gap-1 rounded px-1 font-medium hover:text-foreground focus-visible:ring-2 focus-visible:ring-ring focus-visible:outline-none"
+        onClick={() => onSort(column)}
+      >
         {label}
-        {active ? (direction === "asc" ? " ↑" : " ↓") : ""}
+        <Icon className={active ? "size-3.5" : "size-3.5 opacity-40"} aria-hidden />
       </button>
     </TableHead>
   );

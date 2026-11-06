@@ -2,7 +2,7 @@ import { internal } from "../_generated/api";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { itamError } from "./errors";
-import { isLocalAdminEmail, localDevBypassEnabled } from "./localDevBypass";
+import { isLocalAdminEmail, localDevBypassEnabled, localDevOperatorAllowed } from "./localDevBypass";
 
 const EMAIL_PATHS = new Set(["/sign-in/email", "/sign-up/email"]);
 const TOTP_SATISFACTION_MS = 12 * 60 * 60 * 1000;
@@ -120,6 +120,9 @@ export async function emailCredentialRejection(ctx: unknown, path: string, email
   if (localDevBypassEnabled() && isLocalAdminEmail(normalized)) {
     return null;
   }
+  if (localDevOperatorAllowed(normalized)) {
+    return null;
+  }
   if (hasDb(ctx)) {
     return await platformEmailDecision(ctx, normalized);
   }
@@ -179,9 +182,12 @@ export function totpSatisfied(
 
 /** Password+TOTP or a passkey assertion in the last 12 hours. TOTP must already be enrolled. */
 export function consoleUnlocked(
-  operator: { totpEnrolled: boolean; totpVerifiedAt?: number; passkeyVerifiedAt?: number },
+  operator: { email?: string; totpEnrolled: boolean; totpVerifiedAt?: number; passkeyVerifiedAt?: number },
   now = Date.now(),
 ) {
+  if (localDevOperatorAllowed(operator.email)) {
+    return true;
+  }
   return operator.totpEnrolled && (freshFactor(operator.totpVerifiedAt, now) || freshFactor(operator.passkeyVerifiedAt, now));
 }
 

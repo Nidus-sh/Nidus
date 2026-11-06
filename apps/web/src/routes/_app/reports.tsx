@@ -98,7 +98,7 @@ function ReportsPage() {
       />
 
       <Tabs value={family} onValueChange={(value) => setFamily(value as ReportFamily)} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           {REPORT_FAMILIES.map((item) => (
             <TabsTrigger key={item} value={item}>
               {REPORT_FAMILY_LABELS[item]}

@@ -32,8 +32,7 @@ function MarketingNotFound() {
   const links = MARKETING_PAGES.filter((page) => page.path !== "/");
   return (
     <MarketingLayout>
-      <section className="mk-hero relative overflow-hidden">
-        <div className="mk-grid pointer-events-none absolute inset-0" aria-hidden />
+      <section className="relative">
         <div className="relative mx-auto max-w-3xl px-4 py-24 text-center sm:px-6 lg:py-32">
           <p className="font-mono text-sm font-medium tracking-[0.2em] text-primary">404</p>
           <h1 className="mt-4 text-4xl font-semibold tracking-tight text-balance sm:text-5xl">This page is not on the shelf</h1>

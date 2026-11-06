@@ -144,11 +144,17 @@
 
 /* Marketing site (apex only). Decorative backgrounds are pure CSS. */
 @layer components {
-  .mk-hero {
+  /* Top-of-page glow for the whole marketing layout, so it runs under the floating header and the hero. */
+  .mk-backdrop {
     background:
-      radial-gradient(60rem 28rem at 85% -10%, color-mix(in oklch, var(--primary) 16%, transparent), transparent 70%),
-      radial-gradient(40rem 24rem at -10% 10%, color-mix(in oklch, #7ecfc4 18%, transparent), transparent 70%),
-      var(--background);
+      radial-gradient(56rem 26rem at 80% -6rem, color-mix(in oklch, var(--primary) 18%, transparent), transparent 70%),
+      radial-gradient(40rem 22rem at 5% 4rem, color-mix(in oklch, #7ecfc4 14%, transparent), transparent 70%);
+  }
+  /* Soft panel behind a product mock. */
+  .mk-stage {
+    background:
+      radial-gradient(70% 60% at 50% 0%, color-mix(in oklch, var(--primary) 22%, transparent), transparent 75%),
+      color-mix(in oklch, var(--muted) 55%, transparent);
   }
   .mk-grid {
     background-image:

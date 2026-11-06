@@ -189,7 +189,7 @@ function DiscoveryQueue({
       ) : null}
 
       <Tabs value={bucket} onValueChange={(value) => onBucket(value as Bucket)} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           {BUCKETS.map(([value, label]) => (
             <TabsTrigger key={value} value={value}>
               {label}

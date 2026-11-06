@@ -18,16 +18,12 @@ import {
   UserCheck,
   Users,
 } from "lucide-react";
+import type { ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { MarketingLayout } from "~/components/marketing/site-header";
-import {
-  AppWindowMock,
-  CustodyMock,
-  DymoLabelMock,
-  PhoneScanMock,
-  TenantMock,
-} from "~/components/marketing/mocks";
-import { CheckList, CtaBand, Eyebrow, FeatureCard, Section, Split, TaglinePill } from "~/components/marketing/sections";
+import { AppWindowMock, CustodyMock, DymoLabelMock, PhoneScanMock, TenantMock } from "~/components/marketing/mocks";
+import { CheckList, CtaBand, Eyebrow, Section, Split, TaglinePill, type IconType } from "~/components/marketing/sections";
+import { cn } from "~/lib/utils";
 
 const today = [
   { icon: Tag, label: "Asset tracking" },
@@ -44,50 +40,66 @@ const today = [
   { icon: Users, label: "Roles & permissions" },
 ];
 
+const principles = [
+  {
+    title: "A person approves the official record",
+    body: "Intune and Datto discovery, a scan, or a count of an unknown code can suggest a match. The catalog changes when someone with permission confirms it.",
+  },
+  {
+    title: "Nothing changes stock without a trace",
+    body: "Moves, transfers, and adjustments go through one ledger with an audit row. A count records variance; on-hand changes only after an approved adjustment.",
+  },
+  {
+    title: "A starting point, not the finish line",
+    body: "Asset and inventory management is the first part of Nidus. More tools for running IT are coming, built on the same tenants, roles, and audit trail.",
+  },
+];
+
 export function MarketingHome() {
   return (
     <MarketingLayout>
-      <section className="mk-hero relative overflow-hidden border-b">
-        <div className="mk-grid pointer-events-none absolute inset-0" aria-hidden />
-        <div className="relative mx-auto grid max-w-6xl gap-14 px-4 pt-14 pb-24 sm:px-6 lg:grid-cols-[1fr_1.05fr] lg:items-center lg:pt-20 lg:pb-28">
-          <div>
-            <TaglinePill />
-            <h1 className="mt-6 text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:text-[3.5rem] lg:leading-[1.05]">
-              Know every device, every box of stock, and who has it.
-            </h1>
-            <p className="mt-6 max-w-xl text-lg leading-8 text-muted-foreground">
-              Nidus is a platform for IT teams. It starts with asset and inventory management: tracking, scanning, labels, custody, and
-              counts. Each company runs on its own branded subdomain, and more of the IT toolkit is on the way.
-            </p>
-            <div className="mt-8 flex flex-col gap-3 sm:flex-row">
-              <Button asChild size="lg">
-                <Link to="/contact">
-                  Request access <ArrowRight aria-hidden />
-                </Link>
-              </Button>
-              <Button asChild size="lg" variant="outline">
-                <Link to="/features">Explore features</Link>
-              </Button>
-            </div>
-            <p className="mt-4 text-sm text-muted-foreground">
-              Company signup is by invitation right now.{" "}
-              <Link to="/sign-in" className="font-medium text-foreground underline-offset-4 hover:underline">
-                Already have a company? Sign in
+      <section className="relative">
+        <div className="mx-auto max-w-6xl px-4 pt-14 text-center sm:px-6 lg:pt-24">
+          <TaglinePill />
+          <h1 className="mx-auto mt-6 max-w-4xl text-4xl font-semibold tracking-tight text-balance sm:text-6xl sm:leading-[1.04]">
+            Know every device, every box of stock, and who has it.
+          </h1>
+          <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
+            Nidus is a platform for IT teams. It starts with asset and inventory management: tracking, scanning, labels, custody, and
+            counts. Each company runs on its own branded subdomain, and more of the IT toolkit is on the way.
+          </p>
+          <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
+            <Button asChild size="lg">
+              <Link to="/contact">
+                Request access <ArrowRight aria-hidden />
               </Link>
-            </p>
+            </Button>
+            <Button asChild size="lg" variant="outline" className="bg-background/60">
+              <Link to="/features">Explore features</Link>
+            </Button>
           </div>
-          <AppWindowMock />
+          <p className="mt-4 text-sm text-muted-foreground">
+            Company signup is by invitation right now.{" "}
+            <Link to="/sign-in" className="font-medium text-foreground underline-offset-4 hover:underline">
+              Already have a company? Sign in
+            </Link>
+          </p>
+        </div>
+        <div className="mx-auto mt-14 max-w-6xl px-3 pb-16 sm:px-4 lg:mt-16 lg:pb-24">
+          <div className="mk-stage rounded-3xl border p-2 sm:p-4 lg:p-6">
+            <AppWindowMock />
+          </div>
         </div>
       </section>
 
-      <section aria-labelledby="today-heading" className="border-b bg-muted/30">
-        <div className="mx-auto max-w-6xl px-4 py-12 sm:px-6">
-          <h2 id="today-heading" className="text-center font-mono text-xs font-medium tracking-[0.18em] text-muted-foreground uppercase">
+      <section aria-labelledby="today-heading">
+        <div className="mx-auto max-w-6xl px-4 pb-6 sm:px-6">
+          <h2 id="today-heading" className="text-center text-sm font-medium text-muted-foreground">
             In Nidus today
           </h2>
-          <ul className="mt-8 grid grid-cols-2 gap-x-6 gap-y-4 sm:grid-cols-3 lg:grid-cols-6">
+          <ul className="mt-6 flex flex-wrap justify-center gap-2">
             {today.map((item) => (
-              <li key={item.label} className="flex items-center gap-2.5 text-sm">
+              <li key={item.label} className="flex items-center gap-2 rounded-full border bg-card px-3.5 py-1.5 text-sm">
                 <item.icon aria-hidden className="size-4 shrink-0 text-primary" />
                 {item.label}
               </li>
@@ -101,20 +113,44 @@ export function MarketingHome() {
         title="One place for the physical side of IT"
         lead="The workflows IT teams already run on spreadsheets and sticky notes, with a person in the loop on every change that matters."
       >
-        <div className="grid gap-5 sm:grid-cols-2">
-          <FeatureCard icon={Boxes} title="Asset & inventory tracking" to="/features/asset-inventory">
+        <div className="grid gap-4 lg:grid-cols-5">
+          <BentoCard
+            className="lg:col-span-3"
+            icon={Boxes}
+            title="Asset & inventory tracking"
+            to="/features/asset-inventory"
+            visual={<LedgerVisual />}
+          >
             Tagged devices and quantity stock across sites, rooms, and warehouses. Transfers, receipts, and approved adjustments run
             through one ledger.
-          </FeatureCard>
-          <FeatureCard icon={ScanLine} title="Mobile scanning & labels" to="/features/mobile-scanning">
+          </BentoCard>
+          <BentoCard
+            className="lg:col-span-2"
+            icon={ScanLine}
+            title="Mobile scanning & labels"
+            to="/features/mobile-scanning"
+            visual={<ScanVisual />}
+          >
             Scan QR and barcode labels with a phone camera, count stock offline, and print Dymo QR labels from the web or the field app.
-          </FeatureCard>
-          <FeatureCard icon={UserCheck} title="Custody & audit" to="/features/custody-audit">
+          </BentoCard>
+          <BentoCard
+            className="lg:col-span-2"
+            icon={UserCheck}
+            title="Custody & audit"
+            to="/features/custody-audit"
+            visual={<AuditVisual />}
+          >
             Assign devices to people, collect a signed acknowledgment, confirm returns, and keep an audit trail of every change.
-          </FeatureCard>
-          <FeatureCard icon={BarChart3} title="Reports & alerts" to="/features/reports-alerts">
+          </BentoCard>
+          <BentoCard
+            className="lg:col-span-3"
+            icon={BarChart3}
+            title="Reports & alerts"
+            to="/features/reports-alerts"
+            visual={<ReportVisual />}
+          >
             Six report families with Excel and PDF export, dashboards that respect permissions, and alerts that reach the right people.
-          </FeatureCard>
+          </BentoCard>
         </div>
       </Section>
 
@@ -145,12 +181,7 @@ export function MarketingHome() {
               See mobile scanning <ArrowRight aria-hidden className="size-4" />
             </Link>
           </Split>
-          <Split
-            reverse
-            eyebrow="Label"
-            title="Dymo QR labels without another app to manage"
-            visual={<DymoLabelMock />}
-          >
+          <Split reverse eyebrow="Label" title="Dymo QR labels without another app to manage" visual={<DymoLabelMock />}>
             <p>
               Print a QR label for an asset, a SKU, or a location straight from Nidus, sized for common Dymo LabelWriter stock. On a
               phone, print through the system print dialog or share a PDF to Dymo Connect.
@@ -183,16 +214,13 @@ export function MarketingHome() {
       </Section>
 
       <Section muted eyebrow="White label" title="Your company, your subdomain, your brand">
-        <Split
-          title="Multi-tenant from the first line of code"
-          visual={<TenantMock />}
-        >
+        <Split title="Multi-tenant from the first line of code" visual={<TenantMock />}>
           <p>
             Each company gets its own address, such as <span className="font-mono text-sm text-foreground">acme.nidus.sh</span>, with
             its own name, logo, and colors. Catalogs, stock, people, and settings stay inside that company. A record from another company
             is simply not found.
           </p>
-          <div className="mt-6 grid gap-4 sm:grid-cols-2">
+          <div className="mt-6 grid gap-3 sm:grid-cols-2">
             <MiniPoint icon={Palette} title="White-label branding">
               Your logo and colors across the company app.
             </MiniPoint>
@@ -209,60 +237,151 @@ export function MarketingHome() {
         </Split>
       </Section>
 
-      <section className="border-b">
-        <div className="mx-auto grid max-w-6xl gap-10 px-4 py-16 sm:px-6 lg:grid-cols-[0.9fr_1.1fr] lg:py-24">
-          <div>
-            <Eyebrow>Built by IT, for IT</Eyebrow>
-            <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">Rules that come from running IT</h2>
-            <p className="mt-4 text-lg leading-8 text-muted-foreground">
-              Nidus is designed by people who have reconciled the stockroom at quarter end. The defaults favour a clean, trustworthy
-              record over automation that guesses.
-            </p>
-            <Button asChild variant="outline" className="mt-8">
-              <Link to="/about">Why we built Nidus</Link>
-            </Button>
-          </div>
-          <ol className="grid gap-4">
-            {[
-              {
-                title: "A person approves the official record",
-                body: "Intune and Datto discovery, a scan, or a count of an unknown code can suggest a match. The catalog changes when someone with permission confirms it.",
-              },
-              {
-                title: "Nothing changes stock without a trace",
-                body: "Moves, transfers, and adjustments go through one ledger with an audit row. A count records variance; on-hand changes only after an approved adjustment.",
-              },
-              {
-                title: "A starting point, not the finish line",
-                body: "Asset and inventory management is the first part of Nidus. More tools for running IT are coming, built on the same tenants, roles, and audit trail.",
-              },
-            ].map((item, index) => (
-              <li key={item.title} className="flex gap-4 rounded-2xl border bg-card p-6">
-                <span className="font-mono text-sm font-semibold text-primary">0{index + 1}</span>
-                <div>
-                  <h3 className="font-semibold">{item.title}</h3>
-                  <p className="mt-1.5 text-sm leading-6 text-muted-foreground">{item.body}</p>
-                </div>
-              </li>
-            ))}
-          </ol>
-        </div>
-      </section>
+      <Section
+        eyebrow="Built by IT, for IT"
+        title="Rules that come from running IT"
+        lead="Nidus is designed by people who have reconciled the stockroom at quarter end. The defaults favour a clean, trustworthy record over automation that guesses."
+      >
+        <ol className="grid gap-4 md:grid-cols-3">
+          {principles.map((item, index) => (
+            <li key={item.title} className="flex flex-col rounded-xl border bg-card p-6">
+              <span className="font-mono text-sm font-semibold text-primary">0{index + 1}</span>
+              <h3 className="mt-4 font-semibold">{item.title}</h3>
+              <p className="mt-2 text-sm leading-6 text-muted-foreground">{item.body}</p>
+            </li>
+          ))}
+        </ol>
+        <Button asChild variant="outline" className="mt-8">
+          <Link to="/about">
+            Why we built Nidus <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </Section>
 
       <CtaBand />
     </MarketingLayout>
   );
 }
 
-function MiniPoint({
+/** A feature tile with a small product visual on top, linking to the feature page. */
+function BentoCard({
   icon: Icon,
   title,
+  to,
+  visual,
+  className,
   children,
 }: {
-  icon: typeof Palette;
+  icon: IconType;
   title: string;
-  children: string;
+  to: string;
+  visual: ReactNode;
+  className?: string;
+  children: ReactNode;
 }) {
+  return (
+    <div
+      className={cn(
+        "group relative flex flex-col overflow-hidden rounded-xl border bg-card transition-colors hover:border-primary/40",
+        className,
+      )}
+    >
+      <div aria-hidden className="mk-stage flex h-44 items-center justify-center border-b px-6">
+        {visual}
+      </div>
+      <div className="flex flex-1 flex-col p-6">
+        <div className="flex items-center gap-2.5">
+          <Icon aria-hidden className="size-4 text-primary" />
+          <h3 className="font-semibold tracking-tight">{title}</h3>
+        </div>
+        <p className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{children}</p>
+        <Link
+          to={to}
+          className="mt-4 inline-flex items-center gap-1 text-sm font-medium text-primary after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none"
+        >
+          Learn more<span className="sr-only"> about {title}</span>
+          <ArrowRight aria-hidden className="size-4 transition-transform group-hover:translate-x-0.5" />
+        </Link>
+      </div>
+    </div>
+  );
+}
+
+function LedgerVisual() {
+  const lines = [
+    ["Receipt", "SKU:CBL-USBC", "+40", "HQ · IT room"],
+    ["Transfer", "SKU:KBD-STD", "−6", "HQ → Austin"],
+    ["Adjustment", "SKU:MSE-WL", "−2", "Approved"],
+  ];
+  return (
+    <div className="w-full max-w-md overflow-hidden rounded-lg border bg-background text-[11px] shadow-sm">
+      {lines.map(([kind, sku, qty, where], index) => (
+        <div key={sku} className={cn("grid grid-cols-[5.5rem_1fr_2.5rem] items-center gap-2 px-3 py-2", index ? "border-t" : "")}>
+          <span className="text-muted-foreground">{kind}</span>
+          <span className="min-w-0 truncate">
+            <span className="font-mono">{sku}</span>
+            <span className="text-muted-foreground"> · {where}</span>
+          </span>
+          <span className={cn("text-right font-mono font-medium", qty.startsWith("+") ? "text-primary" : "")}>{qty}</span>
+        </div>
+      ))}
+    </div>
+  );
+}
+
+function ScanVisual() {
+  return (
+    <div className="flex items-center gap-3 rounded-lg border bg-background px-3 py-2.5 shadow-sm">
+      <span className="inline-flex size-10 items-center justify-center rounded-md bg-primary/10 text-primary">
+        <ScanLine className="size-5" />
+      </span>
+      <span className="grid text-[11px] leading-tight">
+        <span className="font-mono font-medium">LAP-1042</span>
+        <span className="text-muted-foreground">Field laptop · Assigned</span>
+      </span>
+      <span className="ml-2 rounded-md border px-2 py-1 text-[10px] text-muted-foreground">Print label</span>
+    </div>
+  );
+}
+
+function AuditVisual() {
+  return (
+    <div className="grid w-full max-w-xs gap-1.5 font-mono text-[10px] text-muted-foreground">
+      {["custody.assigned · by J. Rivera", "custody.acknowledgment_signed", "location.confirmed · HQ"].map((line, index) => (
+        <span key={line} className="flex items-center gap-2 rounded-md border bg-background px-2.5 py-1.5 shadow-sm">
+          <span className={cn("size-1.5 rounded-full", index === 1 ? "bg-primary" : "bg-muted-foreground/50")} />
+          {line}
+        </span>
+      ))}
+    </div>
+  );
+}
+
+function ReportVisual() {
+  const bars = [44, 62, 38, 80, 58, 72, 90, 66];
+  return (
+    <div className="flex w-full max-w-md items-end gap-4">
+      <div className="grid shrink-0 gap-1.5">
+        {[
+          ["Pending acks", "7"],
+          ["Warranty < 30d", "19"],
+        ].map(([label, value]) => (
+          <div key={label} className="rounded-lg border bg-background px-3 py-1.5 shadow-sm">
+            <p className="text-[10px] text-muted-foreground">{label}</p>
+            <p className="text-sm font-semibold tabular-nums">{value}</p>
+          </div>
+        ))}
+      </div>
+      <div className="flex h-24 flex-1 items-end gap-1.5">
+        {bars.map((height, index) => (
+          <span key={index} className="flex-1 rounded-t-sm bg-primary/70" style={{ height: `${height}%` }} />
+        ))}
+      </div>
+    </div>
+  );
+}
+
+function MiniPoint({ icon: Icon, title, children }: { icon: IconType; title: string; children: string }) {
   return (
     <div className="rounded-xl border bg-card p-4">
       <Icon aria-hidden className="size-4 text-primary" />

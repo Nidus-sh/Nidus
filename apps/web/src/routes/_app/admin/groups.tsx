@@ -88,7 +88,7 @@ function GroupMappingsPage() {
       </StatGrid>
 
       <Tabs defaultValue="mappings" className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="mappings">Mappings</TabsTrigger>
           <TabsTrigger value="roles">Role permissions</TabsTrigger>
         </TabsList>

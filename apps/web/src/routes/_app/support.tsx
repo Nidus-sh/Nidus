@@ -134,7 +134,7 @@ function SupportPage() {
       </StatGrid>
 
       <Tabs value={tab} onValueChange={setTab} className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="tickets">Tickets</TabsTrigger>
           <TabsTrigger value="reviews">
             Reviews

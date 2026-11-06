@@ -71,18 +71,19 @@ export function PageHero({
   aside?: ReactNode;
 }) {
   return (
-    <section className="mk-hero relative overflow-hidden border-b">
-      <div className="mk-grid pointer-events-none absolute inset-0" aria-hidden />
+    <section className="relative">
       <div
         className={cn(
-          "relative mx-auto grid max-w-6xl gap-10 px-4 pt-10 pb-16 sm:px-6 lg:pt-14 lg:pb-20",
-          aside ? "lg:grid-cols-[1.1fr_0.9fr] lg:items-center" : "",
+          "relative mx-auto grid max-w-6xl gap-10 px-4 pt-10 pb-14 sm:px-6 lg:pt-16 lg:pb-20",
+          aside ? "lg:grid-cols-[1.05fr_0.95fr] lg:items-center" : "",
         )}
       >
         <div>
           <Breadcrumbs path={path} />
           <Eyebrow className="mt-8">{eyebrow}</Eyebrow>
-          <h1 className="mt-4 max-w-3xl text-4xl font-semibold tracking-tight text-balance sm:text-5xl">{title}</h1>
+          <h1 className="mt-4 max-w-3xl text-4xl font-semibold tracking-tight text-balance sm:text-5xl lg:leading-[1.08]">
+            {title}
+          </h1>
           <p className="mt-5 max-w-2xl text-lg leading-8 text-muted-foreground">{lead}</p>
           {children ? <div className="mt-8 flex flex-col gap-3 sm:flex-row">{children}</div> : null}
         </div>
@@ -109,16 +110,27 @@ export function Section({
   className?: string;
   muted?: boolean;
 }) {
-  return (
-    <section id={id} className={cn("scroll-mt-20", muted ? "border-y bg-muted/40" : "", className)}>
-      <div className="mx-auto max-w-6xl px-4 py-16 sm:px-6 lg:py-24">
-        <div className="max-w-2xl">
-          {eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
-          <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{title}</h2>
-          {lead ? <p className="mt-4 text-lg leading-8 text-muted-foreground">{lead}</p> : null}
-        </div>
-        {children ? <div className="mt-12">{children}</div> : null}
+  const body = (
+    <div className={cn("mx-auto max-w-6xl px-4 sm:px-6", muted ? "py-14 sm:px-8 lg:py-20" : "py-16 lg:py-24")}>
+      <div className="max-w-2xl">
+        {eyebrow ? <Eyebrow>{eyebrow}</Eyebrow> : null}
+        <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance sm:text-4xl">{title}</h2>
+        {lead ? <p className="mt-4 text-lg leading-8 text-muted-foreground">{lead}</p> : null}
       </div>
+      {children ? <div className="mt-12">{children}</div> : null}
+    </div>
+  );
+  if (muted) {
+    // A floating panel, the same shape as the app's cards and sidebar.
+    return (
+      <section id={id} className={cn("scroll-mt-24 px-3 sm:px-4", className)}>
+        <div className="mx-auto max-w-6xl rounded-3xl border bg-muted/40">{body}</div>
+      </section>
+    );
+  }
+  return (
+    <section id={id} className={cn("scroll-mt-24", className)}>
+      {body}
     </section>
   );
 }
@@ -139,16 +151,16 @@ export function FeatureCard({
   linkLabel?: string;
 }) {
   return (
-    <div className="group relative flex flex-col rounded-2xl border bg-card p-6 shadow-xs transition-shadow hover:shadow-md">
-      <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
+    <div className="group relative flex flex-col rounded-xl border bg-card p-6 transition-colors hover:border-primary/40 hover:bg-accent/30">
+      <span className="inline-flex size-9 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/15">
         <Icon className="size-5" aria-hidden />
       </span>
-      <h3 className="mt-5 text-lg font-semibold tracking-tight">{title}</h3>
+      <h3 className="mt-4 text-base font-semibold tracking-tight">{title}</h3>
       <div className="mt-2 flex-1 text-sm leading-6 text-muted-foreground">{children}</div>
       {to ? (
         <Link
           to={to}
-          className="mt-5 inline-flex items-center gap-1 text-sm font-medium text-primary after:absolute after:inset-0 after:rounded-2xl focus-visible:outline-none"
+          className="mt-5 inline-flex items-center gap-1 text-sm font-medium text-primary after:absolute after:inset-0 after:rounded-xl focus-visible:outline-none"
         >
           {linkLabel ?? "Learn more"}
           <span className="sr-only"> about {title}</span>
@@ -208,7 +220,7 @@ export function CtaBand({
   body?: string;
 }) {
   return (
-    <section className="px-4 py-16 sm:px-6 lg:py-24">
+    <section className="px-3 py-16 sm:px-4 lg:py-24">
       <div className="mk-cta relative mx-auto max-w-6xl overflow-hidden rounded-3xl px-6 py-12 text-white sm:px-12 sm:py-16">
         <div className="mk-grid-dark pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
@@ -240,7 +252,7 @@ export function CtaBand({
 
 export function Faq({ items }: { items: { q: string; a: ReactNode }[] }) {
   return (
-    <div className="divide-y rounded-2xl border bg-card">
+    <div className="divide-y rounded-xl border bg-card">
       {items.map((item) => (
         <details key={item.q} className="group px-5 py-4 sm:px-6">
           <summary className="flex cursor-pointer list-none items-center justify-between gap-4 rounded-md font-medium focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring [&::-webkit-details-marker]:hidden">

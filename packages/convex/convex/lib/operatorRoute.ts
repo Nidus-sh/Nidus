@@ -1,6 +1,7 @@
 import { internal } from "../_generated/api";
 import type { MutationCtx } from "../_generated/server";
 import { recordDirectOperatorPasswordBlock } from "./operatorAttempt";
+import { localDevOperatorAllowed } from "./localDevBypass";
 import { isEmailSignInPath, normalizeOperatorEmail } from "./platformAuth";
 
 function hasRunMutation(ctx: unknown): ctx is {
@@ -36,6 +37,10 @@ export async function blockOperatorPasswordRoute(ctx: unknown, path: string, ema
   }
   const normalized = normalizeOperatorEmail(email);
   if (!normalized) {
+    return null;
+  }
+  // Localhost bypass only: the fixed local operator signs in on the plain email route.
+  if (localDevOperatorAllowed(normalized)) {
     return null;
   }
   if (hasRunMutation(ctx)) {

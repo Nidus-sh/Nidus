@@ -2,7 +2,22 @@
  * Illustrations built from HTML, CSS, and inline SVG so marketing pages ship no
  * raster screenshots. Every mock is decorative (aria-hidden) and uses sample data.
  */
-import { Camera, CheckCircle2, MapPin, Package, Printer, ScanLine, ShieldCheck, Signature } from "lucide-react";
+import {
+  BarChart3,
+  Boxes,
+  Camera,
+  CheckCircle2,
+  LayoutDashboard,
+  MapPin,
+  Package,
+  Printer,
+  Radar,
+  ScanLine,
+  Search,
+  ShieldCheck,
+  Signature,
+  Users,
+} from "lucide-react";
 import { useMemo } from "react";
 import { renderSVG } from "uqr";
 import { BrandMark } from "~/components/brand-mark";
@@ -33,12 +48,39 @@ const rows = [
   { tag: "DCK-311", name: "USB-C dock", loc: "Branch · Austin", status: "In stock", tone: "green", holder: "—", hue: "from-fuchsia-400 to-purple-600" },
 ] as const;
 
-export function AppWindowMock({ className }: { className?: string }) {
+const mockNav = [
+  { label: "Overview", items: [{ icon: LayoutDashboard, name: "Dashboard", active: false }] },
+  {
+    label: "Catalog",
+    items: [
+      { icon: Boxes, name: "Assets", active: true },
+      { icon: Package, name: "Inventory", active: false },
+      { icon: MapPin, name: "Locations", active: false },
+    ],
+  },
+  {
+    label: "Operations",
+    items: [
+      { icon: Radar, name: "Discovery", active: false },
+      { icon: Users, name: "People", active: false },
+      { icon: BarChart3, name: "Reports", active: false },
+    ],
+  },
+];
+
+const mockStats = [
+  { label: "Active assets", value: "1,284", warn: false },
+  { label: "Assigned", value: "912", warn: false },
+  { label: "In stock", value: "318", warn: false },
+  { label: "In repair", value: "7", warn: true },
+];
+
+/** The company app as it looks today: floating sidebar, page header, stat tiles, and a table. */
+export function AppWindowMock({ className, withPhone = true }: { className?: string; withPhone?: boolean }) {
   return (
     <div aria-hidden className={cn("relative", className)}>
-      <div className="absolute -inset-6 -z-10 rounded-[2rem] bg-gradient-to-br from-primary/25 via-transparent to-[#7ecfc4]/25 blur-2xl" />
-      <div className="overflow-hidden rounded-2xl border bg-card shadow-2xl shadow-primary/10">
-        <div className="flex items-center gap-3 border-b bg-muted/60 px-4 py-2.5">
+      <div className="overflow-hidden rounded-2xl border bg-background shadow-2xl shadow-primary/10 ring-1 ring-black/5">
+        <div className="flex items-center gap-3 border-b bg-muted/50 px-4 py-2.5">
           <div className="flex gap-1.5">
             <span className="size-2.5 rounded-full bg-[#ff5f57]" />
             <span className="size-2.5 rounded-full bg-[#febc2e]" />
@@ -49,43 +91,102 @@ export function AppWindowMock({ className }: { className?: string }) {
             acme.nidus.sh/assets
           </div>
         </div>
-        <div className="grid grid-cols-[9.5rem_1fr] max-sm:grid-cols-1">
-          <div className="flex flex-col gap-1 border-r bg-[#143531] p-3 text-[12px] text-white/70 max-sm:hidden">
-            <div className="mb-3 flex items-center gap-2 px-1 text-white">
-              <span className="inline-flex size-6 items-center justify-center rounded-md bg-[#e8573f] text-[11px] font-bold">A</span>
-              <span className="font-semibold">Acme IT</span>
-            </div>
-            {["Dashboard", "Assets", "Inventory", "Locations", "People", "Reports"].map((item) => (
-              <span key={item} className={cn("rounded-md px-2 py-1.5", item === "Assets" ? "bg-white/12 text-white" : "")}>
-                {item}
+        <div className="flex gap-3 p-2 text-left sm:p-3">
+          <div className="hidden w-44 shrink-0 flex-col gap-3 rounded-xl border bg-sidebar p-2.5 text-[12px] text-sidebar-foreground shadow-sm md:flex">
+            <div className="flex items-center gap-2 px-1">
+              <span className="inline-flex size-7 items-center justify-center rounded-md bg-[#e8573f] text-[11px] font-bold text-white">
+                A
               </span>
+              <span className="grid leading-tight">
+                <span className="font-mono text-[9px] tracking-[0.16em] text-sidebar-primary uppercase">Acme IT</span>
+                <span className="text-[12px] font-medium">Acme Corp</span>
+              </span>
+            </div>
+            <div className="flex items-center gap-1.5 rounded-md border bg-background/60 px-2 py-1 text-[11px] text-muted-foreground">
+              <Search className="size-3" /> Search…
+              <span className="ml-auto rounded border px-1 font-mono text-[9px]">Ctrl K</span>
+            </div>
+            {mockNav.map((section) => (
+              <div key={section.label} className="grid gap-0.5">
+                <span className="px-2 pb-0.5 text-[10px] font-medium text-sidebar-foreground/60">{section.label}</span>
+                {section.items.map((item) => (
+                  <span
+                    key={item.name}
+                    className={cn(
+                      "flex items-center gap-2 rounded-md px-2 py-1.5",
+                      item.active ? "bg-sidebar-accent font-medium text-sidebar-accent-foreground" : "",
+                    )}
+                  >
+                    <item.icon className="size-3.5" />
+                    {item.name}
+                  </span>
+                ))}
+              </div>
             ))}
           </div>
-          <div className="min-w-0 p-4">
-            <div className="flex items-center justify-between gap-3">
-              <div>
-                <p className="text-sm font-semibold">Assets</p>
-                <p className="text-[11px] text-muted-foreground">1,284 active · 37 archived</p>
+          <div className="@container min-w-0 flex-1 p-1 sm:p-2">
+            <p className="text-[10px] text-muted-foreground">Acme Corp</p>
+            <div className="mt-1 flex items-end justify-between gap-3">
+              <div className="min-w-0">
+                <p className="text-base font-semibold tracking-tight">Assets</p>
+                <p className="truncate text-[11px] text-muted-foreground">
+                  Tagged equipment the company owns, where it is, and who has it.
+                </p>
               </div>
-              <span className="rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground">New asset</span>
+              <span className="shrink-0 rounded-md bg-primary px-2.5 py-1 text-[11px] font-medium text-primary-foreground">
+                + New asset
+              </span>
             </div>
-            <div className="mt-4 overflow-hidden rounded-lg border">
+            <div className="mt-3 grid grid-cols-2 gap-2 @lg:grid-cols-4">
+              {mockStats.map((stat, index) => (
+                <div
+                  key={stat.label}
+                  className={cn("rounded-lg border bg-card p-2.5", index === 0 ? "border-primary ring-1 ring-primary" : "")}
+                >
+                  <p className="text-[10px] text-muted-foreground">{stat.label}</p>
+                  <p className={cn("mt-0.5 text-lg font-semibold tabular-nums", stat.warn ? "text-amber-600 dark:text-amber-400" : "")}>
+                    {stat.value}
+                  </p>
+                </div>
+              ))}
+            </div>
+            <div className="mt-3 flex gap-2">
+              <span className="flex flex-1 items-center gap-1.5 rounded-md border px-2 py-1 text-[11px] text-muted-foreground sm:max-w-48">
+                <Search className="size-3" /> Search tag, serial, or name
+              </span>
+              <span className="hidden rounded-md border px-2 py-1 text-[11px] text-muted-foreground sm:block">Any status</span>
+            </div>
+            <div className="mt-2 overflow-hidden rounded-lg border text-[11px]">
+              <div className="grid grid-cols-[4.5rem_1fr_5.5rem] gap-2 border-b bg-muted/40 px-3 py-1.5 font-medium text-muted-foreground @lg:grid-cols-[4.5rem_1fr_5.5rem_6rem]">
+                <span>Tag</span>
+                <span>Name</span>
+                <span>Status</span>
+                <span className="hidden @lg:block">With</span>
+              </div>
               {rows.map((row, index) => (
-                <div key={row.tag} className={cn("flex items-center gap-3 px-3 py-2.5 text-[12px]", index ? "border-t" : "")}>
-                  <span className={cn("size-8 shrink-0 rounded-md bg-gradient-to-br", row.hue)} />
-                  <span className="min-w-0 flex-1">
-                    <span className="block font-mono text-[11px] font-medium">{row.tag}</span>
-                    <span className="block truncate text-muted-foreground">{row.name} · {row.loc}</span>
+                <div
+                  key={row.tag}
+                  className={cn(
+                    "grid grid-cols-[4.5rem_1fr_5.5rem] items-center gap-2 px-3 py-2 @lg:grid-cols-[4.5rem_1fr_5.5rem_6rem]",
+                    index ? "border-t" : "",
+                  )}
+                >
+                  <span className="font-mono">{row.tag}</span>
+                  <span className="min-w-0 truncate">
+                    <span className="font-medium">{row.name}</span>
+                    <span className="text-muted-foreground"> · {row.loc}</span>
                   </span>
-                  <span className="hidden text-muted-foreground sm:block">{row.holder}</span>
-                  <StatusPill tone={row.tone}>{row.status}</StatusPill>
+                  <span>
+                    <StatusPill tone={row.tone}>{row.status}</StatusPill>
+                  </span>
+                  <span className="hidden truncate text-muted-foreground @lg:block">{row.holder}</span>
                 </div>
               ))}
             </div>
           </div>
         </div>
       </div>
-      <PhoneScanMock className="absolute -right-3 -bottom-10 hidden w-40 sm:block lg:-right-8" compact />
+      {withPhone ? <PhoneScanMock className="absolute -right-3 -bottom-10 hidden w-40 sm:block lg:-right-8" compact /> : null}
     </div>
   );
 }

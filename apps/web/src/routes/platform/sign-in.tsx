@@ -1,5 +1,10 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import {
+  LOCAL_DEV_OPERATOR_EMAIL,
+  LOCAL_DEV_OPERATOR_NAME,
+  LOCAL_DEV_OPERATOR_PASSWORD,
+  readConvexError,
+} from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
@@ -11,6 +16,7 @@ import { Alert, AlertDescription } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { authClient } from "~/lib/auth-client";
 import { setCompanySlug } from "~/lib/company-session";
 import { postOperatorAuth } from "~/lib/operator-auth";
 import { getOperatorPasskey, passkeyErrorMessage } from "~/lib/passkey-browser";
@@ -47,6 +53,9 @@ function PlatformSignInPage() {
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
   const [passkeysAvailable, setPasskeysAvailable] = useState(false);
+  const localDev = useQuery(api.system.localDevBypass, {});
+  const localOperatorSession = useMutation(api.platform.localDevOperatorSession);
+  const [localPending, setLocalPending] = useState(false);
 
   useEffect(() => {
     setCompanySlug("");
@@ -55,6 +64,49 @@ function PlatformSignInPage() {
   useEffect(() => {
     setPasskeysAvailable(typeof PublicKeyCredential !== "undefined");
   }, []);
+
+  // Localhost bypass: once the fixed local operator is signed in, link its
+  // operator row. The server refuses this unless the bypass is on.
+  const localOperatorSignedIn =
+    localDev?.enabled === true &&
+    session !== undefined &&
+    session.state !== "signed_out" &&
+    session.state !== "ready" &&
+    session.email.toLowerCase() === LOCAL_DEV_OPERATOR_EMAIL;
+  useEffect(() => {
+    if (!localOperatorSignedIn) {
+      return;
+    }
+    setLocalPending(true);
+    void localOperatorSession({})
+      .catch((caught: unknown) => setError(readConvexError(caught, "Local operator sign-in failed.")))
+      .finally(() => setLocalPending(false));
+  }, [localOperatorSignedIn, localOperatorSession]);
+
+  async function continueAsLocalOperator() {
+    setError(null);
+    setLocalPending(true);
+    try {
+      const credentials = { email: LOCAL_DEV_OPERATOR_EMAIL, password: LOCAL_DEV_OPERATOR_PASSWORD };
+      const signedUp = await authClient.signUp.email({ ...credentials, name: LOCAL_DEV_OPERATOR_NAME });
+      const alreadyExists =
+        signedUp.error?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" || signedUp.error?.code === "USER_ALREADY_EXISTS";
+      if (signedUp.error && !alreadyExists) {
+        throw new Error(signedUp.error.message ?? "Local operator sign-in failed.");
+      }
+      if (alreadyExists) {
+        const signedIn = await authClient.signIn.email(credentials);
+        if (signedIn.error) {
+          throw new Error(signedIn.error.message ?? "Local operator sign-in failed.");
+        }
+      }
+      // Reload so Convex picks up the new session; the effect above finishes the link.
+      window.location.assign("/platform/sign-in");
+    } catch (caught) {
+      setError(caught instanceof Error ? caught.message : "Local operator sign-in failed.");
+      setLocalPending(false);
+    }
+  }
 
   useEffect(() => {
     if (session?.state === "ready" && search.enrolled !== "1") {
@@ -139,7 +191,18 @@ function PlatformSignInPage() {
         </div>
         <ThemeToggle />
       </div>
-      {session?.state === "not_operator" ? (
+      {localDev?.enabled ? (
+        <section className="flex flex-col gap-2 rounded-lg border border-dashed p-4">
+          <Button type="button" variant="outline" disabled={localPending} onClick={() => void continueAsLocalOperator()}>
+            {localPending ? "Signing in as local operator…" : "Continue as local operator"}
+          </Button>
+          <p className="text-xs text-muted-foreground">
+            Local preview only. Signs in a fixed operator on this machine with no verification app. It replaces the current
+            session, so use Continue as local admin on the company sign-in page to switch back.
+          </p>
+        </section>
+      ) : null}
+      {session?.state === "not_operator" && !localOperatorSignedIn ? (
         <p className="text-sm">This Microsoft or preview session is not a platform operator.</p>
       ) : null}
       {enrollment && qr ? (

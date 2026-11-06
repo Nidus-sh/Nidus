@@ -395,7 +395,12 @@ function SidebarSearch() {
 }
 
 function SearchIconButton() {
-  return <SearchTrigger compact className="size-8 rounded-md [&_svg]:size-4" />;
+  return (
+    <SearchTrigger
+      compact
+      className="size-8 rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring [&_svg]:size-4"
+    />
+  );
 }
 
 function UserMenu({

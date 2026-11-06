@@ -1,148 +1,204 @@
 import { Link } from "@tanstack/react-router";
-import { Menu } from "lucide-react";
+import { ArrowRight, BarChart3, Boxes, ChevronDown, Menu, ScanLine, UserCheck } from "lucide-react";
 import type { ReactNode } from "react";
 import { BrandLockup } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { Button } from "~/components/ui/button";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "~/components/ui/sheet";
 import { TAGLINE } from "~/lib/seo";
 
 type NavItem = { to: string; label: string };
 
 const primaryNav: NavItem[] = [
-  { to: "/features", label: "Features" },
   { to: "/security", label: "Security" },
   { to: "/pricing", label: "Pricing" },
   { to: "/about", label: "About" },
   { to: "/contact", label: "Contact" },
 ];
 
-const featureNav: NavItem[] = [
-  { to: "/features/asset-inventory", label: "Asset & inventory tracking" },
-  { to: "/features/mobile-scanning", label: "Mobile scanning & labels" },
-  { to: "/features/custody-audit", label: "Custody & audit" },
-  { to: "/features/reports-alerts", label: "Reports & alerts" },
-];
+const featureNav = [
+  { to: "/features/asset-inventory", label: "Asset & inventory tracking", hint: "Devices, stock, and one ledger", icon: Boxes },
+  { to: "/features/mobile-scanning", label: "Mobile scanning & labels", hint: "Camera scans and Dymo QR labels", icon: ScanLine },
+  { to: "/features/custody-audit", label: "Custody & audit", hint: "Signed handoffs and a full trail", icon: UserCheck },
+  { to: "/features/reports-alerts", label: "Reports & alerts", hint: "Exports and alerts that reach people", icon: BarChart3 },
+] as const;
 
 const navLinkClass =
-  "rounded-md px-3 py-2 text-sm text-muted-foreground transition-colors hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:text-foreground data-[status=active]:font-medium";
+  "rounded-md px-3 py-1.5 text-sm text-muted-foreground transition-colors hover:bg-accent/60 hover:text-foreground focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring data-[status=active]:text-foreground data-[status=active]:font-medium";
 
+/** Floating bar, the same shape as the app's floating sidebar. */
 export function MarketingHeader() {
   return (
-    <header className="sticky top-0 z-40 border-b border-border/70 bg-background/85 backdrop-blur supports-[backdrop-filter]:bg-background/70">
-      <div className="mx-auto flex h-16 max-w-6xl items-center gap-2 px-4 sm:px-6">
-        <Link to="/" aria-label="Nidus home" className="rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring">
+    <header className="sticky top-0 z-40 px-3 pt-3 sm:px-4">
+      <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 rounded-xl border bg-background/80 pr-2 pl-3 shadow-sm backdrop-blur-md supports-[backdrop-filter]:bg-background/65">
+        <Link
+          to="/"
+          aria-label="Nidus home"
+          className="mr-3 flex items-center rounded-md focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-ring"
+        >
           <BrandLockup />
         </Link>
-        <nav aria-label="Main" className="ml-6 hidden items-center lg:flex">
+        <nav aria-label="Main" className="hidden items-center gap-0.5 lg:flex">
+          <FeaturesMenu />
           {primaryNav.map((item) => (
-            <Link key={item.to} to={item.to} className={navLinkClass} activeOptions={{ exact: item.to === "/" }}>
+            <Link key={item.to} to={item.to} className={navLinkClass}>
               {item.label}
             </Link>
           ))}
         </nav>
-        <div className="ml-auto flex items-center gap-2">
+        <div className="ml-auto flex items-center gap-1.5">
           <ThemeToggle />
-          <Button asChild variant="ghost" className="hidden sm:inline-flex">
-            <Link to="/sign-in">
-              Sign in
-            </Link>
+          <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
+            <Link to="/sign-in">Sign in</Link>
           </Button>
           <Button asChild size="sm" className="hidden sm:inline-flex">
-            <Link to="/contact">Request access</Link>
+            <Link to="/contact">
+              Request access <ArrowRight aria-hidden />
+            </Link>
           </Button>
-          <Sheet>
-            <SheetTrigger asChild>
-              <Button type="button" variant="outline" size="icon" className="lg:hidden" aria-label="Open menu">
-                <Menu />
-              </Button>
-            </SheetTrigger>
-            <SheetContent side="right" className="w-[85vw] max-w-sm">
-              <SheetHeader>
-                <SheetTitle>
-                  <BrandLockup />
-                </SheetTitle>
-              </SheetHeader>
-              <nav aria-label="Mobile" className="flex flex-col gap-1 px-4 text-base">
-                {primaryNav.map((item) => (
-                  <SheetClose asChild key={item.to}>
-                    <Link to={item.to} className="rounded-md px-2 py-2 hover:bg-accent">
-                      {item.label}
-                    </Link>
-                  </SheetClose>
-                ))}
-                <p className="mt-4 px-2 font-mono text-[11px] tracking-[0.16em] text-muted-foreground uppercase">Features</p>
-                {featureNav.map((item) => (
-                  <SheetClose asChild key={item.to}>
-                    <Link to={item.to} className="rounded-md px-2 py-1.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-                      {item.label}
-                    </Link>
-                  </SheetClose>
-                ))}
-                <div className="mt-6 flex flex-col gap-2">
-                  <SheetClose asChild>
-                    <Button asChild>
-                      <Link to="/contact">Request access</Link>
-                    </Button>
-                  </SheetClose>
-                  <SheetClose asChild>
-                    <Button asChild variant="outline">
-                      <Link to="/sign-in">
-                        Sign in to your company
-                      </Link>
-                    </Button>
-                  </SheetClose>
-                </div>
-              </nav>
-            </SheetContent>
-          </Sheet>
+          <MobileMenu />
         </div>
       </div>
     </header>
   );
 }
 
+function FeaturesMenu() {
+  return (
+    <DropdownMenu modal={false}>
+      <DropdownMenuTrigger className={`${navLinkClass} inline-flex items-center gap-1 data-[state=open]:text-foreground`}>
+        Features
+        <ChevronDown aria-hidden className="size-3.5 opacity-70" />
+      </DropdownMenuTrigger>
+      <DropdownMenuContent align="start" sideOffset={10} className="w-80 p-1.5">
+        {featureNav.map((item) => (
+          <DropdownMenuItem key={item.to} asChild className="items-start gap-3 rounded-md p-2.5">
+            <Link to={item.to}>
+              <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 text-primary ring-1 ring-primary/15">
+                <item.icon aria-hidden className="size-4 text-primary" />
+              </span>
+              <span className="grid gap-0.5">
+                <span className="text-sm font-medium">{item.label}</span>
+                <span className="text-xs text-muted-foreground">{item.hint}</span>
+              </span>
+            </Link>
+          </DropdownMenuItem>
+        ))}
+        <DropdownMenuSeparator />
+        <DropdownMenuItem asChild className="rounded-md px-2.5 py-2 text-sm">
+          <Link to="/features">
+            All features <ArrowRight aria-hidden className="ml-auto" />
+          </Link>
+        </DropdownMenuItem>
+      </DropdownMenuContent>
+    </DropdownMenu>
+  );
+}
+
+function MobileMenu() {
+  return (
+    <Sheet>
+      <SheetTrigger asChild>
+        <Button type="button" variant="ghost" size="icon" className="lg:hidden" aria-label="Open menu">
+          <Menu />
+        </Button>
+      </SheetTrigger>
+      <SheetContent side="right" className="w-[85vw] max-w-sm">
+        <SheetHeader>
+          <SheetTitle>
+            <BrandLockup />
+          </SheetTitle>
+        </SheetHeader>
+        <nav aria-label="Mobile" className="flex flex-col gap-1 overflow-y-auto px-4 pb-6 text-base">
+          <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">Features</p>
+          {featureNav.map((item) => (
+            <SheetClose asChild key={item.to}>
+              <Link to={item.to} className="flex items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent">
+                <item.icon aria-hidden className="size-4 text-primary" />
+                {item.label}
+              </Link>
+            </SheetClose>
+          ))}
+          <SheetClose asChild>
+            <Link to="/features" className="rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
+              All features
+            </Link>
+          </SheetClose>
+          <p className="mt-4 px-2 pb-1 text-xs font-medium text-muted-foreground">Company</p>
+          {primaryNav.map((item) => (
+            <SheetClose asChild key={item.to}>
+              <Link to={item.to} className="rounded-md px-2 py-2 hover:bg-accent">
+                {item.label}
+              </Link>
+            </SheetClose>
+          ))}
+          <div className="mt-6 flex flex-col gap-2">
+            <SheetClose asChild>
+              <Button asChild>
+                <Link to="/contact">Request access</Link>
+              </Button>
+            </SheetClose>
+            <SheetClose asChild>
+              <Button asChild variant="outline">
+                <Link to="/sign-in">Sign in to your company</Link>
+              </Button>
+            </SheetClose>
+          </div>
+        </nav>
+      </SheetContent>
+    </Sheet>
+  );
+}
+
 export function MarketingFooter() {
   const year = new Date().getFullYear();
   return (
-    <footer className="border-t bg-muted/30">
-      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-14 sm:px-6 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
-        <div>
-          <BrandLockup />
-          <p className="mt-4 font-mono text-xs tracking-[0.16em] text-primary uppercase">{TAGLINE}</p>
-          <p className="mt-3 max-w-xs text-sm leading-6 text-muted-foreground">
-            A platform for IT teams that starts with asset and inventory management. Every company runs on its own branded subdomain.
-          </p>
+    <footer className="px-3 pb-3 sm:px-4 sm:pb-4">
+      <div className="mx-auto max-w-6xl rounded-2xl border bg-muted/30">
+        <div className="grid gap-10 px-6 py-12 sm:px-8 md:grid-cols-[1.4fr_1fr_1fr_1fr]">
+          <div>
+            <BrandLockup />
+            <p className="mt-4 font-mono text-xs tracking-[0.16em] text-primary uppercase">{TAGLINE}</p>
+            <p className="mt-3 max-w-xs text-sm leading-6 text-muted-foreground">
+              A platform for IT teams that starts with asset and inventory management. Every company runs on its own branded
+              subdomain.
+            </p>
+          </div>
+          <FooterColumn title="Product">
+            <FooterLink to="/features">All features</FooterLink>
+            {featureNav.map((item) => (
+              <FooterLink key={item.to} to={item.to}>
+                {item.label}
+              </FooterLink>
+            ))}
+          </FooterColumn>
+          <FooterColumn title="Company">
+            <FooterLink to="/about">About</FooterLink>
+            <FooterLink to="/security">Security</FooterLink>
+            <FooterLink to="/pricing">Pricing</FooterLink>
+            <FooterLink to="/contact">Contact</FooterLink>
+          </FooterColumn>
+          <FooterColumn title="Sign in">
+            <li>
+              <Link to="/sign-in" className="hover:text-foreground">
+                Company sign-in
+              </Link>
+            </li>
+            <li>
+              <Link to="/platform/sign-in" rel="nofollow" className="hover:text-foreground">
+                Platform console
+              </Link>
+            </li>
+          </FooterColumn>
         </div>
-        <FooterColumn title="Product">
-          <FooterLink to="/features">All features</FooterLink>
-          {featureNav.map((item) => (
-            <FooterLink key={item.to} to={item.to}>
-              {item.label}
-            </FooterLink>
-          ))}
-        </FooterColumn>
-        <FooterColumn title="Company">
-          <FooterLink to="/about">About</FooterLink>
-          <FooterLink to="/security">Security</FooterLink>
-          <FooterLink to="/pricing">Pricing</FooterLink>
-          <FooterLink to="/contact">Contact</FooterLink>
-        </FooterColumn>
-        <FooterColumn title="Sign in">
-          <li>
-            <Link to="/sign-in" className="hover:text-foreground">
-              Company sign-in
-            </Link>
-          </li>
-          <li>
-            <Link to="/platform/sign-in" rel="nofollow" className="hover:text-foreground">
-              Platform console
-            </Link>
-          </li>
-        </FooterColumn>
-      </div>
-      <div className="border-t">
-        <div className="mx-auto flex max-w-6xl flex-col gap-2 px-4 py-6 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-6">
+        <div className="flex flex-col gap-2 border-t px-6 py-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
           <p>© {year} Nidus. All rights reserved.</p>
           <p>Marketing pages use the Nidus brand. Each company subdomain uses that company’s own branding.</p>
         </div>
@@ -172,7 +228,9 @@ function FooterLink({ to, children }: { to: string; children: ReactNode }) {
 
 export function MarketingLayout({ children }: { children: ReactNode }) {
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
+    <div className="relative isolate flex min-h-screen flex-col bg-background text-foreground">
+      <div aria-hidden className="mk-backdrop pointer-events-none absolute inset-x-0 top-0 -z-10 h-[56rem]" />
+      <div aria-hidden className="mk-grid pointer-events-none absolute inset-x-0 top-0 -z-10 h-[40rem]" />
       <a
         href="#content"
         className="sr-only focus:not-sr-only focus:fixed focus:top-3 focus:left-3 focus:z-50 focus:rounded-md focus:bg-background focus:px-3 focus:py-2 focus:shadow"

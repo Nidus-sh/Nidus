@@ -3,14 +3,15 @@ import type { Id } from "@itam/convex/dataModel";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
+import { UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { OperatorPasskeys } from "~/components/operator-passkeys";
 import { ConfirmDialog } from "~/components/operator/confirm-dialog";
 import { formatWhen } from "~/components/operator/format";
+import { Page, PageHeader, Section, StatGrid, StatTile, TableFrame, TableMessage } from "~/components/page-kit";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import {
   Dialog,
   DialogContent,
@@ -19,10 +20,8 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Skeleton } from "~/components/ui/skeleton";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { postOperatorAuth } from "~/lib/operator-auth";
 
@@ -45,105 +44,128 @@ function OperatorsPage() {
   const self = listed?.operators.find((operator) => operator.isSelf);
 
   return (
-    <div className="flex flex-col gap-8">
-      <div className="flex flex-wrap items-end justify-between gap-3">
-        <div>
-          <h1 className="text-2xl font-semibold tracking-tight">Operators</h1>
-          <p className="mt-1 max-w-2xl text-sm text-muted-foreground">
-            Operators are not company users. An invite returns a setup code once. The invitee sets a password on the operator sign-in page.
-          </p>
-        </div>
-        <Button type="button" onClick={() => setInviteOpen(true)}>
-          Invite operator
-        </Button>
-      </div>
-      {listed === undefined ? (
-        <Skeleton className="h-40" />
-      ) : listed.operators.length === 0 ? (
-        <Empty className="border">
-          <EmptyHeader>
-            <EmptyTitle>No operators</EmptyTitle>
-            <EmptyDescription>Invite the first operator to get started.</EmptyDescription>
-          </EmptyHeader>
-        </Empty>
-      ) : (
+    <Page>
+      <PageHeader
+        title="Operators"
+        description="Operators are not company users. An invite returns a setup code once. The invitee sets a password on the operator sign-in page."
+        actions={
+          <Button type="button" onClick={() => setInviteOpen(true)}>
+            <UserPlus />
+            Invite operator
+          </Button>
+        }
+      />
+      {listed ? (
+        <StatGrid>
+          <StatTile label="Active" value={listed.operators.filter((operator) => !operator.disabled).length} />
+          <StatTile
+            label="Needs two-factor"
+            value={listed.operators.filter((operator) => !operator.disabled && !operator.totpEnrolled).length}
+            tone={listed.operators.some((operator) => !operator.disabled && !operator.totpEnrolled) ? "warn" : undefined}
+          />
+          <StatTile
+            label="Setup pending"
+            value={listed.operators.filter((operator) => operator.setupPending).length}
+          />
+          <StatTile label="Revoked" value={listed.operators.filter((operator) => operator.disabled).length} />
+        </StatGrid>
+      ) : null}
+      <TableFrame>
         <Table>
           <TableHeader>
             <TableRow>
               <TableHead>Operator</TableHead>
               <TableHead>Status</TableHead>
-              <TableHead>Passkeys</TableHead>
-              <TableHead>Created</TableHead>
+              <TableHead className="hidden sm:table-cell">Passkeys</TableHead>
+              <TableHead className="hidden md:table-cell">Created</TableHead>
               <TableHead />
             </TableRow>
           </TableHeader>
           <TableBody>
-            {listed.operators.map((operator) => (
-              <TableRow key={operator.id}>
-                <TableCell>
-                  <div className="font-medium">
-                    {operator.displayName}
-                    {operator.isSelf ? " · you" : ""}
-                  </div>
-                  <div className="text-xs text-muted-foreground">{operator.email}</div>
-                </TableCell>
-                <TableCell className="flex flex-wrap gap-1">
-                  {operator.disabled ? <Badge variant="destructive">Revoked</Badge> : <Badge variant="secondary">Active</Badge>}
-                  {operator.totpEnrolled ? <Badge variant="outline">Two-factor</Badge> : <Badge variant="outline">Needs two-factor</Badge>}
-                  {operator.setupPending ? <Badge variant="outline">Setup code pending</Badge> : null}
-                </TableCell>
-                <TableCell className="tabular-nums">{operator.passkeyCount}</TableCell>
-                <TableCell className="text-xs text-muted-foreground">{formatWhen(operator.createdAt)}</TableCell>
-                <TableCell>
-                  {!operator.isSelf && !operator.disabled ? (
-                    <Button type="button" size="sm" variant="outline" onClick={() => setRevokeId(operator.id)}>
-                      Revoke
-                    </Button>
-                  ) : null}
-                </TableCell>
-              </TableRow>
-            ))}
+            {listed === undefined ? (
+              <TableMessage colSpan={5}>Loading operators…</TableMessage>
+            ) : listed.operators.length === 0 ? (
+              <TableMessage colSpan={5}>No operators. Invite the first operator to get started.</TableMessage>
+            ) : (
+              listed.operators.map((operator) => (
+                <TableRow key={operator.id}>
+                  <TableCell>
+                    <div className="flex items-center gap-3">
+                      <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-muted text-xs font-semibold">
+                        {operator.displayName.slice(0, 2).toUpperCase()}
+                      </span>
+                      <div className="min-w-0">
+                        <div className="truncate font-medium">
+                          {operator.displayName}
+                          {operator.isSelf ? <span className="text-muted-foreground"> · you</span> : null}
+                        </div>
+                        <div className="truncate text-xs text-muted-foreground">{operator.email}</div>
+                      </div>
+                    </div>
+                  </TableCell>
+                  <TableCell>
+                    <div className="flex flex-wrap gap-1">
+                      {operator.disabled ? <Badge variant="destructive">Revoked</Badge> : <Badge variant="secondary">Active</Badge>}
+                      {operator.totpEnrolled ? <Badge variant="outline">Two-factor</Badge> : <Badge variant="outline">Needs two-factor</Badge>}
+                      {operator.setupPending ? <Badge variant="outline">Setup code pending</Badge> : null}
+                    </div>
+                  </TableCell>
+                  <TableCell className="hidden tabular-nums sm:table-cell">{operator.passkeyCount}</TableCell>
+                  <TableCell className="hidden text-xs text-muted-foreground md:table-cell">{formatWhen(operator.createdAt)}</TableCell>
+                  <TableCell className="text-right">
+                    {!operator.isSelf && !operator.disabled ? (
+                      <Button type="button" size="sm" variant="outline" onClick={() => setRevokeId(operator.id)}>
+                        Revoke
+                      </Button>
+                    ) : null}
+                  </TableCell>
+                </TableRow>
+              ))
+            )}
           </TableBody>
         </Table>
-      )}
+      </TableFrame>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Your passkeys</CardTitle>
-          <CardDescription>A passkey is an extra sign-in. Password plus the verification app stays the recovery path.</CardDescription>
-        </CardHeader>
-        <CardContent>
-          <OperatorPasskeys />
-        </CardContent>
-      </Card>
+      <div className="grid gap-6 lg:grid-cols-2">
+        <Section
+          title="Your passkeys"
+          description="A passkey is an extra sign-in. Password plus the verification app stays the recovery path."
+        >
+          <div className="rounded-lg border bg-card p-4">
+            <OperatorPasskeys />
+          </div>
+        </Section>
 
-      <Card>
-        <CardHeader>
-          <CardTitle>Your verification app</CardTitle>
-          <CardDescription>
-            {self?.totpEnrolled
+        <Section
+          title="Your verification app"
+          description={
+            self?.totpEnrolled
               ? "Replacing it requires the current code. You leave the console and scan a new secret."
-              : "Enroll from the operator sign-in page."}
-          </CardDescription>
-        </CardHeader>
-        {self?.totpEnrolled ? (
-          <CardContent className="flex max-w-sm flex-col gap-3">
-            <Field>
-              <FieldLabel htmlFor="replace-code">Current 6-digit code</FieldLabel>
-              <Input
-                id="replace-code"
-                inputMode="numeric"
-                autoComplete="one-time-code"
-                value={code}
-                onChange={(event) => setCode(event.target.value)}
-              />
-            </Field>
-            <Button type="button" variant="outline" disabled={code.trim().length < 6} onClick={() => setReplaceOpen(true)}>
-              Replace verification app
-            </Button>
-          </CardContent>
-        ) : null}
-      </Card>
+              : "Enroll from the operator sign-in page."
+          }
+        >
+          {self?.totpEnrolled ? (
+            <div className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+              <Field>
+                <FieldLabel htmlFor="replace-code">Current 6-digit code</FieldLabel>
+                <Input
+                  id="replace-code"
+                  inputMode="numeric"
+                  autoComplete="one-time-code"
+                  value={code}
+                  className="max-w-48"
+                  onChange={(event) => setCode(event.target.value)}
+                />
+              </Field>
+              <div>
+                <Button type="button" variant="outline" disabled={code.trim().length < 6} onClick={() => setReplaceOpen(true)}>
+                  Replace verification app
+                </Button>
+              </div>
+            </div>
+          ) : null}
+        </Section>
+      </div>
 
       <Dialog
         open={inviteOpen}
@@ -263,6 +285,6 @@ function OperatorsPage() {
             });
         }}
       />
-    </div>
+    </Page>
   );
 }

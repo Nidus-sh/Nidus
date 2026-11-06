@@ -107,7 +107,7 @@ function AuditPage() {
       </StatGrid>
 
       <Tabs defaultValue="events" className="gap-4">
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="events">Activity</TabsTrigger>
           <TabsTrigger value="recovery">Recovery checks</TabsTrigger>
         </TabsList>

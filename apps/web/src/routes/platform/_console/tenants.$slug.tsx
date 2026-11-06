@@ -1,9 +1,10 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { readConvexError, type PlatformTenets } from "@itam/shared";
+import { LOCAL_PREVIEW_SLUG, readConvexError, type PlatformTenets } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { ChevronDown, ChevronLeft, KeyRound } from "lucide-react";
+import { useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
 import { ConfirmDialog } from "~/components/operator/confirm-dialog";
@@ -14,6 +15,7 @@ import { TenetFields } from "~/components/operator/tenet-fields";
 import { TenantLifecycleCard } from "~/components/operator/tenant-lifecycle";
 import { TenantUsersPanel } from "~/components/operator/tenant-users";
 import { auditLabel } from "~/lib/tenant-lifecycle";
+import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import {
@@ -24,7 +26,13 @@ import {
   DialogHeader,
   DialogTitle,
 } from "~/components/ui/dialog";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import {
+  DropdownMenu,
+  DropdownMenuContent,
+  DropdownMenuItem,
+  DropdownMenuSeparator,
+  DropdownMenuTrigger,
+} from "~/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Skeleton } from "~/components/ui/skeleton";
@@ -39,17 +47,22 @@ function TenantDetailPage() {
   const exists = useQuery(api.tenantLifecycle.tenantExists, { slug });
   if (exists === false) {
     return (
-      <div className="flex flex-col gap-3">
-        <p className="text-sm">
-          <Link to="/platform/tenants" className="underline">
-            Tenants
-          </Link>
-        </p>
-        <h1 className="text-2xl font-semibold tracking-tight">Company not found</h1>
-        <p className="text-sm text-muted-foreground">
-          There is no company at <span className="font-mono">{slug}</span>. It may have been deleted, or its subdomain changed.
-        </p>
-      </div>
+      <Page>
+        <PageHeader
+          eyebrow={
+            <Link to="/platform/tenants" className="inline-flex items-center gap-1 hover:text-foreground">
+              <ChevronLeft className="size-4" />
+              Tenants
+            </Link>
+          }
+          title="Company not found"
+          description={
+            <>
+              There is no company at <span className="font-mono">{slug}</span>. It may have been deleted, or its subdomain changed.
+            </>
+          }
+        />
+      </Page>
     );
   }
   return <TenantDetail key={slug} slug={slug} skip={exists !== true} />;
@@ -59,7 +72,9 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
   const navigate = useNavigate();
   const detail = useQuery(api.platformConsole.companyDetail, skip ? "skip" : { slug });
   const tenets = useQuery(api.platform.companyTenets, skip ? "skip" : { slug });
-  const audit = useQuery(api.operatorTenantUsers.tenantAudit, skip ? "skip" : { slug });
+  // The server refuses tenant activity for the localhost preview company.
+  const isPreview = slug === LOCAL_PREVIEW_SLUG;
+  const audit = useQuery(api.operatorTenantUsers.tenantAudit, skip || isPreview ? "skip" : { slug });
   const setStatus = useMutation(api.platform.setCompanyStatus);
   const setLimits = useMutation(api.platformConsole.setCompanyLimits);
   const resetRecovery = useMutation(api.platformConsole.resetOwnerRecovery);
@@ -101,10 +116,15 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
 
   if (detail === undefined) {
     return (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-40" />
-      </div>
+      <Page>
+        <Skeleton className="h-12 w-72" />
+        <StatGrid>
+          {Array.from({ length: 4 }, (_, index) => (
+            <Skeleton key={index} className="h-[5.5rem] rounded-lg" />
+          ))}
+        </StatGrid>
+        <Skeleton className="h-64 rounded-lg" />
+      </Page>
     );
   }
 
@@ -130,24 +150,108 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
   }
 
   return (
-    <div className="flex flex-col gap-6">
-      <div className="flex flex-wrap items-start justify-between gap-3">
-        <div>
-          <p className="text-sm">
-            <Link to="/platform/tenants" className="underline">
-              Tenants
-            </Link>
-          </p>
-          <h1 className="mt-2 text-2xl font-semibold tracking-tight">{detail.name}</h1>
-          <p className="mt-1 flex flex-wrap items-center gap-2 font-mono text-sm text-muted-foreground">
-            {detail.lifecycle.originalSlug ?? detail.slug}
+    <Page>
+      <PageHeader
+        eyebrow={
+          <Link to="/platform/tenants" className="inline-flex items-center gap-1 hover:text-foreground">
+            <ChevronLeft className="size-4" />
+            Tenants
+          </Link>
+        }
+        title={
+          <span className="flex items-center gap-3">
+            {detail.logoUrl ? (
+              <img
+                src={detail.logoUrl}
+                alt=""
+                className="size-9 shrink-0 rounded-md border object-contain p-0.5"
+                style={detail.logoBackgroundColor ? { backgroundColor: detail.logoBackgroundColor } : undefined}
+              />
+            ) : (
+              <span
+                className="inline-flex size-9 shrink-0 items-center justify-center rounded-md text-sm font-semibold text-white"
+                style={{ background: detail.primaryColor }}
+              >
+                {detail.name.slice(0, 2).toUpperCase()}
+              </span>
+            )}
+            <span className="truncate">{detail.name}</span>
+          </span>
+        }
+        description={
+          <span className="mt-1 flex flex-wrap items-center gap-2">
+            <span className="font-mono">{detail.lifecycle.originalSlug ?? detail.slug}</span>
+            <StageBadge stage={detail.stage} />
             {detail.lifecycle.slugReleasedAt ? <Badge variant="outline">Subdomain released</Badge> : null}
-          </p>
-        </div>
-        <StageBadge stage={detail.stage} />
-      </div>
+          </span>
+        }
+        actions={
+          managed ? (
+            <>
+              <Button type="button" variant="outline" onClick={() => setSsoOpen(true)}>
+                <KeyRound />
+                {detail.ssoAddonEnabled ? "Edit SSO" : "Set up SSO"}
+              </Button>
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline">
+                    Manage
+                    <ChevronDown />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end" className="w-60">
+                  <DropdownMenuItem onSelect={() => setDialog("limits")}>Edit plan and ceilings</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setDialog("transfer")}>Transfer owner</DropdownMenuItem>
+                  <DropdownMenuItem onSelect={() => setDialog("reset")}>Reset owner recovery</DropdownMenuItem>
+                  <DropdownMenuItem
+                    disabled={!detail.owner || !passwordSignIn}
+                    title={!passwordSignIn ? "Password sign-in is off while SSO is configured." : undefined}
+                    onSelect={() => setDialog("tempPassword")}
+                  >
+                    Reset owner temp password
+                  </DropdownMenuItem>
+                  <DropdownMenuSeparator />
+                  <DropdownMenuItem
+                    variant={nextStatus === "suspended" ? "destructive" : "default"}
+                    onSelect={() => setDialog("suspend")}
+                  >
+                    {nextStatus === "suspended" ? "Suspend company" : "Reactivate company"}
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            </>
+          ) : null
+        }
+      />
+      <StatGrid>
+        <StatTile
+          label="Users"
+          value={`${detail.userCount}${detail.userCountCapped ? "+" : ""}`}
+          hint={`Ceiling: ${ceiling(detail.userLimit)}`}
+          tone={detail.userLimit !== null && detail.userCount >= detail.userLimit ? "warn" : undefined}
+        />
+        <StatTile
+          label="Assets"
+          value={`${detail.assetCount}${detail.assetCountCapped ? "+" : ""}`}
+          hint={`Ceiling: ${ceiling(detail.assetLimit)}`}
+          tone={detail.assetLimit !== null && detail.assetCount >= detail.assetLimit ? "warn" : undefined}
+        />
+        <StatTile label="Plan" value={<span className="capitalize">{detail.plan}</span>} hint={`Created ${formatWhen(detail.createdAt)}`} />
+        <StatTile
+          label="Owner recovery"
+          value={
+            detail.recovery.enrolled
+              ? "Enrolled"
+              : detail.recovery.passwordSet || detail.recovery.totpEnrolled
+                ? "Incomplete"
+                : "Not enrolled"
+          }
+          tone={detail.recovery.enrolled ? "good" : "warn"}
+          hint={detail.owner ? detail.owner.displayName : "No owner yet"}
+        />
+      </StatGrid>
       <Tabs defaultValue="profile">
-        <TabsList className="w-full justify-start overflow-x-auto sm:w-auto">
+        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="profile">Profile</TabsTrigger>
           <TabsTrigger value="people">People</TabsTrigger>
           <TabsTrigger value="tenets">Tenets</TabsTrigger>
@@ -155,25 +259,15 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
         </TabsList>
         <TabsContent value="profile" className="mt-4 flex flex-col gap-4">
           <div className="grid gap-4 lg:grid-cols-2">
-            <Card>
-              <CardHeader>
-                <CardTitle>Company</CardTitle>
-                <CardDescription>Created {formatWhen(detail.createdAt)}</CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-2 text-sm">
-                <Row label="Address" value={detail.url ?? (detail.stage === "preview" ? "Local preview" : "Not routed")} mono />
-                <Row label="Plan" value={detail.plan} />
-                <Row label="Contact" value={detail.primaryContactName ?? "—"} />
-                <Row label="Contact email" value={detail.primaryContactEmail ?? "—"} />
-                <Row label="Directory" value={detail.entraDirectoryId ?? "—"} mono />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>Branding</CardTitle>
-                <CardDescription>{detail.brandName}</CardDescription>
-              </CardHeader>
-              <CardContent className="flex items-center gap-4">
+            <Panel title="Company" description={`Created ${formatWhen(detail.createdAt)}`}>
+              <Row label="Address" value={detail.url ?? (detail.stage === "preview" ? "Local preview" : "Not routed")} mono />
+              <Row label="Plan" value={detail.plan} />
+              <Row label="Contact" value={detail.primaryContactName ?? "—"} />
+              <Row label="Contact email" value={detail.primaryContactEmail ?? "—"} />
+              <Row label="Directory" value={detail.entraDirectoryId ?? "—"} mono />
+            </Panel>
+            <Panel title="Branding" description={detail.brandName}>
+              <div className="flex flex-wrap items-center gap-4">
                 {detail.logoUrl ? (
                   <img
                     src={detail.logoUrl}
@@ -184,91 +278,57 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
                 ) : null}
                 <Swatch label="Primary" color={detail.primaryColor} />
                 <Swatch label="Accent" color={detail.accentColor} />
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle className="flex items-center gap-2">
+              </div>
+            </Panel>
+            <Panel
+              title={
+                <span className="flex items-center gap-2">
                   Single sign-on
                   <Badge variant="outline">Paid add-on</Badge>
-                </CardTitle>
-                <CardDescription>
-                  {detail.ssoAddonEnabled
-                    ? "Microsoft Entra app. The client secret is not shown. Last four characters only."
-                    : "Off. People sign in with email and password. Use Set up SSO to turn on Microsoft sign-in."}
-                </CardDescription>
-              </CardHeader>
-              <CardContent className="grid gap-2 text-sm">
-                <div className="flex gap-2">
-                  <Badge variant={detail.ssoAddonEnabled ? "secondary" : "outline"}>
-                    {detail.ssoAddonEnabled ? "Add-on on" : "Add-on off"}
-                  </Badge>
-                  <Badge variant={detail.entra.configured ? "secondary" : "outline"}>
-                    {detail.entra.configured ? "Configured" : detail.entra.status}
-                  </Badge>
-                </div>
-                <Row label="Client ID" value={detail.entra.clientId ?? "—"} mono />
-                <Row
-                  label="Secret"
-                  value={
-                    detail.entra.clientSecretConfigured
-                      ? `Set · ····${detail.entra.clientSecretLast4 ?? ""}`
-                      : "Not set"
-                  }
-                  mono
-                />
-                {detail.entra.problem ? <p className="text-muted-foreground">{detail.entra.problem}</p> : null}
-              </CardContent>
-            </Card>
-            <Card>
-              <CardHeader>
-                <CardTitle>People and records</CardTitle>
-              </CardHeader>
-              <CardContent className="grid gap-2 text-sm">
-                <Row label="Owner" value={detail.owner ? `${detail.owner.displayName}${detail.owner.email ? ` · ${detail.owner.email}` : ""}` : "No owner yet"} />
-                <Row label="Users" value={`${detail.userCount}${detail.userCountCapped ? "+" : ""} / ${ceiling(detail.userLimit)}`} />
-                <Row label="Assets" value={`${detail.assetCount}${detail.assetCountCapped ? "+" : ""} / ${ceiling(detail.assetLimit)}`} />
-                <Row
-                  label="Owner recovery"
-                  value={
-                    detail.recovery.enrolled
-                      ? "Enrolled"
-                      : detail.recovery.passwordSet || detail.recovery.totpEnrolled
-                        ? "Incomplete"
-                        : "Not enrolled"
-                  }
-                />
-              </CardContent>
-            </Card>
+                </span>
+              }
+              description={
+                detail.ssoAddonEnabled
+                  ? "Microsoft Entra app. The client secret is not shown. Last four characters only."
+                  : "Off. People sign in with email and password. Use Set up SSO to turn on Microsoft sign-in."
+              }
+            >
+              <div className="flex gap-2">
+                <Badge variant={detail.ssoAddonEnabled ? "secondary" : "outline"}>
+                  {detail.ssoAddonEnabled ? "Add-on on" : "Add-on off"}
+                </Badge>
+                <Badge variant={detail.entra.configured ? "secondary" : "outline"}>
+                  {detail.entra.configured ? "Configured" : detail.entra.status}
+                </Badge>
+              </div>
+              <Row label="Client ID" value={detail.entra.clientId ?? "—"} mono />
+              <Row
+                label="Secret"
+                value={detail.entra.clientSecretConfigured ? `Set · ····${detail.entra.clientSecretLast4 ?? ""}` : "Not set"}
+                mono
+              />
+              {detail.entra.problem ? <p className="text-muted-foreground">{detail.entra.problem}</p> : null}
+            </Panel>
+            <Panel title="People and records">
+              <Row
+                label="Owner"
+                value={detail.owner ? `${detail.owner.displayName}${detail.owner.email ? ` · ${detail.owner.email}` : ""}` : "No owner yet"}
+              />
+              <Row label="Users" value={`${detail.userCount}${detail.userCountCapped ? "+" : ""} / ${ceiling(detail.userLimit)}`} />
+              <Row label="Assets" value={`${detail.assetCount}${detail.assetCountCapped ? "+" : ""} / ${ceiling(detail.assetLimit)}`} />
+              <Row
+                label="Owner recovery"
+                value={
+                  detail.recovery.enrolled
+                    ? "Enrolled"
+                    : detail.recovery.passwordSet || detail.recovery.totpEnrolled
+                      ? "Incomplete"
+                      : "Not enrolled"
+                }
+              />
+            </Panel>
           </div>
-          {managed ? (
-            <div className="flex flex-wrap gap-2">
-              <Button type="button" variant="outline" onClick={() => setDialog("suspend")}>
-                {nextStatus === "suspended" ? "Suspend" : "Reactivate"}
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setDialog("limits")}>
-                Edit plan and ceilings
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setDialog("reset")}>
-                Reset owner recovery
-              </Button>
-              <Button
-                type="button"
-                variant="outline"
-                disabled={!detail.owner || !passwordSignIn}
-                title={!passwordSignIn ? "Password sign-in is off while SSO is configured." : undefined}
-                onClick={() => setDialog("tempPassword")}
-              >
-                Reset owner temp password
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setSsoOpen(true)}>
-                {detail.ssoAddonEnabled ? "Edit SSO" : "Set up SSO"}
-              </Button>
-              <Button type="button" variant="outline" onClick={() => setDialog("transfer")}>
-                Transfer owner
-              </Button>
-            </div>
-          ) : detail.stage === "preview" ? (
+          {detail.stage === "preview" ? (
             <p className="text-sm text-muted-foreground">The localhost preview company is not managed from this screen.</p>
           ) : null}
           {detail.stage !== "preview" ? (
@@ -294,33 +354,31 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
           )}
         </TabsContent>
         <TabsContent value="activity" className="mt-4 flex flex-col gap-4">
-          <Card>
-            <CardHeader>
-              <CardTitle>Operator activity</CardTitle>
-              <CardDescription>The latest 25 operator actions on this company. The full log is under Audit.</CardDescription>
-            </CardHeader>
-            <CardContent className="p-0">
-              {audit === undefined ? (
-                <Skeleton className="mx-6 mb-6 h-24" />
-              ) : audit.events.length === 0 ? (
-                <p className="px-6 pb-6 text-sm text-muted-foreground">No operator actions yet.</p>
-              ) : (
-                <ul className="divide-y" data-testid="tenant-audit">
-                  {audit.events.map((event) => (
-                    <li key={event.id} className="flex flex-col gap-1 px-4 py-3 text-sm sm:flex-row sm:items-start sm:justify-between sm:px-6">
-                      <div className="min-w-0">
-                        <p className="font-medium">{auditLabel(event.action)}</p>
-                        {event.summary ? <p className="break-all font-mono text-xs text-muted-foreground">{event.summary}</p> : null}
-                      </div>
-                      <p className="shrink-0 text-xs text-muted-foreground">
-                        {event.actor} · {formatWhen(event.createdAt)}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </CardContent>
-          </Card>
+          <Section title="Operator activity" description="The latest 25 operator actions on this company. The full log is under Audit.">
+            {isPreview ? (
+              <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">
+                The localhost preview company is not managed from this screen.
+              </p>
+            ) : audit === undefined ? (
+              <Skeleton className="h-24 rounded-lg" />
+            ) : audit.events.length === 0 ? (
+              <p className="rounded-lg border border-dashed px-4 py-8 text-center text-sm text-muted-foreground">No operator actions yet.</p>
+            ) : (
+              <ul className="divide-y rounded-lg border" data-testid="tenant-audit">
+                {audit.events.map((event) => (
+                  <li key={event.id} className="flex flex-col gap-1 px-4 py-3 text-sm sm:flex-row sm:items-start sm:justify-between">
+                    <div className="min-w-0">
+                      <p className="font-medium">{auditLabel(event.action)}</p>
+                      {event.summary ? <p className="break-all font-mono text-xs text-muted-foreground">{event.summary}</p> : null}
+                    </div>
+                    <p className="shrink-0 text-xs text-muted-foreground">
+                      {event.actor} · {formatWhen(event.createdAt)}
+                    </p>
+                  </li>
+                ))}
+              </ul>
+            )}
+          </Section>
         </TabsContent>
         <TabsContent value="tenets" className="mt-4 flex flex-col gap-4">
           <p className="text-sm text-muted-foreground">
@@ -534,7 +592,7 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
           })
         }
       />
-    </div>
+    </Page>
   );
 }
 
@@ -551,6 +609,19 @@ function parseCeiling(raw: string): number | null | "invalid" {
     return "invalid";
   }
   return value;
+}
+
+/** A bordered block of label/value rows, like the side cards on the company dashboard. */
+function Panel({ title, description, children }: { title: ReactNode; description?: ReactNode; children: ReactNode }) {
+  return (
+    <section className="flex flex-col gap-3 rounded-lg border bg-card p-4">
+      <div>
+        <h2 className="text-sm font-medium">{title}</h2>
+        {description ? <p className="mt-0.5 text-sm text-muted-foreground">{description}</p> : null}
+      </div>
+      <div className="grid gap-2 text-sm">{children}</div>
+    </section>
+  );
 }
 
 function Row({ label, value, mono }: { label: string; value: string; mono?: boolean }) {
