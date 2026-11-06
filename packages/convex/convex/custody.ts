@@ -10,6 +10,7 @@ import { emailOutbound } from "./lib/notifyMode";
 import { sendEmail } from "./lib/email/send";
 import { acknowledgmentEmail } from "./lib/email/templates";
 import { writeAudit } from "./lib/audit";
+import { companyEmailBrand } from "./lib/email/brand";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { readIntunePrimaryUser, samePrincipal } from "./lib/intunePrimaryUser";
@@ -426,9 +427,7 @@ export const emailTarget = internalQuery({
       email: user.email,
       assetTag: asset.assetTag,
       assetName: asset.name,
-      companyName: company.brandName || company.name,
-      primaryColor: company.primaryColor,
-      accentColor: company.accentColor,
+      brand: await companyEmailBrand(ctx, company),
       signInUrl: publicCompanyUrl(company.slug, policy.apexDomain),
     };
   },
@@ -486,7 +485,7 @@ export const dispatchAcknowledgmentEmail = internalAction({
       return { sent: false as const, reason: "skipped" as const };
     }
     const rendered = acknowledgmentEmail(
-      { name: target.companyName, primaryColor: target.primaryColor, accentColor: target.accentColor },
+      target.brand,
       { assetTag: target.assetTag, assetName: target.assetName, signInUrl: target.signInUrl },
     );
     const result = await sendEmail({

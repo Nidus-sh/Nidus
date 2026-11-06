@@ -4,6 +4,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { requirePermission } from "./lib/access";
 import { runDigest, runEvaluation } from "./lib/alertEval";
 import { writeAudit } from "./lib/audit";
+import { companyEmailBrand } from "./lib/email/brand";
 import { assertSecretOmitted, auditSecret } from "./lib/discoverySettings";
 import { itamError } from "./lib/errors";
 import { notifyUsers } from "./lib/notifyFanout";
@@ -277,9 +278,7 @@ export const deliveryBundle = internalQuery({
       title: notification.title,
       body: notification.body,
       email: user.email ?? null,
-      brand: company
-        ? { name: company.brandName || company.name, primaryColor: company.primaryColor, accentColor: company.accentColor }
-        : null,
+      brand: company ? await companyEmailBrand(ctx, company) : null,
       baseUrl: company ? publicCompanyUrl(company.slug, (await signupPolicy(ctx)).apexDomain) : null,
       teamsWebhook: await teamsWebhookForSend(ctx, notification.tenantId),
       deliveries: deliveries
