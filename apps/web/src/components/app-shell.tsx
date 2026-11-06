@@ -324,7 +324,23 @@ function AdminNavGroup({ item, pathname }: { item: NavItem; pathname: string }) 
       setOpen(true);
     }
   }, [sectionActive]);
+  const { state, isMobile } = useSidebar();
   const Icon = item.icon;
+  const first = children[0];
+  // Compact (icon) sidebar hides the sub-list, so the icon goes straight to
+  // the first section instead of toggling a list nobody can see.
+  if (state === "collapsed" && !isMobile && first) {
+    return (
+      <SidebarMenuItem>
+        <SidebarMenuButton asChild isActive={sectionActive} tooltip={item.label} className="max-md:h-11">
+          <Link to={first.to} aria-current={pathIsActive(pathname, first.to) ? "page" : undefined}>
+            <Icon />
+            <span>{item.label}</span>
+          </Link>
+        </SidebarMenuButton>
+      </SidebarMenuItem>
+    );
+  }
   return (
     <Collapsible asChild open={open} onOpenChange={setOpen}>
       <SidebarMenuItem>
