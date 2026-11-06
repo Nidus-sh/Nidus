@@ -296,7 +296,7 @@ function PlatformSignInPage() {
                 onChange={(event) => setSetupCode(event.target.value)}
               />
               <p className="text-xs text-muted-foreground">
-                Invited operators paste the one-time code here. Leave it blank if you already set a password.
+                Invited by email? Use the link in the invite instead. A one-time code shown by another operator goes here; leave it blank if you already set a password.
               </p>
             </Field>
           )}
@@ -325,6 +325,11 @@ function PlatformSignInPage() {
               </Button>
             ) : null}
           </div>
+          {!setupOpen ? (
+            <Link to="/platform/forgot-password" className="self-start text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline">
+              Forgot password?
+            </Link>
+          ) : null}
         </section>
       )}
       {error ? (

@@ -1,7 +1,7 @@
 export type Rgb = { r: number; g: number; b: number };
 
 const WHITE: Rgb = { r: 255, g: 255, b: 255 };
-const INK: Rgb = { r: 18, g: 28, b: 27 };
+const INK: Rgb = { r: 24, g: 24, b: 27 };
 const MIN_CONTRAST = 4.5;
 
 export function parseHexColor(input: string): Rgb | null {
@@ -348,17 +348,17 @@ const FULL_TINT_ACCENT_CHROMA = 0.1;
  * from the company accent.
  */
 const DARK_SURFACES = {
-  "--background": { l: 0.18, c: 0.02 },
+  "--background": { l: 0.17, c: 0.02 },
   "--foreground": { l: 0.96, c: 0.01 },
-  "--card": { l: 0.22, c: 0.022 },
+  "--card": { l: 0.21, c: 0.022 },
   "--card-foreground": { l: 0.96, c: 0.01 },
-  "--popover": { l: 0.22, c: 0.022 },
+  "--popover": { l: 0.21, c: 0.022 },
   "--popover-foreground": { l: 0.96, c: 0.01 },
-  "--secondary": { l: 0.28, c: 0.02 },
+  "--secondary": { l: 0.27, c: 0.02 },
   "--secondary-foreground": { l: 0.96, c: 0.01 },
-  "--muted": { l: 0.28, c: 0.02 },
-  "--muted-foreground": { l: 0.75, c: 0.02 },
-  "--accent": { l: 0.32, c: 0.03 },
+  "--muted": { l: 0.27, c: 0.02 },
+  "--muted-foreground": { l: 0.74, c: 0.02 },
+  "--accent": { l: 0.31, c: 0.03 },
   "--accent-foreground": { l: 0.96, c: 0.01 },
 } as const;
 

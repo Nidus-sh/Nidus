@@ -30,7 +30,7 @@ export function SignaturePad({ onChange }: { onChange: (strokesJson: string) => 
     canvas.height = Math.floor(height * ratio);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
     context.clearRect(0, 0, width, height);
-    context.strokeStyle = "#143531";
+    context.strokeStyle = "#18181b";
     context.lineWidth = 2;
     context.lineCap = "round";
     context.lineJoin = "round";

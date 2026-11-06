@@ -9,23 +9,23 @@ import { Input } from "~/components/ui/input";
 
 /** Color picker, presets, and the light + dark preview shared by admin Branding and the personal Appearance dialog. */
 export const PRIMARY_PRESETS = [
+  "#18181b",
   "#143531",
-  "#0f4c4c",
   "#1d3557",
   "#334155",
   "#1e4d2b",
   "#5b2333",
   "#4a3220",
-  "#26292b",
+  "#0f4c4c",
 ] as const;
 
 export const ACCENT_PRESETS = [
+  "#f59e0b",
   "#1f8a7b",
   "#2a9d8f",
   "#0e7490",
   "#1d6fb8",
   "#4d7c0f",
-  "#b45309",
   "#c2410c",
   "#be3455",
 ] as const;
@@ -64,7 +64,7 @@ export function ColorField({
             type="color"
             aria-label={`Pick ${label.toLowerCase()}`}
             className="absolute inset-0 cursor-pointer opacity-0"
-            value={normalized ?? "#143531"}
+            value={normalized ?? "#18181b"}
             onChange={(event) => onChange(event.target.value)}
           />
         </label>
@@ -100,7 +100,7 @@ export function ColorField({
       {valid ? (
         <p className="text-xs text-muted-foreground">{help}</p>
       ) : (
-        <p className="text-xs text-destructive">Use a hex color like #143531.</p>
+        <p className="text-xs text-destructive">Use a hex color like #18181b.</p>
       )}
     </Field>
   );
@@ -128,7 +128,7 @@ export function BrandPreview({
       <Card>
         <CardHeader>
           <CardTitle>Preview</CardTitle>
-          <CardDescription>Enter hex colors like #143531 to preview contrast.</CardDescription>
+          <CardDescription>Enter hex colors like #18181b to preview contrast.</CardDescription>
         </CardHeader>
       </Card>
     );

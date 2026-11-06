@@ -242,7 +242,7 @@ function StartPage() {
                       <Input
                         id="start-primary"
                         value={primaryColor}
-                        placeholder="#143531"
+                        placeholder="#18181b"
                         onChange={(event) => setPrimary(event.target.value)}
                       />
                     </Field>

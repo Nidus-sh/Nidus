@@ -225,12 +225,12 @@ export function CtaBand({
         <div className="mk-grid-dark pointer-events-none absolute inset-0" aria-hidden />
         <div className="relative flex flex-col gap-8 md:flex-row md:items-center md:justify-between">
           <div className="max-w-xl">
-            <p className="font-mono text-xs tracking-[0.18em] text-[#7ecfc4] uppercase">{TAGLINE}</p>
+            <p className="font-mono text-xs tracking-[0.18em] text-[#fbbf24] uppercase">{TAGLINE}</p>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance">{title}</h2>
             <p className="mt-3 text-base leading-7 text-white/75">{body}</p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row">
-            <Button asChild size="lg" className="bg-[#7ecfc4] text-[#0d2421] hover:bg-[#9adbd2]">
+            <Button asChild size="lg" className="bg-[#fbbf24] text-[#18181b] hover:bg-[#fcd34d]">
               <Link to="/contact">
                 Request access <ArrowRight aria-hidden />
               </Link>

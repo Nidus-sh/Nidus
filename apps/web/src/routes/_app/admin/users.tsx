@@ -153,7 +153,7 @@ function UsersPage() {
       <Sheet open={current !== null} onOpenChange={(open) => (open ? null : setSelected(null))}>
         <SheetContent className="w-full overflow-y-auto sm:max-w-md">
           {current ? (
-            <UserDetail user={current} sso={sso} onRename={() => setRenaming(current)} />
+            <UserDetail user={current} sso={sso} emailReady={data?.emailReady === true} onRename={() => setRenaming(current)} />
           ) : null}
         </SheetContent>
       </Sheet>
@@ -163,11 +163,11 @@ function UsersPage() {
           <DialogHeader>
             <DialogTitle>Add a person</DialogTitle>
             <DialogDescription>
-              They sign in on this company host with this email and password. The same email in another company is a separate
+              They sign in on this company host with this email and a password. The same email in another company is a separate
               account.
             </DialogDescription>
           </DialogHeader>
-          <AddUserForm onDone={() => setAdding(false)} />
+          <AddUserForm emailReady={data?.emailReady === true} onDone={() => setAdding(false)} />
         </DialogContent>
       </Dialog>
 
@@ -192,15 +192,28 @@ function UsersPage() {
 function UserDetail({
   user,
   sso,
+  emailReady,
   onRename,
 }: {
-  user: { id: Id<"users">; displayName: string; email: string | null; isOwner: boolean; roles: Array<{ key: string; source: string }> };
+  user: {
+    id: Id<"users">;
+    displayName: string;
+    email: string | null;
+    isOwner: boolean;
+    hasPassword: boolean;
+    invitePending: boolean;
+    emailVerified: boolean;
+    roles: Array<{ key: string; source: string }>;
+  };
   sso: boolean;
+  emailReady: boolean;
   onRename: () => void;
 }) {
   const setRole = useMutation(api.companyUsers.setUserRole);
   const resetPassword = useMutation(api.companyUsers.resetUserPassword);
+  const sendLink = useMutation(api.passwordReset.sendCompanyResetLink);
   const [password, setPassword] = useState("");
+  const [sending, setSending] = useState(false);
   return (
     <>
       <SheetHeader className="border-b">
@@ -243,9 +256,47 @@ function UserDetail({
             />
           )}
         </section>
+        {!sso && user.hasPassword ? (
+          <section className="flex flex-col gap-2">
+            <h3 className="text-sm font-medium">Sign-in email</h3>
+            <div className="flex flex-wrap items-center gap-2">
+              {user.invitePending ? (
+                <ToneBadge tone="warn">Invite not accepted</ToneBadge>
+              ) : user.emailVerified ? (
+                <ToneBadge tone="good">Email confirmed</ToneBadge>
+              ) : (
+                <ToneBadge tone="muted">Email not confirmed</ToneBadge>
+              )}
+            </div>
+            <p className="text-xs text-muted-foreground">
+              {user.invitePending
+                ? "They have not set a password from their invite yet."
+                : user.emailVerified
+                  ? "They can reset a forgotten password themselves from the sign-in page."
+                  : "Self-service reset stays off until they confirm their email from their profile."}
+            </p>
+            {emailReady ? (
+              <Button
+                type="button"
+                variant="outline"
+                className="self-start"
+                disabled={sending}
+                onClick={() => {
+                  setSending(true);
+                  void sendLink({ userId: user.id })
+                    .then((result) => toast.success(result.kind === "invite" ? `Invite sent to ${result.email}` : `Reset link sent to ${result.email}`))
+                    .catch((error: unknown) => toast.error(error instanceof Error ? error.message : "Email failed"))
+                    .finally(() => setSending(false));
+                }}
+              >
+                {sending ? "Sending…" : user.invitePending ? "Resend invite" : "Email a reset link"}
+              </Button>
+            ) : null}
+          </section>
+        ) : null}
         {!sso ? (
           <section className="flex flex-col gap-2">
-            <h3 className="text-sm font-medium">Reset password</h3>
+            <h3 className="text-sm font-medium">{emailReady ? "Or set a password yourself" : "Reset password"}</h3>
             <form
               className="flex gap-2"
               onSubmit={(event) => {
@@ -277,11 +328,13 @@ function UserDetail({
   );
 }
 
-function AddUserForm({ onDone }: { onDone: () => void }) {
+function AddUserForm({ emailReady, onDone }: { emailReady: boolean; onDone: () => void }) {
   const createUser = useMutation(api.companyUsers.createUser);
   const [displayName, setDisplayName] = useState("");
   const [email, setEmail] = useState("");
   const [password, setPassword] = useState("");
+  const [method, setMethod] = useState<"invite" | "password">(emailReady ? "invite" : "password");
+  const invite = emailReady && method === "invite";
   const [roleKey, setRoleKey] = useState<RoleKey>("viewer");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
@@ -292,10 +345,10 @@ function AddUserForm({ onDone }: { onDone: () => void }) {
         event.preventDefault();
         setPending(true);
         setError(null);
-        void createUser({ displayName, email, password, roleKey })
-          .then(() => {
+        void createUser({ displayName, email, roleKey, ...(invite ? {} : { password }) })
+          .then((result) => {
             track("user_added");
-            toast.success("User created");
+            toast.success(result.invited ? `Invite sent to ${result.email}` : "User created");
             onDone();
           })
           .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "User could not be created."))
@@ -311,19 +364,35 @@ function AddUserForm({ onDone }: { onDone: () => void }) {
           <FieldLabel htmlFor="u-email">Email</FieldLabel>
           <Input id="u-email" type="email" value={email} onChange={(event) => setEmail(event.target.value)} required />
         </Field>
-        <Field>
-          <FieldLabel htmlFor="u-password">First password</FieldLabel>
-          <Input
-            id="u-password"
-            type="password"
-            autoComplete="new-password"
-            minLength={12}
-            placeholder="12+ characters"
-            value={password}
-            onChange={(event) => setPassword(event.target.value)}
-            required
-          />
-        </Field>
+        {emailReady ? (
+          <Field>
+            <FieldLabel htmlFor="u-method">Password</FieldLabel>
+            <OptionSelect
+              id="u-method"
+              value={method}
+              onValueChange={(value) => setMethod(value as "invite" | "password")}
+              options={[
+                { value: "invite", label: "Email them an invite link" },
+                { value: "password", label: "Set a first password now" },
+              ]}
+            />
+          </Field>
+        ) : null}
+        {!invite ? (
+          <Field>
+            <FieldLabel htmlFor="u-password">First password</FieldLabel>
+            <Input
+              id="u-password"
+              type="password"
+              autoComplete="new-password"
+              minLength={12}
+              placeholder="12+ characters"
+              value={password}
+              onChange={(event) => setPassword(event.target.value)}
+              required
+            />
+          </Field>
+        ) : null}
         <Field>
           <FieldLabel htmlFor="u-role">Role</FieldLabel>
           <OptionSelect id="u-role" value={roleKey} onValueChange={(value) => setRoleKey(value as RoleKey)} options={roleOptions} />
@@ -336,7 +405,7 @@ function AddUserForm({ onDone }: { onDone: () => void }) {
       ) : null}
       <div className="flex justify-end">
         <Button type="submit" disabled={pending}>
-          {pending ? "Adding…" : "Add person"}
+          {pending ? "Adding…" : invite ? "Add and send invite" : "Add person"}
         </Button>
       </div>
     </form>

@@ -5,6 +5,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import { requireActor } from "./lib/access";
 import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./lib/attemptWindow";
 import { writeAudit } from "./lib/audit";
+import { queueSecurityNotice } from "./lib/email/notices";
 import { companyBySlug } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { generateRecoveryCodes, hashRecoveryCode, hashRecoveryCodes, looksLikeRecoveryCode } from "./lib/recoveryCodes";
@@ -129,6 +130,8 @@ export const getMySecurity = query({
     passwordUser: v.boolean(),
     email: v.union(v.string(), v.null()),
     passwordSetAt: v.union(v.number(), v.null()),
+    /** When the password user's email was confirmed; null means reset links are not sent to it. */
+    emailVerifiedAt: v.union(v.number(), v.null()),
     lastSignInAt: v.union(v.number(), v.null()),
     totpEnabledAt: v.union(v.number(), v.null()),
     recoveryCodesLeft: v.number(),
@@ -142,6 +145,7 @@ export const getMySecurity = query({
         passwordUser: false,
         email: actor.user.email ?? null,
         passwordSetAt: null,
+        emailVerifiedAt: null,
         lastSignInAt: actor.user.lastSignInAt ?? null,
         totpEnabledAt: null,
         recoveryCodesLeft: 0,
@@ -153,6 +157,7 @@ export const getMySecurity = query({
       passwordUser: true,
       email: cred.email,
       passwordSetAt: cred.passwordSetAt,
+      emailVerifiedAt: cred.emailVerifiedAt ?? null,
       lastSignInAt: actor.user.lastSignInAt ?? null,
       totpEnabledAt: cred.totpEnrolledAt ?? null,
       recoveryCodesLeft: cred.totpEnrolledAt ? (cred.recoveryCodeHashes?.length ?? 0) : 0,
@@ -176,6 +181,9 @@ const ACTIVITY_ACTIONS = new Set([
   "auth.company_recovery_codes_regenerated",
   "auth.company_passkey_added",
   "auth.company_passkey_removed",
+  "auth.password_reset_completed",
+  "auth.invite_accepted",
+  "auth.email_verified",
 ]);
 
 /** The signed-in user's recent sign-ins and security changes (newest first). */
@@ -291,6 +299,7 @@ export const confirmTotpEnrollment = mutation({
       entityTable: "users",
       entityId: actor.user._id,
     });
+    await queueSecurityNotice(ctx, { to: cred.email, event: "two_step_enabled", tenantId: actor.company._id });
     return { status: "ok" as const, retryAt: null, recoveryCodes: codes };
   },
 });
@@ -322,6 +331,7 @@ export const disableTotp = mutation({
       entityId: actor.user._id,
       metadataJson: JSON.stringify({ method: attempt.matched }),
     });
+    await queueSecurityNotice(ctx, { to: cred.email, event: "two_step_disabled", tenantId: actor.company._id });
     return { status: "ok" as const, retryAt: null, recoveryCodes: [] };
   },
 });
@@ -347,6 +357,7 @@ export const regenerateRecoveryCodes = mutation({
       entityTable: "users",
       entityId: actor.user._id,
     });
+    await queueSecurityNotice(ctx, { to: cred.email, event: "recovery_codes_regenerated", tenantId: actor.company._id });
     return { status: "ok" as const, retryAt: null, recoveryCodes: codes };
   },
 });
@@ -572,6 +583,7 @@ export const finishPasskeyRegistration = mutation({
       entityId: actor.user._id,
       afterJson: JSON.stringify({ nickname, backedUp: verified.backedUp }),
     });
+    await queueSecurityNotice(ctx, { to: actor.user.email, event: "passkey_added", tenantId: actor.company._id, detail: nickname });
     return { id: passkeyId, nickname };
   },
 });
@@ -611,6 +623,7 @@ export const removePasskey = mutation({
       entityId: actor.user._id,
       afterJson: JSON.stringify({ nickname: passkey.nickname }),
     });
+    await queueSecurityNotice(ctx, { to: actor.user.email, event: "passkey_removed", tenantId: actor.company._id, detail: passkey.nickname });
     return null;
   },
 });

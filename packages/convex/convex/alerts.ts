@@ -8,7 +8,7 @@ import { assertSecretOmitted, auditSecret } from "./lib/discoverySettings";
 import { itamError } from "./lib/errors";
 import { notifyUsers } from "./lib/notifyFanout";
 import { notifyDryRun } from "./lib/notifyMode";
-import { loadTenets } from "./lib/tenets";
+import { loadTenets, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { canonicalTeamsWebhook, publicTeams, teamsWebhookForSend } from "./lib/teamsSettings";
 import { alertRuleKey, deliveryStatus, notificationSeverity } from "./validators";
 
@@ -270,12 +270,17 @@ export const deliveryBundle = internalQuery({
         q.eq("tenantId", notification.tenantId).eq("userId", user._id),
       )
       .take(5);
+    const company = await ctx.db.get(notification.tenantId);
     return {
       notificationId: notification._id as string,
       href: notification.href ?? null,
       title: notification.title,
       body: notification.body,
       email: user.email ?? null,
+      brand: company
+        ? { name: company.brandName || company.name, primaryColor: company.primaryColor, accentColor: company.accentColor }
+        : null,
+      baseUrl: company ? publicCompanyUrl(company.slug, (await signupPolicy(ctx)).apexDomain) : null,
       teamsWebhook: await teamsWebhookForSend(ctx, notification.tenantId),
       deliveries: deliveries
         .filter((row) => row.tenantId === notification.tenantId)

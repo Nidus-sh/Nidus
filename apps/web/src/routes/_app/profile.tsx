@@ -108,7 +108,7 @@ function ProfilePage() {
         <TabsContent value="security" className="flex flex-col gap-6">
           {security.passwordUser ? (
             <>
-              <PasswordSection email={security.email} passwordSetAt={security.passwordSetAt} />
+              <PasswordSection email={security.email} passwordSetAt={security.passwordSetAt} emailVerifiedAt={security.emailVerifiedAt} />
               <TwoStepSection enabledAt={security.totpEnabledAt} recoveryCodesLeft={security.recoveryCodesLeft} />
               <PasskeysSection passkeys={security.passkeys} />
             </>

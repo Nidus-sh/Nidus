@@ -33,10 +33,13 @@ function OperatorsPage() {
   const listed = useQuery(api.platformConsole.listOperators, {});
   const invite = useMutation(api.platformConsole.inviteOperator);
   const revoke = useMutation(api.platformConsole.revokeOperator);
+  const resendInvite = useMutation(api.passwordReset.resendOperatorInvite);
+  const emailStatus = useQuery(api.emails.emailStatus, {});
+  const emailReady = emailStatus?.ready === true;
   const [inviteOpen, setInviteOpen] = useState(false);
   const [email, setEmail] = useState("");
   const [displayName, setDisplayName] = useState("");
-  const [issued, setIssued] = useState<{ email: string; setupCode: string } | null>(null);
+  const [issued, setIssued] = useState<{ email: string; setupCode: string | null; emailed: boolean } | null>(null);
   const [revokeId, setRevokeId] = useState<string | null>(null);
   const [code, setCode] = useState("");
   const [replaceOpen, setReplaceOpen] = useState(false);
@@ -47,7 +50,11 @@ function OperatorsPage() {
     <Page>
       <PageHeader
         title="Operators"
-        description="Operators are not company users. An invite returns a setup code once. The invitee sets a password on the operator sign-in page."
+        description={
+          emailReady
+            ? "Operators are not company users. An invite emails a link; the invitee sets a password, then adds two-factor."
+            : "Operators are not company users. An invite returns a setup code once. The invitee sets a password on the operator sign-in page."
+        }
         actions={
           <Button type="button" onClick={() => setInviteOpen(true)}>
             <UserPlus />
@@ -107,12 +114,26 @@ function OperatorsPage() {
                     <div className="flex flex-wrap gap-1">
                       {operator.disabled ? <Badge variant="destructive">Revoked</Badge> : <Badge variant="secondary">Active</Badge>}
                       {operator.totpEnrolled ? <Badge variant="outline">Two-factor</Badge> : <Badge variant="outline">Needs two-factor</Badge>}
-                      {operator.setupPending ? <Badge variant="outline">Setup code pending</Badge> : null}
+                      {operator.setupPending ? <Badge variant="outline">{emailReady ? "Invite pending" : "Setup code pending"}</Badge> : null}
                     </div>
                   </TableCell>
                   <TableCell className="hidden tabular-nums sm:table-cell">{operator.passkeyCount}</TableCell>
                   <TableCell className="hidden text-xs text-muted-foreground md:table-cell">{formatWhen(operator.createdAt)}</TableCell>
-                  <TableCell className="text-right">
+                  <TableCell className="space-x-2 text-right whitespace-nowrap">
+                    {emailReady && operator.setupPending && !operator.linked && !operator.disabled ? (
+                      <Button
+                        type="button"
+                        size="sm"
+                        variant="ghost"
+                        onClick={() => {
+                          void resendInvite({ operatorId: operator.id })
+                            .then((result) => toast.success(`Invite sent to ${result.email}`))
+                            .catch((caught: unknown) => toast.error(readConvexError(caught, "Invite failed.")));
+                        }}
+                      >
+                        Resend invite
+                      </Button>
+                    ) : null}
                     {!operator.isSelf && !operator.disabled ? (
                       <Button type="button" size="sm" variant="outline" onClick={() => setRevokeId(operator.id)}>
                         Revoke
@@ -181,19 +202,23 @@ function OperatorsPage() {
       >
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>{issued ? "Copy the setup code" : "Invite an operator"}</DialogTitle>
+            <DialogTitle>{issued ? (issued.emailed ? "Invite sent" : "Copy the setup code") : "Invite an operator"}</DialogTitle>
             <DialogDescription>
               {issued
-                ? "This code is shown once. It is not stored and it is not written to the audit log. Closing this dialog hides it."
-                : "The new operator is not a company user. They set a password of at least 12 characters on the sign-in page, with this code."}
+                ? issued.emailed
+                  ? `${issued.email} has a link to set their password. It expires in 3 days; you can resend it from the list.`
+                  : "This code is shown once. It is not stored and it is not written to the audit log. Closing this dialog hides it."
+                : emailReady
+                  ? "The new operator is not a company user. They get an email with a link to set a password of at least 12 characters."
+                  : "The new operator is not a company user. They set a password of at least 12 characters on the sign-in page, with this code."}
             </DialogDescription>
           </DialogHeader>
-          {issued ? (
+          {issued?.emailed ? null : issued?.setupCode ? (
             <Field>
               <FieldLabel htmlFor="setup-code">Setup code for {issued.email}</FieldLabel>
               <Input id="setup-code" readOnly value={issued.setupCode} />
             </Field>
-          ) : (
+          ) : issued ? null : (
             <div className="grid gap-3">
               <Field>
                 <FieldLabel htmlFor="invite-name">Display name</FieldLabel>
@@ -208,7 +233,7 @@ function OperatorsPage() {
           <DialogFooter>
             {issued ? (
               <Button type="button" onClick={() => { setInviteOpen(false); setIssued(null); }}>
-                I copied the code
+                {issued.emailed ? "Done" : "I copied the code"}
               </Button>
             ) : (
               <>
@@ -225,13 +250,13 @@ function OperatorsPage() {
                         setIssued(result);
                         setEmail("");
                         setDisplayName("");
-                        toast.success("Operator invited. Copy the setup code before closing.");
+                        toast.success(result.emailed ? `Invite emailed to ${result.email}.` : "Operator invited. Copy the setup code before closing.");
                       })
                       .catch((caught: unknown) => toast.error(readConvexError(caught, "Invite failed.")))
                       .finally(() => setPending(false));
                   }}
                 >
-                  {pending ? "Inviting…" : "Invite and show code"}
+                  {pending ? "Inviting…" : emailReady ? "Send invite" : "Invite and show code"}
                 </Button>
               </>
             )}

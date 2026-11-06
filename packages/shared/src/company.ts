@@ -10,8 +10,12 @@ export const PRODUCT_NAME = "Nidus";
  */
 export const DEFAULT_APEX_DOMAIN = "nidus.sh";
 
-export const DEFAULT_PRIMARY_COLOR = "#143531";
-export const DEFAULT_ACCENT_COLOR = "#1f8a7b";
+/** Graphite + amber. Before 2026-11-06 the defaults were #143531 / #1f8a7b (see `LEGACY_DEFAULT_*`). */
+export const DEFAULT_PRIMARY_COLOR = "#18181b";
+export const DEFAULT_ACCENT_COLOR = "#f59e0b";
+/** The pre-2026-11-06 teal defaults; `tenants.migrateLegacyDefaultColors` moves untouched tenants off them. */
+export const LEGACY_DEFAULT_PRIMARY_COLOR = "#143531";
+export const LEGACY_DEFAULT_ACCENT_COLOR = "#1f8a7b";
 
 /** OAuth `state` → company slug is only needed for the Microsoft round trip. */
 export const OAUTH_STATE_TTL_MS = 15 * 60 * 1000;

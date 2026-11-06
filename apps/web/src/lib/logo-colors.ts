@@ -354,7 +354,7 @@ function secondColor(colors: Swatch[]) {
   return best;
 }
 
-const DEFAULT_TEAL = "#1f8a7b";
+const DEFAULT_AMBER = "#f59e0b";
 const DEFAULT_BLUE = "#1d6fb8";
 
 /** 3-4 primary/accent pairs from a logo palette, each AA-checked. */
@@ -370,7 +370,7 @@ export function paletteSuggestions(palette: LogoPalette, max = 4): PaletteSugges
     const tone = isNearWhite(main.rgb) ? "#71717a" : toHex(main.rgb);
     plans.push(
       { id: "mono", label: "Monochrome", primary: ink, accent: tone },
-      { id: "mono-teal", label: "Ink + teal", primary: ink, accent: DEFAULT_TEAL },
+      { id: "mono-amber", label: "Ink + amber", primary: ink, accent: DEFAULT_AMBER },
       { id: "mono-blue", label: "Ink + blue", primary: ink, accent: DEFAULT_BLUE },
       { id: "graphite", label: "Graphite + gray", primary: toHex(oklchToRgb({ l: 0.36, c: 0, h: 0 })), accent: "#a1a1aa" },
     );

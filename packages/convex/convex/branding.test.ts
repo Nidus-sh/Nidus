@@ -61,8 +61,8 @@ describe("company branding colors", () => {
       accentColor: "  ",
     });
     const cleared = (await admin.query(api.authz.getMyAccess, {})).company;
-    expect(cleared?.primaryColor).toBe("#143531");
-    expect(cleared?.accentColor).toBe("#1f8a7b");
+    expect(cleared?.primaryColor).toBe("#18181b");
+    expect(cleared?.accentColor).toBe("#f59e0b");
     expect(cleared?.logoUrl).toBe(logoBefore);
   });
 
@@ -150,5 +150,42 @@ describe("company logo background", () => {
     }
     expect((await admin.query(api.authz.getMyAccess, {})).company?.logoBackgroundColor).toBeNull();
     await expect(t.mutation(api.tenants.setLogoBackground, { color: "#ffffff" })).rejects.toThrow(/sign in/i);
+  });
+});
+
+describe("legacy default color migration", () => {
+  test("moves only companies still on both old teal defaults, and is idempotent", async () => {
+    const t = convexTest(schema, modules);
+    const now = Date.now();
+    const insert = (slug: string, primaryColor: string, accentColor: string) =>
+      t.run(async (ctx) =>
+        ctx.db.insert("tenants", {
+          slug, name: slug, brandName: slug, status: "active", primaryColor, accentColor, createdAt: now, updatedAt: now,
+        }),
+      );
+    const untouched = await insert("old-default", "#143531", "#1F8A7B");
+    const halfCustom = await insert("half-custom", "#143531", "#1d6fb8");
+    const custom = await insert("custom", "#5b2333", "#be3455");
+
+    const dry = await t.mutation(internal.tenants.migrateLegacyDefaultColors, { dryRun: true });
+    expect(dry).toEqual({ migrated: ["old-default"], dryRun: true });
+    expect((await t.run((ctx) => ctx.db.get(untouched)))?.primaryColor).toBe("#143531");
+
+    await expect(t.mutation(internal.tenants.migrateLegacyDefaultColors, {})).resolves.toEqual({
+      migrated: ["old-default"],
+      dryRun: false,
+    });
+    const after = await t.run(async (ctx) => ({
+      untouched: await ctx.db.get(untouched),
+      halfCustom: await ctx.db.get(halfCustom),
+      custom: await ctx.db.get(custom),
+      audits: (await ctx.db.query("auditEvents").collect()).filter((row) => row.action === "admin.branding_default_migrated"),
+    }));
+    expect([after.untouched?.primaryColor, after.untouched?.accentColor]).toEqual(["#18181b", "#f59e0b"]);
+    expect([after.halfCustom?.primaryColor, after.halfCustom?.accentColor]).toEqual(["#143531", "#1d6fb8"]);
+    expect([after.custom?.primaryColor, after.custom?.accentColor]).toEqual(["#5b2333", "#be3455"]);
+    expect(after.audits).toHaveLength(1);
+
+    await expect(t.mutation(internal.tenants.migrateLegacyDefaultColors, {})).resolves.toEqual({ migrated: [], dryRun: false });
   });
 });

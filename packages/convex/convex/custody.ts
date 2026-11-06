@@ -1,11 +1,14 @@
-import { ASSIGNMENT_ACK_TEXT_VERSION, LIST_CAP, PRODUCT_NAME, type EmailDeliveryStatus } from "@itam/shared";
+import { ASSIGNMENT_ACK_TEXT_VERSION, LIST_CAP, type EmailDeliveryStatus } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requireAnyPermission, requirePermission } from "./lib/access";
-import { loadTenets } from "./lib/tenets";
+import { loadTenets, publicCompanyUrl, signupPolicy } from "./lib/tenets";
+import { emailOutbound } from "./lib/notifyMode";
+import { sendEmail } from "./lib/email/send";
+import { acknowledgmentEmail } from "./lib/email/templates";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
@@ -14,7 +17,6 @@ import { buildSignature } from "./lib/signatureEvidence";
 import { assetCondition, emailDeliveryStatus } from "./validators";
 
 const DIRECTORY_MATCH_CAP = 500;
-const DEFAULT_EMAIL_URL = "https://api.resend.com/emails";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -419,11 +421,15 @@ export const emailTarget = internalQuery({
     if (!asset || asset.tenantId !== ack.tenantId || !company || !user.email) {
       return null;
     }
+    const policy = await signupPolicy(ctx);
     return {
       email: user.email,
       assetTag: asset.assetTag,
       assetName: asset.name,
       companyName: company.brandName || company.name,
+      primaryColor: company.primaryColor,
+      accentColor: company.accentColor,
+      signInUrl: publicCompanyUrl(company.slug, policy.apexDomain),
     };
   },
 });
@@ -462,78 +468,43 @@ export const recordEmailDelivery = internalMutation({
 export const dispatchAcknowledgmentEmail = internalAction({
   args: { acknowledgmentId: v.id("acknowledgments") },
   handler: async (ctx, args) => {
-    const apiKey = process.env.ITAM_EMAIL_API_KEY?.trim() ?? "";
-    const from = process.env.ITAM_EMAIL_FROM?.trim() ?? "";
-    const url = (process.env.ITAM_EMAIL_API_URL?.trim() || DEFAULT_EMAIL_URL).trim();
-    const configured = apiKey.length > 0 && from.includes("@") && url.startsWith("https://");
-    if (!configured) {
-      await ctx.runMutation(internal.custody.recordEmailDelivery, {
+    const record = (emailDelivery: "not_configured" | "skipped" | "failed" | "sent", emailMessageId?: string) =>
+      ctx.runMutation(internal.custody.recordEmailDelivery, {
         acknowledgmentId: args.acknowledgmentId,
-        emailDelivery: "not_configured",
+        emailDelivery,
+        ...(emailMessageId ? { emailMessageId } : {}),
       });
+    if (!emailOutbound().configured) {
+      await record("not_configured");
       return { sent: false as const, reason: "not_configured" as const };
     }
     const target = await ctx.runQuery(internal.custody.emailTarget, {
       acknowledgmentId: args.acknowledgmentId,
     });
     if (!target) {
-      await ctx.runMutation(internal.custody.recordEmailDelivery, {
-        acknowledgmentId: args.acknowledgmentId,
-        emailDelivery: "skipped",
-      });
+      await record("skipped");
       return { sent: false as const, reason: "skipped" as const };
     }
-    try {
-      const response = await fetch(url, {
-        method: "POST",
-        headers: {
-          authorization: `Bearer ${apiKey}`,
-          "content-type": "application/json",
-        },
-        body: JSON.stringify({
-          from,
-          to: [target.email],
-          subject: `Acknowledge ${target.assetTag}`,
-          text: `${target.companyName} assigned ${target.assetTag} ${target.assetName} to you. Sign in to ${PRODUCT_NAME} and acknowledge it. This email does not complete the handoff.`,
-        }),
-      });
-      const raw = await response.text();
-      if (!response.ok) {
-        await ctx.runMutation(internal.custody.recordEmailDelivery, {
-          acknowledgmentId: args.acknowledgmentId,
-          emailDelivery: "failed",
-        });
-        return { sent: false as const, reason: "failed" as const };
-      }
-      let messageId = "";
-      try {
-        const parsed = JSON.parse(raw) as { id?: unknown };
-        if (typeof parsed.id === "string") {
-          messageId = parsed.id.trim();
-        }
-      } catch {
-        messageId = "";
-      }
-      if (!messageId) {
-        await ctx.runMutation(internal.custody.recordEmailDelivery, {
-          acknowledgmentId: args.acknowledgmentId,
-          emailDelivery: "failed",
-        });
-        return { sent: false as const, reason: "failed" as const };
-      }
-      await ctx.runMutation(internal.custody.recordEmailDelivery, {
-        acknowledgmentId: args.acknowledgmentId,
-        emailDelivery: "sent",
-        emailMessageId: messageId,
-      });
+    const rendered = acknowledgmentEmail(
+      { name: target.companyName, primaryColor: target.primaryColor, accentColor: target.accentColor },
+      { assetTag: target.assetTag, assetName: target.assetName, signInUrl: target.signInUrl },
+    );
+    const result = await sendEmail({
+      to: target.email,
+      ...rendered,
+      category: "custody_acknowledgment",
+      idempotencyKey: `ack:${args.acknowledgmentId}`,
+    });
+    if (result.status === "sent") {
+      await record("sent", result.id);
       return { sent: true as const, reason: "sent" as const };
-    } catch {
-      await ctx.runMutation(internal.custody.recordEmailDelivery, {
-        acknowledgmentId: args.acknowledgmentId,
-        emailDelivery: "failed",
-      });
-      return { sent: false as const, reason: "failed" as const };
     }
+    if (result.status === "skipped") {
+      await record(result.reason === "not_configured" ? "not_configured" : "skipped");
+      return { sent: false as const, reason: "skipped" as const };
+    }
+    await record("failed");
+    return { sent: false as const, reason: "failed" as const };
   },
 });
 

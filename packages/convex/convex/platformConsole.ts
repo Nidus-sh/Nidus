@@ -5,6 +5,8 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
+import { emailReady } from "./lib/email/send";
+import { issueEmailToken } from "./lib/email/tokens";
 import { cleanCompanyLimit } from "./lib/companyLimits";
 import { requireDisplayName, writeBetterAuthName } from "./lib/displayName";
 import { itamError } from "./lib/errors";
@@ -372,6 +374,34 @@ export const provisionTenant = action({
     assetLimit: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args): Promise<TempPasswordResult & { slug: string; url: string | null }> => {
+    if (emailReady()) {
+      // Invite link: the owner chooses their own password and nobody ever
+      // sees a temporary one. Falls back to a temporary password below if
+      // the email does not go out.
+      const unusable = await hashPassword(bytesToBase64Url(crypto.getRandomValues(new Uint8Array(24))));
+      const invited: { slug: string; url: string; companyName: string; ownerUserId: Id<"users">; ownerEmail: string; inviteTokenId: Id<"emailTokens"> | null } =
+        await ctx.runMutation(internal.platformConsole.provisionTenantWithHash, { ...args, ownerPasswordHash: unusable, invite: true });
+      const delivered = invited.inviteTokenId
+        ? await ctx.runAction(internal.emails.deliverToken, { tokenId: invited.inviteTokenId })
+        : { status: "gone" as const };
+      if (delivered.status === "sent") {
+        await ctx.runMutation(internal.platformConsole.recordTempPasswordDelivery, {
+          slug: invited.slug,
+          userId: invited.ownerUserId,
+          delivery: "email",
+        });
+        return { slug: invited.slug, url: invited.url, delivery: "email", reason: null, temporaryPassword: null, ownerEmail: invited.ownerEmail };
+      }
+      const fallback = generateTemporaryPassword();
+      await ctx.runMutation(internal.platformConsole.setOwnerTempPassword, { slug: invited.slug, passwordHash: await hashPassword(fallback) });
+      await ctx.runMutation(internal.platformConsole.recordTempPasswordDelivery, {
+        slug: invited.slug,
+        userId: invited.ownerUserId,
+        delivery: "shown",
+        reason: "email_failed",
+      });
+      return { slug: invited.slug, url: invited.url, delivery: "shown", reason: "email_failed", temporaryPassword: fallback, ownerEmail: invited.ownerEmail };
+    }
     const temporaryPassword = generateTemporaryPassword();
     const ownerPasswordHash = await hashPassword(temporaryPassword);
     const created: { slug: string; url: string; companyName: string; ownerUserId: Id<"users">; ownerEmail: string } =
@@ -401,12 +431,15 @@ export const provisionTenantWithHash = internalMutation({
     ownerName: v.string(),
     ownerEmail: v.string(),
     ownerPasswordHash: v.string(),
+    /** Email the owner an invite link instead of a temporary password. */
+    invite: v.optional(v.boolean()),
     plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
     userLimit: v.optional(v.union(v.number(), v.null())),
     assetLimit: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args) => {
     const { operator } = await requireReadyOperator(ctx);
+    const invite = args.invite === true;
     const ownerEmail = normalizeCompanyEmail(args.ownerEmail);
     if (!validCompanyEmail(ownerEmail)) {
       throw itamError("BAD_REQUEST", "Owner email is not valid.");
@@ -423,7 +456,7 @@ export const provisionTenantWithHash = internalMutation({
         slug: args.slug,
         ssoAddonEnabled: false,
         ownerPasswordHash: args.ownerPasswordHash,
-        mustChangePassword: true,
+        mustChangePassword: !invite,
         primaryContactName: ownerName,
         primaryContactEmail: ownerEmail,
         ...(args.plan ? { plan: args.plan } : {}),
@@ -438,18 +471,33 @@ export const provisionTenantWithHash = internalMutation({
     await writeAudit(ctx, {
       tenantId: created.companyId,
       actorOperatorId: operator._id,
-      action: "platform.owner_temp_password_issued",
+      action: invite ? "platform.owner_invite_issued" : "platform.owner_temp_password_issued",
       entityTable: "users",
       entityId: created.ownerUserId,
       // Never the password or its hash.
-      metadataJson: JSON.stringify({ context: "provisioned", mustChangePassword: true }),
+      metadataJson: JSON.stringify({ context: "provisioned", mustChangePassword: !invite }),
     });
+    let inviteTokenId: Id<"emailTokens"> | null = null;
+    if (invite) {
+      const ownerId = created.ownerUserId;
+      const cred = await ctx.db.query("companyCredentials").withIndex("by_user", (q) => q.eq("userId", ownerId)).unique();
+      if (cred) await ctx.db.patch(cred._id, { invitePending: true });
+      inviteTokenId = await issueEmailToken(ctx, {
+        purpose: "company_invite",
+        email: ownerEmail,
+        tenantId: created.companyId,
+        userId: ownerId,
+        invitedBy: operator.displayName,
+        schedule: false,
+      });
+    }
     return {
       slug: created.slug,
       url: created.url,
       companyName: args.name.trim(),
       ownerUserId: created.ownerUserId,
       ownerEmail,
+      inviteTokenId,
     };
   },
 });
@@ -520,6 +568,7 @@ export const setOwnerTempPassword = internalMutation({
       passwordHash: args.passwordHash,
       passwordSetAt: now,
       mustChangePassword: true,
+      invitePending: undefined,
       disabledAt: undefined,
       updatedAt: now,
     };
@@ -859,7 +908,13 @@ export const inviteOperator = mutation({
       entityId: operatorId,
       afterJson,
     });
-    return { email, setupCode };
+    // With email set up the invitee gets a link and the setup code is never
+    // shown; its hash still blocks the code-less first-operator path.
+    if (emailReady()) {
+      await issueEmailToken(ctx, { purpose: "operator_invite", email, operatorId, invitedBy: operator.displayName });
+      return { email, setupCode: null, emailed: true };
+    }
+    return { email, setupCode, emailed: false };
   },
 });
 

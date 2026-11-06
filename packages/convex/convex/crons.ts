@@ -8,5 +8,6 @@ crons.interval("freshdesk new ticket sync", { hours: 1 }, internal.support.syncA
 crons.interval("directory people sync", { hours: 1 }, internal.directory.syncAll, {});
 crons.interval("alert evaluation", { hours: 1 }, internal.alerts.evaluateAll, {});
 crons.interval("notification digest", { minutes: 15 }, internal.alerts.digestAll, {});
+crons.interval("email link cleanup", { hours: 24 }, internal.emails.pruneTokens, {});
 
 export default crons;

@@ -137,7 +137,60 @@ export function ProfileSection({
 
 // --- Password ---
 
-export function PasswordSection({ email, passwordSetAt }: { email: string | null; passwordSetAt: number | null }) {
+/** Confirm the sign-in email so self-service password reset links can be sent to it. */
+function EmailConfirmation({ email, verifiedAt }: { email: string | null; verifiedAt: number | null }) {
+  const requestVerification = useMutation(api.emails.requestEmailVerification);
+  const [pending, setPending] = useState(false);
+  const [sentTo, setSentTo] = useState<string | null>(null);
+  if (!email) return null;
+  if (verifiedAt) {
+    return (
+      <p className="text-sm text-muted-foreground">
+        <span className="font-medium text-foreground">{email}</span> is confirmed, so you can reset a forgotten password from the sign-in page.
+      </p>
+    );
+  }
+  return (
+    <Alert>
+      <AlertTitle>Confirm your email</AlertTitle>
+      <AlertDescription className="flex flex-col items-start gap-3">
+        <span>
+          {sentTo
+            ? `We sent a confirmation link to ${sentTo}. It expires in 24 hours.`
+            : `Confirm ${email} so you can reset a forgotten password yourself. Until then, an admin has to reset it for you.`}
+        </span>
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={pending}
+          onClick={() => {
+            setPending(true);
+            void requestVerification({})
+              .then((result) => {
+                if (result.sent) setSentTo(result.email);
+                else toast.success("Your email is already confirmed.");
+              })
+              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not send the email.")))
+              .finally(() => setPending(false));
+          }}
+        >
+          {pending ? "Sending…" : sentTo ? "Send again" : "Send confirmation email"}
+        </Button>
+      </AlertDescription>
+    </Alert>
+  );
+}
+
+export function PasswordSection({
+  email,
+  passwordSetAt,
+  emailVerifiedAt = null,
+}: {
+  email: string | null;
+  passwordSetAt: number | null;
+  emailVerifiedAt?: number | null;
+}) {
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
@@ -186,6 +239,7 @@ export function PasswordSection({ email, passwordSetAt }: { email: string | null
           })();
         }}
       >
+        <EmailConfirmation email={email} verifiedAt={emailVerifiedAt} />
         {passwordSetAt ? (
           <p className="text-sm text-muted-foreground">Last changed {formatWhen(passwordSetAt)}.</p>
         ) : null}

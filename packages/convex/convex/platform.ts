@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
+import { queueSecurityNotice } from "./lib/email/notices";
 import { itamError } from "./lib/errors";
 import { bytesToBase64Url, resolvePasskeyCeremony } from "@itam/shared";
 import {
@@ -766,6 +767,7 @@ export const finishPasskeyRegistration = mutation({
       entityId: passkeyId,
       afterJson: JSON.stringify({ nickname, backedUp: verified.backedUp }),
     });
+    await queueSecurityNotice(ctx, { to: operator.email, event: "passkey_added", detail: nickname });
     return { id: passkeyId, nickname, createdAt: now };
   },
 });
@@ -805,6 +807,7 @@ export const revokePasskey = mutation({
       entityId: passkey._id,
       afterJson: JSON.stringify({ nickname: passkey.nickname, revoked: true }),
     });
+    await queueSecurityNotice(ctx, { to: operator.email, event: "passkey_removed", detail: passkey.nickname });
     return { revoked: true as const };
   },
 });
