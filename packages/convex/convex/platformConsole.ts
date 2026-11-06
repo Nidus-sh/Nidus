@@ -6,6 +6,7 @@ import { internal } from "./_generated/api";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { emailReady } from "./lib/email/send";
+import { emailOutbound } from "./lib/notifyMode";
 import { issueEmailToken } from "./lib/email/tokens";
 import { cleanCompanyLimit } from "./lib/companyLimits";
 import { requireDisplayName, writeBetterAuthName } from "./lib/displayName";
@@ -175,6 +176,61 @@ export const overview = query({
       signupsByDay,
       recentSignups,
       recentAudits,
+    };
+  },
+});
+
+const EMAIL_HEALTH_WINDOW_MS = 7 * 24 * 60 * 60 * 1000;
+const EMAIL_HEALTH_SCAN = 1000;
+
+/**
+ * Outbound email health for the operator overview: whether the provider is
+ * configured, what the last 7 days of `emailLog` look like, and the latest
+ * failures. Recipients and bodies are not returned.
+ */
+export const emailHealth = query({
+  args: {},
+  returns: v.object({
+    configured: v.boolean(),
+    ready: v.boolean(),
+    sent: v.number(),
+    failed: v.number(),
+    notConfigured: v.number(),
+    capped: v.boolean(),
+    lastSentAt: v.union(v.number(), v.null()),
+    recentFailures: v.array(
+      v.object({ id: v.id("emailLog"), category: v.string(), reason: v.string(), createdAt: v.number(), companySlug: v.union(v.string(), v.null()) }),
+    ),
+  }),
+  handler: async (ctx) => {
+    await requireReadyOperator(ctx);
+    const since = Date.now() - EMAIL_HEALTH_WINDOW_MS;
+    const rows = await ctx.db
+      .query("emailLog")
+      .withIndex("by_created", (q) => q.gte("createdAt", since))
+      .order("desc")
+      .take(EMAIL_HEALTH_SCAN);
+    const failures = rows.filter((row) => row.status === "failed").slice(0, 6);
+    const recentFailures = [];
+    for (const row of failures) {
+      const company = row.tenantId ? await ctx.db.get(row.tenantId) : null;
+      recentFailures.push({
+        id: row._id,
+        category: row.category,
+        reason: row.reason ?? "failed",
+        createdAt: row.createdAt,
+        companySlug: company?.slug ?? null,
+      });
+    }
+    return {
+      configured: emailOutbound().configured,
+      ready: emailReady(),
+      sent: rows.filter((row) => row.status === "sent").length,
+      failed: rows.filter((row) => row.status === "failed").length,
+      notConfigured: rows.filter((row) => row.status === "skipped" && row.reason === "not_configured").length,
+      capped: rows.length >= EMAIL_HEALTH_SCAN,
+      lastSentAt: rows.find((row) => row.status === "sent")?.createdAt ?? null,
+      recentFailures,
     };
   },
 });

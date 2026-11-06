@@ -1,13 +1,38 @@
 import { DEFAULT_ACCENT_COLOR, DEFAULT_PRIMARY_COLOR, normalizeHexColor, PRODUCT_NAME } from "@itam/shared";
 
 /** Who the message is from: a company (white-label) or Nidus itself (operators, apex). */
-export type EmailBrand = { name: string; primaryColor: string; accentColor: string };
+export type EmailBrand = {
+  name: string;
+  primaryColor: string;
+  accentColor: string;
+  /** Absolute https URL of a raster logo (PNG/JPEG/GIF/WebP). Mail clients drop SVG. */
+  logoUrl?: string | null;
+  /** Optional fill behind the logo tile, `#rrggbb`. */
+  logoBackground?: string | null;
+};
+
+/**
+ * The Nidus mark, served by the prod web app. A fixed prod URL (not the
+ * deployment's apex) so dev and preview mail still shows the mark.
+ */
+export const NIDUS_EMAIL_LOGO_URL = "https://nidus.sh/android-chrome-192.png";
 
 export const NIDUS_BRAND: EmailBrand = {
   name: PRODUCT_NAME,
   primaryColor: DEFAULT_PRIMARY_COLOR,
   accentColor: DEFAULT_ACCENT_COLOR,
+  logoUrl: NIDUS_EMAIL_LOGO_URL,
 };
+
+function safeLogoUrl(value: string | null | undefined) {
+  if (!value) return null;
+  try {
+    const url = new URL(value);
+    return url.protocol === "https:" ? url.toString() : null;
+  } catch {
+    return null;
+  }
+}
 
 export type RenderedEmail = { subject: string; html: string; text: string };
 
@@ -96,12 +121,20 @@ export function layout(brand: EmailBrand, input: { subject: string; preheader: s
       ? `Sent by ${PRODUCT_NAME}.`
       : `Sent by ${PRODUCT_NAME} for ${brand.name}.`;
   text.push("—", footer);
+  const logoUrl = safeLogoUrl(brand.logoUrl);
+  const logoFill = brand.logoBackground ? normalizeHexColor(brand.logoBackground) : null;
+  const name = `<span style="font-size:17px;font-weight:700;color:${onPrimary}">${escapeHtml(brand.name)}</span>`;
+  const header = logoUrl
+    ? `<table role="presentation" cellpadding="0" cellspacing="0"><tr>` +
+      `<td style="padding-right:12px;vertical-align:middle"><img src="${escapeHtml(logoUrl)}" width="32" height="32" alt="" style="display:block;width:32px;height:32px;border:0;border-radius:8px;object-fit:contain${logoFill ? `;background:${logoFill}` : ""}"></td>` +
+      `<td style="vertical-align:middle">${name}</td></tr></table>`
+    : name;
   const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(input.subject)}</title></head>
 <body style="margin:0;padding:0;background:#f4f4f5;font-family:'Source Sans 3','Segoe UI',Helvetica,Arial,sans-serif">
 <span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden">${escapeHtml(input.preheader)}</span>
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:24px 12px"><tr><td align="center">
 <table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e4e4e7">
-<tr><td style="background:${primary};padding:18px 28px;font-size:17px;font-weight:700;color:${onPrimary}">${escapeHtml(brand.name)}</td></tr>
+<tr><td style="background:${primary};padding:16px 28px">${header}</td></tr>
 <tr><td style="padding:28px">
 <h1 style="margin:0 0 16px;font-size:21px;line-height:1.3;color:#18181b">${escapeHtml(input.heading)}</h1>
 ${parts.join("\n")}

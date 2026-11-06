@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { Building2, ChevronRight } from "lucide-react";
+import { Building2, ChevronRight, Mail } from "lucide-react";
 import { formatWhen, StageBadge } from "~/components/operator/format";
 import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
 import { Button } from "~/components/ui/button";
@@ -128,6 +128,7 @@ function OverviewPage() {
         </div>
 
         <aside className="flex flex-col gap-4">
+          <EmailHealthCard />
           <div className="rounded-lg border bg-card p-4">
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="text-sm font-medium">Signups, last 7 days</h2>
@@ -177,6 +178,64 @@ function OverviewPage() {
         </aside>
       </div>
     </Page>
+  );
+}
+
+function EmailHealthCard() {
+  const health = useQuery(api.platformConsole.emailHealth, {});
+  if (health === undefined) {
+    return <Skeleton className="h-32 rounded-lg" />;
+  }
+  const problem = !health.ready || health.failed > 0 || health.notConfigured > 0;
+  const status = !health.configured ? "Not configured" : !health.ready ? "Dry run" : health.failed > 0 ? "Failures" : "Healthy";
+  const tone = !health.configured || health.failed > 0 ? "text-destructive" : !health.ready ? "text-amber-600 dark:text-amber-400" : "text-emerald-600 dark:text-emerald-400";
+  return (
+    <div className="rounded-lg border bg-card p-4">
+      <div className="flex items-center justify-between gap-2">
+        <h2 className="flex items-center gap-2 text-sm font-medium">
+          <Mail className="size-4 text-muted-foreground" aria-hidden />
+          Email, last 7 days
+        </h2>
+        <span className={`text-xs font-medium ${tone}`}>{status}</span>
+      </div>
+      <dl className="mt-3 grid grid-cols-3 gap-2 text-center">
+        <div>
+          <dt className="text-xs text-muted-foreground">Sent</dt>
+          <dd className="text-lg font-semibold tabular-nums">{health.sent}{health.capped ? "+" : ""}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Failed</dt>
+          <dd className={`text-lg font-semibold tabular-nums ${health.failed > 0 ? "text-destructive" : ""}`}>{health.failed}</dd>
+        </div>
+        <div>
+          <dt className="text-xs text-muted-foreground">Unsent</dt>
+          <dd className="text-lg font-semibold tabular-nums">{health.notConfigured}</dd>
+        </div>
+      </dl>
+      {!health.configured ? (
+        <p className="mt-3 text-xs text-muted-foreground">
+          Set <code className="font-mono">ITAM_EMAIL_API_KEY</code> and <code className="font-mono">ITAM_EMAIL_FROM</code> on this Convex
+          deployment. Invites fall back to one-time codes until then.
+        </p>
+      ) : !health.ready ? (
+        <p className="mt-3 text-xs text-muted-foreground">Notification dry run is on, so no email leaves this deployment.</p>
+      ) : null}
+      {health.recentFailures.length > 0 ? (
+        <ul className="mt-3 grid gap-1.5 border-t pt-3">
+          {health.recentFailures.map((row) => (
+            <li key={row.id} className="flex items-baseline justify-between gap-2 text-xs">
+              <span className="min-w-0 truncate">
+                <span className="font-mono">{row.category}</span>
+                <span className="text-muted-foreground"> · {row.reason}{row.companySlug ? ` · ${row.companySlug}` : ""}</span>
+              </span>
+              <span className="shrink-0 text-muted-foreground">{formatWhen(row.createdAt)}</span>
+            </li>
+          ))}
+        </ul>
+      ) : !problem && health.lastSentAt ? (
+        <p className="mt-3 text-xs text-muted-foreground">Last delivered {formatWhen(health.lastSentAt)}.</p>
+      ) : null}
+    </div>
   );
 }
 

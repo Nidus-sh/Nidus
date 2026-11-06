@@ -52,6 +52,31 @@ function sleep(ms: number) {
  * can never deliver twice. Never logs the body: it can carry links and codes.
  */
 export async function sendEmail(message: EmailMessage): Promise<EmailResult> {
+  const result = await deliver(message);
+  reportProblem(message.category, result);
+  return result;
+}
+
+/**
+ * A misconfigured or failing provider must show up in the Convex log, not only
+ * in `emailLog`. Category, reason and HTTP status only: never the recipient,
+ * subject, body, or key.
+ */
+function reportProblem(category: string, result: EmailResult) {
+  if (result.status === "failed") {
+    const hint =
+      result.httpStatus === 401 || result.httpStatus === 403
+        ? " (check ITAM_EMAIL_API_KEY)"
+        : result.httpStatus === 422
+          ? " (check ITAM_EMAIL_FROM and the sending domain)"
+          : "";
+    console.error(`[email] ${category} failed: ${result.reason}${result.httpStatus ? ` ${result.httpStatus}` : ""}${hint}`);
+  } else if (result.status === "skipped" && result.reason === "not_configured" && !localDevBypassEnabled()) {
+    console.warn(`[email] ${category} not sent: email is not configured (ITAM_EMAIL_API_KEY / ITAM_EMAIL_FROM)`);
+  }
+}
+
+async function deliver(message: EmailMessage): Promise<EmailResult> {
   if (!validAddress(message.to)) {
     return { status: "skipped", reason: "no_address" };
   }

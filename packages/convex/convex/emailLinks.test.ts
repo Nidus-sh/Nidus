@@ -7,7 +7,9 @@ import { afterEach, describe, expect, test as baseTest, vi } from "vitest";
 const test = (name: string, fn: () => Promise<void> | void) => baseTest(name, fn, 30_000);
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
-import { escapeHtml, inviteEmail, NIDUS_BRAND, passwordResetEmail } from "./lib/email/templates";
+import { companyEmailBrand } from "./lib/email/brand";
+import { sendEmail } from "./lib/email/send";
+import { escapeHtml, inviteEmail, NIDUS_BRAND, NIDUS_EMAIL_LOGO_URL, passwordResetEmail } from "./lib/email/templates";
 import { hashPassword, verifyPassword } from "./lib/password";
 import { totpCode } from "./lib/totp";
 import schema from "./schema";
@@ -302,6 +304,91 @@ describe("delivery", () => {
       expect(new Set(keys).size).toBe(1);
       const log = await t.run(async (ctx) => ctx.db.query("emailLog").collect());
       expect(log.at(-1)).toMatchObject({ status: "sent", providerId: "re_ok", category: "company_email_verify" });
+    });
+  });
+});
+
+describe("logo in the header", () => {
+  test("Nidus mail shows the Nidus mark; a company shows its raster logo or just its name", async () => {
+    const nidus = passwordResetEmail(NIDUS_BRAND, { link: "https://n/x", ttlMs: 60_000, audience: "operator" });
+    expect(nidus.html).toContain(`<img src="${NIDUS_EMAIL_LOGO_URL}"`);
+
+    const plain = passwordResetEmail({ ...NIDUS_BRAND, name: "Contoso", logoUrl: null }, { link: "https://n/x", ttlMs: 60_000, audience: "company" });
+    expect(plain.html).not.toContain("<img");
+    const insecure = passwordResetEmail({ ...NIDUS_BRAND, logoUrl: "javascript:alert(1)" }, { link: "https://n/x", ttlMs: 60_000, audience: "company" });
+    expect(insecure.html).not.toContain("<img");
+
+    await withEnv(async () => {
+      const { t, ids } = await setup();
+      const brandWith = async (type: string) =>
+        await t.run(async (ctx) => {
+          const storageId = await ctx.storage.store(new Blob(["x"], { type }));
+          await ctx.db.patch(ids.companyId, { logoStorageId: storageId, logoBackgroundColor: "#ffffff" });
+          return await companyEmailBrand(ctx, (await ctx.db.get(ids.companyId))!);
+        });
+      // Gmail and Outlook drop SVG, so an SVG logo falls back to the name, never the Nidus mark.
+      expect((await brandWith("image/svg+xml")).logoUrl).toBeNull();
+      const png = await brandWith("image/png");
+      expect(png.logoUrl).toMatch(/^https?:\/\//);
+      expect(png.logoBackground).toBe("#ffffff");
+    });
+  });
+});
+
+describe("provider misconfiguration", () => {
+  const message = { to: "ada@contoso.example", subject: "s", html: "<p>h</p>", text: "t", category: "company_invite" };
+
+  test("a missing key or from address is not_configured and is logged", async () => {
+    await withEnv(async () => {
+      const warn = vi.spyOn(console, "warn").mockImplementation(() => {});
+      const { fetchMock } = stubResend();
+      process.env.ITAM_EMAIL_API_KEY = "re_test_key";
+      await expect(sendEmail(message)).resolves.toEqual({ status: "skipped", reason: "not_configured" });
+      process.env.ITAM_EMAIL_FROM = "no-at-sign";
+      await expect(sendEmail(message)).resolves.toEqual({ status: "skipped", reason: "not_configured" });
+      expect(fetchMock).not.toHaveBeenCalled();
+      expect(warn).toHaveBeenCalledWith(expect.stringContaining("email is not configured"));
+      warn.mockRestore();
+    });
+  });
+
+  test("a bad key or a bad from address fails loudly without retrying or logging the recipient", async () => {
+    await withEnv(async () => {
+      enableEmail();
+      const error = vi.spyOn(console, "error").mockImplementation(() => {});
+      for (const [status, hint] of [[401, "ITAM_EMAIL_API_KEY"], [403, "ITAM_EMAIL_API_KEY"], [422, "ITAM_EMAIL_FROM"]] as const) {
+        const fetchMock = vi.fn(async () => new Response(JSON.stringify({ message: "nope" }), { status }));
+        vi.stubGlobal("fetch", fetchMock);
+        await expect(sendEmail(message)).resolves.toEqual({ status: "failed", reason: "rejected", httpStatus: status });
+        expect(fetchMock).toHaveBeenCalledTimes(1);
+        expect(error).toHaveBeenLastCalledWith(expect.stringContaining(hint));
+      }
+      for (const call of error.mock.calls) expect(String(call[0])).not.toContain("ada@contoso.example");
+      error.mockRestore();
+    });
+  });
+
+  test("a failed send lands in emailLog and the operator email health card", async () => {
+    await withEnv(async () => {
+      const { t, operator } = await setup();
+      enableEmail();
+      vi.spyOn(console, "error").mockImplementation(() => {});
+      vi.stubGlobal("fetch", vi.fn(async () => new Response("{}", { status: 422 })));
+      const tokenId = await t.run(async (ctx) => {
+        const company = await ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", "contoso")).unique();
+        const user = (await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", company!._id)).collect())[0]!;
+        const now = Date.now();
+        return await ctx.db.insert("emailTokens", {
+          purpose: "company_email_verify", email: OWNER_EMAIL, tenantId: company!._id, userId: user._id,
+          tokenHash: "", createdAt: now, expiresAt: now + 60_000,
+        });
+      });
+      await t.action(internal.emails.deliverToken, { tokenId });
+      const health = await operator.query(api.platformConsole.emailHealth, {});
+      expect(health).toMatchObject({ configured: true, ready: true, failed: 1 });
+      expect(health.recentFailures[0]).toMatchObject({ category: "company_email_verify", reason: "rejected:422", companySlug: "contoso" });
+      expect(JSON.stringify(health)).not.toContain(OWNER_EMAIL);
+      vi.restoreAllMocks();
     });
   });
 });

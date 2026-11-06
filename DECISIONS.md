@@ -634,4 +634,18 @@ Invites:
 
 Security notices (`queueSecurityNotice`, scheduled, never blocks the change): password changed / reset / reset by admin, two-step on/off, recovery codes regenerated, passkey added/removed, for company users and operators (operator: reset, passkey add/remove, authenticator replaced).
 
-Not done yet: prod key and env (needs Jonathen), DMARC record, Resend webhooks for bounces/complaints (would let us mark an address undeliverable), alert digests as one email instead of one per notification, and a weekly owner summary.
+Prod (2026-11-06): `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM` are set on `tangible-hummingbird-508`; an operator reset and its security notice were delivered end to end (#53).
+
+Logo: the header shows a logo next to the brand name. Nidus mail (operators, apex) uses the Nidus mark from the fixed prod URL `https://nidus.sh/android-chrome-192.png`, so dev and preview mail shows it too. Company mail uses the company's uploaded logo (public Convex storage URL, painted on `logoBackgroundColor` when set) only when it is PNG, JPEG, GIF or WebP; Gmail and Outlook drop SVG and ICO, so those companies show their name only. A company never gets the Nidus mark (white-label). Built by `lib/email/brand.ts` (`companyEmailBrand`).
+
+Failure surfacing: `sendEmail` writes `console.error("[email] <category> failed: rejected 401 (check ITAM_EMAIL_API_KEY)")` (422 hints `ITAM_EMAIL_FROM` and the sending domain) and `console.warn` for `not_configured` (not on a localhost bypass deployment). Category, reason and HTTP status only, never recipient, subject, body or key. The operator Overview has an **Email, last 7 days** card (`platformConsole.emailHealth`): configured / dry run / failures, sent, failed and unsent counts, and the last six failures (category, reason, company slug; no recipients). Tests in `emailLinks.test.ts` cover a missing key, a from address without `@`, 401/403/422 (no retry, the hint is logged, the recipient is not), and a failure reaching `emailLog` and the card.
+
+Email misconfiguration checklist (after a key rotation, a domain change, or "nobody got the email"):
+1. `npx convex env list --prod | sed 's/=.*//'` shows `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM`, and **not** `ITAM_NOTIFY_DRY_RUN`, `ITAM_EMAIL_FORCE_SEND`, `ITAM_LOCAL_DEV_BYPASS`, `ITAM_SIGNUP_ENABLED` or `ITAM_TRUST_EXPO_DEV`. Never print values.
+2. The From is `Nidus <no-reply@mail.nidus.sh>` and the domain shows **Verified** in Resend (DKIM and SPF on `mail.nidus.sh`).
+3. The key is a prod sending key restricted to `mail.nidus.sh` (never the dev key).
+4. The operator Overview email card reads **Healthy**. **Not configured** means step 1. **Failures** with `rejected:401/403` means the key; `rejected:422` means the From or the domain; `network` means Resend or egress.
+5. `npx convex logs --prod` and look for `[email]` lines.
+6. Live smoke: `/platform/forgot-password` for your own operator email. Expect "Reset your Nidus operator password" with the logo, then a `sent` row in `emailLog` (`npx convex data emailLog --prod --limit 5`).
+
+Not done yet: DMARC record, Resend webhooks for bounces/complaints (would let us mark an address undeliverable), alert digests as one email instead of one per notification, and a weekly owner summary.

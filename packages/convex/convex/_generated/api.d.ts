@@ -55,6 +55,7 @@ import type * as lib_discoveryModel from "../lib/discoveryModel.js";
 import type * as lib_discoverySettings from "../lib/discoverySettings.js";
 import type * as lib_discrepancy from "../lib/discrepancy.js";
 import type * as lib_displayName from "../lib/displayName.js";
+import type * as lib_email_brand from "../lib/email/brand.js";
 import type * as lib_email_notices from "../lib/email/notices.js";
 import type * as lib_email_send from "../lib/email/send.js";
 import type * as lib_email_templates from "../lib/email/templates.js";
@@ -173,6 +174,7 @@ declare const fullApi: ApiFromModules<{
   "lib/discoverySettings": typeof lib_discoverySettings;
   "lib/discrepancy": typeof lib_discrepancy;
   "lib/displayName": typeof lib_displayName;
+  "lib/email/brand": typeof lib_email_brand;
   "lib/email/notices": typeof lib_email_notices;
   "lib/email/send": typeof lib_email_send;
   "lib/email/templates": typeof lib_email_templates;

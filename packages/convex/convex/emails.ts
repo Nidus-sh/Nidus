@@ -12,6 +12,7 @@ import {
 } from "./_generated/server";
 import { requireActor } from "./lib/access";
 import { writeAudit } from "./lib/audit";
+import { companyEmailBrand } from "./lib/email/brand";
 import { emailReady, sendEmail, type EmailResult } from "./lib/email/send";
 import {
   inviteEmail,
@@ -19,7 +20,6 @@ import {
   passwordResetEmail,
   securityNoticeEmail,
   verifyEmailEmail,
-  type EmailBrand,
   type SecurityEvent,
 } from "./lib/email/templates";
 import {
@@ -48,14 +48,6 @@ const securityEvent = v.union(
   v.literal("passkey_removed"),
   v.literal("email_verified"),
 );
-
-function companyBrand(company: Doc<"tenants">): EmailBrand {
-  return {
-    name: company.brandName?.trim() || company.name,
-    primaryColor: company.primaryColor,
-    accentColor: company.accentColor,
-  };
-}
 
 async function baseUrlFor(ctx: Reader, company: Doc<"tenants"> | null) {
   const policy = await signupPolicy(ctx);
@@ -89,7 +81,7 @@ export const attachTokenHash = internalMutation({
       invitedBy: row.invitedBy ?? null,
       ttlMs: row.expiresAt - row.createdAt,
       base,
-      brand: company ? companyBrand(company) : NIDUS_BRAND,
+      brand: company ? await companyEmailBrand(ctx, company) : NIDUS_BRAND,
       owner: Boolean(company && row.userId && company.ownerUserId === row.userId),
     };
   },
@@ -174,7 +166,7 @@ export const noticeContext = internalQuery({
     const company = args.tenantId ? await ctx.db.get(args.tenantId) : null;
     const base = await baseUrlFor(ctx, company);
     return {
-      brand: company ? companyBrand(company) : NIDUS_BRAND,
+      brand: company ? await companyEmailBrand(ctx, company) : NIDUS_BRAND,
       manageUrl: company ? `${base}/profile` : `${base}/platform`,
     };
   },
@@ -249,7 +241,7 @@ export const tokenInfo = query({
       purpose: row.purpose,
       email: row.email,
       companySlug: company?.slug ?? null,
-      companyName: company ? companyBrand(company).name : null,
+      companyName: company ? company.brandName?.trim() || company.name : null,
       expiresAt: row.expiresAt,
     };
   },
