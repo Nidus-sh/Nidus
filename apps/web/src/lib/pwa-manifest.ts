@@ -29,6 +29,10 @@ export type WebAppManifest = {
   theme_color: string;
   categories: string[];
   prefer_related_applications: false;
+  /** Reopen the running app (and navigate it) instead of a second window. */
+  launch_handler: { client_mode: string[] };
+  /** Open in-scope links (emails, chat) in the installed app where supported. */
+  handle_links: "preferred";
   icons: ManifestIcon[];
   shortcuts: ManifestShortcut[];
 };
@@ -95,6 +99,8 @@ function base(): Omit<WebAppManifest, "name" | "short_name" | "description" | "t
     background_color: PWA_BACKGROUND_LIGHT,
     categories: ["business", "productivity", "utilities"],
     prefer_related_applications: false,
+    launch_handler: { client_mode: ["navigate-existing", "auto"] },
+    handle_links: "preferred",
   };
 }
 

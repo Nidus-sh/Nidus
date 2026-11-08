@@ -131,7 +131,7 @@ export function FilterSelect(props: ComponentProps<typeof OptionSelect>) {
 
 /** Bordered frame for a full-width table. */
 export function TableFrame({ className, ...props }: ComponentProps<"div">) {
-  return <div className={cn("rounded-lg border", className)} {...props} />;
+  return <div data-slot="table-frame" className={cn("rounded-lg border", className)} {...props} />;
 }
 
 /** A single centered row for loading and empty states inside a table body. */

@@ -80,6 +80,8 @@ test("brand vars never repaint semantic or neutral surfaces", () => {
   assert.ok(vars);
   const keys = Object.keys(vars).sort();
   assert.deepEqual(keys, [
+    "--brand-text-dark",
+    "--brand-text-light",
     "--primary",
     "--primary-foreground",
     "--ring",
@@ -237,4 +239,23 @@ test("effectiveColors applies each override on its own", () => {
 
 test("effectiveColors ignores an invalid stored value", () => {
   assert.deepEqual(effectiveColors(sampleCompany, { primaryColor: "nope", accentColor: null }), sampleCompany);
+});
+
+test("brand text stays readable in both modes, even for a dark or a pale brand color", () => {
+  const darkSurface = parseHexColor("#26262c");
+  const lightSurface = parseHexColor("#ececef");
+  const page = parseHexColor("#0f0f11");
+  assert.ok(darkSurface && lightSurface && page);
+  for (const primary of ["#334155", "#18181b", "#000000", "#ffffff", "#fde047", "#2563eb"]) {
+    const vars = brandCssVars(primary, "#f59e0b");
+    assert.ok(vars);
+    const light = parseHexColor(vars["--brand-text-light"]);
+    const dark = parseHexColor(vars["--brand-text-dark"]);
+    assert.ok(light && dark);
+    assert.ok(contrastRatio(lightSurface, light) >= 4.5, `${primary} light ${vars["--brand-text-light"]}`);
+    assert.ok(contrastRatio(darkSurface, dark) >= 4.5, `${primary} dark ${vars["--brand-text-dark"]}`);
+    assert.ok(contrastRatio(page, dark) >= 4.5, `${primary} dark on page`);
+  }
+  // A color that already reads well is left alone.
+  assert.equal(brandCssVars("#1d4ed8", "#f59e0b")?.["--brand-text-light"], "#1d4ed8");
 });
