@@ -101,6 +101,80 @@ export function freshdeskTicketUrl(value: string | null | undefined, domain: str
   return raw;
 }
 
+const FRESHDESK_TICKET_ID = /^\d{1,20}$/;
+
+/** Agent-portal link for a numeric Freshdesk ticket id on a validated domain. */
+export function freshdeskAgentTicketUrl(domain: string | null | undefined, freshdeskTicketId: string) {
+  const host = domain ? canonicalFreshdeskDomain(domain) : null;
+  const id = freshdeskTicketId.trim();
+  if (!host || !FRESHDESK_TICKET_ID.test(id)) {
+    return null;
+  }
+  return `https://${host}/a/tickets/${id}`;
+}
+
+/**
+ * Link shown for a stored ticket: the URL Freshdesk sent (when it is on the
+ * company domain), otherwise the agent-portal URL built from the ticket id.
+ */
+export function freshdeskTicketHref(
+  stored: string | null | undefined,
+  domain: string | null | undefined,
+  freshdeskTicketId: string,
+) {
+  return freshdeskTicketUrl(stored, domain ?? null) ?? freshdeskAgentTicketUrl(domain, freshdeskTicketId);
+}
+
+/** Agent-portal "new ticket" page. Freshdesk has no documented URL prefill, so context is copied instead. */
+export function freshdeskNewTicketUrl(domain: string | null | undefined) {
+  const host = domain ? canonicalFreshdeskDomain(domain) : null;
+  return host ? `https://${host}/a/tickets/new` : null;
+}
+
+export type FreshdeskAssetContextInput = {
+  assetTag: string;
+  name: string;
+  categoryName?: string | null;
+  make?: string | null;
+  model?: string | null;
+  serials?: string[];
+  assigneeName?: string | null;
+  locationName?: string | null;
+  assetUrl?: string | null;
+};
+
+/**
+ * Subject and description a technician pastes into a new Freshdesk ticket.
+ * The subject starts with the asset tag so webhook/sync tag matching links it.
+ */
+export function freshdeskAssetContext(input: FreshdeskAssetContextInput) {
+  const tag = input.assetTag.trim();
+  const subject = `[${tag}] ${input.name.trim()}`.slice(0, 240);
+  const makeModel = [input.make, input.model].map((part) => part?.trim()).filter(Boolean).join(" ");
+  const serials = (input.serials ?? []).map((serial) => serial.trim()).filter(Boolean);
+  const lines: string[] = [`Asset tag: ${tag}`, `Name: ${input.name.trim()}`];
+  if (input.categoryName?.trim()) {
+    lines.push(`Category: ${input.categoryName.trim()}`);
+  }
+  if (makeModel) {
+    lines.push(`Make and model: ${makeModel}`);
+  }
+  if (serials.length > 0) {
+    lines.push(`Serial: ${serials.join(", ")}`);
+  }
+  if (input.assigneeName?.trim()) {
+    lines.push(`Assigned to: ${input.assigneeName.trim()}`);
+  }
+  if (input.locationName?.trim()) {
+    lines.push(`Location: ${input.locationName.trim()}`);
+  }
+  if (input.assetUrl?.trim()) {
+    lines.push(`Nidus: ${input.assetUrl.trim()}`);
+  }
+  const description = lines.join("\n");
+  return { subject, description, clipboard: `${subject}\n\n${description}` };
+}
+
 export type ReliabilityTicket = {
   classification: TicketClassification;
   openedAt: number;

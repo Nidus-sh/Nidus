@@ -19,6 +19,7 @@ import { toast } from "sonner";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { AssetInvoices } from "~/components/asset-invoices";
 import { AssetPhotos } from "~/components/asset-photos";
+import { AssetSupportActions } from "~/components/asset-support-actions";
 import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
 import { OptionSelect } from "~/components/option-select";
 import { PersonPicker } from "~/components/person-picker";
@@ -35,7 +36,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Archive, ArchiveRestore, ChevronRight, MoreHorizontal, Tag, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronRight, ExternalLink, MoreHorizontal, Tag, Trash2 } from "lucide-react";
 import { Initials } from "~/components/initials";
 import {
   DetailList,
@@ -101,6 +102,7 @@ function AssetDetailPage() {
     ["assets.write", "inventory.write", "assets.assign"].includes(permission),
   );
   const canReadSupport = access?.permissions.includes("support.read") ?? false;
+  const canWriteSupport = access?.permissions.includes("support.write") ?? false;
   const support = useQuery(
     api.support.forAsset,
     asset && canReadSupport && !deleting ? { assetId: asset.id } : "skip",
@@ -498,6 +500,22 @@ function AssetDetailPage() {
                     ? ` Provisional recurring ${support.live.recurringClassification} × ${support.live.recurringIncidentCount}.`
                     : ""}
                 </p>
+                {support.connector.connected && support.connector.newTicketUrl && canWriteSupport && !asset.isArchived ? (
+                  <AssetSupportActions
+                    newTicketUrl={support.connector.newTicketUrl}
+                    asset={{
+                      assetTag: asset.assetTag,
+                      name: asset.name,
+                      categoryName: asset.categoryName,
+                      make: asset.make,
+                      model: asset.model,
+                      serials: asset.serials.map((serial) => serial.serialRaw),
+                      assigneeName: active?.assigneeName ?? null,
+                      locationName: asset.locationName,
+                      assetUrl: typeof window === "undefined" ? null : `${window.location.origin}/assets/${asset.id}`,
+                    }}
+                  />
+                ) : null}
                 {support.reviews.length > 0 ? (
                   <div className="flex flex-wrap gap-1">
                     {support.reviews.map((review) => (
@@ -522,7 +540,20 @@ function AssetDetailPage() {
                         support.tickets.map((ticket) => (
                           <TableRow key={ticket.id}>
                             <TableCell className="whitespace-normal">
-                              <div className="font-medium">{ticket.external.subject}</div>
+                              {ticket.href ? (
+                                <a
+                                  href={ticket.href}
+                                  target="_blank"
+                                  rel="noopener noreferrer"
+                                  className="inline-flex items-center gap-1 font-medium underline-offset-4 hover:underline"
+                                >
+                                  {ticket.external.subject}
+                                  <ExternalLink className="size-3.5 shrink-0 text-muted-foreground" aria-hidden />
+                                  <span className="sr-only">(opens Freshdesk)</span>
+                                </a>
+                              ) : (
+                                <div className="font-medium">{ticket.external.subject}</div>
+                              )}
                               <div className="font-mono text-xs text-muted-foreground">
                                 #{ticket.external.freshdeskTicketId} · {ticket.external.status}
                               </div>
