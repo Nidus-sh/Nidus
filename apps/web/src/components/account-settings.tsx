@@ -800,10 +800,10 @@ function describeAgent(agent: string | null | undefined) {
         ? "Firefox"
         : /Safari\//.test(agent)
           ? "Safari"
-          : /okhttp|Expo|ReactNative/i.test(agent)
+          : /CFNetwork\//.test(agent)
             ? "Nidus app"
             : "Browser";
-  const os = /iPhone|iPad/.test(agent)
+  const os = /iPhone|iPad|CFNetwork\//.test(agent)
     ? "iOS"
     : /Android/.test(agent)
       ? "Android"

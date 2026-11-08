@@ -45,8 +45,8 @@ function AlertsPage() {
           <h2 className="font-medium">Run a check</h2>
           <p className="text-sm text-muted-foreground">
             {settings.sampleAllowed
-              ? "Local preview records deliveries as a dry run and does not call email, Teams, or Expo."
-              : "Live delivery still needs the email, Teams, or Expo credentials. In-app alerts are stored either way."}
+              ? "Local preview records deliveries as a dry run and does not call email or Teams."
+              : "Live delivery still needs the email or Teams credentials. In-app alerts are stored either way."}
           </p>
         </div>
         <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">

@@ -73,7 +73,7 @@ function DashboardPage() {
               <Button
                 type="button"
                 variant="outline"
-                title="Sample alerts stay in this company and do not call email, Teams, or Expo."
+                title="Sample alerts stay in this company and do not call email or Teams."
                 onClick={() => {
                   void loadSample({})
                     .then((result) =>

@@ -120,7 +120,7 @@ export function labelPageInches(id: LabelSizeId) {
   return { widthIn: round(size.heightIn * across), heightIn: size.widthIn };
 }
 
-/** Page size in PostScript points (1/72 in), as expo-print expects. */
+/** Page size in PostScript points (1/72 in), as native print APIs expect. */
 export function labelSizePoints(id: LabelSizeId) {
   const page = labelPageInches(id);
   return {
@@ -242,7 +242,7 @@ function round(value: number) {
 /**
  * Build a self-contained HTML document with one page per label (or per
  * pair on 2-up stock). The `@page` rule sets the exact page size with no
- * margin, so browsers and expo-print produce a page that matches the Dymo
+ * margin, so browsers and native print produce a page that matches the Dymo
  * driver's paper size.
  */
 export function buildLabelSheet(input: LabelSheetInput): LabelSheet {

@@ -220,7 +220,7 @@ export const assign = mutation({
       updatedAt: now,
     });
     const storedDelivery = acknowledgmentRequired ? emailDelivery : ("not_configured" as const);
-    const notificationId = await ctx.db.insert("notifications", {
+    await ctx.db.insert("notifications", {
       tenantId: access.company._id,
       userId: assignee._id,
       channel: "in_app",
@@ -233,7 +233,6 @@ export const assign = mutation({
       isRead: false,
       createdAt: now,
     });
-    await ctx.scheduler.runAfter(0, internal.notificationsPush.dispatchPush, { notificationId });
     if (acknowledgmentRequired && emailDelivery === "queued") {
       await ctx.scheduler.runAfter(0, internal.custody.dispatchAcknowledgmentEmail, { acknowledgmentId });
     }

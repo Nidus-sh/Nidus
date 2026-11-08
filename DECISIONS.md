@@ -12,13 +12,13 @@ The default apex, when platform settings and env are empty, is `nidus.sh`. `ITAM
 
 `tenants.provision` rejects `RESERVED_COMPANY_SLUGS`. That list includes `www`, `app`, `admin`, `api`, `platform`, `auth`, `mail`, `status`, `docs`, and the other infrastructure and route names in `packages/shared/src/company.ts` (`account`, `billing`, `cdn`, `console`, `nidus`, `oauth`, `sso`, `staging`, `support`, and so on). `www` and `app` render the marketing site. `admin` and `platform` render the console. Every other reserved label is ignored and is not a company.
 
-Package names (`@itam/*`), Convex table names, the `itam_` cookie and `x-itam-company` header, `ITAM_*` env vars, the Worker name `itam-web`, the health service id `itam`, and the Expo scheme `itam://` stay. Renaming them would churn generated clients, sessions, and the paused field app. They are not shown to users. Everything user-visible on web and Convex is Nidus on `nidus.sh`: titles, mail, TOTP issuer, passkey and Better Auth app name, and the nest mark. The local company apex is `nidus.localhost` (`local-admin@nidus.localhost`). Focus is web and PWA first; Expo comes after that is all set (see `AGENTS.md`). The mobile display name is Nidus Field, but its icons, slug, bundle ids, and scheme are unchanged for now, because changing them breaks the installed field app and its deep links.
+Package names (`@itam/*`), Convex table names, the `itam_` cookie and `x-itam-company` header, `ITAM_*` env vars, the Worker name `itam-web`, and the health service id `itam` stay. Renaming them would churn generated clients and sessions. They are not shown to users. Everything user-visible on web and Convex is Nidus on `nidus.sh`: titles, mail, TOTP issuer, passkey and Better Auth app name, and the nest mark. The local company apex is `nidus.localhost` (`local-admin@nidus.localhost`). The Expo field app was removed on 2026-11-08; the native iOS app lives in `apps/ios/` (see [Native iOS app replaces Expo](#native-ios-app-replaces-expo-2026-11-08)).
 
 ### Auth cookies and Entra redirect URIs
 
 Better Auth `baseURL` is dynamic. Allowed hosts are the apex, one label under it, loopback, and `*.localhost`. The protocol follows `x-forwarded-proto` (the Worker sets that from the browser URL). The fallback, when the host is not allowed, is `SITE_URL`. Production `SITE_URL` is `https://nidus.sh` with no trailing slash.
 
-Trusted origins are the site, the Expo schemes, the operator hosts (`nidus.sh`, `www`, `app`, `platform`, `admin`), and `https://*.nidus.sh`. Company hosts are trusted so sign-in can return to `https://{slug}.nidus.sh/dashboard`. Operator passkeys still reject a company host. The relying party id stays the apex.
+Trusted origins are the site, the operator hosts (`nidus.sh`, `www`, `app`, `platform`, `admin`), and `https://*.nidus.sh`. Company hosts are trusted so sign-in can return to `https://{slug}.nidus.sh/dashboard`. Operator passkeys still reject a company host. The relying party id stays the apex.
 
 When `SITE_URL` is not loopback, Better Auth sets `Domain=nidus.sh` on its cookies (`crossSubDomainCookies`). A session started on the apex is then sent to the company host. Loopback and `*.localhost` stay host-only, because browsers will not store a parent Domain on those names. The `itam_company` cookie uses the same Domain only when the request host is the apex or a subdomain of it.
 
@@ -28,7 +28,7 @@ Microsoft Entra does not accept a wildcard hostname. Each company app registrati
 - `https://www.nidus.sh/api/auth/callback/microsoft` and `https://app.nidus.sh/api/auth/callback/microsoft` if sign-in starts on those hosts
 - `https://{slug}.nidus.sh/api/auth/callback/microsoft`
 
-`{SITE_URL}/api/auth/callback/microsoft` is the same as the apex URI when `SITE_URL` is `https://nidus.sh`. It is also the Expo callback. The admin screen lists the exact set for the saved apex and that slug. Local preview keeps `http://127.0.0.1:43123/api/auth/callback/microsoft` while `SITE_URL` is loopback.
+`{SITE_URL}/api/auth/callback/microsoft` is the same as the apex URI when `SITE_URL` is `https://nidus.sh`. The admin screen lists the exact set for the saved apex and that slug. Local preview keeps `http://127.0.0.1:43123/api/auth/callback/microsoft` while `SITE_URL` is loopback.
 
 ### Cloudflare DNS the owner must apply
 
@@ -154,11 +154,9 @@ On a full page load, `getMyAccess` can resolve as `signed_out` before the Better
 
 A genuinely signed-out user is sent to `/sign-in?redirect=<path>` carrying the current protected path. `sanitizeReturnPath` (`packages/shared/src/return-path.ts`, shared so the Entra callback builder in `packages/shared/src/apex.ts` uses the same rule) keeps only a root-relative same-origin path: absolute URLs, protocol-relative `//` (and `///`), backslash variants, an encoded slash or backslash right after the leading slash (`%2f`, `%5c`), whitespace or control characters, over-long values, and the `/sign-in` path itself all fall back to `/dashboard`. After sign-in the user lands on that path, default `/dashboard`: the already-authenticated `/sign-in` guard redirects there, the local preview bypass and owner-recovery flows assign it directly, and Microsoft sign-in passes it to `signInCallbackUrl`, which appends the sanitized path to the correct company origin so the Entra callback still returns to that company's host. Tenant isolation and operator console auth (`/platform/sign-in`, its TOTP and passkey flows, and `/platform` redirects) are unchanged; operator sign-in does not consume the company return path.
 
-## Expo and one redirect URI
+## One redirect URI
 
-Better Auth's Expo guide sets `baseURL` to the Expo dev server. That would require a second Entra redirect URI and a second Better Auth origin. Here `SITE_URL` is the only Better Auth `baseURL`. The Expo client's `baseURL` is that same web origin (`EXPO_PUBLIC_AUTH_BASE_URL`). OAuth finishes at the browser host’s `/api/auth/callback/microsoft` when that host is the apex or one label under it, and otherwise at `{SITE_URL}/api/auth/callback/microsoft`. The Expo plugin still returns through `itam://`. Trusted origins are the site, `https://*.nidus.sh` (or the configured apex), `itam://`, `itam://*`, and `exp://` when the site is local or `ITAM_TRUST_EXPO_DEV=true`. `ITAM_EXTRA_TRUSTED_ORIGINS` can add exact `exp://` origins (no wildcards, never http or https) so one Expo Go dev server can be tested against prod; it is dev-only and removed after testing. The session cookie domain is the public apex. See Product name and domain.
-
-Session storage is `expo-secure-store` with prefix `itam`. The field app scans the barcode types listed under [Labels and scanning](#labels-and-scanning), looks the code up in the signed-in company, keeps count lines in on-device storage until sync, and keeps a photo gallery on each asset (see [Photos](#photos)). Push registration is skipped until `EXPO_PUBLIC_EAS_PROJECT_ID` is set. Sending a push still requires `EXPO_ACCESS_TOKEN` on Convex.
+`SITE_URL` is the only Better Auth `baseURL`. OAuth finishes at the browser host’s `/api/auth/callback/microsoft` when that host is the apex or one label under it, and otherwise at `{SITE_URL}/api/auth/callback/microsoft`. Trusted origins are the site and `https://*.nidus.sh` (or the configured apex). The session cookie domain is the public apex. See Product name and domain.
 
 ## Cloudflare Workers
 
@@ -178,7 +176,7 @@ A person belongs to one company. There is no organization switcher.
 
 White-label fields live on `tenants`: `name`, `brandName`, `primaryColor`, `accentColor`, and optional `logoStorageId`. Defaults are `#18181b` and `#f59e0b` (graphite + amber, since 2026-11-06; previously `#143531` and `#1f8a7b`). `tenants.previewBySlug` returns branding for an active customer company so the sign-in screen can theme itself. `local-preview` is not public. Admins edit branding at `/admin/branding`. The same web and mobile binaries serve every company.
 
-Sign-in selects the company with the `x-itam-company` header or the `itam_company` cookie. The Microsoft OAuth `state` is stored in `signInStates` so the callback, including the Expo proxy, loads that company's app registration. More than one Entra row and no slug fails closed. Company email/password sign-in uses the same company selection (host, header, or cookie, never the request body) on `POST /api/auth/company/sign-in`.
+Sign-in selects the company with the `x-itam-company` header or the `itam_company` cookie. The Microsoft OAuth `state` is stored in `signInStates` so the callback loads that company's app registration. More than one Entra row and no slug fails closed. Company email/password sign-in uses the same company selection (host, header, or cookie, never the request body) on `POST /api/auth/company/sign-in`.
 
 The localhost preview admin remains `ITAM_LOCAL_DEV_BYPASS=true` and a localhost `SITE_URL`. That user is attached to `local-preview` and is not a customer tenant.
 
@@ -194,7 +192,7 @@ The same gate also allows a local platform operator, so the operator console can
 - Nidus-owned fields stay on `assets`. External payloads stay on `assetSourceRecords` and `discoveryCandidates`.
 - Count sync stores unknown codes as `unresolved` and does not create assets, stock, or locations. It records expected versus counted and does not change on-hand. A repeated client session and line key is skipped. IT approves an adjustment in a separate mutation, which writes an `adjustment` movement, the balance, and an audit row. An asset condition noted on a count is a human observation with an audit row when the actor has `assets.write`.
 - Acknowledgment evidence is `typed_name_v1` or `drawn_stroke_v1`. Both store the signer name and timestamp. Drawn strokes are optional. §14 still has the legal signature format open.
-- Push send uses `EXPO_ACCESS_TOKEN`. Without it, the in-app notification still exists. The field app skips token registration when `EXPO_PUBLIC_EAS_PROJECT_ID` is unset.
+- The push channel has no provider yet and records `not_configured`. The in-app notification still exists. APNs comes with the iOS app.
 - Acknowledgment email uses `ITAM_EMAIL_API_KEY`, `ITAM_EMAIL_FROM`, and optional `ITAM_EMAIL_API_URL` (default `https://api.resend.com/emails`, JSON `{ from, to, subject, text }` and response `{ id }`). Without a key and a from address, delivery stays `not_configured` and `emailMessageId` stays empty. The in-app and mobile sign path still completes the handoff.
 
 ## Custody handoff (M4)
@@ -235,7 +233,7 @@ Dashboard cards follow the same permissions: asset KPIs need `assets.read`, reli
 
 Alert rules live at `/admin/alerts`. The six rules are warranty expiring (info, people with `reports.read`), open five-in-90 reviews (urgent, `support.read`), acknowledgment reminders (urgent, the assignee only), discovery backlog (info, `discovery.read`), source absence (urgent, `discovery.read`), and a failed Intune, Datto, or Freshdesk run (urgent, `admin.access`). Fan-out loads users by `tenantId` and checks that grant. A summary names tags from this company only. Archived assets are not included. Reminders fire at 24 hours and again at 72 hours, then stop. There is no manager page and no third reminder. Quiet hours are 20:00–06:59 UTC. Info email and Teams wait. Urgent alerts, including acknowledgment reminders, still send. The daily digest runs at 07:15 UTC and emails one summary of unread info alerts. Urgent rows are not folded into the digest. The same digest key does not send twice in a UTC day.
 
-Outbound email reuses `ITAM_EMAIL_API_KEY`, `ITAM_EMAIL_FROM`, and `ITAM_EMAIL_API_URL`. Teams is an https incoming-webhook URL on the company's `teams` integration row, write-only after save. `ITAM_TEAMS_WEBHOOK_URL` applies only when `ITAM_TEAMS_COMPANY_SLUG` matches and no row is saved. A saved row does not fall back to env. Mobile push still uses `EXPO_ACCESS_TOKEN` and the existing Expo token table. `ITAM_NOTIFY_DRY_RUN=fixtures`, or the localhost preview bypass, records deliveries as `dry_run` and does not call those providers. `fail` records `failed`. The in-app row is written either way. Sample alerts are allowed only in the fixture mode and do not create assets. The field app registers `ExponentPushToken[itam-local-preview]` when push delivery is `dry_run` and no Expo project id is set.
+Outbound email reuses `ITAM_EMAIL_API_KEY`, `ITAM_EMAIL_FROM`, and `ITAM_EMAIL_API_URL`. Teams is an https incoming-webhook URL on the company's `teams` integration row, write-only after save. `ITAM_TEAMS_WEBHOOK_URL` applies only when `ITAM_TEAMS_COMPANY_SLUG` matches and no row is saved. A saved row does not fall back to env. Push has no provider yet and records `not_configured`. `ITAM_NOTIFY_DRY_RUN=fixtures`, or the localhost preview bypass, records deliveries as `dry_run` and does not call those providers. `fail` records `failed`. The in-app row is written either way. Sample alerts are allowed only in the fixture mode and do not create assets.
 
 Excel export is SpreadsheetML (Excel 2003 XML), not OOXML `.xlsx`. PDF export is a text-only PDF. Both are generated in the query so the Worker does not need a zip or PDF library.
 
@@ -352,7 +350,7 @@ Logo color suggestions (2026-11-03): Administration → Branding shows "Suggeste
   - Accents are often lighter than the logo color because they must read on the dark sidebar.
 - Logo background: if the logo's own colors contrast under 1.6 with its tile (light #ffffff, dark #18181b; both when the tile is transparent), the card offers a tile color. Use background fills the logo background field, and **Save logo background** still saves it.
 
-Forms stay on the existing submit handlers and `Field` layout. They are not rewritten onto react-hook-form. Selects that used an empty option use a sentinel inside the Radix select, because a Radix item value cannot be `""`. Required selects that can no longer use native constraint validation disable the submit control until a value is chosen. The signature canvas, QR markup, and scan-label text stay as they are. `apps/mobile` is unchanged.
+Forms stay on the existing submit handlers and `Field` layout. They are not rewritten onto react-hook-form. Selects that used an empty option use a sentinel inside the Radix select, because a Radix item value cannot be `""`. Required selects that can no longer use native constraint validation disable the submit control until a value is chosen. The signature canvas, QR markup, and scan-label text stay as they are.
 
 ## Analytics (PostHog)
 
@@ -367,8 +365,8 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 
 ## Labels and scanning
 
-- One camera component, `apps/mobile/src/scan/barcode-scanner.tsx`, serves Scan and Counts (`ScannerScaffold` now just renders it). Move uses it through `ScanField` (one Scan button per field); `scanValueForField` unwraps `SKU:`/`LOC:` for their own field and refuses them elsewhere. Barcode types: `qr`, `code128`, `code39`, `ean13`, `ean8`, `upc_a`, `upc_e`, `datamatrix`, `pdf417` (`SCAN_BARCODE_TYPES` in `packages/shared/src/scan.ts`).
-- `normalizeScanCode` is shared and pure. The phone runs it before lookup and Convex `identifyInCompany` runs it again, so a keyboard-wedge or typed code gets the same treatment. Codes longer than 80 characters are rejected.
+- `scanValueForField` unwraps `SKU:`/`LOC:` for their own field and refuses them elsewhere. Barcode types a camera scanner should read: `qr`, `code128`, `code39`, `ean13`, `ean8`, `upc_a`, `upc_e`, `datamatrix`, `pdf417` (`SCAN_BARCODE_TYPES` in `packages/shared/src/scan.ts`).
+- `normalizeScanCode` is shared and pure. The client runs it before lookup and Convex `identifyInCompany` runs it again, so a keyboard-wedge or typed code gets the same treatment. Codes longer than 80 characters are rejected.
 - Repeat reads: `gateScan` reports a code once while it stays in view and again after it has been out of view for `SCAN_REPEAT_GAP_MS` (2 s), or immediately after **Scan again**. A different code is reported right away. This lets Counts scan the same SKU for each unit without a camera held still adding dozens.
 - Labels are generated in shared code (`packages/shared/src/labelPrint.ts`) as one HTML document with one label per page (two for 30333) and an `@page` rule of the exact label size with zero margin. The QR is an inline SVG from `uqr`. Only payloads matching `/^[A-Za-z0-9:._/-]{1,80}$/` are encoded; every text field is HTML-escaped. Sizes, laid out landscape with the QR on the left:
 
@@ -380,7 +378,7 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
   | 30347 | 1" x 1-1/2" | 1.5in x 1in |
   | 30333 (2-up) | 1/2" x 1" | 1in x 1in, 2 labels |
 
-- Dymo 30333 (Extra Small, 2-up) is a pair of 1" x 1/2" (25.4 x 12.7 mm) labels side by side on the roll. The Dymo driver's 30333 paper is the 1" x 1" pair, so the sheet uses `@page 1in 1in` with two 0.5in columns. `labelPageInches` and `labelsPerPage` give the page, and `labelSizePoints` returns the page (72 x 72 pt) for mobile.
+- Dymo 30333 (Extra Small, 2-up) is a pair of 1" x 1/2" (25.4 x 12.7 mm) labels side by side on the roll. The Dymo driver's 30333 paper is the 1" x 1" pair, so the sheet uses `@page 1in 1in` with two 0.5in columns. `labelPageInches` and `labelsPerPage` give the page, and `labelSizePoints` returns the page (72 x 72 pt) for native print APIs.
 - 30333 pairs (2026-11-03): each page holds one item as two different labels, so 30333 is `paired` (`isPairedLabelSize`).
   - Label 1 is the QR alone, centred. It is the label height minus padding (0.43in, 129 dots at 300 dpi), with a 2-module quiet zone and ECC M.
   - Label 2 is the name in semibold sans, with the tag or code in monospace bold under it.
@@ -398,7 +396,6 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
   - The web dialog preview shows both halves, QR on top and name below, as peeled. It is not verified on a physical LabelWriter.
 
 - Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages, or as whole QR + name pairs on 30333.
-- Phone printing uses `expo-print`: `printAsync` with the page size in points (inches x 72) for AirPrint or the Android print service, and `printToFileAsync` plus `expo-sharing` (`application/pdf`, `com.adobe.pdf`) to hand a PDF to Dymo Connect when the Dymo is not reachable by AirPrint. Most LabelWriters are USB or Dymo-app only, so Share PDF is the usual path.
 - No cloud print service and no Dymo SDK or Dymo web service. Nothing leaves the device except through the OS print or share sheet.
 
 ## Photos
@@ -406,17 +403,14 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - One attachment kind, `photo`, covers what used to be called condition photos. The UI says **Photos**, **Take photo**, and **Choose from library**.
 - `assets.previewAttachmentId` is optional, so existing assets need no migration. `attachments.setPreview` uses the same permissions (`assets.write`, `inventory.write`, or `assets.assign`), company check, and audit trail as `attachments.record`, and writes `catalog.attachment_preview_set`. It accepts only a `photo` attachment owned by the same asset in the same company.
 - The preview resolves in one place (`convex/lib/photos.ts`): the chosen photo if it still belongs to the asset, otherwise the newest photo, otherwise none. `attachments.listForOwner` returns newest first with `isPreview` on each row, and includes a chosen preview even when it is older than the newest 20. `assets.get` returns `previewPhotoUrl`.
-- Phone and browser both resize to 1600 px on the long edge, JPEG 0.8, before upload. The phone checks `expo-network` first and reports offline instead of a raw network error. Uploads are not queued offline.
+- The browser resizes to 1600 px on the long edge, JPEG 0.8, before upload. Uploads are not queued offline.
 - There is no delete or replace API, so the gallery cannot remove a photo. The asset list and scan results do not show thumbnails yet; that would cost a storage URL per row.
 
-## Mobile field app (counts, count photos, push)
+## Offline counts and count photos
 
-- The mobile app has field work only: scan, counts, move, assets, photos, alerts, labels. No platform operator or admin screens, and push taps never open admin or platform routes.
-- Offline count sync is batched at 40 lines (`planCountSyncBatches`, `runCountSyncBatches` in `packages/shared/src/offlineCount.ts`). Batch keys are `{sessionKey}:{firstLineKey}:{count}`, so a resent batch has the same key, and the server dedupes on `clientLineKey` per session. The draft records `syncedLineKeys` after each batch and is saved before the next, which makes sync resumable after an app kill. Synced lines are locked so the device never disagrees with the server about a sent line. Drafts saved before this change load with no synced lines. The web offline count uses the same functions.
+- Offline count sync is batched at 40 lines (`planCountSyncBatches`, `runCountSyncBatches` in `packages/shared/src/offlineCount.ts`). Batch keys are `{sessionKey}:{firstLineKey}:{count}`, so a resent batch has the same key, and the server dedupes on `clientLineKey` per session. The draft records `syncedLineKeys` after each batch and is saved before the next, which makes sync resumable. Synced lines are locked so the client never disagrees with the server about a sent line. The web offline count uses these functions.
 - `counts.sync` keeps the session's location when a later batch omits it, so discrepancies from later batches carry the location.
 - Count photos attach to `countLines` through the existing attachments API (owner table `countLines`). They are taken after sync because a line needs a server id; there is no offline photo queue. `counts.reviewLines` lists the whole session for review, discrepancies first, capped at 200 rows (`truncated` is returned).
-- Push messages are built in one place, `buildFieldPushMessages` in `packages/shared/src/pushRoute.ts`, used by alert dispatch and assignment push. They use channel `alerts`, high priority, default sound, and `data: {href, notificationId}`. `fieldRouteForPush` maps only `/asset(s)/<id>` to the asset screen and everything else to the inbox.
-- The app reads the EAS project id from `extra.eas.projectId`, then `EXPO_PUBLIC_EAS_PROJECT_ID`. No id is committed; the slug and scheme are unchanged until the owner decides on the rename.
 
 ## Marketing site and SEO
 
@@ -478,7 +472,7 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 
 ## PWA (installable web app)
 
-- Expo work is paused; the web app is the phone app for now. `apps/mobile` is untouched.
+- The web app is the phone app until the native iOS app ships.
 - Manifest: `/manifest.webmanifest` is a server route (`lib/manifest-response.ts`, built by `buildManifest` in `lib/pwa-manifest.ts`), one per host, `Cache-Control: public, max-age=300`. Apex: "Nidus", start `/dashboard`. Platform host: "Nidus Platform", start `/platform`, no shortcuts. Company subdomain: `<brand> · Nidus`, short name ≤ 12 characters, `theme_color` = company primary color, shortcuts Scan / Assets / Discovery (each page still checks permissions). `display: standalone`, `scope` and `id` `/`. The old static `public/site.webmanifest` is gone; `/site.webmanifest` is now the same route so existing installs keep working.
 - Icons: default PNGs (192, 512, maskable 512) plus the SVG mark. A company with an icon gets `/company-icon/<slug>?manifest=any|maskable[&bg=]` 512 SVG tiles (maskable: opaque, 22% padding for the safe zone, background = favicon background, else primary color, else white). No icon, or a non-image, redirects to the default PNG.
 - Service worker: `public/sw.js`, plain JS, registered only in production builds (`lib/pwa-client.ts`; dev unregisters any old worker). The build stamps `__NIDUS_SW_VERSION__` with a hash of the bundle file names, the worker source, and `offline.html` (`sw-version-plugin.ts`), so a change to any of them ships a new worker and fresh caches. `public/_headers` serves `/sw.js` and `/offline.html` with `no-cache`.
@@ -542,7 +536,7 @@ Each company user can pick their own primary and accent color ("My colors" on th
 
 ## GitHub Actions prod deploy (2026-11-05)
 
-Pushing (or merging) to `main` runs `.github/workflows/deploy.yml` when `apps/web/**`, `packages/convex/**`, `packages/shared/**`, the lockfile/workspace roots, or the workflow file itself change. `workflow_dispatch` can run it by hand. Concurrency group `deploy-prod` with `cancel-in-progress: false` so overlapping deploys queue instead of canceling a live deploy. Order: typecheck+tests (shared/convex/web only; **not** `apps/mobile`) → Convex prod → Cloudflare Worker `itam-web` → curl smoke of `https://nidus.sh` and `https://nidus.sh/sw.js`.
+Pushing (or merging) to `main` runs `.github/workflows/deploy.yml` when `apps/web/**`, `packages/convex/**`, `packages/shared/**`, the lockfile/workspace roots, or the workflow file itself change. `workflow_dispatch` can run it by hand. Concurrency group `deploy-prod` with `cancel-in-progress: false` so overlapping deploys queue instead of canceling a live deploy. Order: typecheck+tests (shared/convex/web only; **not** `apps/ios/`) → Convex prod → Cloudflare Worker `itam-web` → curl smoke of `https://nidus.sh` and `https://nidus.sh/sw.js`.
 
 **Target:** Convex production deployment `tangible-hummingbird-508` only. Never deploy `flippant-puma-801` (cloud-dev). The Worker name stays `itam-web`.
 
@@ -615,7 +609,6 @@ The Nidus default palette moved from deep teal (`#143531` / `#1f8a7b`) to graphi
 - Base theme (`app.css` `:root` and `.dark`): zinc-hue neutrals (OKLCH hue 286, very low chroma), graphite primary and sidebar in light mode, amber primary in dark mode, amber sidebar brand text and focus ring (light-mode `--ring` is a darker amber so it clears 3:1 on white). `DARK_SURFACES` in `brand-theme.ts` follows the new dark lightness (background 0.17, card 0.21, muted 0.27). Dark-text ink for contrast picks is now `#18181b`.
 - Assets: `favicon.svg`, `logo.svg`, the PNG icons (192/512/maskable/apple-touch/favicon-32/ico) and `og-image.png` were regenerated in graphite + amber (rendered with headless Edge from the same SVG geometry). Marketing hard-coded teal hexes, `offline.html`, PWA manifest colors, signature ink, and color presets moved too.
 - Existing companies: `tenants.migrateLegacyDefaultColors` (internal, idempotent, `dryRun` option) moves only companies whose primary **and** accent both still equal the old defaults; anyone who changed either keeps both. Each move is audited as `admin.branding_default_migrated`. Run it after the Convex deploy: dry run on dev, then `npx convex run --prod tenants:migrateLegacyDefaultColors`. User "My colors" overrides are unaffected (they store only values that differ from the company).
-- Mobile (`apps/mobile`) still hard-codes `#143531`; it is paused and was not touched. Recolor it with the Expo rebrand.
 
 ## Email: Resend, password reset, invites (2026-11-06)
 
@@ -648,7 +641,7 @@ Logo: the header shows a logo next to the brand name. Nidus mail (operators, ape
 Failure surfacing: `sendEmail` writes `console.error("[email] <category> failed: rejected 401 (check ITAM_EMAIL_API_KEY)")` (422 hints `ITAM_EMAIL_FROM` and the sending domain) and `console.warn` for `not_configured` (not on a localhost bypass deployment). Category, reason and HTTP status only, never recipient, subject, body or key. The operator Overview has an **Email, last 7 days** card (`platformConsole.emailHealth`): configured / dry run / failures, sent, failed and unsent counts, and the last six failures (category, reason, company slug; no recipients). Tests in `emailLinks.test.ts` cover a missing key, a from address without `@`, 401/403/422 (no retry, the hint is logged, the recipient is not), and a failure reaching `emailLog` and the card.
 
 Email misconfiguration checklist (after a key rotation, a domain change, or "nobody got the email"):
-1. `npx convex env list --prod | sed 's/=.*//'` shows `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM`, and **not** `ITAM_NOTIFY_DRY_RUN`, `ITAM_EMAIL_FORCE_SEND`, `ITAM_LOCAL_DEV_BYPASS`, `ITAM_SIGNUP_ENABLED` or `ITAM_TRUST_EXPO_DEV`. Never print values.
+1. `npx convex env list --prod | sed 's/=.*//'` shows `ITAM_EMAIL_API_KEY` and `ITAM_EMAIL_FROM`, and **not** `ITAM_NOTIFY_DRY_RUN`, `ITAM_EMAIL_FORCE_SEND`, `ITAM_LOCAL_DEV_BYPASS`, or `ITAM_SIGNUP_ENABLED`. Never print values.
 2. The From is `Nidus <no-reply@mail.nidus.sh>` and the domain shows **Verified** in Resend (DKIM and SPF on `mail.nidus.sh`).
 3. The key is a prod sending key restricted to `mail.nidus.sh` (never the dev key).
 4. The operator Overview email card reads **Healthy**. **Not configured** means step 1. **Failures** with `rejected:401/403` means the key; `rejected:422` means the From or the domain; `network` means Resend or egress.
@@ -675,7 +668,7 @@ Lists and pickers that a large company needs to search no longer stop silently a
 - **Assets:** `assets.listPage` uses a cursor (at most 100 per call; the web asks for 50 and has **Load more**). It keeps the search, status and "Include archived" filters. With no term it walks `by_company_and_archived` or the new `by_company_archived_and_status`. With a term it pages the `search_text` index, which now also filters on `status`. An exact tag (including an old tag in `assetTagAliases`) or serial match leads the first page and is left out of later pages. "Include archived" now means archived rows *as well*; before, with no term, it showed only archived rows.
 - **People (accounts):** `users` gets `by_tenant_archived_and_lifecycle` and two search indexes, `search_name` (`displayName`) and `search_email` (`email`). There is no `searchText` field to backfill. `people.listPage` pages the account list (a term with `@` searches email, otherwise the name). `people.stats` gives the tile counts (capped at 5,000, shown with "+"), so the tiles do not depend on the loaded page.
 - **Pickers:** `people.search` is a server search over name and email (at most 25, with `more` when more match). The asset **Assign to** field is now `PersonPicker` (a searchable popover, active people only), and global search uses the same query for companies without a synced directory. Directory companies already paged `directory.listPeople`.
-- **Kept for compatibility:** `assets.list`, `assets.search` and `people.list` are unchanged. The paused field app calls `assets.list`; the invoice asset linker and global search already search on the server. When Expo resumes, the field app should move to `assets.listPage` and `people.search`.
+- **Kept for compatibility:** `assets.list`, `assets.search` and `people.list` are unchanged. The invoice asset linker and global search already search on the server. The iOS app should use `assets.listPage` and `people.search`.
 - Still capped, with a visible notice (not silent): admin users, group mappings, the discovery queue, invoices and reports.
 
 ## Sessions end when a password changes (2026-11-07, issue #55)
@@ -709,3 +702,11 @@ When the company has working credentials (not in the fixtures dry run), the acti
 This is the one exception to "never patch a stored ticket": a verified manual link of an already stored ticket refreshes subject, status, URL and excerpt from the live read. Classification, links and `openedAt` stay as Nidus recorded them. Webhook and sync still never rewrite a stored ticket.
 
 Setup aids on Admin → Integrations: **Test connection** (`support.testConnection`, `admin.access`) calls `/api/v2/agents/me` and reports success or a safe message. The page shows the full webhook URL (`VITE_CONVEX_SITE_URL` plus the path) and the Freshdesk automation steps: Ticket Creation rule, Trigger webhook, POST, JSON, Simple content, header `Authorization: Bearer <webhook secret>`. Simple content names a custom field `ticket_<key>`, so the parser now reads the configured asset-tag field under that key as well. Statuses 6 and 7 map to "Waiting on Customer" and "Waiting on Third Party".
+
+## Native iOS app replaces Expo (2026-11-08)
+
+- `apps/mobile` (Expo / React Native) is deleted. The phone client will be a native SwiftUI app in `apps/ios/` (`apps/ios/Nidus.xcodeproj`), outside the pnpm workspace and outside GitHub Actions.
+- Removed from Convex: the `@better-auth/expo` plugin, the `itam://` and `exp://` trusted origins, `ITAM_TRUST_EXPO_DEV`, `ITAM_EXTRA_TRUSTED_ORIGINS`, Expo push (`EXPO_ACCESS_TOKEN`, `notificationsPush.dispatchPush`, `notifications.registerPushToken`) and the `pushTokens` table. `pushTokens` was empty on dev and prod when it was dropped.
+- The `push` alert channel stays in the model. With no provider it records `not_configured`, or `dry_run` in fixtures mode. APNs registration and send come with the iOS app.
+- iOS auth is not decided yet. Options are the company email/password endpoint with a bearer session, or Microsoft SSO through `ASWebAuthenticationSession` with a new callback scheme. Pick one before adding the first trusted origin back.
+- After deploy, remove `ITAM_TRUST_EXPO_DEV`, `ITAM_EXTRA_TRUSTED_ORIGINS` and `EXPO_ACCESS_TOKEN` from Convex dev and prod if they are set. Nothing reads them any more.

@@ -2,15 +2,15 @@
 
 Multi-tenant IT asset management for tagged devices and quantity-based stock. The product is Nidus. Companies live on subdomains of `nidus.sh`, such as `acme.nidus.sh`. The marketing site and the operator console live on the apex: marketing at `https://nidus.sh`, the console at `https://nidus.sh/platform`. `admin.nidus.sh` and `platform.nidus.sh` open the same console and cannot be claimed as companies.
 
-Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. The field app is Expo. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
+Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. A native iOS app (Swift, in `apps/ios/`) is starting. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
 
-The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. The Expo app scans tags, runs an offline count that syncs later, shows assigned assets and acknowledgments, confirms transfers and receipts, takes or chooses asset photos, prints Dymo labels, and registers for push alerts. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
+The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
 
 ## Layout
 
 ```
 apps/web            TanStack Start client
-apps/mobile         Expo field client
+apps/ios            Native iOS app (SwiftUI, Xcode project)
 packages/convex     Convex schema, functions, and Better Auth HTTP routes
 packages/shared     Roles, permission names, and shared unions
 ```
@@ -36,7 +36,6 @@ Copy the committed examples if you want a fresh file. The examples already conta
 
 ```bash
 cp apps/web/.env.example apps/web/.env
-cp apps/mobile/.env.example apps/mobile/.env
 ```
 
 ### Web (`apps/web/.env`)
@@ -51,17 +50,6 @@ cp apps/mobile/.env.example apps/mobile/.env
 
 Vite inlines `VITE_*` at build time. A production Worker build must be produced with the real Convex URLs. Do not expect to swap them only in the Worker dashboard after the bundle is built.
 
-### Mobile (`apps/mobile/.env`)
-
-| Variable | Purpose |
-| --- | --- |
-| `EXPO_PUBLIC_CONVEX_URL` | Same value as `VITE_CONVEX_URL` |
-| `EXPO_PUBLIC_CONVEX_SITE_URL` | Same value as `VITE_CONVEX_SITE_URL` |
-| `EXPO_PUBLIC_AUTH_BASE_URL` | The **web** origin (`VITE_SITE_URL`), not the Convex site URL |
-| `EXPO_PUBLIC_EAS_PROJECT_ID` | Optional. EAS project id for push token registration, used when `app.json` has no `extra.eas.projectId`. Without either, the Alerts screen says push is off and in-app alerts still work. See [Push](#push) |
-
-A phone cannot reach `127.0.0.1` on your computer. Use a tunnel or the machine's LAN address for `SITE_URL` and `EXPO_PUBLIC_AUTH_BASE_URL` together. The Android emulator reaches the host at `10.0.2.2`.
-
 ### Convex deployment
 
 Set these on the deployment (`pnpm exec convex env set …` from `packages/convex`). They are not Worker variables.
@@ -71,18 +59,15 @@ Set these on the deployment (`pnpm exec convex env set …` from `packages/conve
 | `SITE_URL` | Same origin as `VITE_SITE_URL`, without a trailing slash. The Entra redirect URI is `{SITE_URL}/api/auth/callback/microsoft` |
 | `BETTER_AUTH_SECRET` | `openssl rand -base64 32`. Rotating it signs everyone out. This is not edited in the admin UI |
 | `ITAM_BOOTSTRAP_ADMIN_GROUP_ID` | Optional. Object ID of the security group that should become Admin the first time roles are seeded |
-| `ITAM_TRUST_EXPO_DEV` | Optional. `true` also trusts `exp://` when `SITE_URL` is not localhost. Localhost trusts Expo dev by default |
-| `ITAM_EXTRA_TRUSTED_ORIGINS` | Dev-only. Comma-separated exact Expo Go origins such as `exp://abc-8081.exp.direct`, for testing Expo Go against prod without `ITAM_TRUST_EXPO_DEV`. Only `exp://` entries with a host and no `*` are used; http, https and wildcards are ignored. Remove it when testing is done (`convex env remove ITAM_EXTRA_TRUSTED_ORIGINS --prod`) |
 | `ITAM_SIGNUP_ENABLED` | Optional. `true` keeps the public company signup form open after the first company exists. While unset, signup stays open only until a customer company exists. A saved platform tenet overrides this |
 | `ITAM_PLATFORM_ADMIN_EMAIL` | Email allowed to create the first platform operator, and only while none exists. Later operators are invited from the console. Leave unset to keep that bootstrap closed |
 | `ITAM_APEX_DOMAIN` | Apex for `{slug}.{apex}` links and host matching in Convex. Empty settings use this, then `nidus.sh`. For local company hosts set `nidus.localhost`. Match `VITE_APEX_DOMAIN` on the web app |
-| `EXPO_ACCESS_TOKEN` | Optional. Expo access token for the account that owns the EAS project. When set, urgent and assignment alerts are also sent through the Expo push API. The in-app notification is written either way. See [Push](#push) |
 | `INTUNE_DIRECTORY_ID`, `INTUNE_CLIENT_ID`, `INTUNE_CLIENT_SECRET` | Optional bootstrap for Intune, only for the company whose Entra directory matches `INTUNE_DIRECTORY_ID` (or `MICROSOFT_TENANT_ID` when the directory var is unset). A saved Intune row replaces them |
 | `DATTO_API_URL`, `DATTO_API_KEY`, `DATTO_API_SECRET`, `DATTO_USERNAME`, `DATTO_PASSWORD`, `DATTO_COMPANY_SLUG` | Optional Datto bootstrap for the one company slug in `DATTO_COMPANY_SLUG`. Ignored when that slug is unset |
 | `ITAM_DISCOVERY_DRY_RUN` | Optional. `fixtures` syncs sample devices. `fail` records a failed sync. Unset calls Graph and Datto. Localhost preview (`ITAM_LOCAL_DEV_BYPASS`) also uses sample devices |
 | `FRESHDESK_DOMAIN`, `FRESHDESK_API_KEY`, `FRESHDESK_WEBHOOK_SECRET`, `FRESHDESK_COMPANY_SLUG`, `FRESHDESK_ASSET_TAG_FIELD` | Optional Freshdesk bootstrap for the one company slug in `FRESHDESK_COMPANY_SLUG`. Ignored when that slug is unset. A saved Freshdesk row replaces them |
 | `ITAM_FRESHDESK_DRY_RUN` | Optional. `fixtures` imports sample tickets and does not call Freshdesk. `fail` records a failed sync. Unset calls the Freshdesk API for new tickets only. Localhost preview (`ITAM_LOCAL_DEV_BYPASS`) also uses sample tickets |
-| `ITAM_NOTIFY_DRY_RUN` | Optional. `fixtures` records alert deliveries without calling email, Teams, or Expo. `fail` records a failed delivery. Localhost preview also uses fixtures |
+| `ITAM_NOTIFY_DRY_RUN` | Optional. `fixtures` records alert deliveries without calling email or Teams. The push channel records `not_configured` until APNs is added for the iOS app. `fail` records a failed delivery. Localhost preview also uses fixtures |
 | `ITAM_TEAMS_COMPANY_SLUG`, `ITAM_TEAMS_WEBHOOK_URL` | Optional Teams webhook bootstrap for one company slug. A saved row on `/admin/alerts` replaces them |
 
 `SITE_URL` and `BETTER_AUTH_SECRET` stay deployment env vars. Microsoft app values do not, once an admin has saved them.
@@ -109,13 +94,12 @@ Create an app registration in the organization tenant only (supported account ty
 
 Production (`SITE_URL` is `https://nidus.sh`):
 
-- `https://nidus.sh/api/auth/callback/microsoft` (apex, including Find your company, and the Expo callback)
+- `https://nidus.sh/api/auth/callback/microsoft` (apex, including Find your company)
 - `https://www.nidus.sh/api/auth/callback/microsoft` and `https://app.nidus.sh/api/auth/callback/microsoft` if sign-in can start on those marketing hosts
 - `https://{slug}.nidus.sh/api/auth/callback/microsoft` for that company, for example `https://acme.nidus.sh/api/auth/callback/microsoft`
 
-Better Auth sets the redirect URI from the browser host (`x-forwarded-host`) when that host is `nidus.sh` or one label under it. `SITE_URL` is the fallback when the host is not on that list, and it is still the Expo `baseURL`. The session cookie `Domain` is `nidus.sh` when `SITE_URL` is not loopback, so a sign-in that starts on the apex is visible on the company host. Loopback keeps a host-only cookie.
+Better Auth sets the redirect URI from the browser host (`x-forwarded-host`) when that host is `nidus.sh` or one label under it. `SITE_URL` is the fallback when the host is not on that list. The session cookie `Domain` is `nidus.sh` when `SITE_URL` is not loopback, so a sign-in that starts on the apex is visible on the company host. Loopback keeps a host-only cookie.
 
-- The Expo app starts OAuth on `SITE_URL`, then returns through the `itam://` scheme. That scheme is unchanged.
 - Delegated Microsoft Graph permissions: `openid`, `profile`, `email`, `offline_access`, `User.Read`, `GroupMember.Read.All`. Grant admin consent. `GroupMember.Read.All` is what the group-overage lookup uses.
 - Optional claim: `groups` as **Group ID** (object IDs, not names), emitted on the access token. If the claim is missing or overage is flagged, Nidus calls Graph instead.
 - Optional claim: `email`, if you want an address stored on the person row. Email is never used to authorize.
@@ -207,44 +191,19 @@ pnpm --filter @itam/web deploy
 
 Before the first deploy, the `nidus.sh` zone has to be on the same Cloudflare account, with proxied DNS for the apex and for `*.nidus.sh`. The wildcard route does not create that DNS record. A production web build must be produced with `VITE_SITE_URL=https://nidus.sh` and `VITE_APEX_DOMAIN=nidus.sh`, because Vite inlines those values. Set `SITE_URL` on Convex to `https://nidus.sh` with no trailing slash. Do not deploy until those records exist. The steps are in [DECISIONS.md](DECISIONS.md).
 
-## Mobile
+## iOS
 
-```bash
-pnpm dev:mobile
-```
+The native app lives in `apps/ios/` (SwiftUI, `apps/ios/Nidus.xcodeproj`). Open it in Xcode, or see [apps/ios/README.md](apps/ios/README.md). It is not built or deployed by GitHub Actions.
 
-The Expo app asks for the company slug, then signs in with company email and password (`POST /api/auth/company/sign-in` through the Better Auth Expo client). “Continue with Microsoft” appears only when that company has the SSO add-on configured (`companyUsers.signInOptions`). The session is stored in `expo-secure-store`. After a temporary password the app opens the change-password screen first. Scan looks up an asset tag, serial, `SKU:` code, or `LOC:` code in the signed-in company and does not create a record. Counts keep lines on the device until sync. A typed code works when the camera is unavailable. Transfer confirmation compares expected and actual quantities. Sync and a shortfall do not change on-hand by themselves; an approved adjustment does.
+`/inventory` on the web runs the count flow without a phone: type a code into the offline count, sync it, and review the discrepancy list. Stock and location labels show the payload a scanner reads.
 
-`/inventory` on the web is the same flow without a phone: type a code into the offline count, sync it, and review the discrepancy list. Stock and location labels show the payload a scanner reads.
+## Labels and scanning
 
-### Counts
-
-A count stays on the device until **Sync**. Sync sends lines in batches of 40 (`COUNT_SYNC_BATCH_SIZE`). The draft is saved after every batch, so if the connection drops the screen shows how many lines are left and **Resume sync** sends only the rest. Resending a batch is safe: the server skips lines it already has. A synced line is locked; scanning that code again adds a new line. A draft holds up to 2,000 lines.
-
-After a full sync, the counts screen lists the session's discrepancies (or **Show all lines**) and each line has **Photos** for condition or discrepancy photos. Photos need a connection, because the line must exist on the server first; offline, the screen says so instead of trying.
-
-### Move
-
-**Move** has a **Scan** button next to the SKU, from and to location, asset tag, and found-at fields. It uses the same scanner as Scan. A `SKU:` or `LOC:` label fills its own field without the prefix; a label scanned into the wrong field (for example a location label into SKU) is refused with a message. Typing still works.
-
-### Push
-
-Push needs a development or store build; Expo Go on Android does not receive remote push. Three things must be set, and none are set in this repo:
-
-1. An EAS project id: `extra.eas.projectId` in `apps/mobile/app.json` (written by `eas init`) or `EXPO_PUBLIC_EAS_PROJECT_ID`. Without it the Alerts screen says push is off.
-2. `EXPO_ACCESS_TOKEN` on the Convex deployment, for the Expo account that owns that project.
-3. FCM credentials (Android) and an APNs key (iOS) uploaded to EAS for that project.
-
-The app shows alerts while it is open (banner and sound, no badge) and creates an Android `alerts` channel before asking for the token. Each push carries `data.href` and `data.notificationId`. Tapping a push, including one that launched the app, opens the asset when `href` is `/asset/<id>` or `/assets/<id>`, and the in-app **Alerts** inbox for anything else. Admin and platform links never open in the phone app.
-
-### Labels and scanning
-
-The phone scanner reads QR, Code 128, Code 39, EAN-13, EAN-8, UPC-A, UPC-E, Data Matrix, and PDF417. Every scanned or typed code goes through the shared `normalizeScanCode` (trims, strips control characters and AIM prefixes, uppercases, canonicalizes `LOC:` and `SKU:`). A code held in view is read once; it is read again after it leaves view for two seconds or after **Scan again**. The scanner has a torch toggle, and it explains a denied camera permission (with a Settings link when the phone will not ask again) or a camera that fails to start. Typing a code always works.
+Every scanned or typed code goes through the shared `normalizeScanCode` (trims, strips control characters and AIM prefixes, uppercases, canonicalizes `LOC:` and `SKU:`). Typing a code always works.
 
 **Print label** prints a QR label for Dymo LabelWriter stock. Sizes: `30334` (2-1/4" x 1-1/4", default), `30336` (1" x 2-1/8"), `30252` (1-1/8" x 3-1/2"), `30347` (1" x 1-1/2"), and `30333` (1/2" x 1", 2-up: pick the driver's 30333 paper and each 1" x 1" page prints one pair for an item, a QR-only label plus a label with the name in large type and the code under it; copies print more pairs; no brand). The QR is on the left; the tag, `SKU:`, or `LOC:` code, the name, and the company brand are on the right.
 
 - Web: asset detail, `/inventory`, and `/locations` (one location or all of them). Pick the size and copies, then in the browser print dialog choose the Dymo printer, set the paper size to the same label, margins **None**, scale **100%**, and turn off **Fit to page**. The size choice is remembered in the browser.
-- Phone: the asset screen and stock or location scan results. **Print label** opens AirPrint (iOS) or the Android print service, which needs a printer or print plugin that can reach the Dymo. Otherwise use **Share PDF** and open the PDF in Dymo Connect. The size choice is remembered on the device.
 
 No cloud print service or Dymo SDK is used. See [DECISIONS.md](DECISIONS.md#labels-and-scanning).
 

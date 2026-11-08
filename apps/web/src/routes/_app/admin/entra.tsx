@@ -129,8 +129,7 @@ function EntraSettingsForm({
           <p className="max-w-2xl text-muted-foreground">
             Register each URI exactly. Microsoft does not accept a wildcard host such as
             https://*.nidus.sh. Sign-in on this company host and on the apex both need an
-            entry. Expo still finishes at {"{SITE_URL}"}/api/auth/callback/microsoft and returns
-            through the itam:// scheme. Grant admin consent for the scopes below. Optional claims:
+            entry. Grant admin consent for the scopes below. Optional claims:
             groups as Group ID, and email. Email is stored and is never used to authorize.
             Group mappings still use object IDs on{" "}
             <Link to="/admin/groups" className="underline underline-offset-4">

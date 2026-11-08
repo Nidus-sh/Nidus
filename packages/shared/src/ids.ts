@@ -27,8 +27,6 @@ export function normalizeSerial(raw: string): string {
   return raw.trim().toUpperCase().replace(/[\s-]+/g, "");
 }
 
-export const MOBILE_SCHEME = "itam";
-
 /** Proposed default until session-refresh policy is confirmed. */
 export const MEMBERSHIP_REFRESH_MS = 15 * 60 * 1000;
 

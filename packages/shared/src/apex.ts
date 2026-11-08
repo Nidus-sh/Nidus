@@ -111,7 +111,7 @@ export function microsoftRedirectUri(origin: string) {
  * Exact Web redirect URIs for one company's Entra app registration.
  * Microsoft does not accept a wildcard hostname. The flow's redirect URI is
  * the host that starts sign-in (`x-forwarded-host`), so both the apex and the
- * company host have to be listed. `SITE_URL` is the fallback and the Expo origin.
+ * company host have to be listed. `SITE_URL` is the fallback.
  */
 export function entraRegistrationRedirectUris(input: {
   apexDomain: string;

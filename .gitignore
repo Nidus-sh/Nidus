@@ -4,7 +4,6 @@ agent-tools/
 dist/
 .output/
 .wrangler/
-.expo/
 .turbo/
 coverage/
 *.tsbuildinfo
@@ -21,4 +20,8 @@ coverage/
 **/.tanstack/
 
 worker-configuration.d.ts
-apps/mobile/expo-env.d.ts
+
+# Xcode (apps/ios/)
+xcuserdata/
+DerivedData/
+*.xcuserstate

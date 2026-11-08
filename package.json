@@ -9,7 +9,6 @@
     "dev": "pnpm --parallel --filter @itam/web --filter @itam/convex dev",
     "dev:web": "pnpm --filter @itam/web dev",
     "dev:convex": "pnpm --filter @itam/convex dev",
-    "dev:mobile": "pnpm --filter @itam/mobile start",
     "typecheck": "pnpm -r --if-present typecheck",
     "test": "pnpm --filter @itam/convex test && pnpm --filter @itam/web test",
     "build:web": "pnpm --filter @itam/web build"
@@ -18,7 +17,6 @@
     "onlyBuiltDependencies": ["esbuild", "workerd", "sharp"],
     "overrides": {
       "better-auth": "1.6.33",
-      "@better-auth/expo": "1.6.33",
       "react": "19.3.0",
       "react-dom": "19.3.0",
       "workerd": "1.20261023.1"

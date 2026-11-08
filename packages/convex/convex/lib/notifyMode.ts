@@ -26,6 +26,7 @@ export function emailOutbound() {
   };
 }
 
+/** No push provider yet. The native iOS app will send through APNs. */
 export function pushConfigured() {
-  return Boolean(process.env.EXPO_ACCESS_TOKEN?.trim());
+  return false;
 }

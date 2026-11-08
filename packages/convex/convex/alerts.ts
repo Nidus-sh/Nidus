@@ -265,12 +265,6 @@ export const deliveryBundle = internalQuery({
       .query("notificationDeliveries")
       .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
       .take(10);
-    const tokens = await ctx.db
-      .query("pushTokens")
-      .withIndex("by_company_and_user", (q) =>
-        q.eq("tenantId", notification.tenantId).eq("userId", user._id),
-      )
-      .take(5);
     const company = await ctx.db.get(notification.tenantId);
     return {
       notificationId: notification._id as string,
@@ -284,9 +278,6 @@ export const deliveryBundle = internalQuery({
       deliveries: deliveries
         .filter((row) => row.tenantId === notification.tenantId)
         .map((row) => ({ id: row._id, channel: row.channel, status: row.status })),
-      tokens: tokens
-        .filter((row) => row.tenantId === notification.tenantId && !row.disabledAt)
-        .map((row) => row.expoPushToken),
     };
   },
 });

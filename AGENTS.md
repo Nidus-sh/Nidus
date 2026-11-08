@@ -10,9 +10,10 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 - Directory people sync from Entra Graph (app-only `User.Read.All`), hourly cron (`crons.ts`).
 - Internal names stay `itam` (`@itam/*`, `ITAM_*` env vars, `itam_company` cookie, `x-itam-company` header). Local company hosts use `nidus.localhost`.
 
-## Focus: web and PWA first; Expo PAUSED
-- Do **not** touch `apps/mobile` until the owner says so: no rebrand, no features.
-- When Expo resumes: regenerate the six mobile icons from `apps/web/public/android-chrome-512.png`, and change display name, slug, scheme `itam://` and bundle IDs `com.itam.field` as one coordinated change. These break installed apps and deep links, so the change needs a migration plan.
+## Clients: web/PWA and native iOS
+- Expo (`apps/mobile`) was removed on 2026-11-08. Do not reintroduce Expo or React Native.
+- The phone app is native SwiftUI in `apps/ios/` (`apps/ios/Nidus.xcodeproj`). It is not in the pnpm workspace and CI does not build it. App icon source: `apps/web/public/android-chrome-512.png`.
+- iOS has no push provider yet; the `push` alert channel records `not_configured` until APNs is added.
 - Platform-operator features are **web only**.
 
 ## Deployments
@@ -39,8 +40,8 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 ## Rules
 - Never push, open a PR, merge or deploy without Jonathen's explicit approval. Merge with `gh pr merge N --squash --delete-branch`.
 - Deploy Convex before web.
-- Never print or commit secrets: `BETTER_AUTH_SECRET`, `EXPO_TOKEN`, deploy keys, API tokens, Entra client secrets.
-- Do not set `ITAM_TRUST_EXPO_DEV` or `ITAM_SIGNUP_ENABLED` on prod. Company signup is closed.
+- Never print or commit secrets: `BETTER_AUTH_SECRET`, deploy keys, APNs keys, API tokens, Entra client secrets.
+- Do not set `ITAM_SIGNUP_ENABLED` on prod. Company signup is closed.
 - Keep the operator session on the shared cookie, as it works today.
 - Branch `fix/role-check-hang` is never shipped.
 - An asset's QR content is exactly its asset tag. Old tags resolve through `assetTagAliases`.

@@ -1,7 +1,7 @@
 /**
- * Barcode types requested from expo-camera (SDK 58 `BarcodeType`).
- * All values are in the SDK 58 list: aztec, ean13, ean8, qr, pdf417,
- * upc_e, datamatrix, code39, code93, itf14, codabar, code128, upc_a.
+ * Barcode types a camera scanner should read. On iOS these map to
+ * AVFoundation `AVMetadataObject.ObjectType` values (qr, code128, code39,
+ * ean13, ean8, upce, dataMatrix, pdf417; UPC-A is read as EAN-13).
  */
 export const SCAN_BARCODE_TYPES = [
   "qr",

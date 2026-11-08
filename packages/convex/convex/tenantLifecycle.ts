@@ -309,7 +309,6 @@ const STEPS: Step[] = [
   { table: "ownerRecovery", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("ownerRecovery").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "integrationConfigs", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("integrationConfigs").withIndex("by_company_and_provider", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "integrationSyncRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("integrationSyncRuns").withIndex("by_company_provider_started", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
-  { table: "pushTokens", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("pushTokens").withIndex("by_company_and_user", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "userRoleGrants", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("userRoleGrants").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "userGroupMemberships", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("userGroupMemberships").withIndex("by_company_and_group", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "entraGroupRoleMappings", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("entraGroupRoleMappings").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },

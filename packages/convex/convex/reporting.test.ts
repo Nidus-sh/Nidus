@@ -404,27 +404,6 @@ describe("reporting and alerts", () => {
       expect(urgent?.includedInDigestAt).toBeUndefined();
       expect(digested.some((row) => row.tenantId === companyB && row.ruleKey === "daily_digest")).toBe(false);
 
-      expect(
-        await viewer.mutation(api.notifications.registerPushToken, {
-          expoPushToken: "ExponentPushToken[device-a]",
-          platform: "ios",
-        }),
-      ).toEqual({ saved: true });
-      expect(
-        (
-          await viewer.mutation(api.notifications.registerPushToken, {
-            expoPushToken: "not-a-token",
-            platform: "ios",
-          })
-        ).saved,
-      ).toBe(false);
-      await other.mutation(api.notifications.registerPushToken, {
-        expoPushToken: "ExponentPushToken[device-b]",
-        platform: "android",
-      });
-      const tokens = await t.run(async (ctx) => ctx.db.query("pushTokens").take(10));
-      expect(tokens.find((row) => row.expoPushToken.includes("device-a"))?.tenantId).toBe(companyA);
-      expect(tokens.find((row) => row.expoPushToken.includes("device-b"))?.tenantId).toBe(companyB);
       expect(await viewer.query(api.notifications.deliveryMode, {})).toMatchObject({
         mode: "fixtures",
         push: "dry_run",

@@ -687,17 +687,6 @@ export default defineSchema({
     notes: v.string(),
   }).index("by_company_and_checked", ["tenantId", "checkedAt"]),
 
-  pushTokens: defineTable({
-    tenantId: v.id("tenants"),
-    userId: v.id("users"),
-    expoPushToken: v.string(),
-    platform: v.union(v.literal("ios"), v.literal("android"), v.literal("unknown")),
-    updatedAt: v.number(),
-    disabledAt: v.optional(v.number()),
-  })
-    .index("by_company_and_user", ["tenantId", "userId"])
-    .index("by_token", ["expoPushToken"]),
-
   /**
    * Company-scoped email/password credentials for non-SSO sign-in. One row
    * per company user. The same email may exist in another company as a

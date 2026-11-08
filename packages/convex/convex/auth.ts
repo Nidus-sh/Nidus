@@ -1,9 +1,7 @@
-import { expo } from "@better-auth/expo";
 import { createClient, type GenericCtx } from "@convex-dev/better-auth";
 import { convex } from "@convex-dev/better-auth/plugins";
 import {
   DEFAULT_APEX_DOMAIN,
-  MOBILE_SCHEME,
   PRODUCT_NAME,
   authAllowedHosts,
   authCookieDomain,
@@ -27,7 +25,6 @@ import {
 } from "./lib/entraSettings";
 import { currentCompanySlug } from "./lib/companyRequest";
 import { ssoAddonEnabled } from "./lib/sso";
-import { extraTrustedOriginsFromEnv } from "./lib/extraTrustedOrigins";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
 import { operatorSignInPlugin } from "./lib/operatorSignInPlugin";
@@ -264,17 +261,7 @@ function siteUrlIsLoopback(siteUrl: string) {
 }
 
 function staticTrustedOrigins(url: string) {
-  const origins = [url, `${MOBILE_SCHEME}://`, `${MOBILE_SCHEME}://*`];
-  const localSite = url.includes("localhost") || url.includes("127.0.0.1");
-  const trustExpoDev =
-    process.env.ITAM_TRUST_EXPO_DEV === "true" ||
-    (process.env.ITAM_TRUST_EXPO_DEV !== "false" && localSite);
-  if (trustExpoDev) {
-    origins.push("exp://", "exp://**");
-  }
-  // Exact Expo Go origins only (no wildcards, never http/https). Dev-only, for testing Expo Go against prod.
-  origins.push(...extraTrustedOriginsFromEnv());
-  return origins;
+  return [url];
 }
 
 async function apexForTrustedOrigins(ctx: GenericCtx<DataModel>) {
@@ -362,7 +349,6 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       microsoft: () => loadMicrosoftProviderOptions(ctx, allowPlaceholder),
     },
     plugins: [
-      expo(),
       convex({ authConfig }),
       operatorPasskeyPlugin(ctx),
       operatorSignInPlugin(ctx),

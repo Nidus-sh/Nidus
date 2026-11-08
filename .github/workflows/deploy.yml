@@ -1,6 +1,6 @@
 # Deploy Nidus prod on push to main: Convex (tangible-hummingbird-508) then
 # Cloudflare Worker itam-web. Never targets the cloud-dev deployment
-# flippant-puma-801. Does not build or deploy apps/mobile.
+# flippant-puma-801. Does not build the iOS app in apps/ios/.
 #
 # Required repo secrets (Settings → Secrets and variables → Actions):
 #   CONVEX_DEPLOY_KEY       Production deploy key for tangible-hummingbird-508
