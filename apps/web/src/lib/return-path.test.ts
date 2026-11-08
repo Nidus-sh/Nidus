@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sanitizeReturnPath } from "../../../../packages/shared/src/return-path.ts";
-import { accessGateDecision } from "./access-gate-state.ts";
+import { accessGateDecision, REVOKED_SESSION_RELOAD_WINDOW_MS, revokedSessionAction } from "./access-gate-state.ts";
 
 test("keeps a same-origin path with query and hash", () => {
   assert.equal(sanitizeReturnPath("/admin/branding"), "/admin/branding");
@@ -68,4 +68,15 @@ test("gate waits for auth loading and never trusts a pre-auth signed_out", () =>
   assert.equal(accessGateDecision({ authLoading: false, isAuthenticated: false, accessStatus: "signed_out" }), "signed-out");
   assert.equal(accessGateDecision({ authLoading: false, isAuthenticated: true, accessStatus: "allowed" }), "continue");
   assert.equal(accessGateDecision({ authLoading: false, isAuthenticated: true, accessStatus: "pending" }), "continue");
+});
+
+test("revoked session: reload onto a newer cookie session, else sign out, never loop", () => {
+  const now = 1_000_000;
+  assert.equal(revokedSessionAction({ cookieSessionLive: true, lastReloadAt: null, now }), "reload");
+  assert.equal(revokedSessionAction({ cookieSessionLive: false, lastReloadAt: null, now }), "sign-out");
+  assert.equal(revokedSessionAction({ cookieSessionLive: true, lastReloadAt: now - 1_000, now }), "sign-out");
+  assert.equal(
+    revokedSessionAction({ cookieSessionLive: true, lastReloadAt: now - REVOKED_SESSION_RELOAD_WINDOW_MS - 1, now }),
+    "reload",
+  );
 });

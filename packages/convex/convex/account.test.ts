@@ -1,5 +1,6 @@
 /// <reference types="vite/client" />
 import { resolveCompanyPasskeyCeremony } from "@itam/shared";
+import betterAuthTest from "@convex-dev/better-auth/test";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -36,6 +37,7 @@ async function withEnv(run: () => Promise<void>) {
 /** A Contoso owner who has already replaced the temporary password, signed in as `ba-owner`. */
 async function setup() {
   const t = convexTest(schema, modules);
+  betterAuthTest.register(t);
   await t.mutation(api.authz.ensureSystemRoles, {});
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen" });

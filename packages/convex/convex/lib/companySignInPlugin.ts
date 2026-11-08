@@ -191,12 +191,21 @@ export function companySignInPlugin(ctx: GenericCtx<DataModel>) {
           expectedPasswordHash: material.passwordHash,
           ...(newPasswordHash ? { newPasswordHash } : {}),
           nowMs,
-        })) as { status: "ok" | "mismatch" | "unavailable" | "locked" | "stale" };
+          currentSessionId: session.session.id,
+        })) as { status: "ok" | "mismatch" | "unavailable" | "locked" | "stale"; sessionsRevoked?: number };
         if (committed.status === "locked") throw tooMany();
         if (committed.status === "mismatch") throw changeProblem("The current password is not right.");
         if (committed.status === "stale") throw changeProblem("Your password was just reset. Use the newest temporary password.");
         if (committed.status !== "ok") throw changeProblem("Password sign-in is not available for this account.");
-        return authCtx.json({ ok: true });
+        // Every other session ended in the commit. This device moves to a
+        // fresh session now; the old one is retired after a grace period, so
+        // a copied cookie stops working too, and this tab is not signed out
+        // while its current Convex token is still in use.
+        const fresh = await authCtx.context.internalAdapter.createSession(session.user.id);
+        if (fresh) {
+          await setSessionCookie(authCtx, { session: fresh, user: session.user });
+        }
+        return authCtx.json({ ok: true, otherSessionsSignedOut: committed.sessionsRevoked ?? 0, sessionRotated: Boolean(fresh) });
       }),
     },
   };

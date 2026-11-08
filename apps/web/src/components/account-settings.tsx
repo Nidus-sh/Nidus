@@ -21,10 +21,8 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import { Checkbox } from "~/components/ui/checkbox";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Label } from "~/components/ui/label";
 import { authClient } from "~/lib/auth-client";
 import { localPasswordProblem } from "~/lib/password-policy";
 import { createPasskey, passkeyErrorMessage, passkeysSupported } from "~/lib/passkey-browser";
@@ -194,7 +192,6 @@ export function PasswordSection({
   const [current, setCurrent] = useState("");
   const [next, setNext] = useState("");
   const [confirm, setConfirm] = useState("");
-  const [signOutOthers, setSignOutOthers] = useState(true);
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -217,20 +214,26 @@ export function PasswordSection({
           setError(null);
           void (async () => {
             try {
-              const result = await authClient.$fetch<{ ok: boolean }>("/company/change-password", {
+              const result = await authClient.$fetch<{ ok: boolean; otherSessionsSignedOut?: number }>("/company/change-password", {
                 method: "POST",
                 body: { currentPassword: current, newPassword: next },
               });
               if (result.error) {
                 throw new Error(result.error.message || "Password change failed.");
               }
-              if (signOutOthers) {
-                await authClient.revokeOtherSessions().catch(() => undefined);
-              }
+              // The server signed every other device out and moved this one
+              // to a fresh session cookie; pick it up so the session list and
+              // the next Convex token use it.
+              authClient.$store.notify("$sessionSignal");
               setCurrent("");
               setNext("");
               setConfirm("");
-              toast.success(signOutOthers ? "Password changed. Other devices were signed out." : "Password changed.");
+              const others = result.data?.otherSessionsSignedOut ?? 0;
+              toast.success(
+                others > 0
+                  ? `Password changed. Signed out ${others === 1 ? "1 other device" : `${others} other devices`}.`
+                  : "Password changed. Any other devices were signed out.",
+              );
             } catch (caught) {
               setError(caught instanceof Error ? caught.message : "Password change failed.");
             } finally {
@@ -290,16 +293,7 @@ export function PasswordSection({
             </Field>
           </div>
         </FieldGroup>
-        <div className="flex items-center gap-2">
-          <Checkbox
-            id="account-sign-out-others"
-            checked={signOutOthers}
-            onCheckedChange={(value) => setSignOutOthers(value === true)}
-          />
-          <Label htmlFor="account-sign-out-others" className="text-sm font-normal">
-            Sign out my other devices
-          </Label>
-        </div>
+        <p className="text-sm text-muted-foreground">Changing your password signs out your other devices.</p>
         <Button type="submit" className="w-fit" disabled={pending}>
           {pending ? "Saving…" : "Change password"}
         </Button>
@@ -845,9 +839,11 @@ export function SessionsSection() {
     }
   }, []);
 
+  // Reload when this device's session changes (a password change rotates it).
+  const sessionId = authClient.useSession().data?.session.id ?? null;
   useEffect(() => {
     void load();
-  }, [load]);
+  }, [load, sessionId]);
 
   const rows = (sessions ?? [])
     .filter((row) => toMs(row.expiresAt) > Date.now())
@@ -930,7 +926,7 @@ export function SessionsSection() {
           Sign out all other devices
         </Button>
       ) : null}
-      <p className="text-xs text-muted-foreground">A device you sign out may keep its open page for up to 15 minutes.</p>
+      <p className="text-xs text-muted-foreground">A device you sign out loses access right away. After a password change, this browser's previous session can stay listed for up to 17 minutes.</p>
     </SettingsSection>
   );
 }

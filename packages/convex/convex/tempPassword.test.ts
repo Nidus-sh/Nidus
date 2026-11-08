@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import betterAuthTest from "@convex-dev/better-auth/test";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -95,6 +96,7 @@ describe("operator provisioning with a temporary owner password", () => {
   test("provisions without Entra and never stores or audits the plaintext", async () => {
     await withEnv(async () => {
       const t = convexTest(schema, modules);
+      betterAuthTest.register(t);
       const { created } = await provisionContoso(t);
       expect(created).toMatchObject({ slug: "contoso", delivery: "shown", reason: "email_not_configured", ownerEmail: OWNER_EMAIL });
       const password = created.temporaryPassword!;
@@ -126,6 +128,7 @@ describe("operator provisioning with a temporary owner password", () => {
   test("rejects a bad owner email and non-operators", async () => {
     await withEnv(async () => {
       const t = convexTest(schema, modules);
+      betterAuthTest.register(t);
       await t.mutation(api.authz.ensureSystemRoles, {});
       const operator = await readyOperator(t);
       await expect(
@@ -145,6 +148,7 @@ describe("mustChangePassword lifecycle", () => {
   test("blocks the app until the password changes, then clears only on success", async () => {
     await withEnv(async () => {
       const t = convexTest(schema, modules);
+      betterAuthTest.register(t);
       const { created } = await provisionContoso(t);
       const temp = created.temporaryPassword!;
       const owner = await signedInOwner(t);
@@ -210,6 +214,7 @@ describe("reset owner temp password", () => {
   test("is operator-only, issues a new temp password, and sets mustChangePassword again", async () => {
     await withEnv(async () => {
       const t = convexTest(schema, modules);
+      betterAuthTest.register(t);
       const { operator, created } = await provisionContoso(t);
       const owner = await signedInOwner(t);
       const first = (await ownerRows(t)).cred.passwordHash;
@@ -239,6 +244,7 @@ describe("reset owner temp password", () => {
   test("operator SSO setup is separate and turns the add-on on", async () => {
     await withEnv(async () => {
       const t = convexTest(schema, modules);
+      betterAuthTest.register(t);
       const { operator } = await provisionContoso(t);
       const owner = await signedInOwner(t);
       await expect(

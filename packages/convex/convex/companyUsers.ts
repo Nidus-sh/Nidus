@@ -1,10 +1,12 @@
 import { LIST_CAP, type RoleKey } from "@itam/shared";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./lib/attemptWindow";
 import { writeAudit } from "./lib/audit";
+import { continueRevokingSessions, deleteOneSession, revokeSessionsAfterCredentialChange } from "./lib/authCleanup";
 import { companyBySlug } from "./lib/company";
 import { changeUserDisplayName } from "./lib/displayName";
 import { assertUnderUserLimit } from "./lib/companyLimits";
@@ -263,8 +265,12 @@ export const resetUserPassword = mutation({
       entityTable: "users", entityId: target._id,
       afterJson: JSON.stringify({ email, twoStepCleared: Boolean(cred?.totpEnrolledAt) }),
     });
+    // The old password may be known to someone else: end every session.
+    const revoked = await revokeSessionsAfterCredentialChange(ctx, {
+      user: target, reason: "password_reset_by_admin", actorUserId: access.user._id,
+    });
     await queueSecurityNotice(ctx, { to: email, event: "password_reset_by_admin", tenantId: company._id });
-    return { userId: target._id };
+    return { userId: target._id, sessionsRevoked: revoked.revoked };
   },
 });
 
@@ -449,10 +455,13 @@ export const commitPasswordChange = internalMutation({
     expectedPasswordHash: v.string(),
     newPasswordHash: v.optional(v.string()),
     nowMs: v.optional(v.number()),
+    /** The session making the change. It is retired after a grace period; every other session ends now. */
+    currentSessionId: v.optional(v.string()),
   },
   returns: v.object({
     status: v.union(v.literal("ok"), v.literal("mismatch"), v.literal("unavailable"), v.literal("locked"), v.literal("stale")),
     retryAt: v.union(v.number(), v.null()),
+    sessionsRevoked: v.optional(v.number()),
   }),
   handler: async (ctx, args) => {
     const now = args.nowMs ?? Date.now();
@@ -489,9 +498,36 @@ export const commitPasswordChange = internalMutation({
       entityId: found.user._id,
       metadataJson: JSON.stringify({ wasTemporary }),
     });
+    const revoked = await revokeSessionsAfterCredentialChange(ctx, {
+      user: found.user,
+      reason: "password_changed",
+      actorUserId: found.user._id,
+      ...(args.currentSessionId ? { keepSessionId: args.currentSessionId } : {}),
+    });
     if (!wasTemporary) {
       await queueSecurityNotice(ctx, { to: found.cred.email, event: "password_changed", tenantId: found.company._id });
     }
-    return { status: "ok" as const, retryAt: null };
+    return { status: "ok" as const, retryAt: null, sessionsRevoked: revoked.revoked };
+  },
+});
+
+/** Follow-up pass when a user had more sessions than one mutation deletes. */
+export const continueSessionRevocation = internalMutation({
+  args: { betterAuthUserId: v.string(), exceptSessionId: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const done = await continueRevokingSessions(ctx, args.betterAuthUserId, args.exceptSessionId);
+    if (!done) {
+      await ctx.scheduler.runAfter(0, internal.companyUsers.continueSessionRevocation, args);
+    }
+    return { done };
+  },
+});
+
+/** Ends the session that changed the password, once its device has moved to the new one. */
+export const retireSession = internalMutation({
+  args: { betterAuthUserId: v.string(), sessionId: v.string() },
+  handler: async (ctx, args) => {
+    await deleteOneSession(ctx, args.betterAuthUserId, args.sessionId);
+    return null;
   },
 });
