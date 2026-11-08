@@ -63,6 +63,7 @@ import { Route as AppAdminOwnerRecoveryRouteImport } from './routes/_app/admin/o
 import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppAssetsNewRouteImport } from './routes/_app/assets.new'
+import { Route as AppInventoryItemIdRouteImport } from './routes/_app/inventory.$itemId'
 import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
 import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
@@ -345,6 +346,11 @@ const AppAssetsNewRoute = AppAssetsNewRouteImport.update({
   path: '/new',
   getParentRoute: () => AppAssetsRoute,
 } as any)
+const AppInventoryItemIdRoute = AppInventoryItemIdRouteImport.update({
+  id: '/$itemId',
+  path: '/$itemId',
+  getParentRoute: () => AppInventoryRoute,
+} as any)
 const AppInvoicesInvoiceIdRoute = AppInvoicesInvoiceIdRouteImport.update({
   id: '/$invoiceId',
   path: '/$invoiceId',
@@ -433,7 +439,7 @@ export interface FileRoutesByFullPath {
   '/categories': typeof AppCategoriesRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
-  '/inventory': typeof AppInventoryRoute
+  '/inventory': typeof AppInventoryRouteWithChildren
   '/invoices': typeof AppInvoicesRouteWithChildren
   '/locations': typeof AppLocationsRoute
   '/people': typeof AppPeopleRouteWithChildren
@@ -464,6 +470,7 @@ export interface FileRoutesByFullPath {
   '/admin/users': typeof AppAdminUsersRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
+  '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -500,7 +507,7 @@ export interface FileRoutesByTo {
   '/categories': typeof AppCategoriesRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
-  '/inventory': typeof AppInventoryRoute
+  '/inventory': typeof AppInventoryRouteWithChildren
   '/invoices': typeof AppInvoicesRouteWithChildren
   '/locations': typeof AppLocationsRoute
   '/people': typeof AppPeopleRouteWithChildren
@@ -530,6 +537,7 @@ export interface FileRoutesByTo {
   '/admin/users': typeof AppAdminUsersRoute
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
+  '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -568,7 +576,7 @@ export interface FileRoutesById {
   '/_app/categories': typeof AppCategoriesRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
-  '/_app/inventory': typeof AppInventoryRoute
+  '/_app/inventory': typeof AppInventoryRouteWithChildren
   '/_app/invoices': typeof AppInvoicesRouteWithChildren
   '/_app/locations': typeof AppLocationsRoute
   '/_app/people': typeof AppPeopleRouteWithChildren
@@ -599,6 +607,7 @@ export interface FileRoutesById {
   '/_app/admin/users': typeof AppAdminUsersRoute
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/assets/new': typeof AppAssetsNewRoute
+  '/_app/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
@@ -668,6 +677,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/assets/$assetId'
     | '/assets/new'
+    | '/inventory/$itemId'
     | '/invoices/$invoiceId'
     | '/people/$userId'
     | '/api/auth/$'
@@ -734,6 +744,7 @@ export interface FileRouteTypes {
     | '/admin/users'
     | '/assets/$assetId'
     | '/assets/new'
+    | '/inventory/$itemId'
     | '/invoices/$invoiceId'
     | '/people/$userId'
     | '/api/auth/$'
@@ -802,6 +813,7 @@ export interface FileRouteTypes {
     | '/_app/admin/users'
     | '/_app/assets/$assetId'
     | '/_app/assets/new'
+    | '/_app/inventory/$itemId'
     | '/_app/invoices/$invoiceId'
     | '/_app/people/$userId'
     | '/api/auth/$'
@@ -1230,6 +1242,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAssetsNewRouteImport
       parentRoute: typeof AppAssetsRoute
     }
+    '/_app/inventory/$itemId': {
+      id: '/_app/inventory/$itemId'
+      path: '/$itemId'
+      fullPath: '/inventory/$itemId'
+      preLoaderRoute: typeof AppInventoryItemIdRouteImport
+      parentRoute: typeof AppInventoryRoute
+    }
     '/_app/invoices/$invoiceId': {
       id: '/_app/invoices/$invoiceId'
       path: '/$invoiceId'
@@ -1359,6 +1378,18 @@ const AppAssetsRouteWithChildren = AppAssetsRoute._addFileChildren(
   AppAssetsRouteChildren,
 )
 
+interface AppInventoryRouteChildren {
+  AppInventoryItemIdRoute: typeof AppInventoryItemIdRoute
+}
+
+const AppInventoryRouteChildren: AppInventoryRouteChildren = {
+  AppInventoryItemIdRoute: AppInventoryItemIdRoute,
+}
+
+const AppInventoryRouteWithChildren = AppInventoryRoute._addFileChildren(
+  AppInventoryRouteChildren,
+)
+
 interface AppInvoicesRouteChildren {
   AppInvoicesInvoiceIdRoute: typeof AppInvoicesInvoiceIdRoute
 }
@@ -1391,7 +1422,7 @@ interface AppRouteChildren {
   AppCategoriesRoute: typeof AppCategoriesRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
-  AppInventoryRoute: typeof AppInventoryRoute
+  AppInventoryRoute: typeof AppInventoryRouteWithChildren
   AppInvoicesRoute: typeof AppInvoicesRouteWithChildren
   AppLocationsRoute: typeof AppLocationsRoute
   AppPeopleRoute: typeof AppPeopleRouteWithChildren
@@ -1407,7 +1438,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppCategoriesRoute: AppCategoriesRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,
-  AppInventoryRoute: AppInventoryRoute,
+  AppInventoryRoute: AppInventoryRouteWithChildren,
   AppInvoicesRoute: AppInvoicesRouteWithChildren,
   AppLocationsRoute: AppLocationsRoute,
   AppPeopleRoute: AppPeopleRouteWithChildren,
