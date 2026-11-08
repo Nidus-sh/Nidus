@@ -2,7 +2,7 @@ import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
-import { ChevronDown, ChevronLeft, ChevronsUpDown, Ellipsis, LogOut, Menu, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronsUpDown, Ellipsis, LogOut, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -188,9 +188,8 @@ export function AppShell({
 }
 
 /**
- * Phone-width bar. Below `md` the sidebar is an off-canvas sheet, and the
- * trigger inside the sidebar header is hidden with it, so without this bar
- * there is no way to open navigation on a phone.
+ * Phone-width bar: page title, back on detail pages, search and inbox.
+ * Navigation on a phone opens from the tab bar's "More" (a bottom sheet).
  */
 function MobileTopBar({
   title,
@@ -201,13 +200,13 @@ function MobileTopBar({
   title: string;
   companyName: string;
   showInbox: boolean;
-  /** On a detail page, the list to go back to; the menu button otherwise. */
+  /** On a detail page, the list to go back to. Navigation opens from the tab bar's "More". */
   backTo: NavPath | null;
 }) {
   return (
     <header className="sticky top-0 z-20 flex min-h-14 items-center gap-2 border-b bg-background/95 pt-[env(safe-area-inset-top)] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
-      {backTo ? <BackButton to={backTo} label={title} /> : <OpenNavButton />}
-      <div className="grid min-w-0 leading-tight">
+      {backTo ? <BackButton to={backTo} label={title} /> : null}
+      <div className={`grid min-w-0 leading-tight ${backTo ? "" : "pl-2"}`}>
         <span className="truncate text-sm font-semibold">{title}</span>
         <span className="truncate text-xs text-muted-foreground">{companyName}</span>
       </div>
@@ -238,24 +237,6 @@ function BackButton({ to, label }: { to: NavPath; label: string }) {
       }}
     >
       <ChevronLeft />
-    </Button>
-  );
-}
-
-function OpenNavButton() {
-  const { openMobile, setOpenMobile } = useSidebar();
-  return (
-    <Button
-      type="button"
-      variant="ghost"
-      size="icon"
-      data-sidebar="trigger"
-      className="size-11 shrink-0 [&_svg]:size-5!"
-      aria-label="Open navigation"
-      aria-expanded={openMobile}
-      onClick={() => setOpenMobile(true)}
-    >
-      <Menu />
     </Button>
   );
 }

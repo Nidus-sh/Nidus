@@ -2,33 +2,37 @@ import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { RefreshCw } from "lucide-react";
-import {
-  FilterSelect,
-  Page,
-  PageHeader,
-  StatGrid,
-  StatTile,
-  TableFrame,
-  TableMessage,
-  Toolbar,
-} from "~/components/page-kit";
+import { ChevronDown, EyeOff, Link2, Plus, RefreshCw } from "lucide-react";
+import { Page, PageHeader, StatGrid, StatTile, TableFrame, TableMessage } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
+import { OptionSelect } from "~/components/option-select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "~/components/ui/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "~/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "~/components/ui/tooltip";
+import { useIsMobile } from "~/hooks/use-mobile";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
-import {
-  Table,
-  TableBody,
-  TableCell,
-  TableHead,
-  TableHeader,
-  TableRow,
-} from "~/components/ui/table";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 export const Route = createFileRoute("/_app/discovery")({
   component: DiscoveryPage,
@@ -93,37 +97,45 @@ function DiscoveryQueue({
   const loadSample = useMutation(api.discovery.loadSample);
   const syncNow = useMutation(api.discovery.syncNow);
   const categories = useQuery(api.categories.list, canApprove ? {} : "skip");
+  // Remembered across rows, so the category picked once is the default for the next device.
   const [categoryId, setCategoryId] = useState("");
+  const categoryOptions = (categories?.categories ?? [])
+    .filter((category) => category.kind !== "stock" && !category.isArchived)
+    .map((category) => ({ value: category.id, label: category.name }));
   const failures = [queue.health.intune, queue.health.datto].filter(
     (provider) => provider.lastStatus === "failed" || provider.problem,
   );
 
   const syncButtons = canAdmin ? (
     <>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => {
-          void syncNow({ provider: "intune" })
-            .then(() => toast.success("Intune sync started"))
-            .catch((error: unknown) => toast.error(readConvexError(error, "Intune sync was not started.")));
-        }}
-      >
-        <RefreshCw />
-        Sync Intune
-      </Button>
-      <Button
-        type="button"
-        variant="outline"
-        onClick={() => {
-          void syncNow({ provider: "datto" })
-            .then(() => toast.success("Datto sync started"))
-            .catch((error: unknown) => toast.error(readConvexError(error, "Datto sync was not started.")));
-        }}
-      >
-        <RefreshCw />
-        Sync Datto
-      </Button>
+      <Tip label="Fetch devices from Intune now instead of waiting for the hourly sync">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            void syncNow({ provider: "intune" })
+              .then(() => toast.success("Intune sync started"))
+              .catch((error: unknown) => toast.error(readConvexError(error, "Intune sync was not started.")));
+          }}
+        >
+          <RefreshCw />
+          Sync Intune
+        </Button>
+      </Tip>
+      <Tip label="Fetch devices from Datto RMM now instead of waiting for the hourly sync">
+        <Button
+          type="button"
+          variant="outline"
+          onClick={() => {
+            void syncNow({ provider: "datto" })
+              .then(() => toast.success("Datto sync started"))
+              .catch((error: unknown) => toast.error(readConvexError(error, "Datto sync was not started.")));
+          }}
+        >
+          <RefreshCw />
+          Sync Datto
+        </Button>
+      </Tip>
     </>
   ) : null;
 
@@ -135,17 +147,19 @@ function DiscoveryQueue({
         actions={
           <>
             {canApprove && queue.sampleSyncAllowed ? (
-              <Button
-                type="button"
-                variant="outline"
-                onClick={() => {
-                  void loadSample({})
-                    .then(() => toast.success("Sample devices loaded. No assets were created."))
-                    .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")));
-                }}
-              >
-                Load sample devices
-              </Button>
+              <Tip label="Load demo devices to try the review flow. No assets are created.">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    void loadSample({})
+                      .then(() => toast.success("Sample devices loaded. No assets were created."))
+                      .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")));
+                  }}
+                >
+                  Load sample devices
+                </Button>
+              </Tip>
             ) : null}
             {syncButtons}
           </>
@@ -204,21 +218,6 @@ function DiscoveryQueue({
       </Tabs>
 
       <div className="flex flex-col gap-3">
-        {canApprove && bucket !== "approved" && bucket !== "ignored" ? (
-          <Toolbar>
-            <span className="text-sm text-muted-foreground">New assets go in</span>
-            <FilterSelect
-              id="discovery-category"
-              ariaLabel="Category for a new asset"
-              value={categoryId}
-              onValueChange={setCategoryId}
-              placeholder="Choose a category"
-              options={(categories?.categories ?? [])
-                .filter((category) => category.kind !== "stock" && !category.isArchived)
-                .map((category) => ({ value: category.id, label: category.name }))}
-            />
-          </Toolbar>
-        ) : null}
         <TableFrame>
           <Table>
             <TableHeader>
@@ -227,7 +226,7 @@ function DiscoveryQueue({
                 <TableHead className="hidden md:table-cell">Serial</TableHead>
                 <TableHead className="hidden sm:table-cell">Source</TableHead>
                 <TableHead>Review</TableHead>
-                <TableHead className="text-right">{canApprove ? "Decide" : ""}</TableHead>
+                <TableHead className="text-right">{canApprove ? "Actions" : ""}</TableHead>
               </TableRow>
             </TableHeader>
             <TableBody>
@@ -270,7 +269,13 @@ function DiscoveryQueue({
                     </TableCell>
                     <TableCell className="text-right">
                       {canApprove ? (
-                        <CandidateActions candidate={candidate} categoryId={categoryId} bucket={bucket} />
+                        <CandidateActions
+                          candidate={candidate}
+                          bucket={bucket}
+                          categoryId={categoryId}
+                          onCategory={setCategoryId}
+                          categoryOptions={categoryOptions}
+                        />
                       ) : (
                         <span className="text-xs text-muted-foreground">Read only</span>
                       )}
@@ -281,50 +286,111 @@ function DiscoveryQueue({
             </TableBody>
           </Table>
         </TableFrame>
-        {queue.capped ? <p className="text-sm text-muted-foreground">Showing the first 50 devices in this queue.</p> : null}
+        {queue.capped ? (
+          <p className="text-sm text-muted-foreground">Showing the first 50 devices in this queue.</p>
+        ) : null}
       </div>
     </Page>
   );
 }
 
+/** Hover this long before a tooltip shows, so passing the pointer over a control does not flash one. */
+const TIP_DELAY_MS = 1000;
+
+/**
+ * A tooltip around any control. It opens only after the pointer rests on the control,
+ * never on focus (Radix would show it instantly when the popover moves focus).
+ * Disabled buttons get a wrapper so the reason still shows.
+ */
+function Tip({ label, children, disabled }: { label: string; children: ReactNode; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const hovering = useRef(false);
+  return (
+    // Own provider: the sidebar's provider opens the next tooltip instantly after one closes.
+    <TooltipProvider delayDuration={TIP_DELAY_MS} skipDelayDuration={0}>
+      <Tooltip open={open} onOpenChange={(next) => setOpen(next && hovering.current)}>
+        <TooltipTrigger
+          asChild
+          onPointerEnter={() => {
+            hovering.current = true;
+          }}
+          onPointerLeave={() => {
+            hovering.current = false;
+            setOpen(false);
+          }}
+        >
+          {disabled ? (
+            <span className="inline-flex" aria-label={label}>
+              {children}
+            </span>
+          ) : (
+            children
+          )}
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
 function CandidateActions({
   candidate,
-  categoryId,
   bucket,
+  categoryId,
+  onCategory,
+  categoryOptions,
 }: {
   candidate: {
     id: string;
+    displayName: string;
     proposedAssetId: string | null;
+    proposedAssetTag: string | null;
     status: string;
   };
-  categoryId: string;
   bucket: Bucket;
+  categoryId: string;
+  onCategory: (categoryId: string) => void;
+  categoryOptions: { value: string; label: string }[];
 }) {
   const decide = useMutation(api.discovery.decide);
   const reopen = useMutation(api.discovery.reopen);
+  const [open, setOpen] = useState(false);
   const [tag, setTag] = useState("");
+  const [busy, setBusy] = useState(false);
+  const isMobile = useIsMobile();
 
   if (bucket === "approved") {
     return <span className="text-xs text-muted-foreground">Approved</span>;
   }
   if (candidate.status === "ignored") {
     return (
-      <Button
-        type="button"
-        size="sm"
-        variant="outline"
-        onClick={() => {
-          void reopen({ candidateId: candidate.id as never })
-            .then(() => toast.success("Candidate reopened"))
-            .catch((error: unknown) => toast.error(readConvexError(error, "Could not reopen.")));
-        }}
-      >
-        Reopen
-      </Button>
+      <Tip label="Put this device back in the review queue">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            void reopen({ candidateId: candidate.id as never })
+              .then(() => toast.success("Candidate reopened"))
+              .catch((error: unknown) => toast.error(readConvexError(error, "Could not reopen.")));
+          }}
+        >
+          Reopen
+        </Button>
+      </Tip>
     );
   }
 
-  const run = (decision: "approve_create" | "approve_link" | "ignore" | "reject") => {
+  const linkTarget = tag.trim() || candidate.proposedAssetTag;
+  const linkHint = linkTarget
+    ? `Link this device to asset ${linkTarget} and update it from the source`
+    : "Type an asset tag to link to";
+  const createHint = categoryId
+    ? `Create a new asset in ${categoryOptions.find((option) => option.value === categoryId)?.label ?? "this category"}`
+    : "Choose a category first";
+
+  const run = (decision: "approve_create" | "approve_link" | "ignore") => {
+    setBusy(true);
     void decide({
       candidateId: candidate.id as never,
       decision,
@@ -334,39 +400,162 @@ function CandidateActions({
         ? { assetId: candidate.proposedAssetId as never }
         : {}),
     })
-      .then((result) =>
+      .then((result) => {
         toast.success(
           decision === "approve_create" && result.assetTag
             ? `Created asset ${result.assetTag}`
             : decision === "approve_link"
               ? "Asset updated by approval"
               : "Queue updated",
-        ),
-      )
-      .catch((error: unknown) => toast.error(readConvexError(error, "The decision was rejected.")));
+        );
+        setOpen(false);
+        setTag("");
+      })
+      .catch((error: unknown) => toast.error(readConvexError(error, "The decision was rejected.")))
+      .finally(() => setBusy(false));
   };
 
-  return (
-    <div className="flex flex-wrap items-center justify-end gap-1">
-      <Input
-        value={tag}
-        onChange={(event) => setTag(event.target.value.toUpperCase())}
-        placeholder="Tag to link"
-        className="h-8 w-28 font-mono text-xs"
-        aria-label="Asset tag to link"
-      />
-      <div className="flex gap-1">
-        <Button type="button" size="sm" onClick={() => run("approve_link")}>
-          Link
-        </Button>
-        <Button type="button" size="sm" variant="secondary" onClick={() => run("approve_create")}>
-          Create
-        </Button>
-        <Button type="button" size="sm" variant="outline" onClick={() => run("ignore")}>
-          Ignore
-        </Button>
+  // Phones get larger controls and 16px text, so iOS does not zoom into the tag field.
+  const control = isMobile ? "h-11 text-base" : "h-8 text-xs";
+  const buttonSize = isMobile ? "lg" : "sm";
+
+  const body = (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`link-${candidate.id}`} className={isMobile ? "text-sm" : "text-xs"}>
+          Link to an existing asset
+        </Label>
+        <div className={isMobile ? "flex flex-col gap-2" : "flex gap-2"}>
+          <Tip label="Asset tag to link. Leave empty to use the suggested match.">
+            <Input
+              id={`link-${candidate.id}`}
+              value={tag}
+              onChange={(event) => setTag(event.target.value.toUpperCase())}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && linkTarget && !busy) {
+                  event.preventDefault();
+                  run("approve_link");
+                }
+              }}
+              placeholder={candidate.proposedAssetTag ?? "Asset tag"}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              className={`${control} flex-1 font-mono`}
+            />
+          </Tip>
+          <Tip label={linkHint} disabled={!linkTarget || busy}>
+            <Button
+              type="button"
+              size={buttonSize}
+              disabled={!linkTarget || busy}
+              onClick={() => run("approve_link")}
+              className={isMobile ? "w-full" : undefined}
+            >
+              <Link2 />
+              {isMobile && linkTarget ? `Link to ${linkTarget}` : "Link"}
+            </Button>
+          </Tip>
+        </div>
       </div>
-    </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`category-${candidate.id}`} className={isMobile ? "text-sm" : "text-xs"}>
+          Or create a new asset in
+        </Label>
+        <div className={isMobile ? "flex flex-col gap-2" : "flex gap-2"}>
+          <Tip label="Category for the new asset. Your choice carries over to the next device.">
+            <div className="min-w-0 flex-1">
+              <OptionSelect
+                id={`category-${candidate.id}`}
+                ariaLabel="Category for a new asset"
+                value={categoryId}
+                onValueChange={onCategory}
+                placeholder="Choose a category"
+                options={categoryOptions}
+                className={control}
+              />
+            </div>
+          </Tip>
+          <Tip label={createHint} disabled={!categoryId || busy}>
+            <Button
+              type="button"
+              size={buttonSize}
+              variant="secondary"
+              disabled={!categoryId || busy}
+              onClick={() => run("approve_create")}
+              className={isMobile ? "w-full" : undefined}
+            >
+              <Plus />
+              Create
+            </Button>
+          </Tip>
+        </div>
+      </div>
+
+      <div className={isMobile ? "border-t pt-3" : "flex justify-end border-t pt-3"}>
+        <Tip label="Hide this device from review. You can reopen it from the Ignored tab." disabled={busy}>
+          <Button
+            type="button"
+            size={buttonSize}
+            variant="ghost"
+            disabled={busy}
+            onClick={() => run("ignore")}
+            className={isMobile ? "w-full" : undefined}
+          >
+            <EyeOff />
+            Ignore
+          </Button>
+        </Tip>
+      </div>
+    </>
+  );
+
+  const trigger = (
+    <Button type="button" size="sm" variant="outline" aria-label={`Actions for ${candidate.displayName}`}>
+      Actions
+      <ChevronDown />
+    </Button>
+  );
+
+  if (isMobile) {
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>{trigger}</SheetTrigger>
+        <SheetContent
+          side="bottom"
+          // Do not focus the tag field on open: the keyboard would cover the sheet.
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="max-h-[85dvh] gap-5 overflow-y-auto rounded-t-xl px-4 pt-5 text-left whitespace-normal"
+        >
+          <SheetHeader className="p-0 pr-10">
+            <SheetTitle className="truncate">{candidate.displayName}</SheetTitle>
+            <SheetDescription>Nothing changes in inventory until you pick one.</SheetDescription>
+          </SheetHeader>
+          {body}
+        </SheetContent>
+      </Sheet>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tip label="Link, create or ignore this device">
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      </Tip>
+      <PopoverContent
+        align="end"
+        collisionPadding={16}
+        className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-4 text-left whitespace-normal"
+      >
+        <PopoverHeader>
+          <PopoverTitle className="font-medium">{candidate.displayName}</PopoverTitle>
+          <PopoverDescription className="text-xs">Nothing changes in inventory until you pick one.</PopoverDescription>
+        </PopoverHeader>
+        {body}
+      </PopoverContent>
+    </Popover>
   );
 }
 
