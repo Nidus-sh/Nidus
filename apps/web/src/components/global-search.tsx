@@ -194,7 +194,7 @@ function SearchBody({
               <CommandItem
                 key={item.id}
                 value={`stock ${item.id}`}
-                onSelect={() => go(() => void navigate({ to: "/inventory", search: { item: item.id } }))}
+                onSelect={() => go(() => void navigate({ to: "/inventory/$itemId", params: { itemId: item.id } }))}
               >
                 <Package />
                 <span className="truncate">{item.name}</span>
