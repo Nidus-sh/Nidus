@@ -670,3 +670,17 @@ Lists and pickers that a large company needs to search no longer stop silently a
 - **Pickers:** `people.search` is a server search over name and email (at most 25, with `more` when more match). The asset **Assign to** field is now `PersonPicker` (a searchable popover, active people only), and global search uses the same query for companies without a synced directory. Directory companies already paged `directory.listPeople`.
 - **Kept for compatibility:** `assets.list`, `assets.search` and `people.list` are unchanged. The paused field app calls `assets.list`; the invoice asset linker and global search already search on the server. When Expo resumes, the field app should move to `assets.listPage` and `people.search`.
 - Still capped, with a visible notice (not silent): admin users, group mappings, the discovery queue, invoices and reports.
+
+## Sessions end when a password changes (2026-11-07, issue #55)
+
+A Convex JWT lives 15 minutes (the Convex Better Auth plugin default) and carries the Better Auth `sessionId`. Deleting session rows used to stop new tokens only, so a revoked device kept working until its JWT expired.
+
+- **Live-session check:** `loadAccess` (so every `requireActor` / `requirePermission` function) and `authz.getMyAccess` look up the JWT's `sessionId` in the `betterAuth` component (`sessionIsLive` in `lib/authCleanup.ts`). A missing session, or one owned by a different user, means signed out at once. `getMyAccess` then returns `status: "signed_out"` with `sessionRevoked: true`. Tokens without the claim (test identities) skip the check; every token the plugin mints has it. Operator functions (`platform.ts`) do not have this check yet: operator revocation still waits up to one JWT TTL.
+- **When sessions are revoked** (`revokeSessionsAfterCredentialChange`, with an `auth.sessions_revoked` audit row that records `reason`, `revoked`, `complete` and `currentSessionRetiresAt`):
+  - Own password change (`/company/change-password`): every other session ends in the same transaction as the new hash. This device gets a fresh session cookie. The old session is deleted after `CURRENT_SESSION_GRACE_MS` (17 minutes), because the open tab's Convex client keeps its cached JWT until shortly before expiry and only then fetches a new one with the new cookie. A copied cookie for this device therefore stops working within 17 minutes. Every other device stops at once.
+  - Admin reset (`companyUsers.resetUserPassword`) and operator temporary password (`platformConsole` owner reset): every session of that person ends now.
+  - Email reset and invite links already revoked every session (`passwordReset.ts`). They write no `auth.sessions_revoked` row; their own audit actions cover them.
+  - A Better Auth user shared with another Nidus record (an operator) is skipped, the same as on deactivation.
+  - More than 400 sessions: the remainder is deleted by scheduled `companyUsers.continueSessionRevocation`.
+- **Client:** the "Sign out my other devices" checkbox is gone, because the server always does it. When `getMyAccess` reports `sessionRevoked`, `AccessGate` reloads if the cookie still holds a live session (that is, this device moved to a new one), and otherwise calls `signOut()` and goes to sign-in. `revokedSessionAction` allows at most one reload per 30 seconds, so a bad state cannot loop.
+- **Not covered:** owner-recovery password rotation and turning off two-step verification do not end sessions. An admin reset already clears two-step verification and ends sessions. Entra SSO sessions are unchanged.

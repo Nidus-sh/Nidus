@@ -15,6 +15,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
 import { loadAccess, passwordChangeRequired, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
+import { sessionIsLive } from "./lib/authCleanup";
 import { assertUnderUserLimit } from "./lib/companyLimits";
 import { itamError } from "./lib/errors";
 import { companyByDirectory, ensureDirectoryCompany, ensurePreviewCompany, brandingFor } from "./lib/company";
@@ -56,7 +57,10 @@ export const getMyAccess = query({
   args: {},
   handler: async (ctx) => {
     const identity = await ctx.auth.getUserIdentity();
-    if (!identity) {
+    // The JWT outlives its session by up to 15 minutes; a revoked session is
+    // signed out now, and `sessionRevoked` tells the client to drop its cookie.
+    const sessionRevoked = identity ? !(await sessionIsLive(ctx, identity)) : false;
+    if (!identity || sessionRevoked) {
       return {
         status: "signed_out" as const,
         user: null,
@@ -64,6 +68,7 @@ export const getMyAccess = query({
         permissions: [] as Permission[],
         mustChangePassword: false,
         appearance: null,
+        sessionRevoked,
       };
     }
 

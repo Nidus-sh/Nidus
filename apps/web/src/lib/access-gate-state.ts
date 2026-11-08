@@ -30,3 +30,26 @@ export function accessGateDecision(input: {
   }
   return "continue";
 }
+
+/** At most one recovery reload per this window, so a bad state cannot loop. */
+export const REVOKED_SESSION_RELOAD_WINDOW_MS = 30_000;
+
+/**
+ * The server says this tab's Convex token belongs to a session that no longer
+ * exists. If the browser's cookie still holds a live session (a password
+ * change moved this device to a new one), reload so the page gets a token for
+ * it. Otherwise the device was signed out: drop the cookie.
+ */
+export function revokedSessionAction(input: {
+  cookieSessionLive: boolean;
+  lastReloadAt: number | null;
+  now: number;
+}): "reload" | "sign-out" {
+  if (!input.cookieSessionLive) {
+    return "sign-out";
+  }
+  if (input.lastReloadAt !== null && input.now - input.lastReloadAt < REVOKED_SESSION_RELOAD_WINDOW_MS) {
+    return "sign-out";
+  }
+  return "reload";
+}

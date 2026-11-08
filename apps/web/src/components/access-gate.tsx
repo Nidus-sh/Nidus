@@ -7,7 +7,8 @@ import { Navigate, useLoaderData, useRouteContext, useRouterState } from "@tanst
 import { effectiveColors } from "~/lib/brand-theme";
 import { AppShell } from "~/components/app-shell";
 import { ChangePasswordScreen } from "~/components/change-password-screen";
-import { accessGateDecision } from "~/lib/access-gate-state";
+import { accessGateDecision, revokedSessionAction } from "~/lib/access-gate-state";
+import { authClient } from "~/lib/auth-client";
 import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { identifyAnalyticsUser } from "~/lib/analytics";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -34,6 +35,14 @@ export function AccessGate({ children }: { children: ReactNode }) {
   });
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
+
+  const sessionRevoked = access?.status === "signed_out" && access.sessionRevoked === true;
+  useEffect(() => {
+    if (!sessionRevoked) {
+      return;
+    }
+    void recoverRevokedSession();
+  }, [sessionRevoked]);
 
   useEffect(() => {
     if (access?.status === "allowed" && access.user && access.company?.slug) {
@@ -142,4 +151,38 @@ export function AccessGate({ children }: { children: ReactNode }) {
       )}
     </AppShell>
   );
+}
+
+const RELOAD_KEY = "itam:revoked-session-reload";
+
+function readLastReload() {
+  try {
+    const raw = window.sessionStorage.getItem(RELOAD_KEY);
+    const value = raw ? Number(raw) : NaN;
+    return Number.isFinite(value) ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+/** See revokedSessionAction: reload onto a newer session, or sign out. */
+async function recoverRevokedSession() {
+  const current = await authClient.getSession().catch(() => null);
+  const now = Date.now();
+  const action = revokedSessionAction({
+    cookieSessionLive: Boolean(current?.data?.session),
+    lastReloadAt: readLastReload(),
+    now,
+  });
+  if (action === "reload") {
+    try {
+      window.sessionStorage.setItem(RELOAD_KEY, String(now));
+    } catch {
+      // Without storage the reload still works; the loop guard is best effort.
+    }
+    window.location.reload();
+    return;
+  }
+  // Clears the cookie; the gate then sees a signed-out session and goes to sign-in.
+  await authClient.signOut().catch(() => undefined);
 }

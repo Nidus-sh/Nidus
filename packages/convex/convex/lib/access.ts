@@ -6,6 +6,7 @@ import {
 } from "@itam/shared";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { sessionIsLive } from "./authCleanup";
 import { itamError } from "./errors";
 
 type AccessCtx = QueryCtx | MutationCtx;
@@ -19,6 +20,11 @@ export type AccessSnapshot = {
 export async function loadAccess(ctx: AccessCtx): Promise<AccessSnapshot | null> {
   const identity = await ctx.auth.getUserIdentity();
   if (!identity) {
+    return null;
+  }
+  // A revoked session (password change, deactivation) ends here, not when
+  // its JWT expires.
+  if (!(await sessionIsLive(ctx, identity))) {
     return null;
   }
 

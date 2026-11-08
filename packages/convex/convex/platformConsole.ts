@@ -5,6 +5,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { action, internalMutation, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
+import { revokeSessionsAfterCredentialChange } from "./lib/authCleanup";
 import { emailReady } from "./lib/email/send";
 import { emailOutbound } from "./lib/notifyMode";
 import { issueEmailToken } from "./lib/email/tokens";
@@ -649,6 +650,10 @@ export const setOwnerTempPassword = internalMutation({
       entityTable: "users",
       entityId: owner._id,
       metadataJson: JSON.stringify({ context: "reset", mustChangePassword: true }),
+    });
+    // Whoever holds the owner's old sessions must sign in again with the new password.
+    await revokeSessionsAfterCredentialChange(ctx, {
+      user: owner, reason: "temp_password_issued", actorOperatorId: operator._id,
     });
     const policy = await signupPolicy(ctx);
     return {
