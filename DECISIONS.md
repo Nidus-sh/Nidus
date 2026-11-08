@@ -691,3 +691,11 @@ A Convex JWT lives 15 minutes (the Convex Better Auth plugin default) and carrie
   - More than 400 sessions: the remainder is deleted by scheduled `companyUsers.continueSessionRevocation`.
 - **Client:** the "Sign out my other devices" checkbox is gone, because the server always does it. When `getMyAccess` reports `sessionRevoked`, `AccessGate` reloads if the cookie still holds a live session (that is, this device moved to a new one), and otherwise calls `signOut()` and goes to sign-in. `revokedSessionAction` allows at most one reload per 30 seconds, so a bad state cannot loop.
 - **Not covered:** owner-recovery password rotation and turning off two-step verification do not end sessions. An admin reset already clears two-step verification and ends sessions. Entra SSO sessions are unchanged.
+
+## Freshdesk on the asset Support tab (2026-11-07, issue #57)
+
+`support.forAsset` now returns `connector { connected, domain, newTicketUrl }` and an `href` on each linked ticket. Only the public Freshdesk domain leaves the server. The API key and webhook secret never do, and a test checks that. `connected` requires the integration to be enabled, have no settings problem, and have a domain. When it is not connected, every `href` is null and the asset tab hides the actions. Linked tickets still list.
+
+`href` is the URL Freshdesk sent, when it is on the company domain (`freshdeskTicketUrl`). Otherwise it is built as `https://{domain}/a/tickets/{id}` for numeric ids. Manual links store no URL, so they get the built one.
+
+Freshdesk has no documented way to prefill its ticket form from URL parameters, so **New ticket in Freshdesk** does not guess query params. It opens `https://{domain}/a/tickets/new` and copies a subject and description (`freshdeskAssetContext`). The subject starts with `[TAG]`, so the webhook and sync link the ticket by the existing tag matching. **Link existing ticket** calls `support.linkManual` with the asset tag fixed. There is no parallel linker. Both actions need `support.write`, the tab needs `support.read`, and archived assets show no actions. Creating the ticket through the Freshdesk API (with the asset tag custom field set) is possible later, but it needs a requester and write scope on the key.

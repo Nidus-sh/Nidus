@@ -5,6 +5,8 @@ import {
   LIST_CAP,
   RELIABILITY_RECURRING_THRESHOLD,
   canonicalAssetTag,
+  freshdeskNewTicketUrl,
+  freshdeskTicketHref,
   ticketQualifies,
   type TicketClassification,
 } from "@itam/shared";
@@ -428,6 +430,13 @@ export const forAsset = query({
       "Asset was not found.",
     );
     const now = Date.now();
+    // Only the public domain leaves the server: never the API key or webhook secret.
+    const settings = describeFreshdeskRow(
+      (await providerRows(ctx, access.company._id))[0] ?? null,
+      access.company.slug,
+    );
+    const connected = settings.enabled && !settings.problem && settings.domain !== null;
+    const domain = connected ? settings.domain : null;
     const links = await ctx.db
       .query("ticketAssetLinks")
       .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
@@ -445,6 +454,7 @@ export const forAsset = query({
       tickets.push({
         ...presented,
         linkSource: link.linkSource,
+        href: domain ? freshdeskTicketHref(ticket.url, domain, ticket.freshdeskTicketId) : null,
       });
     }
     const live = await liveReliability(ctx, access.company._id, asset._id, now);
@@ -464,6 +474,11 @@ export const forAsset = query({
       capped: links.length > LIST_CAP,
       reviews,
       live: live.snapshot,
+      connector: {
+        connected,
+        domain,
+        newTicketUrl: freshdeskNewTicketUrl(domain),
+      },
     };
   },
 });

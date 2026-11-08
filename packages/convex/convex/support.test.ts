@@ -1,6 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
+import { extractAssetTags, freshdeskAgentTicketUrl, freshdeskAssetContext, freshdeskTicketHref } from "@itam/shared";
 import { api, internal } from "./_generated/api";
 import { tokenMatches } from "./lib/freshdeskAuth";
 import { fetchFreshdeskTickets } from "./lib/freshdeskFetch";
@@ -127,6 +128,29 @@ function ticket(id: string, tag: string, openedAt: number) {
 }
 
 describe("freshdesk parsers", () => {
+  test("builds safe Freshdesk links and tag-first ticket context", () => {
+    expect(freshdeskAgentTicketUrl("acme.freshdesk.com", "42")).toBe("https://acme.freshdesk.com/a/tickets/42");
+    expect(freshdeskAgentTicketUrl("acme.freshdesk.com", "manual-1")).toBeNull();
+    expect(freshdeskAgentTicketUrl("evil.example", "42")).toBeNull();
+    expect(freshdeskTicketHref("https://other.freshdesk.com/helpdesk/tickets/9", "acme.freshdesk.com", "9")).toBe(
+      "https://acme.freshdesk.com/a/tickets/9",
+    );
+    expect(freshdeskTicketHref(null, null, "9")).toBeNull();
+    const context = freshdeskAssetContext({
+      assetTag: "LAP-100",
+      name: "Desk laptop",
+      make: "Dell",
+      model: "Latitude 7440",
+      serials: ["SN1", " "],
+      assigneeName: "Ada Admin",
+    });
+    expect(context.subject).toBe("[LAP-100] Desk laptop");
+    expect(context.description).toContain("Make and model: Dell Latitude 7440");
+    expect(context.description).toContain("Serial: SN1\n");
+    expect(context.description).not.toContain("Location:");
+    expect(extractAssetTags([context.subject], [])).toContain("LAP-100");
+  });
+
   test("reads a new-ticket webhook and a list without treating plain words as tags", () => {
     const webhook = parseFreshdeskTicket(
       {
@@ -468,6 +492,67 @@ describe("freshdesk linking and reliability", () => {
     ).rejects.toThrow(/Missing permission/);
     await tech.mutation(api.support.classify, { ticketId: ticketRow!.id, classification: "hardware" });
     expect((await admin.query(api.support.getTicket, { ticketId: ticketRow!.id })).itam.classification).toBe("hardware");
+  });
+
+  test("asset support tab exposes ticket links and actions only while Freshdesk is connected", async () => {
+    const { t, admin } = await boot();
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: VIEWER_GROUP, roleKey: "viewer" });
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: INVENTORY_GROUP, roleKey: "inventory" });
+    const viewer = await syncRole(t, {
+      betterAuthUserId: "ba-viewer",
+      entraObjectId: VIEWER_OID,
+      groupIds: [VIEWER_GROUP],
+      displayName: "Viewer",
+    });
+    const inventory = await syncRole(t, {
+      betterAuthUserId: "ba-inventory",
+      entraObjectId: INVENTORY_OID,
+      groupIds: [INVENTORY_GROUP],
+      displayName: "Inventory",
+    });
+    const assetId = await makeAsset(admin, "LAP-100", "Desk laptop");
+    await admin.mutation(api.support.linkManual, { freshdeskTicketId: "4321", subject: "[LAP-100] Hinge", assetTag: "LAP-100" });
+
+    const disconnected = await admin.query(api.support.forAsset, { assetId });
+    expect(disconnected.connector).toEqual({ connected: false, domain: null, newTicketUrl: null });
+    expect(disconnected.tickets[0]?.href).toBeNull();
+
+    await admin.mutation(api.support.updateSettings, {
+      enabled: true,
+      domain: "acme.freshdesk.com",
+      apiKey: API_KEY,
+      webhookSecret: WEBHOOK_SECRET,
+    });
+    const tenantId = await companyId(admin);
+    await t.mutation(internal.support.applyIncoming, {
+      tenantId,
+      channel: "webhook_new",
+      now: Date.now(),
+      ingestSince: null,
+      domain: "acme.freshdesk.com",
+      tickets: [{ ...ticket("77", "LAP-100", Date.now()), url: "https://acme.freshdesk.com/helpdesk/tickets/77" }],
+    });
+    const connected = await viewer.query(api.support.forAsset, { assetId });
+    expect(connected.connector).toEqual({
+      connected: true,
+      domain: "acme.freshdesk.com",
+      newTicketUrl: "https://acme.freshdesk.com/a/tickets/new",
+    });
+    const hrefs = Object.fromEntries(connected.tickets.map((row) => [row.external.freshdeskTicketId, row.href]));
+    expect(hrefs["4321"]).toBe("https://acme.freshdesk.com/a/tickets/4321");
+    expect(hrefs["77"]).toBe("https://acme.freshdesk.com/helpdesk/tickets/77");
+    expect(JSON.stringify(connected)).not.toContain(API_KEY);
+    expect(JSON.stringify(connected)).not.toContain(WEBHOOK_SECRET);
+    await expect(
+      viewer.mutation(api.support.linkManual, { freshdeskTicketId: "5555", subject: "x", assetTag: "LAP-100" }),
+    ).rejects.toThrow(/Missing permission/);
+    await expect(inventory.query(api.support.forAsset, { assetId })).rejects.toThrow(/Missing permission/);
+
+    await admin.mutation(api.support.updateSettings, { enabled: false, domain: "acme.freshdesk.com" });
+    const off = await admin.query(api.support.forAsset, { assetId });
+    expect(off.connector.connected).toBe(false);
+    expect(off.tickets.every((row) => row.href === null)).toBe(true);
+    expect(off.tickets).toHaveLength(2);
   });
 
   test("keeps Freshdesk secrets off the admin query and loads samples without creating assets", async () => {
