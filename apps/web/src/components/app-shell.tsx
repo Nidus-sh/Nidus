@@ -1,8 +1,8 @@
 import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
-import { Link, useRouterState } from "@tanstack/react-router";
+import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
-import { ChevronDown, ChevronsUpDown, Ellipsis, LogOut, Menu, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronsUpDown, Ellipsis, LogOut, Menu, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -37,7 +37,16 @@ import { CompanyLogo } from "~/components/company-logo";
 import { MyColorsContext, type MyColorsValue } from "~/lib/my-colors";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
-import { activeNavLabel, mobileTabItems, navSections, visibleNavItems, type NavItem, type NavSection } from "~/lib/navigation";
+import {
+  activeNavLabel,
+  mobileBackTarget,
+  mobileTabItems,
+  navSections,
+  visibleNavItems,
+  type NavItem,
+  type NavPath,
+  type NavSection,
+} from "~/lib/navigation";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
@@ -157,6 +166,7 @@ export function AppShell({
       <IosInstallDialog open={hintOpen} onOpenChange={setHintOpen} />
       <SidebarInset className="min-w-0" data-theme-color-source="">
         <MobileTopBar
+          backTo={mobileBackTarget(pathname, visible)}
           showInbox={permissions.includes("notifications.read")}
           title={pathname === "/profile" ? "Profile" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus")}
           companyName={company ? company.name : "Organization sign-in"}
@@ -182,10 +192,21 @@ export function AppShell({
  * trigger inside the sidebar header is hidden with it, so without this bar
  * there is no way to open navigation on a phone.
  */
-function MobileTopBar({ title, companyName, showInbox }: { title: string; companyName: string; showInbox: boolean }) {
+function MobileTopBar({
+  title,
+  companyName,
+  showInbox,
+  backTo,
+}: {
+  title: string;
+  companyName: string;
+  showInbox: boolean;
+  /** On a detail page, the list to go back to; the menu button otherwise. */
+  backTo: NavPath | null;
+}) {
   return (
     <header className="sticky top-0 z-20 flex min-h-14 items-center gap-2 border-b bg-background/95 pt-[env(safe-area-inset-top)] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
-      <OpenNavButton />
+      {backTo ? <BackButton to={backTo} label={title} /> : <OpenNavButton />}
       <div className="grid min-w-0 leading-tight">
         <span className="truncate text-sm font-semibold">{title}</span>
         <span className="truncate text-xs text-muted-foreground">{companyName}</span>
@@ -193,6 +214,31 @@ function MobileTopBar({ title, companyName, showInbox }: { title: string; compan
       <SearchTrigger compact className="ml-auto" />
       {showInbox ? <InboxBellButton /> : null}
     </header>
+  );
+}
+
+/**
+ * Back on a detail page. Goes back in history when the person came from
+ * inside the app (keeps the list's scroll and filters); otherwise (opened
+ * from a scan, a link, or a home-screen shortcut) goes to the list.
+ */
+function BackButton({ to, label }: { to: NavPath; label: string }) {
+  const router = useRouter();
+  const canGoBack = useCanGoBack();
+  return (
+    <Button
+      type="button"
+      variant="ghost"
+      size="icon"
+      className="size-11 shrink-0 [&_svg]:size-6!"
+      aria-label={`Back to ${label}`}
+      onClick={() => {
+        if (canGoBack) router.history.back();
+        else void router.navigate({ to });
+      }}
+    >
+      <ChevronLeft />
+    </Button>
   );
 }
 
@@ -222,28 +268,39 @@ function OpenNavButton() {
 function MobileTabBar({ tabs, pathname }: { tabs: NavItem[]; pathname: string }) {
   const { openMobile, setOpenMobile } = useSidebar();
   const anyActive = tabs.some((tab) => pathIsActive(pathname, tab.to));
+  const tabClass = (active: boolean) =>
+    `flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium outline-none focus-visible:bg-accent ${
+      active ? "font-semibold text-foreground" : "text-muted-foreground"
+    }`;
   return (
     <nav
       aria-label="Main"
-      className="mobile-tabbar fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 pb-[env(safe-area-inset-bottom)] backdrop-blur supports-[backdrop-filter]:bg-background/85 md:hidden"
+      className="mobile-tabbar fixed inset-x-0 bottom-0 z-30 border-t bg-background/95 pr-[env(safe-area-inset-right)] pb-[env(safe-area-inset-bottom)] pl-[env(safe-area-inset-left)] backdrop-blur supports-[backdrop-filter]:bg-background/85 md:hidden"
     >
       <ul className="mx-auto grid max-w-lg" style={{ gridTemplateColumns: `repeat(${tabs.length + 1}, minmax(0, 1fr))` }}>
         {tabs.map((tab) => {
           const active = pathIsActive(pathname, tab.to);
           const Icon = tab.icon;
+          // Scan is the field action: a raised, filled button in the bar.
+          if (tab.to === "/scan") {
+            return (
+              <li key={tab.to}>
+                <Link to={tab.to} aria-current={active ? "page" : undefined} className={tabClass(active)}>
+                  <span className="-mt-5 grid size-12 place-items-center rounded-full bg-primary text-primary-foreground shadow-md ring-4 ring-background transition-transform active:scale-95">
+                    <Icon className="size-6" aria-hidden />
+                  </span>
+                  <span className="max-w-full truncate">{tab.label}</span>
+                </Link>
+              </li>
+            );
+          }
           return (
             <li key={tab.to}>
-              <Link
-                to={tab.to}
-                aria-current={active ? "page" : undefined}
-                className={`flex min-h-14 flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium outline-none focus-visible:bg-accent ${
-                  active ? "text-primary" : "text-muted-foreground"
-                }`}
-              >
+              <Link to={tab.to} aria-current={active ? "page" : undefined} className={tabClass(active)}>
                 <span
-                  className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${active ? "bg-primary/12" : ""}`}
+                  className={`grid h-7 w-12 place-items-center rounded-full transition-colors ${active ? "bg-brand/20 text-brand" : ""}`}
                 >
-                  <Icon className="size-5" aria-hidden />
+                  <Icon className="size-5" aria-hidden strokeWidth={active ? 2.25 : 2} />
                 </span>
                 <span className="max-w-full truncate">{tab.label}</span>
               </Link>
@@ -256,11 +313,9 @@ function MobileTabBar({ tabs, pathname }: { tabs: NavItem[]; pathname: string })
             aria-label="More navigation"
             aria-expanded={openMobile}
             onClick={() => setOpenMobile(true)}
-            className={`flex min-h-14 w-full flex-col items-center justify-center gap-0.5 px-1 text-[11px] font-medium outline-none focus-visible:bg-accent ${
-              anyActive ? "text-muted-foreground" : "text-primary"
-            }`}
+            className={tabClass(!anyActive)}
           >
-            <span className={`grid h-7 w-12 place-items-center rounded-full ${anyActive ? "" : "bg-primary/12"}`}>
+            <span className={`grid h-7 w-12 place-items-center rounded-full ${anyActive ? "" : "bg-brand/20 text-brand"}`}>
               <Ellipsis className="size-5" aria-hidden />
             </span>
             <span>More</span>

@@ -6,6 +6,7 @@ import {
   activeNavLabel,
   adminSectionsForSso,
   isSsoOnlyAdminPath,
+  mobileBackTarget,
   MOBILE_TAB_LIMIT,
   mobileTabItems,
   navSections,
@@ -169,4 +170,18 @@ test("sidebar sections group pages and turn Administration into its own section"
 test("sidebar sections drop empty groups", () => {
   const sections = navSections(visibleNavItems([], undefined));
   assert.deepEqual(sections.map((section) => section.key), ["overview"]);
+});
+
+test("phone back button goes from a detail page to its list, and nowhere else", () => {
+  const items = visibleNavItems(
+    ["assets.read", "inventory.read", "people.read", "admin.access"] as never,
+    true,
+  );
+  assert.equal(mobileBackTarget("/assets/abc123", items), "/assets");
+  assert.equal(mobileBackTarget("/assets/new", items), "/assets");
+  assert.equal(mobileBackTarget("/assets/abc123/", items), "/assets");
+  assert.equal(mobileBackTarget("/assets", items), null);
+  assert.equal(mobileBackTarget("/dashboard", items), null);
+  assert.equal(mobileBackTarget("/profile", items), null);
+  assert.equal(mobileBackTarget("/admin/users", items), null);
 });

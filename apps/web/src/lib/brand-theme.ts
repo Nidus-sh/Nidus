@@ -132,9 +132,32 @@ export type BrandCssVars = Record<
   | "--sidebar-accent"
   | "--sidebar-accent-foreground"
   | "--sidebar-border"
-  | "--sidebar-ring",
+  | "--sidebar-ring"
+  | "--brand-text-light"
+  | "--brand-text-dark",
   string
 >;
+
+/**
+ * The lightest dark-mode surface and the darkest light-mode surface that
+ * brand-colored text sits on (cards, the phone tab bar, muted rows). Text that
+ * clears AA on these clears it on every page background too.
+ */
+const LIGHT_TEXT_SURFACE: Rgb = { r: 0xec, g: 0xec, b: 0xef };
+const DARK_TEXT_SURFACE: Rgb = { r: 0x26, g: 0x26, b: 0x2c };
+
+/**
+ * `--primary` is a fill (buttons) and stays the same in light and dark mode,
+ * so a dark brand color disappears when used as text on the dark page. These
+ * are the primary shifted just far enough to read as text in each mode
+ * (`text-brand` in app.css).
+ */
+export function brandTextColors(primary: Rgb) {
+  return {
+    light: ensureOnBackground(primary, LIGHT_TEXT_SURFACE, MIN_CONTRAST),
+    dark: ensureOnBackground(primary, DARK_TEXT_SURFACE, MIN_CONTRAST),
+  };
+}
 
 export function brandCssVars(primary: string, accent: string): BrandCssVars | null {
   const primaryRgb = parseHexColor(primary);
@@ -156,6 +179,7 @@ export function brandCssVars(primary: string, accent: string): BrandCssVars | nu
   }
   const sidebarPrimaryPair = readablePair(sidebarPrimary);
   const sidebarAccentPair = readablePair(mix(primaryPair.background, primaryPair.foreground, 0.16));
+  const brandText = brandTextColors(primaryRgb);
   return {
     "--primary": toHex(primaryPair.background),
     "--primary-foreground": toHex(primaryPair.foreground),
@@ -168,6 +192,8 @@ export function brandCssVars(primary: string, accent: string): BrandCssVars | nu
     "--sidebar-accent-foreground": toHex(sidebarAccentPair.foreground),
     "--sidebar-border": toHex(mix(primaryPair.background, primaryPair.foreground, 0.28)),
     "--sidebar-ring": toHex(ensureOnBackground(focusRing(accentRgb), primaryPair.background, MIN_RING_CONTRAST)),
+    "--brand-text-light": toHex(brandText.light),
+    "--brand-text-dark": toHex(brandText.dark),
   };
 }
 type Hsl = { h: number; s: number; l: number };

@@ -297,6 +297,26 @@ export function activeNavLabel(pathname: string, items: readonly NavItem[]): str
   return null;
 }
 
+/**
+ * Where the phone top bar's back button goes on a detail page (an asset, a
+ * stock item, a person, an invoice, New asset): the list it belongs to. Null
+ * on the list pages themselves, admin sections, and pages outside the nav,
+ * which show the menu button instead. An installed app has no browser back
+ * button, so this is the way out of a page opened from a scan or a link.
+ */
+export function mobileBackTarget(pathname: string, items: readonly NavItem[]): NavPath | null {
+  const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
+  for (const item of items) {
+    if (item.children?.some((entry) => navPathIsActive(path, entry.to))) {
+      return null;
+    }
+    if (path.startsWith(`${item.to}/`)) {
+      return item.to;
+    }
+  }
+  return null;
+}
+
 /** Phone bottom bar: at most this many destinations before "More". */
 export const MOBILE_TAB_LIMIT = 4;
 
