@@ -15,6 +15,8 @@ const STATUS_LABELS: Record<string, string> = {
   "3": "Pending",
   "4": "Resolved",
   "5": "Closed",
+  "6": "Waiting on Customer",
+  "7": "Waiting on Third Party",
 };
 
 export type ParsedFreshdeskTicket = {
@@ -74,6 +76,10 @@ function explicitTags(record: Record<string, unknown>, assetTagField: string | n
       tags.push(custom[assetTagField]);
     }
     tags.push(text(custom.cf_asset_tag), text(custom.asset_tag), text(custom.cf_itam_asset_tag));
+  }
+  if (assetTagField) {
+    // Freshdesk's "simple" webhook content names a custom field ticket_<key>.
+    tags.push(text(record[assetTagField]), text(record[`ticket_${assetTagField}`]));
   }
   tags.push(
     text(record.asset_tag),

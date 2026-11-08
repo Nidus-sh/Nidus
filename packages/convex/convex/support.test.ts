@@ -1,10 +1,16 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
-import { describe, expect, test } from "vitest";
-import { extractAssetTags, freshdeskAgentTicketUrl, freshdeskAssetContext, freshdeskTicketHref } from "@itam/shared";
+import { afterEach, describe, expect, test, vi } from "vitest";
+import {
+  extractAssetTags,
+  freshdeskAgentTicketUrl,
+  freshdeskAssetContext,
+  freshdeskTicketHref,
+  parseFreshdeskTicketRef,
+} from "@itam/shared";
 import { api, internal } from "./_generated/api";
 import { tokenMatches } from "./lib/freshdeskAuth";
-import { fetchFreshdeskTickets } from "./lib/freshdeskFetch";
+import { checkFreshdeskConnection, fetchFreshdeskTicket, fetchFreshdeskTickets } from "./lib/freshdeskFetch";
 import { DAY_MS, parseFreshdeskTicket, parseFreshdeskTicketList } from "./lib/freshdeskModel";
 import schema from "./schema";
 
@@ -459,22 +465,22 @@ describe("freshdesk linking and reliability", () => {
     });
     await makeAsset(admin, "LAP-100", "Desk laptop");
     await expect(
-      admin.mutation(api.support.linkManual, {
-        freshdeskTicketId: "manual-1",
+      admin.action(api.support.linkManual, {
+        freshdeskTicketId: "1001",
         subject: "Broken hinge",
         assetTag: "GHOST-999",
       }),
     ).rejects.toThrow(/no asset uses that tag/i);
     expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
-    const linked = await tech.mutation(api.support.linkManual, {
-      freshdeskTicketId: "manual-1",
+    const linked = await tech.action(api.support.linkManual, {
+      freshdeskTicketId: "1001",
       subject: "Broken hinge",
       assetTag: "lap 100",
     });
     expect(linked.linked).toBe(true);
     expect(linked.assetsCreated).toBe(0);
     const ticketRow = (await viewer.query(api.support.overview, {})).tickets.find(
-      (row) => row.external.freshdeskTicketId === "manual-1",
+      (row) => row.external.freshdeskTicketId === "1001",
     );
     expect(ticketRow?.itam.origin).toBe("manual");
     expect(ticketRow?.itam.links[0]?.linkSource).toBe("manual");
@@ -511,7 +517,7 @@ describe("freshdesk linking and reliability", () => {
       displayName: "Inventory",
     });
     const assetId = await makeAsset(admin, "LAP-100", "Desk laptop");
-    await admin.mutation(api.support.linkManual, { freshdeskTicketId: "4321", subject: "[LAP-100] Hinge", assetTag: "LAP-100" });
+    await admin.action(api.support.linkManual, { freshdeskTicketId: "4321", subject: "[LAP-100] Hinge", assetTag: "LAP-100" });
 
     const disconnected = await admin.query(api.support.forAsset, { assetId });
     expect(disconnected.connector).toEqual({ connected: false, domain: null, newTicketUrl: null });
@@ -544,7 +550,7 @@ describe("freshdesk linking and reliability", () => {
     expect(JSON.stringify(connected)).not.toContain(API_KEY);
     expect(JSON.stringify(connected)).not.toContain(WEBHOOK_SECRET);
     await expect(
-      viewer.mutation(api.support.linkManual, { freshdeskTicketId: "5555", subject: "x", assetTag: "LAP-100" }),
+      viewer.action(api.support.linkManual, { freshdeskTicketId: "5555", subject: "x", assetTag: "LAP-100" }),
     ).rejects.toThrow(/Missing permission/);
     await expect(inventory.query(api.support.forAsset, { assetId })).rejects.toThrow(/Missing permission/);
 
@@ -626,5 +632,176 @@ describe("freshdesk linking and reliability", () => {
     expect(health.lastSync?.status).toBe("failed");
     expect(health.lastSync?.error).toMatch(/401/);
     expect(JSON.stringify(health)).not.toContain(API_KEY);
+  });
+});
+
+describe("freshdesk ticket lookup on manual link (#58)", () => {
+  afterEach(() => {
+    vi.unstubAllGlobals();
+  });
+
+  test("reads ticket numbers and links on the company domain only", () => {
+    expect(parseFreshdeskTicketRef("1234", "acme.freshdesk.com")).toEqual({ ok: true, freshdeskTicketId: "1234" });
+    expect(parseFreshdeskTicketRef(" #1234 ", null)).toEqual({ ok: true, freshdeskTicketId: "1234" });
+    for (const link of [
+      "https://acme.freshdesk.com/a/tickets/1234",
+      "https://ACME.freshdesk.com/helpdesk/tickets/1234?tab=notes",
+      "acme.freshdesk.com/support/tickets/1234",
+      "https://acme.freshdesk.com/a/tickets/1234/edit",
+    ]) {
+      expect(parseFreshdeskTicketRef(link, "acme.freshdesk.com")).toEqual({ ok: true, freshdeskTicketId: "1234" });
+    }
+    const foreign = parseFreshdeskTicketRef("https://other.freshdesk.com/a/tickets/1234", "acme.freshdesk.com");
+    expect(foreign.ok).toBe(false);
+    expect(!foreign.ok && foreign.error).toMatch(/other\.freshdesk\.com.*acme\.freshdesk\.com/);
+    expect(parseFreshdeskTicketRef("https://evil.example/a/tickets/1", null).ok).toBe(false);
+    expect(parseFreshdeskTicketRef("https://acme.freshdesk.com/a/contacts/1", "acme.freshdesk.com").ok).toBe(false);
+    expect(parseFreshdeskTicketRef("https://user:pw@acme.freshdesk.com/a/tickets/1", "acme.freshdesk.com").ok).toBe(false);
+    expect(parseFreshdeskTicketRef("manual-1", null).ok).toBe(false);
+    expect(parseFreshdeskTicketRef("", null).ok).toBe(false);
+    // Freshdesk's simple webhook content names a custom field ticket_<key>.
+    const simple = parseFreshdeskTicket(
+      { freshdesk_webhook: { ticket_id: 12, ticket_subject: "Noise", ticket_cf_device_tag: "LAP-100" } },
+      "cf_device_tag",
+    );
+    expect(simple?.explicitTags).toContain("LAP-100");
+  });
+
+  test("single-ticket fetch types every failure and never throws", async () => {
+    const config = { domain: "acme.freshdesk.com", apiKey: API_KEY, assetTagField: null };
+    const reply = (status: number, body: unknown = {}, headers: Record<string, string> = {}) =>
+      (async () => new Response(JSON.stringify(body), { status, headers })) as typeof fetch;
+    expect(await fetchFreshdeskTicket(config, "9", reply(404))).toMatchObject({ ok: false, kind: "not_found" });
+    expect(await fetchFreshdeskTicket(config, "9", reply(401))).toMatchObject({ ok: false, kind: "auth" });
+    expect(await fetchFreshdeskTicket(config, "9", reply(429, {}, { "retry-after": "30" }))).toMatchObject({
+      ok: false,
+      kind: "rate_limited",
+      retryAfterSeconds: 30,
+    });
+    expect(await fetchFreshdeskTicket(config, "9", reply(503))).toMatchObject({ ok: false, kind: "unavailable" });
+    expect(await fetchFreshdeskTicket(config, "9", reply(200, { id: 9, deleted: true }))).toMatchObject({
+      ok: false,
+      kind: "not_found",
+    });
+    const thrown = (async () => {
+      throw new Error(`boom ${API_KEY}`);
+    }) as typeof fetch;
+    expect(await fetchFreshdeskTicket(config, "9", thrown)).toMatchObject({ ok: false, kind: "unavailable" });
+    const found = await fetchFreshdeskTicket(
+      config,
+      "9",
+      reply(200, { id: 9, subject: "Screen dead", status: 6, created_at: "2026-11-01T10:00:00Z" }),
+    );
+    expect(found).toMatchObject({ ok: true, ticket: { subject: "Screen dead", status: "Waiting on Customer" } });
+    const check = await checkFreshdeskConnection(config, reply(401));
+    expect(check.ok).toBe(false);
+    expect(JSON.stringify(check)).not.toContain(API_KEY);
+    expect(await checkFreshdeskConnection(config, reply(200, { contact: { name: "Ada" } }))).toEqual({
+      ok: true,
+      agentName: "Ada",
+    });
+  });
+
+  test("a connected link stores Freshdesk's subject and status; bad lookups write nothing", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "LAP-100", "Desk laptop");
+    await admin.mutation(api.support.updateSettings, {
+      enabled: true,
+      domain: "acme.freshdesk.com",
+      apiKey: API_KEY,
+      webhookSecret: WEBHOOK_SECRET,
+    });
+    const calls: string[] = [];
+    let mode: "ok" | "missing" | "limited" | "auth" = "ok";
+    vi.stubGlobal("fetch", (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      calls.push(url);
+      if (mode === "missing") {
+        return new Response("{}", { status: 404 });
+      }
+      if (mode === "limited") {
+        return new Response("{}", { status: 429, headers: { "retry-after": "12" } });
+      }
+      if (mode === "auth") {
+        return new Response("{}", { status: 401 });
+      }
+      return new Response(
+        JSON.stringify({ id: 4321, subject: "Hinge cracked", status: 3, created_at: "2026-11-01T10:00:00Z" }),
+        { status: 200 },
+      );
+    }) as typeof fetch);
+
+    const linked = await admin.action(api.support.linkManual, {
+      freshdeskTicketId: "https://acme.freshdesk.com/a/tickets/4321",
+      subject: "typed subject is ignored",
+      assetTag: "LAP-100",
+    });
+    expect(calls).toEqual(["https://acme.freshdesk.com/api/v2/tickets/4321"]);
+    expect(linked).toMatchObject({ linked: true, verified: true, subject: "Hinge cracked", status: "Pending" });
+    const tab = await admin.query(api.support.forAsset, { assetId });
+    expect(tab.tickets[0]?.external).toMatchObject({ subject: "Hinge cracked", status: "Pending" });
+    expect(tab.tickets[0]?.external.openedAt).toBe(Date.parse("2026-11-01T10:00:00Z"));
+
+    await expect(
+      admin.action(api.support.linkManual, {
+        freshdeskTicketId: "https://other.freshdesk.com/a/tickets/4321",
+        assetTag: "LAP-100",
+      }),
+    ).rejects.toThrow(/other\.freshdesk\.com/);
+    expect(calls).toHaveLength(1);
+
+    const before = await t.run(async (ctx) => ({
+      tickets: (await ctx.db.query("tickets").collect()).length,
+      links: (await ctx.db.query("ticketAssetLinks").collect()).length,
+      asset: await ctx.db.get(assetId),
+    }));
+    mode = "missing";
+    await expect(
+      admin.action(api.support.linkManual, { freshdeskTicketId: "999", assetTag: "LAP-100" }),
+    ).rejects.toThrow(/999 was not found in acme\.freshdesk\.com/);
+    mode = "limited";
+    await expect(
+      admin.action(api.support.linkManual, { freshdeskTicketId: "998", assetTag: "LAP-100" }),
+    ).rejects.toThrow(/rate limiting.*12 seconds/);
+    mode = "auth";
+    const authError = admin.action(api.support.linkManual, { freshdeskTicketId: "997", assetTag: "LAP-100" });
+    await expect(authError).rejects.toThrow(/rejected the saved API key/);
+    const after = await t.run(async (ctx) => ({
+      tickets: (await ctx.db.query("tickets").collect()).length,
+      links: (await ctx.db.query("ticketAssetLinks").collect()).length,
+      asset: await ctx.db.get(assetId),
+    }));
+    expect(after).toEqual(before);
+
+    // Re-linking a stored ticket refreshes Freshdesk's display fields, not Nidus's.
+    mode = "ok";
+    const tenantId = await companyId(admin);
+    const ticketId = tab.tickets[0]!.id;
+    await admin.mutation(api.support.classify, { ticketId, classification: "hardware" });
+    await t.run(async (ctx) => ctx.db.patch(ticketId, { status: "Open", subject: "stale" }));
+    const again = await admin.action(api.support.linkManual, { freshdeskTicketId: "4321", assetTag: "LAP-100" });
+    expect(again).toMatchObject({ linked: false, verified: true, subject: "Hinge cracked", status: "Pending" });
+    const refreshed = await admin.query(api.support.getTicket, { ticketId });
+    expect(refreshed.itam.classification).toBe("hardware");
+    expect(refreshed.external.status).toBe("Pending");
+    expect(tenantId).toBeTruthy();
+  });
+
+  test("without a connector the typed subject is required and nothing calls Freshdesk", async () => {
+    const { admin } = await boot();
+    await makeAsset(admin, "LAP-100", "Desk laptop");
+    const fetchSpy = vi.fn();
+    vi.stubGlobal("fetch", fetchSpy);
+    await expect(
+      admin.action(api.support.linkManual, { freshdeskTicketId: "55", assetTag: "LAP-100" }),
+    ).rejects.toThrow(/Enter the ticket subject/);
+    const linked = await admin.action(api.support.linkManual, {
+      freshdeskTicketId: "#55",
+      subject: "Fan noise",
+      assetTag: "LAP-100",
+    });
+    expect(linked).toMatchObject({ linked: true, verified: false, subject: "Fan noise", freshdeskTicketId: "55" });
+    expect(fetchSpy).not.toHaveBeenCalled();
+    expect(await admin.action(api.support.testConnection, {})).toMatchObject({ ok: false });
   });
 });

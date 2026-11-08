@@ -7,6 +7,8 @@ import {
   canonicalAssetTag,
   freshdeskNewTicketUrl,
   freshdeskTicketHref,
+  freshdeskTicketUrl,
+  parseFreshdeskTicketRef,
   ticketQualifies,
   type TicketClassification,
 } from "@itam/shared";
@@ -15,6 +17,7 @@ import { findAssetByTag } from "./lib/assetTags";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import {
+  action,
   internalAction,
   internalMutation,
   internalQuery,
@@ -28,7 +31,13 @@ import { writeAudit } from "./lib/audit";
 import { companyBySlug, requireCompanyDoc } from "./lib/company";
 import { assertSecretOmitted } from "./lib/discoverySettings";
 import { itamError } from "./lib/errors";
-import { fetchFreshdeskTickets } from "./lib/freshdeskFetch";
+import {
+  checkFreshdeskConnection,
+  fetchFreshdeskTicket,
+  fetchFreshdeskTickets,
+  type FreshdeskConnectionCheck,
+  type FreshdeskLookupFailure,
+} from "./lib/freshdeskFetch";
 import {
   evaluateAssetReliability,
   ingestIncomingTickets,
@@ -535,23 +544,108 @@ export const classify = mutation({
   },
 });
 
-export const linkManual = mutation({
+type ManualLinkResult = {
+  ticketId: Id<"tickets"> | null;
+  freshdeskTicketId: string;
+  linked: boolean;
+  reviewsOpened: number;
+  assetsCreated: 0;
+  /** True when subject and status came from the Freshdesk API, not what was typed. */
+  verified: boolean;
+  subject: string;
+  status: string;
+};
+
+function lookupError(
+  failure: FreshdeskLookupFailure,
+  freshdeskTicketId: string,
+  domain: string,
+) {
+  switch (failure.kind) {
+    case "not_found":
+      return itamError(
+        "NOT_FOUND",
+        `Ticket ${freshdeskTicketId} was not found in ${domain}. Check the number, or whether the ticket was deleted.`,
+      );
+    case "auth":
+      return itamError(
+        "MISCONFIGURED",
+        `Freshdesk rejected the saved API key (${failure.status}). Nothing was linked. An admin can update the key under Admin → Integrations.`,
+      );
+    case "rate_limited":
+      return itamError(
+        "BAD_REQUEST",
+        `Freshdesk is rate limiting requests. Nothing was linked. Try again in ${failure.retryAfterSeconds ?? 60} seconds.`,
+      );
+    default:
+      return itamError(
+        "BAD_REQUEST",
+        `Freshdesk could not be reached${failure.status ? ` (${failure.status})` : ""}. Nothing was linked. Try again shortly.`,
+      );
+  }
+}
+
+/**
+ * Manual link from the Support page and the asset Support tab. Accepts a ticket
+ * number or a pasted ticket link. With working credentials the ticket is read
+ * from Freshdesk first, so a dead or foreign link is refused and the stored
+ * subject and status are Freshdesk's. A lookup failure writes nothing.
+ */
+export const linkManual = action({
   args: {
     freshdeskTicketId: v.string(),
-    subject: v.string(),
+    subject: v.optional(v.string()),
     assetTag: v.string(),
     openedAt: v.optional(v.number()),
   },
+  handler: async (ctx, args): Promise<ManualLinkResult> => {
+    const plan = await ctx.runQuery(internal.support.manualLinkPlan, { assetTag: args.assetTag });
+    const ref = parseFreshdeskTicketRef(args.freshdeskTicketId, plan.domain);
+    if (!ref.ok) {
+      throw itamError("BAD_REQUEST", ref.error);
+    }
+    const freshdeskTicketId = ref.freshdeskTicketId;
+    let incoming: ParsedFreshdeskTicket;
+    let verified = false;
+    if (plan.lookup) {
+      const found = await fetchFreshdeskTicket(plan.lookup, freshdeskTicketId);
+      if (!found.ok) {
+        throw lookupError(found, freshdeskTicketId, plan.lookup.domain);
+      }
+      incoming = found.ticket;
+      verified = true;
+    } else {
+      const subject = args.subject?.trim() ?? "";
+      if (subject.length < 1 || subject.length > 240) {
+        throw itamError(
+          "BAD_REQUEST",
+          "Enter the ticket subject (1–240 characters). Freshdesk is not connected, so Nidus cannot read it.",
+        );
+      }
+      incoming = {
+        freshdeskTicketId,
+        subject,
+        status: "Open",
+        openedAt: args.openedAt ?? null,
+        url: null,
+        requesterEmail: null,
+        description: null,
+        explicitTags: [],
+      };
+    }
+    return await ctx.runMutation(internal.support.applyManualLink, {
+      assetId: plan.assetId,
+      ticket: incoming,
+      verified,
+      domain: plan.domain,
+    });
+  },
+});
+
+export const manualLinkPlan = internalQuery({
+  args: { assetTag: v.string() },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "support.write");
-    const freshdeskTicketId = args.freshdeskTicketId.trim();
-    if (!freshdeskTicketId || /\s/.test(freshdeskTicketId) || freshdeskTicketId.length > 64) {
-      throw itamError("BAD_REQUEST", "Enter the Freshdesk ticket id.");
-    }
-    const subject = args.subject.trim();
-    if (subject.length < 1 || subject.length > 240) {
-      throw itamError("BAD_REQUEST", "Subject must be 1–240 characters.");
-    }
     const assetTag = canonicalAssetTag(args.assetTag);
     if (!assetTag) {
       throw itamError("BAD_REQUEST", "Enter a valid asset tag.");
@@ -560,31 +654,62 @@ export const linkManual = mutation({
     if (!asset) {
       throw itamError("NOT_FOUND", "No asset uses that tag in this company.");
     }
-    const now = Date.now();
+    const runtime = freshdeskDryRun() ? null : await runtimeForCompany(ctx, access.company, Date.now());
     const settings = describeFreshdeskRow(
       (await providerRows(ctx, access.company._id))[0] ?? null,
       access.company.slug,
     );
+    return {
+      assetId: asset._id,
+      domain: runtime?.domain ?? settings.domain,
+      lookup: runtime
+        ? { domain: runtime.domain, apiKey: runtime.apiKey, assetTagField: runtime.assetTagField }
+        : null,
+    };
+  },
+});
+
+export const applyManualLink = internalMutation({
+  args: {
+    assetId: v.id("assets"),
+    ticket: ticketValidator,
+    verified: v.boolean(),
+    domain: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, args): Promise<ManualLinkResult> => {
+    // Checked again here: the action's read and this write are separate transactions.
+    const access = await requirePermission(ctx, "support.write");
+    const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), access.company._id, "Asset was not found.");
+    const now = Date.now();
+    const incoming = args.ticket as ParsedFreshdeskTicket;
+    const freshdeskTicketId = incoming.freshdeskTicketId;
+    const existing = await ctx.db
+      .query("tickets")
+      .withIndex("by_company_and_freshdesk", (q) =>
+        q.eq("tenantId", access.company._id).eq("freshdeskTicketId", freshdeskTicketId),
+      )
+      .unique();
+    if (existing && args.verified) {
+      // A live read is Freshdesk's current record: refresh the display fields
+      // only. Classification, links, and openedAt stay as Nidus recorded them.
+      const url = freshdeskTicketUrl(incoming.url, args.domain);
+      const excerpt = incoming.description?.trim().slice(0, 400);
+      await ctx.db.patch(existing._id, {
+        subject: incoming.subject.trim().slice(0, 240) || existing.subject,
+        status: incoming.status.trim().slice(0, 40) || existing.status,
+        ...(url ? { url } : {}),
+        ...(excerpt ? { descriptionExcerpt: excerpt } : {}),
+      });
+    }
     const stats = await ingestIncomingTickets(ctx, {
       tenantId: access.company._id,
       channel: "manual",
-      tickets: [
-        {
-          freshdeskTicketId,
-          subject,
-          status: "Open",
-          openedAt: args.openedAt ?? now,
-          url: null,
-          requesterEmail: null,
-          description: null,
-          explicitTags: [assetTag],
-        },
-      ],
+      tickets: [incoming],
       now,
       ingestSince: null,
       actorUserId: access.user._id,
       assetId: asset._id,
-      domain: settings.domain,
+      domain: args.domain,
     });
     const ticket = await ctx.db
       .query("tickets")
@@ -594,10 +719,39 @@ export const linkManual = mutation({
       .unique();
     return {
       ticketId: ticket?._id ?? null,
+      freshdeskTicketId,
       linked: stats.linked > 0,
       reviewsOpened: stats.reviewsOpened,
       assetsCreated: stats.assetsCreated,
+      verified: args.verified,
+      subject: ticket?.subject ?? incoming.subject,
+      status: ticket?.status ?? incoming.status,
     };
+  },
+});
+
+export const connectionPlan = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const runtime = await runtimeForCompany(ctx, access.company, Date.now());
+    return runtime ? { domain: runtime.domain, apiKey: runtime.apiKey } : null;
+  },
+});
+
+/** Admin check that the saved domain and API key work. Reads one record; writes nothing. */
+export const testConnection = action({
+  args: {},
+  handler: async (ctx): Promise<FreshdeskConnectionCheck> => {
+    const plan = await ctx.runQuery(internal.support.connectionPlan, {});
+    if (!plan) {
+      return { ok: false, message: "Save an enabled Freshdesk domain, API key, and webhook secret first." };
+    }
+    if (freshdeskDryRun() === "fixtures") {
+      return { ok: true, agentName: "Local preview (Freshdesk not called)" };
+    }
+    const result = await checkFreshdeskConnection(plan);
+    return result.ok ? result : { ok: false, message: safeError(new Error(result.message), [plan.apiKey]) };
   },
 });
 
