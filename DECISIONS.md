@@ -649,3 +649,14 @@ Email misconfiguration checklist (after a key rotation, a domain change, or "nob
 6. Live smoke: `/platform/forgot-password` for your own operator email. Expect "Reset your Nidus operator password" with the logo, then a `sent` row in `emailLog` (`npx convex data emailLog --prod --limit 5`).
 
 Not done yet: DMARC record, Resend webhooks for bounces/complaints (would let us mark an address undeliverable), alert digests as one email instead of one per notification, and a weekly owner summary.
+
+## Web alert inbox (2026-11-07, issue #52)
+
+The web app reads the same per-user `notifications` rows the alert jobs already write (`lib/notifyFanout.ts`) and the field app shows. There is no second alert store.
+
+- **Page:** `/inbox` ("Inbox" in the sidebar under Overview, permission `notifications.read`). It is named Inbox so it is not confused with Administration → Alerts, which edits the rules. The phone top bar has a bell with the unread count.
+- **Backend:** `notifications.inbox` is paginated (cursor, 25 per page in the UI, at most 100 per call) with `view: "unread" | "all"`. `notifications.unreadCount` counts to 99 and then reports `capped` ("99+"). New index `by_company_user_created`.
+- **State is per user**, like read state already was: `markRead`, `markUnread`, `markAllRead` (200 per call, the client repeats while `remaining`), `dismiss` (sets `dismissedAt`, also marks read) and `restore` (Undo). Someone else's alert reads as not found. These are personal view state, so they are not written to the audit log, the same as `markRead` before.
+- **Dismissed alerts** are left out of `inbox`, `unreadCount` and `listMine`. Dismissing does not delete, so the digest key still blocks a duplicate of the same alert.
+- **Links:** jobs write some links in field-app form (`/asset/<id>`). `alertWebHref` in `apps/web/src/lib/alert-links.ts` maps those to `/assets/<id>` and drops anything that is not a same-site path.
+- Live updates come from Convex subscriptions, so new alerts appear without a reload.
