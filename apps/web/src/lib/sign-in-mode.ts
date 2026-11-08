@@ -6,17 +6,29 @@ export type SignInOptionsLike = {
   passwordEnabled: boolean;
 } | null | undefined;
 
-/** Which sign-in controls to show for a company slug. Unknown (loading) shows Microsoft as before. */
-export function signInMode(options: SignInOptionsLike) {
-  if (options === undefined) {
-    return { showPassword: false, showMicrosoft: true, showUnconfigured: false };
-  }
+export type SignInMode = {
+  /** Email and password form. The default for any slug without working SSO. */
+  showPassword: boolean;
+  /** "Continue with SSO". Only when the company has SSO turned on and a directory saved. */
+  showSso: boolean;
+  /** The company exists but neither method is available. */
+  showUnconfigured: boolean;
+};
+
+/**
+ * Which sign-in controls to show for a company slug. Email and password is the
+ * default (blank slug, still loading, unknown company, or no SSO). A company
+ * with SSO set up gets "Continue with SSO" instead, since the server accepts
+ * passwords there only through owner recovery.
+ */
+export function signInMode(options: SignInOptionsLike): SignInMode {
   if (!options || !options.found) {
-    return { showPassword: false, showMicrosoft: false, showUnconfigured: false };
+    return { showPassword: true, showSso: false, showUnconfigured: false };
   }
+  const ssoReady = options.microsoftEnabled && options.ssoConfigured;
   return {
     showPassword: options.passwordEnabled,
-    showMicrosoft: options.microsoftEnabled,
-    showUnconfigured: !options.passwordEnabled && !options.microsoftEnabled,
+    showSso: ssoReady,
+    showUnconfigured: !options.passwordEnabled && !ssoReady,
   };
 }

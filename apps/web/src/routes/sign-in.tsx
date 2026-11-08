@@ -11,7 +11,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { KeyRound } from "lucide-react";
+import { ChevronDown, KeyRound, ShieldCheck } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -20,6 +20,7 @@ import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { Separator } from "~/components/ui/separator";
 import { track } from "~/lib/analytics";
 import { CompanyLogo } from "~/components/company-logo";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
@@ -59,10 +60,10 @@ export const Route = createFileRoute("/sign-in")({
   },
   head: () => ({
     meta: [
-      { title: "Find your company · Nidus" },
+      { title: "Sign in · Nidus" },
       {
         name: "description",
-        content: "Find a Nidus company by slug and sign in with email and password, or with Microsoft if your company uses Entra single sign-on.",
+        content: "Sign in to your Nidus company with email and password, or continue with SSO if your company has single sign-on set up.",
       },
     ],
   }),
@@ -141,6 +142,8 @@ function SignInPage() {
   const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | "password" | "passkey" | null>(null);
   // Set after a correct password when the account has two-step verification on.
   const [codeStep, setCodeStep] = useState(false);
+  // Set after "Continue" when the company signs in with a password (not SSO).
+  const [passwordStep, setPasswordStep] = useState(false);
   const [signInCode, setSignInCode] = useState("");
   const [canUsePasskey, setCanUsePasskey] = useState(false);
   const beginPasskey = useMutation(api.account.beginPasskeyAuthentication);
@@ -163,6 +166,7 @@ function SignInPage() {
 
   useEffect(() => {
     setCompanySlug(company);
+    setPasswordStep(false);
     setCodeStep(false);
     setSignInCode("");
   }, [company]);
@@ -174,7 +178,6 @@ function SignInPage() {
   async function signInWithPasskey() {
     setPending("passkey");
     setError(null);
-    const slug = company.trim().toLowerCase();
     setCompanySlug(slug);
     try {
       const started = await beginPasskey({ origin: window.location.origin, search: window.location.search });
@@ -206,380 +209,462 @@ function SignInPage() {
     }
   }
 
+  const apexDomain = signup?.apexDomain || DEFAULT_APEX_DOMAIN;
+  const slug = company.trim().toLowerCase();
+  const companyFound = signInOptions?.found === true;
+
+  function submitPassword() {
+    setPending("password");
+    setError(null);
+    setCompanySlug(slug);
+    void fetch("/api/auth/company/sign-in", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json", "x-itam-company": slug },
+      body: JSON.stringify({
+        email: signInEmail,
+        password: signInPassword,
+        ...(codeStep ? { code: signInCode } : {}),
+      }),
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(
+            codeStep
+              ? await responseMessage(response, "That verification code is not right.")
+              : "Sign-in failed. Check the company, email and password.",
+          );
+        }
+        const payload = (await response.json().catch(() => null)) as { secondFactorRequired?: boolean } | null;
+        if (payload?.secondFactorRequired) {
+          setCodeStep(true);
+          setPending(null);
+          return;
+        }
+        track("sign_in_succeeded", { method: "password" });
+        window.location.assign(returnTo);
+      })
+      .catch((caught: unknown) => {
+        setError({
+          title: "Sign-in did not complete",
+          message: caught instanceof Error ? caught.message : "Sign-in failed.",
+        });
+        setPending(null);
+      });
+  }
+
+  function continueWithSso() {
+    setPending("microsoft");
+    setError(null);
+    setCompanySlug(slug);
+    void authClient.signIn
+      .social({
+        provider: "microsoft",
+        callbackURL: signInCallbackUrl({
+          slug: company,
+          apexDomain,
+          pageUrl: window.location.href,
+          returnTo,
+        }),
+      })
+      .then((result) => {
+        if (result.error) {
+          setError({
+            title: "SSO sign-in did not complete",
+            message: result.error.message ?? "SSO sign-in failed.",
+          });
+          setPending(null);
+        } else {
+          track("sign_in_succeeded", { method: "microsoft" });
+        }
+      })
+      .catch((caught: unknown) => {
+        setError({
+          title: "SSO sign-in did not complete",
+          message: caught instanceof Error ? caught.message : "SSO sign-in failed.",
+        });
+        setPending(null);
+      });
+  }
+
+  function submitRecovery() {
+    setPending("recovery");
+    setError(null);
+    setCompanySlug(slug);
+    void fetch("/api/auth/owner-recovery/sign-in", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json", "x-itam-company": slug },
+      body: JSON.stringify({ email: recoveryEmail, password: recoveryPassword, code: recoveryCode }),
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error("Owner recovery sign-in failed.");
+        }
+        window.location.assign(returnTo);
+      })
+      .catch((caught: unknown) => {
+        setError({
+          title: "Owner recovery did not complete",
+          message: caught instanceof Error ? caught.message : "Owner recovery sign-in failed.",
+        });
+        setPending(null);
+      });
+  }
+
+  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signInEmail.trim());
+  // Still asking Convex what this slug supports: wait before choosing SSO or password.
+  const optionsLoading = !placeholder && slug.length >= 2 && signInOptions === undefined;
+  const canContinue = slug.length >= 2 && emailLooksValid && !optionsLoading && pending === null;
+
+  /** Step 1 → decide: SSO companies go straight to their sign-in, everyone else gets the password step. */
+  function continueFromIdentify() {
+    if (!canContinue) return;
+    setError(null);
+    setCompanySlug(slug);
+    if (mode.showSso) {
+      continueWithSso();
+      return;
+    }
+    if (mode.showUnconfigured) {
+      setError({
+        title: "No sign-in method yet",
+        message: "This company has no sign-in method configured yet. Ask your company admin.",
+      });
+      return;
+    }
+    setPasswordStep(true);
+  }
+
+  function backToIdentify() {
+    setPasswordStep(false);
+    setCodeStep(false);
+    setSignInCode("");
+    setSignInPassword("");
+    setError(null);
+  }
+
+  const heading = codeStep
+    ? "Two-step verification"
+    : passwordStep
+      ? "Enter your password"
+      : branding
+        ? `Sign in to ${branding.name}`
+        : "Sign in to Nidus";
+  const subheading = codeStep
+    ? `Enter the 6-digit code from your authenticator app for ${signInEmail}.`
+    : passwordStep
+      ? "Passwords are per company. The same email in another company has a separate password."
+      : "Enter your company and work email to continue.";
+
   return (
     <main
-      className={cn("grid min-h-screen bg-background text-foreground lg:grid-cols-[1.1fr_0.9fr]", brand && "brand-tint")}
+      className={cn(
+        "relative flex min-h-screen flex-col bg-background text-foreground",
+        brand && "brand-tint",
+      )}
       style={brand ? (brand as CSSProperties) : undefined}
     >
-      <section className="flex flex-col justify-between bg-sidebar px-6 py-8 text-sidebar-foreground md:px-10">
-        <div>
-          <div className="flex items-center gap-3">
+      <div
+        aria-hidden
+        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(60%_100%_at_50%_0%,color-mix(in_oklab,var(--primary)_14%,transparent),transparent)]"
+      />
+      <header className="relative flex items-center justify-between px-4 py-4 md:px-8">
+        <Link to="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight">
+          <BrandMark className="size-6 text-primary" />
+          Nidus
+        </Link>
+        <ThemeToggle />
+      </header>
+
+      <div className="relative flex flex-1 items-center justify-center px-4 pb-16 pt-4">
+        <div className="flex w-full max-w-sm flex-col gap-6">
+          <div className="flex flex-col items-center gap-4 text-center">
             {branding?.logoUrl ? (
               <CompanyLogo
-                className="size-10"
+                className="size-14 rounded-xl shadow-sm"
                 logoUrl={branding.logoUrl}
                 backgroundColor={branding.logoBackgroundColor}
                 fallback={branding.brandName.slice(0, 2).toUpperCase()}
               />
             ) : (
-              <BrandMark className="size-8 text-sidebar-primary" />
+              <div className="flex size-14 items-center justify-center rounded-xl border bg-card shadow-sm">
+                <BrandMark className="size-8 text-primary" />
+              </div>
             )}
-            <p className="text-sm font-semibold tracking-tight text-sidebar-primary">
-              {branding?.brandName ?? "Nidus"}
-            </p>
+            <div className="flex flex-col gap-1.5">
+              <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
+              <p className="text-sm text-muted-foreground">{subheading}</p>
+            </div>
           </div>
-          <h1 className="mt-6 max-w-md text-4xl font-semibold tracking-tight">
-            {branding ? branding.name : "Tagged devices and stock, with a human on every custody change."}
-          </h1>
-          <p className="mt-4 max-w-md text-sm leading-6 text-sidebar-foreground/75">
-            Intune and Datto can suggest a match. They never create an asset or
-            assign it. Access is a role assigned in Nidus, or an Entra security
-            group mapped to a role for companies with single sign-on, or it is denied.
-          </p>
-        </div>
-        <p className="mt-10 font-mono text-xs text-sidebar-foreground/60">
-          Company sign-in
-        </p>
-      </section>
-      <section className="flex flex-col justify-center gap-6 px-6 py-10 md:px-12">
-        <div className="flex items-start justify-between gap-3">
-          <div className="flex flex-col gap-2">
-          <h2 className="text-2xl font-semibold tracking-tight">Find your company</h2>
-          <p className="text-sm text-muted-foreground">
-            Enter the company slug. Colors appear when that company exists. Then sign in with email and password, or with Microsoft if your company uses single sign-on.
-          </p>
-          </div>
-          <ThemeToggle />
-        </div>
-        <Field>
-          <FieldLabel htmlFor="company-slug">Company slug</FieldLabel>
-          <Input
-            id="company-slug"
-            value={company}
-            autoComplete="organization"
-            autoCapitalize="none"
-            autoCorrect="off"
-            spellCheck={false}
-            enterKeyHint="next"
-            placeholder="northwind"
-            onChange={(event) => setCompany(event.target.value)}
-          />
-        </Field>
-        {placeholder ? (
-          <Alert>
-            <AlertTitle>Convex is still a placeholder</AlertTitle>
-            <AlertDescription>
-              Set VITE_CONVEX_URL and VITE_CONVEX_SITE_URL in apps/web/.env.local,
-              then restart the web app.
-            </AlertDescription>
-          </Alert>
-        ) : null}
-        {error ? (
-          <Alert variant="destructive">
-            <AlertTitle>{error.title}</AlertTitle>
-            <AlertDescription>{error.message}</AlertDescription>
-          </Alert>
-        ) : null}
-        {mode.showPassword ? (
-          <form
-            className="flex flex-col gap-3"
-            onSubmit={(event) => {
-              event.preventDefault();
-              setPending("password");
-              setError(null);
-              const slug = company.trim().toLowerCase();
-              setCompanySlug(slug);
-              void fetch("/api/auth/company/sign-in", {
-                method: "POST",
-                credentials: "include",
-                headers: { "content-type": "application/json", "x-itam-company": slug },
-                body: JSON.stringify({
-                  email: signInEmail,
-                  password: signInPassword,
-                  ...(codeStep ? { code: signInCode } : {}),
-                }),
-              })
-                .then(async (response) => {
-                  if (!response.ok) {
-                    throw new Error(
-                      codeStep
-                        ? await responseMessage(response, "That verification code is not right.")
-                        : "Sign-in failed. Check your email and password for this company.",
-                    );
-                  }
-                  const payload = (await response.json().catch(() => null)) as { secondFactorRequired?: boolean } | null;
-                  if (payload?.secondFactorRequired) {
-                    setCodeStep(true);
-                    setPending(null);
-                    return;
-                  }
-                  track("sign_in_succeeded", { method: "password" });
-                  window.location.assign(returnTo);
-                })
-                .catch((caught: unknown) => {
-                  setError({
-                    title: "Sign-in did not complete",
-                    message: caught instanceof Error ? caught.message : "Sign-in failed.",
-                  });
-                  setPending(null);
-                });
-            }}
-          >
-            {codeStep ? (
-              <>
-                <p className="text-sm">
-                  Enter the 6-digit code from your authenticator app for <span className="font-medium">{signInEmail}</span>.
-                </p>
+
+          <div className="flex flex-col gap-5 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
+            {placeholder ? (
+              <Alert>
+                <AlertTitle>Convex is still a placeholder</AlertTitle>
+                <AlertDescription>
+                  Set VITE_CONVEX_URL and VITE_CONVEX_SITE_URL in apps/web/.env.local, then restart the web app.
+                </AlertDescription>
+              </Alert>
+            ) : null}
+            {error ? (
+              <Alert variant="destructive">
+                <AlertTitle>{error.title}</AlertTitle>
+                <AlertDescription>{error.message}</AlertDescription>
+              </Alert>
+            ) : null}
+
+            {!passwordStep && !codeStep ? (
+              <form
+                className="flex flex-col gap-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  continueFromIdentify();
+                }}
+              >
                 <Field>
-                  <FieldLabel htmlFor="sign-in-code">Verification code</FieldLabel>
+                  <FieldLabel htmlFor="company-slug">Company</FieldLabel>
+                  <div className="relative">
+                    <Input
+                      id="company-slug"
+                      value={company}
+                      autoComplete="organization"
+                      autoCapitalize="none"
+                      autoCorrect="off"
+                      spellCheck={false}
+                      enterKeyHint="next"
+                      placeholder="northwind"
+                      className="pr-24"
+                      onChange={(event) => setCompany(event.target.value)}
+                      required
+                    />
+                    <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-mono text-xs text-muted-foreground">
+                      .{apexDomain}
+                    </span>
+                  </div>
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="sign-in-email">Work email</FieldLabel>
                   <Input
-                    id="sign-in-code"
-                    autoComplete="one-time-code"
-                    inputMode="numeric"
-                    autoFocus
-                    maxLength={20}
-                    value={signInCode}
-                    onChange={(e) => setSignInCode(e.target.value)}
+                    id="sign-in-email"
+                    type="email"
+                    autoComplete="username webauthn"
+                    autoCapitalize="none"
+                    enterKeyHint="go"
+                    placeholder="you@company.com"
+                    value={signInEmail}
+                    onChange={(e) => setSignInEmail(e.target.value)}
                     required
                   />
                 </Field>
-                <p className="text-xs leading-5 text-muted-foreground">
-                  No phone? Enter one of your recovery codes instead. If you have none left, ask a company admin to reset your password.
-                </p>
-              </>
+                <Button type="submit" size="lg" disabled={!canContinue}>
+                  {pending === "microsoft"
+                    ? "Redirecting to your sign-in…"
+                    : optionsLoading
+                      ? "Checking company…"
+                      : "Continue"}
+                </Button>
+                {canUsePasskey && !mode.showSso ? (
+                  <>
+                    <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground">
+                      <Separator className="flex-1" />
+                      or
+                      <Separator className="flex-1" />
+                    </div>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      size="lg"
+                      disabled={pending !== null || slug.length < 2}
+                      onClick={() => void signInWithPasskey()}
+                    >
+                      <KeyRound />
+                      {pending === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
+                    </Button>
+                  </>
+                ) : null}
+              </form>
             ) : (
-              <>
-                <Field>
-                  <FieldLabel htmlFor="sign-in-email">Email</FieldLabel>
-                  <Input id="sign-in-email" type="email" autoComplete="username webauthn" value={signInEmail} onChange={(e) => setSignInEmail(e.target.value)} required />
-                </Field>
-                <Field>
-                  <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
-                  <Input id="sign-in-password" type="password" autoComplete="current-password" value={signInPassword} onChange={(e) => setSignInPassword(e.target.value)} required />
-                </Field>
-                <Link
-                  to="/forgot-password"
-                  search={company.trim() ? { company: company.trim().toLowerCase() } : {}}
-                  className="-mt-1 self-end text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                >
-                  Forgot password?
-                </Link>
-              </>
-            )}
-            <Button type="submit" disabled={pending !== null}>
-              {pending === "password" ? (codeStep ? "Checking…" : "Signing in…") : codeStep ? "Verify and sign in" : "Sign in"}
-            </Button>
-            {codeStep ? (
-              <Button
-                type="button"
-                variant="ghost"
-                onClick={() => {
-                  setCodeStep(false);
-                  setSignInCode("");
-                  setSignInPassword("");
-                  setError(null);
+              <form
+                className="flex flex-col gap-4"
+                onSubmit={(event) => {
+                  event.preventDefault();
+                  submitPassword();
                 }}
               >
-                Use a different account
-              </Button>
-            ) : canUsePasskey ? (
-              <Button type="button" variant="outline" disabled={pending !== null} onClick={() => void signInWithPasskey()}>
-                <KeyRound />
-                {pending === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
-              </Button>
-            ) : null}
-            <p className="text-xs leading-5 text-muted-foreground">
-              This password works only for this company. The same email in another company has a separate password.
-            </p>
-          </form>
-        ) : null}
-        {mode.showMicrosoft ? (
-        <Button
-          type="button"
-          disabled={pending !== null}
-          onClick={() => {
-            setPending("microsoft");
-            setError(null);
-            void authClient
-              .signIn.social({
-                provider: "microsoft",
-                callbackURL: signInCallbackUrl({
-                  slug: company,
-                  apexDomain: signup?.apexDomain || DEFAULT_APEX_DOMAIN,
-                  pageUrl: window.location.href,
-                  returnTo,
-                }),
-              })
-              .then((result) => {
-                if (result.error) {
-                  setError({
-                    title: "Microsoft sign-in did not complete",
-                    message: result.error.message ?? "Microsoft sign-in failed.",
-                  });
-                  setPending(null);
-                } else {
-                  track("sign_in_succeeded", { method: "microsoft" });
-                }
-              })
-              .catch((caught: unknown) => {
-                setError({
-                  title: "Microsoft sign-in did not complete",
-                  message: caught instanceof Error ? caught.message : "Microsoft sign-in failed.",
-                });
-                setPending(null);
-              });
-          }}
-        >
-          {pending === "microsoft" ? "Redirecting to Microsoft…" : "Continue with Microsoft"}
-        </Button>
-        ) : null}
-        {mode.showUnconfigured ? (
-          <p className="text-sm text-muted-foreground">This company has no sign-in method configured yet. Ask your company admin.</p>
-        ) : null}
-        {company.trim().length >= 2 && !placeholder ? (
-          <Collapsible className="rounded-md border px-3 py-2">
-            <CollapsibleTrigger className="text-sm font-medium">Owner recovery</CollapsibleTrigger>
-            <CollapsibleContent className="mt-3 flex flex-col gap-3">
-              <p className="text-xs leading-5 text-muted-foreground">
-                Company owners only, when Microsoft sign-in is unavailable. This password works on
-                this company and does not sign in to another company.
-              </p>
-              {recovery?.available ? (
-                <>
+                <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2">
+                  <div className="min-w-0">
+                    <p className="truncate text-sm font-medium">{signInEmail}</p>
+                    <p className="truncate font-mono text-xs text-muted-foreground">
+                      {slug}.{apexDomain}
+                    </p>
+                  </div>
+                  <Button type="button" variant="ghost" size="sm" disabled={pending !== null} onClick={backToIdentify}>
+                    Change
+                  </Button>
+                </div>
+                {/* Lets password managers pair the saved password with this email. */}
+                <input
+                  className="sr-only"
+                  type="email"
+                  autoComplete="username"
+                  value={signInEmail}
+                  readOnly
+                  tabIndex={-1}
+                  aria-hidden
+                />
+                {codeStep ? (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor="sign-in-code">Verification code</FieldLabel>
+                      <Input
+                        id="sign-in-code"
+                        autoComplete="one-time-code"
+                        inputMode="numeric"
+                        autoFocus
+                        maxLength={20}
+                        value={signInCode}
+                        onChange={(e) => setSignInCode(e.target.value)}
+                        required
+                      />
+                    </Field>
+                    <p className="text-xs leading-5 text-muted-foreground">
+                      No phone? Enter one of your recovery codes instead. If you have none left, ask a company admin to reset your password.
+                    </p>
+                  </>
+                ) : (
                   <Field>
-                    <FieldLabel htmlFor="recovery-email">Email</FieldLabel>
+                    <div className="flex items-center justify-between">
+                      <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+                      <Link
+                        to="/forgot-password"
+                        search={slug ? { company: slug } : {}}
+                        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                      >
+                        Forgot password?
+                      </Link>
+                    </div>
                     <Input
-                      id="recovery-email"
-                      type="email"
-                      autoComplete="username"
-                      value={recoveryEmail}
-                      onChange={(event) => setRecoveryEmail(event.target.value)}
-                    />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="recovery-password">Password</FieldLabel>
-                    <Input
-                      id="recovery-password"
+                      id="sign-in-password"
                       type="password"
                       autoComplete="current-password"
-                      value={recoveryPassword}
-                      onChange={(event) => setRecoveryPassword(event.target.value)}
+                      autoFocus
+                      value={signInPassword}
+                      onChange={(e) => setSignInPassword(e.target.value)}
+                      required
                     />
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="recovery-code">Authenticator code</FieldLabel>
-                    <Input
-                      id="recovery-code"
-                      inputMode="numeric"
-                      autoComplete="one-time-code"
-                      value={recoveryCode}
-                      onChange={(event) => setRecoveryCode(event.target.value)}
-                    />
-                  </Field>
-                  <Button
-                    type="button"
-                    variant="outline"
-                    disabled={pending !== null || !recoveryEmail || recoveryPassword.length < 12 || recoveryCode.trim().length < 6}
-                    onClick={() => {
-                      setPending("recovery");
-                      setError(null);
-                      const slug = company.trim().toLowerCase();
-                      setCompanySlug(slug);
-                      void fetch("/api/auth/owner-recovery/sign-in", {
-                        method: "POST",
-                        credentials: "include",
-                        headers: {
-                          "content-type": "application/json",
-                          "x-itam-company": slug,
-                        },
-                        body: JSON.stringify({
-                          email: recoveryEmail,
-                          password: recoveryPassword,
-                          code: recoveryCode,
-                        }),
-                      })
-                        .then(async (response) => {
-                          if (!response.ok) {
-                            throw new Error("Owner recovery sign-in failed.");
-                          }
-                          window.location.assign(returnTo);
-                        })
-                        .catch((caught: unknown) => {
-                          setError({
-                            title: "Owner recovery did not complete",
-                            message: caught instanceof Error ? caught.message : "Owner recovery sign-in failed.",
-                          });
-                          setPending(null);
-                        });
-                    }}
-                  >
-                    {pending === "recovery" ? "Checking recovery sign-in…" : "Sign in as owner"}
-                  </Button>
-                </>
-              ) : (
-                <p className="text-xs leading-5 text-muted-foreground">
-                  {recovery === undefined
-                    ? "Checking whether this company has owner recovery."
-                    : "Owner recovery is not enrolled for this company. Use your company sign-in above."}
-                </p>
-              )}
-            </CollapsibleContent>
-          </Collapsible>
-        ) : null}
-        {localPreview ? (
-          <div className="flex flex-col gap-2">
-            <Button
-              type="button"
-              variant="outline"
-              disabled={pending !== null}
-              onClick={() => {
-                setPending("local");
-                setError(null);
-                void continueAsLocalAdmin(returnTo)
-                  .catch((caught: unknown) => {
-                    setError({
-                      title: "Local admin sign-in did not complete",
-                      message:
-                        caught instanceof Error ? caught.message : "Local admin sign-in failed.",
+                )}
+                <Button type="submit" size="lg" disabled={pending !== null}>
+                  {pending === "password" ? (codeStep ? "Checking…" : "Signing in…") : codeStep ? "Verify and sign in" : "Sign in"}
+                </Button>
+              </form>
+            )}
+
+            {localPreview && !passwordStep && !codeStep ? (
+              <div className="flex flex-col gap-2 border-t pt-4">
+                <Button
+                  type="button"
+                  variant="secondary"
+                  disabled={pending !== null}
+                  onClick={() => {
+                    setPending("local");
+                    setError(null);
+                    void continueAsLocalAdmin(returnTo).catch((caught: unknown) => {
+                      setError({
+                        title: "Local admin sign-in did not complete",
+                        message: caught instanceof Error ? caught.message : "Local admin sign-in failed.",
+                      });
+                      setPending(null);
                     });
-                    setPending(null);
-                  });
-              }}
-            >
-              {pending === "local" ? "Signing in as local admin…" : "Continue as local admin"}
-            </Button>
-            <p className="text-xs leading-5 text-muted-foreground">
-              Local preview only. This signs in a fixed admin on this machine and does not
-              contact Microsoft.
-            </p>
+                  }}
+                >
+                  {pending === "local" ? "Signing in as local admin…" : "Continue as local admin"}
+                </Button>
+                <p className="text-center text-xs leading-5 text-muted-foreground">
+                  Local preview only. Signs in a fixed admin on this machine.
+                </p>
+              </div>
+            ) : null}
           </div>
-        ) : null}
-        <p className="text-xs leading-5 text-muted-foreground">
-          {mode.showMicrosoft ? (
-            <>
-              For companies with Microsoft single sign-on: Entra needs an exact Web redirect URI for the host that starts sign-in and for{" "}
-              <span className="font-mono">
-                https://{signup?.apexDomain || DEFAULT_APEX_DOMAIN}/api/auth/callback/microsoft
-              </span>
-              . A wildcard hostname is not accepted. The flow uses the authorization code with PKCE.
-            </>
-          ) : (
-            <>Use the email and password your company admin set for this company.</>
-          )}
-          {signup?.enabled ? (
-            <>
-              {" "}
-              <Link to="/start" className="underline">
-                Start a company
-              </Link>
-              .
-            </>
-          ) : null}{" "}
-          <Link to="/" className="underline">
-            Marketing site
-          </Link>
-        </p>
-      </section>
+
+          {mode.showSso && companyFound && !placeholder ? (
+            <Collapsible className="rounded-xl border bg-card/60 px-4 py-3 text-card-foreground">
+              <CollapsibleTrigger className="group flex w-full items-center justify-between text-sm font-medium">
+                Owner recovery
+                <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+              </CollapsibleTrigger>
+              <CollapsibleContent className="mt-3 flex flex-col gap-3">
+                <p className="text-xs leading-5 text-muted-foreground">
+                  Company owners only, when SSO is unavailable. Works on this company only.
+                </p>
+                {recovery?.available ? (
+                  <>
+                    <Field>
+                      <FieldLabel htmlFor="recovery-email">Email</FieldLabel>
+                      <Input
+                        id="recovery-email"
+                        type="email"
+                        autoComplete="username"
+                        value={recoveryEmail}
+                        onChange={(event) => setRecoveryEmail(event.target.value)}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="recovery-password">Password</FieldLabel>
+                      <Input
+                        id="recovery-password"
+                        type="password"
+                        autoComplete="current-password"
+                        value={recoveryPassword}
+                        onChange={(event) => setRecoveryPassword(event.target.value)}
+                      />
+                    </Field>
+                    <Field>
+                      <FieldLabel htmlFor="recovery-code">Authenticator code</FieldLabel>
+                      <Input
+                        id="recovery-code"
+                        inputMode="numeric"
+                        autoComplete="one-time-code"
+                        value={recoveryCode}
+                        onChange={(event) => setRecoveryCode(event.target.value)}
+                      />
+                    </Field>
+                    <Button
+                      type="button"
+                      variant="outline"
+                      disabled={pending !== null || !recoveryEmail || recoveryPassword.length < 12 || recoveryCode.trim().length < 6}
+                      onClick={submitRecovery}
+                    >
+                      {pending === "recovery" ? "Checking recovery sign-in…" : "Sign in as owner"}
+                    </Button>
+                  </>
+                ) : (
+                  <p className="text-xs leading-5 text-muted-foreground">
+                    {recovery === undefined
+                      ? "Checking whether this company has owner recovery."
+                      : "Owner recovery is not enrolled for this company."}
+                  </p>
+                )}
+              </CollapsibleContent>
+            </Collapsible>
+          ) : null}
+
+          <p className="text-center text-xs leading-5 text-muted-foreground">
+            {signup?.enabled ? (
+              <>
+                <Link to="/start" className="underline underline-offset-4 hover:text-foreground">
+                  Start a company
+                </Link>
+                {" · "}
+              </>
+            ) : null}
+            <Link to="/" className="underline underline-offset-4 hover:text-foreground">
+              nidus.sh
+            </Link>
+          </p>
+        </div>
+      </div>
     </main>
   );
 }

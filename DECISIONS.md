@@ -717,3 +717,6 @@ Setup aids on Admin → Integrations: **Test connection** (`support.testConnecti
 - Hidden when this company's Intune integration is off or has a problem, or when the asset has no Intune source record. Disabled with a reason when every Intune record is marked absent, or when no record has a GUID id (sample data). Only the company's own source records are read, and only GUID ids are put in a URL.
 - The link does not pick the Microsoft tenant. A user signed in to several directories must switch to the company's directory in the Intune admin center.
 - Not yet checked against a live tenant device. Do that before release (issue #59 caveat 1).
+
+## 2026-11-08: Sign-in defaults to email and password
+The sign-in page shows email and password by default (blank slug, loading, unknown company, or no SSO). "Continue with SSO" replaces it only when the company has the SSO add-on on and a directory id saved (`ssoAddonEnabled && ssoConfigured`), which matches when the server stops accepting non-owner passwords. The page is two steps: company and email, then "Continue" either starts SSO (company has SSO set up) or shows the password field. Unknown companies also get the password step, so the page does not reveal which slugs exist. Owner recovery is shown only for SSO companies. Server rules in `lib/sso.ts` are unchanged.
