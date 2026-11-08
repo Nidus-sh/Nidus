@@ -11,6 +11,7 @@ import {
   type AssetStatus,
   type FieldSpec,
 } from "@itam/shared";
+import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -134,6 +135,95 @@ export const search = query({
       assets.push(await toListItem(ctx, asset));
     }
     return { assets, capped: matched.length > LIST_CAP };
+  },
+});
+
+/** Largest page a client may ask for. */
+const PAGE_MAX = 100;
+
+/**
+ * Asset list with a cursor, so any asset in a large company can be reached.
+ * Without a term it walks the archived/status index. With a term it pages the
+ * search index; an exact tag or serial match leads the first page and is left
+ * out of later pages.
+ */
+export const listPage = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    query: v.optional(v.string()),
+    includeArchived: v.optional(v.boolean()),
+    status: v.optional(assetStatus),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const tenantId = access.company._id;
+    const archived = args.includeArchived === true;
+    const status = args.status;
+    const term = args.query?.trim().slice(0, 200) ?? "";
+    const paginationOpts = {
+      ...args.paginationOpts,
+      numItems: Math.min(Math.max(args.paginationOpts.numItems, 1), PAGE_MAX),
+    };
+    // "Include archived" means archived rows too, so it reads both halves of the index.
+    const keep = (asset: Doc<"assets">) =>
+      (archived || !asset.isArchived) && (!status || asset.status === status);
+
+    if (!term) {
+      const base = status
+        ? archived
+          ? ctx.db
+              .query("assets")
+              .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", status))
+          : ctx.db
+              .query("assets")
+              .withIndex("by_company_archived_and_status", (q) =>
+                q.eq("tenantId", tenantId).eq("isArchived", false).eq("status", status),
+              )
+        : archived
+          ? // Tenant prefix only: active assets first, then archived ones.
+            ctx.db.query("assets").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId))
+          : ctx.db
+              .query("assets")
+              .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false));
+      const result = await base.paginate(paginationOpts);
+      const page = [];
+      for (const asset of result.page) page.push(await toListItem(ctx, asset));
+      return { ...result, page };
+    }
+
+    const exact = new Map<Id<"assets">, Doc<"assets">>();
+    const tag = canonicalAssetTag(term);
+    if (tag) {
+      const hit = (await findAssetByTag(ctx, tenantId, tag))?.asset;
+      if (hit && keep(hit)) exact.set(hit._id, hit);
+    }
+    const serial = normalizeSerial(term);
+    if (serial) {
+      const serials = await ctx.db
+        .query("assetSerials")
+        .withIndex("by_company_and_serial", (q) => q.eq("tenantId", tenantId).eq("serialNormalized", serial))
+        .take(10);
+      for (const row of serials) {
+        const asset = await ctx.db.get(row.assetId);
+        if (asset && asset.tenantId === tenantId && keep(asset)) exact.set(asset._id, asset);
+      }
+    }
+    const result = await ctx.db
+      .query("assets")
+      .withSearchIndex("search_text", (q) => {
+        let scoped = q.search("searchText", term).eq("tenantId", tenantId);
+        if (!archived) scoped = scoped.eq("isArchived", false);
+        if (status) scoped = scoped.eq("status", status);
+        return scoped;
+      })
+      .paginate(paginationOpts);
+    const rows = [
+      ...(args.paginationOpts.cursor === null ? [...exact.values()] : []),
+      ...result.page.filter((asset) => !exact.has(asset._id)),
+    ];
+    const page = [];
+    for (const asset of rows) page.push(await toListItem(ctx, asset));
+    return { ...result, page };
   },
 });
 

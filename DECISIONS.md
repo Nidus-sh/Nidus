@@ -660,3 +660,13 @@ The web app reads the same per-user `notifications` rows the alert jobs already 
 - **Dismissed alerts** are left out of `inbox`, `unreadCount` and `listMine`. Dismissing does not delete, so the digest key still blocks a duplicate of the same alert.
 - **Links:** jobs write some links in field-app form (`/asset/<id>`). `alertWebHref` in `apps/web/src/lib/alert-links.ts` maps those to `/assets/<id>` and drops anything that is not a same-site path.
 - Live updates come from Convex subscriptions, so new alerts appear without a reload.
+
+## Paging past 50 for assets and people (2026-11-07, issue #54)
+
+Lists and pickers that a large company needs to search no longer stop silently at `LIST_CAP` (50).
+
+- **Assets:** `assets.listPage` uses a cursor (at most 100 per call; the web asks for 50 and has **Load more**). It keeps the search, status and "Include archived" filters. With no term it walks `by_company_and_archived` or the new `by_company_archived_and_status`. With a term it pages the `search_text` index, which now also filters on `status`. An exact tag (including an old tag in `assetTagAliases`) or serial match leads the first page and is left out of later pages. "Include archived" now means archived rows *as well*; before, with no term, it showed only archived rows.
+- **People (accounts):** `users` gets `by_tenant_archived_and_lifecycle` and two search indexes, `search_name` (`displayName`) and `search_email` (`email`). There is no `searchText` field to backfill. `people.listPage` pages the account list (a term with `@` searches email, otherwise the name). `people.stats` gives the tile counts (capped at 5,000, shown with "+"), so the tiles do not depend on the loaded page.
+- **Pickers:** `people.search` is a server search over name and email (at most 25, with `more` when more match). The asset **Assign to** field is now `PersonPicker` (a searchable popover, active people only), and global search uses the same query for companies without a synced directory. Directory companies already paged `directory.listPeople`.
+- **Kept for compatibility:** `assets.list`, `assets.search` and `people.list` are unchanged. The paused field app calls `assets.list`; the invoice asset linker and global search already search on the server. When Expo resumes, the field app should move to `assets.listPage` and `people.search`.
+- Still capped, with a visible notice (not silent): admin users, group mappings, the discovery queue, invoices and reports.

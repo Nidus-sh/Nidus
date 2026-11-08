@@ -44,7 +44,8 @@ function DirectoryPersonPage() {
   const data = useQuery(api.directory.getPerson, { personId: personId as Id<"directoryPeople"> });
   const account = useQuery(api.people.get, data?.person.userId ? { userId: data.person.userId } : "skip");
   if (data === undefined) return <p className="text-sm text-muted-foreground">Loading person…</p>;
-  const { person, overrides, canEdit, editingEnabled, syncCostCenter, directReports } = data;
+  const { person, overrides, canEdit, editingEnabled, syncCostCenter, directReports, directReportsCapped } = data;
+  const reportCount = `${directReports.length}${directReportsCapped ? "+" : ""}`;
   const fields: Field[] = ["displayName", "jobTitle", "department", "officeLocation", ...(syncCostCenter ? (["costCenter"] as const) : []), "managerEntraId"];
   const current = (field: Field) => (field === "managerEntraId" ? (person.manager?.displayName ?? null) : (person[field] ?? null));
   const holding = account?.currentAssets.length ?? 0;
@@ -98,7 +99,7 @@ function DirectoryPersonPage() {
       <StatGrid>
         <StatTile label="Holding" value={account ? holding : "—"} hint={person.userId ? "Assets assigned now" : "No Nidus account"} />
         <StatTile label="Unsigned" value={account ? unsigned : "—"} tone={unsigned > 0 ? "warn" : undefined} hint="Handoffs not signed" />
-        <StatTile label="Direct reports" value={directReports.length} />
+        <StatTile label="Direct reports" value={reportCount} />
         <StatTile
           label="Last synced"
           value={<span className="text-lg">{formatWhen(person.lastSyncedAt)}</span>}
@@ -130,7 +131,7 @@ function DirectoryPersonPage() {
                 ))}
               </div>
             </Section>
-            <Section title="From the directory">
+            <Section title="From the directory" description="Read-only. Updated from Entra on every sync.">
               <div className="rounded-lg border p-4">
                 <DetailList
                   items={[
@@ -143,22 +144,7 @@ function DirectoryPersonPage() {
                   ]}
                 />
                 {directReports.length > 0 ? (
-                  <div className="mt-4 border-t pt-3">
-                    <div className="mb-2 text-xs text-muted-foreground">Direct reports</div>
-                    <ul className="flex flex-col gap-1 text-sm">
-                      {directReports.map((report) => (
-                        <li key={report.id}>
-                          <Link
-                            to="/people/directory/$personId"
-                            params={{ personId: report.id }}
-                            className="hover:underline"
-                          >
-                            {report.displayName}
-                          </Link>
-                        </li>
-                      ))}
-                    </ul>
-                  </div>
+                  <DirectReports reports={directReports} count={reportCount} capped={directReportsCapped} />
                 ) : null}
               </div>
             </Section>
@@ -259,6 +245,53 @@ function FieldRow(props: {
             </Button>
           ) : null}
         </div>
+      ) : null}
+    </div>
+  );
+}
+
+const REPORTS_PREVIEW = 8;
+
+/** Compact two-column list; long teams show a preview and expand into a scroll box. */
+function DirectReports({
+  reports,
+  count,
+  capped,
+}: {
+  reports: Array<{ id: Id<"directoryPeople">; displayName: string }>;
+  count: string;
+  capped: boolean;
+}) {
+  const [expanded, setExpanded] = useState(false);
+  const shown = expanded ? reports : reports.slice(0, REPORTS_PREVIEW);
+  const hidden = reports.length - shown.length;
+  return (
+    <div className="mt-4 border-t pt-3">
+      <div className="mb-2 flex items-baseline justify-between gap-2">
+        <span className="text-xs text-muted-foreground">Direct reports</span>
+        <span className="text-xs tabular-nums text-muted-foreground">{count}</span>
+      </div>
+      <ul className={expanded ? "grid max-h-80 gap-1 overflow-y-auto pr-1 sm:grid-cols-2" : "grid gap-1 sm:grid-cols-2"}>
+        {shown.map((report) => (
+          <li key={report.id} className="min-w-0">
+            <Link
+              to="/people/directory/$personId"
+              params={{ personId: report.id }}
+              className="flex items-center gap-2 rounded-md px-1.5 py-1 text-sm hover:bg-muted"
+            >
+              <Initials name={report.displayName} className="size-6 text-[10px]" />
+              <span className="truncate">{report.displayName}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
+      {reports.length > REPORTS_PREVIEW ? (
+        <Button variant="ghost" size="sm" className="mt-2 w-full" onClick={() => setExpanded((value) => !value)}>
+          {expanded ? "Show fewer" : `Show ${hidden} more`}
+        </Button>
+      ) : null}
+      {expanded && capped ? (
+        <p className="mt-1 text-xs text-muted-foreground">Showing the first 50 reports.</p>
       ) : null}
     </div>
   );
