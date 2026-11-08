@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
@@ -297,6 +297,8 @@ function FreshdeskForm({
 }) {
   const update = useMutation(api.support.updateSettings);
   const syncNow = useMutation(api.support.syncNow);
+  const testConnection = useAction(api.support.testConnection);
+  const [testing, setTesting] = useState(false);
   const [enabled, setEnabled] = useState(settings.enabled);
   const [domain, setDomain] = useState(settings.domain ?? "");
   const [assetTagField, setAssetTagField] = useState(settings.assetTagField ?? "");
@@ -328,10 +330,11 @@ function FreshdeskForm({
           </p>
         ) : null}
         {settings.webhookPath ? (
-          <p className="font-mono text-xs text-muted-foreground">
-            Webhook {settings.webhookPath}
-            {settings.sidebarPath ? ` · Sidebar ${settings.sidebarPath}` : ""}
-          </p>
+          <FreshdeskSetupSteps
+            webhookPath={settings.webhookPath}
+            sidebarPath={settings.sidebarPath}
+            assetTagField={settings.assetTagField}
+          />
         ) : null}
         {settings.lastSync ? (
           <p className="text-sm text-muted-foreground">
@@ -428,6 +431,30 @@ function FreshdeskForm({
               >
                 Sync new tickets
               </Button>
+              <Button
+                type="button"
+                variant="outline"
+                disabled={testing || !settings.enabled || Boolean(settings.problem)}
+                onClick={() => {
+                  setTesting(true);
+                  void testConnection({})
+                    .then((result) => {
+                      if (result.ok) {
+                        toast.success(
+                          result.agentName
+                            ? `Freshdesk answered. The API key belongs to ${result.agentName}.`
+                            : "Freshdesk answered. The domain and API key work.",
+                        );
+                      } else {
+                        toast.error(result.message);
+                      }
+                    })
+                    .catch((caught: unknown) => toast.error(readConvexError(caught, "Freshdesk check failed.")))
+                    .finally(() => setTesting(false));
+                }}
+              >
+                {testing ? "Testing…" : "Test connection"}
+              </Button>
             </div>
           </FieldGroup>
         </form>
@@ -439,6 +466,60 @@ function FreshdeskForm({
         ) : null}
       </div>
     </section>
+  );
+}
+
+function siteUrl(path: string) {
+  const base = (import.meta.env.VITE_CONVEX_SITE_URL ?? "").replace(/\/+$/, "");
+  return `${base}${path}`;
+}
+
+/**
+ * What an admin enters in Freshdesk. Freshdesk's "Simple" webhook content
+ * wraps fields in `freshdesk_webhook` with `ticket_` keys, which the webhook reads.
+ */
+function FreshdeskSetupSteps({
+  webhookPath,
+  sidebarPath,
+  assetTagField,
+}: {
+  webhookPath: string;
+  sidebarPath: string | null;
+  assetTagField: string | null;
+}) {
+  const webhookUrl = siteUrl(webhookPath);
+  const copy = (value: string, label: string) => {
+    void navigator.clipboard
+      ?.writeText(value)
+      .then(() => toast.success(`${label} copied`))
+      .catch(() => toast.error("Copy failed. Select the text instead."));
+  };
+  return (
+    <div className="flex flex-col gap-2 rounded-md border bg-muted/40 p-3 text-sm">
+      <div className="flex flex-wrap items-center gap-2">
+        <span className="font-medium">Webhook URL</span>
+        <code className="min-w-0 break-all font-mono text-xs">{webhookUrl}</code>
+        <Button type="button" size="sm" variant="ghost" onClick={() => copy(webhookUrl, "Webhook URL")}>
+          Copy
+        </Button>
+      </div>
+      <ol className="list-decimal space-y-1 pl-5 text-muted-foreground">
+        <li>In Freshdesk, open Admin → Workflows → Automations → Ticket Creation and add a rule for new tickets.</li>
+        <li>
+          Action: Trigger webhook, method POST, the URL above. Encoding JSON, content Simple, with Ticket ID, Subject,
+          Status, Description, Ticket URL, and Requester email
+          {assetTagField ? <> and the <span className="font-mono">{assetTagField}</span> field</> : null}.
+        </li>
+        <li>
+          Add a custom header <span className="font-mono">Authorization: Bearer</span> followed by the webhook secret
+          saved here.
+        </li>
+        <li>The API key is for hourly sync and ticket lookup. Use an agent key that can view all tickets.</li>
+      </ol>
+      {sidebarPath ? (
+        <p className="break-all font-mono text-xs text-muted-foreground">Sidebar app {siteUrl(sidebarPath)}</p>
+      ) : null}
+    </div>
   );
 }
 

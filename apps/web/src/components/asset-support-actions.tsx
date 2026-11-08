@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { freshdeskAssetContext, readConvexError, type FreshdeskAssetContextInput } from "@itam/shared";
-import { useMutation } from "convex/react";
+import { useAction } from "convex/react";
 import { ExternalLink, Link2 } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
@@ -24,6 +24,8 @@ import { Input } from "~/components/ui/input";
  * copies a subject and description that start with the asset tag, then opens
  * the agent portal. Sync and the webhook link the ticket by that tag. "Link
  * existing" goes through support.linkManual, the same path as the Support page.
+ * It reads the ticket from Freshdesk, so only the number or link is asked for;
+ * the tag-first subject is sent as a fallback for the local preview.
  */
 export function AssetSupportActions({
   newTicketUrl,
@@ -75,17 +77,15 @@ function LinkTicketDialog({
   assetTag: string;
   defaultSubject: string;
 }) {
-  const linkManual = useMutation(api.support.linkManual);
+  const linkManual = useAction(api.support.linkManual);
   const [ticketId, setTicketId] = useState("");
-  const [subject, setSubject] = useState(defaultSubject);
   const [pending, setPending] = useState(false);
 
   useEffect(() => {
     if (open) {
       setTicketId("");
-      setSubject(defaultSubject);
     }
-  }, [open, defaultSubject]);
+  }, [open]);
 
   return (
     <Dialog open={open} onOpenChange={onOpenChange}>
@@ -95,9 +95,13 @@ function LinkTicketDialog({
           onSubmit={(event) => {
             event.preventDefault();
             setPending(true);
-            void linkManual({ freshdeskTicketId: ticketId.trim().replace(/^#/, ""), subject, assetTag })
+            void linkManual({ freshdeskTicketId: ticketId, subject: defaultSubject, assetTag })
               .then((result) => {
-                toast.success(result.linked ? `Ticket linked to ${assetTag}` : "Ticket was already linked");
+                toast.success(
+                  result.linked
+                    ? `Linked #${result.freshdeskTicketId} to ${assetTag}: ${result.subject} (${result.status})`
+                    : `#${result.freshdeskTicketId} was already linked`,
+                );
                 onOpenChange(false);
               })
               .catch((error: unknown) => toast.error(readConvexError(error, "Ticket was not linked.")))
@@ -111,28 +115,23 @@ function LinkTicketDialog({
             </DialogDescription>
           </DialogHeader>
           <Field>
-            <FieldLabel htmlFor="asset-link-ticket">Freshdesk ticket id</FieldLabel>
+            <FieldLabel htmlFor="asset-link-ticket">Ticket number or link</FieldLabel>
             <Input
               id="asset-link-ticket"
               value={ticketId}
               onChange={(event) => setTicketId(event.target.value)}
               className="font-mono"
-              inputMode="numeric"
-              placeholder="1234"
+              placeholder="1234 or https://…freshdesk.com/a/tickets/1234"
               autoFocus
             />
-            <FieldDescription>The number in the ticket's Freshdesk URL.</FieldDescription>
-          </Field>
-          <Field>
-            <FieldLabel htmlFor="asset-link-subject">Subject</FieldLabel>
-            <Input id="asset-link-subject" value={subject} onChange={(event) => setSubject(event.target.value)} />
+            <FieldDescription>Nidus reads the subject and status from Freshdesk.</FieldDescription>
           </Field>
           <DialogFooter>
             <Button type="button" variant="outline" onClick={() => onOpenChange(false)}>
               Cancel
             </Button>
-            <Button type="submit" disabled={pending || !ticketId.trim() || !subject.trim()}>
-              {pending ? "Linking…" : "Link ticket"}
+            <Button type="submit" disabled={pending || !ticketId.trim()}>
+              {pending ? "Checking Freshdesk…" : "Link ticket"}
             </Button>
           </DialogFooter>
         </form>

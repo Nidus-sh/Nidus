@@ -17,6 +17,7 @@ const NONQUALIFYING = new Set<string>(NONQUALIFYING_TICKET_CLASSIFICATIONS);
 const RECURRING = new Set<string>(RECURRING_TICKET_CLASSIFICATIONS);
 const DOMAIN =
   /^[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?\.freshdesk\.com$/;
+const FRESHDESK_TICKET_ID = /^\d{1,20}$/;
 const TAG_TOKEN = /[A-Za-z0-9][A-Za-z0-9._/-]{0,39}/g;
 
 export function ticketQualifies(classification: TicketClassification) {
@@ -101,8 +102,6 @@ export function freshdeskTicketUrl(value: string | null | undefined, domain: str
   return raw;
 }
 
-const FRESHDESK_TICKET_ID = /^\d{1,20}$/;
-
 /** Agent-portal link for a numeric Freshdesk ticket id on a validated domain. */
 export function freshdeskAgentTicketUrl(domain: string | null | undefined, freshdeskTicketId: string) {
   const host = domain ? canonicalFreshdeskDomain(domain) : null;
@@ -111,6 +110,55 @@ export function freshdeskAgentTicketUrl(domain: string | null | undefined, fresh
     return null;
   }
   return `https://${host}/a/tickets/${id}`;
+}
+
+export type FreshdeskTicketRef =
+  | { ok: true; freshdeskTicketId: string }
+  | { ok: false; error: string };
+
+const TICKET_PATH = /^\/(?:a|helpdesk|support)\/tickets\/(\d{1,20})(?:\/|$)/;
+
+/**
+ * What a technician types into "Link ticket": a ticket number (`1234`, `#1234`)
+ * or a ticket link copied from the agent or customer portal. A link must be on
+ * the company's Freshdesk domain when one is saved, otherwise any freshdesk.com
+ * subdomain. Anything else is rejected with a message that says what to paste.
+ */
+export function parseFreshdeskTicketRef(input: string, domain: string | null | undefined): FreshdeskTicketRef {
+  const raw = input.trim().replace(/^#/, "").trim();
+  const host = domain ? canonicalFreshdeskDomain(domain) : null;
+  if (!raw) {
+    return { ok: false, error: "Enter the Freshdesk ticket number or paste the ticket link." };
+  }
+  if (FRESHDESK_TICKET_ID.test(raw)) {
+    return { ok: true, freshdeskTicketId: raw };
+  }
+  const looksLikeLink = raw.includes("/") || raw.includes(".");
+  if (!looksLikeLink) {
+    return { ok: false, error: "A Freshdesk ticket number is digits only, like 1234. You can also paste the ticket link." };
+  }
+  let url: URL;
+  try {
+    url = new URL(/^[a-z][a-z0-9+.-]*:\/\//i.test(raw) ? raw : `https://${raw}`);
+  } catch {
+    return { ok: false, error: "That link could not be read. Copy the address from the open Freshdesk ticket." };
+  }
+  const linkHost = url.hostname.toLowerCase();
+  const expected = host ? `Paste a link from ${host}.` : "Paste a link from your company's freshdesk.com helpdesk.";
+  if ((url.protocol !== "https:" && url.protocol !== "http:") || url.username || url.password || url.port) {
+    return { ok: false, error: `That is not a Freshdesk ticket link. ${expected}` };
+  }
+  if (host ? linkHost !== host : !DOMAIN.test(linkHost)) {
+    return { ok: false, error: `That link is on ${linkHost}, not this company's Freshdesk. ${expected}` };
+  }
+  const match = TICKET_PATH.exec(url.pathname);
+  if (!match?.[1]) {
+    return {
+      ok: false,
+      error: "That Freshdesk link does not point at a ticket. Open the ticket and copy its address, or enter the number.",
+    };
+  }
+  return { ok: true, freshdeskTicketId: match[1] };
 }
 
 /**

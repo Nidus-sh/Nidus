@@ -9,7 +9,7 @@ import {
   type TicketClassification,
 } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { ExternalLink, Link2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -31,7 +31,7 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
-import { Field, FieldLabel } from "~/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
@@ -316,7 +316,7 @@ function SupportPage() {
             <DialogTitle>Link a ticket</DialogTitle>
             <DialogDescription>Attach a Freshdesk ticket to an asset that already exists in this company.</DialogDescription>
           </DialogHeader>
-          <ManualLinkForm onDone={() => setLinking(false)} />
+          <ManualLinkForm connected={overview.connector.enabled} onDone={() => setLinking(false)} />
         </DialogContent>
       </Dialog>
     </Page>
@@ -353,21 +353,26 @@ function SampleButton({ tags, canWrite }: { tags: { link: string; review: string
   );
 }
 
-function ManualLinkForm({ onDone }: { onDone: () => void }) {
-  const linkManual = useMutation(api.support.linkManual);
+function ManualLinkForm({ connected, onDone }: { connected: boolean; onDone: () => void }) {
+  const linkManual = useAction(api.support.linkManual);
   const [ticketId, setTicketId] = useState("");
   const [subject, setSubject] = useState("");
   const [assetTag, setAssetTag] = useState("");
   const [pending, setPending] = useState(false);
+  const ready = ticketId.trim() && assetTag.trim() && (connected || subject.trim());
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
         setPending(true);
-        void linkManual({ freshdeskTicketId: ticketId, subject, assetTag })
+        void linkManual({ freshdeskTicketId: ticketId, assetTag, ...(subject.trim() ? { subject } : {}) })
           .then((result) => {
-            toast.success(result.linked ? "Ticket linked" : "Ticket was already linked");
+            toast.success(
+              result.linked
+                ? `Linked #${result.freshdeskTicketId}: ${result.subject} (${result.status})`
+                : `#${result.freshdeskTicketId} was already linked`,
+            );
             onDone();
           })
           .catch((error: unknown) => toast.error(readConvexError(error, "Ticket was not linked.")))
@@ -376,8 +381,14 @@ function ManualLinkForm({ onDone }: { onDone: () => void }) {
     >
       <div className="grid gap-4 sm:grid-cols-2">
         <Field>
-          <FieldLabel htmlFor="manual-ticket">Freshdesk ticket id</FieldLabel>
-          <Input id="manual-ticket" value={ticketId} onChange={(event) => setTicketId(event.target.value)} className="font-mono" />
+          <FieldLabel htmlFor="manual-ticket">Ticket number or link</FieldLabel>
+          <Input
+            id="manual-ticket"
+            value={ticketId}
+            onChange={(event) => setTicketId(event.target.value)}
+            className="font-mono"
+            placeholder="1234"
+          />
         </Field>
         <Field>
           <FieldLabel htmlFor="manual-tag">Asset tag</FieldLabel>
@@ -389,13 +400,20 @@ function ManualLinkForm({ onDone }: { onDone: () => void }) {
           />
         </Field>
       </div>
-      <Field>
-        <FieldLabel htmlFor="manual-subject">Subject</FieldLabel>
-        <Input id="manual-subject" value={subject} onChange={(event) => setSubject(event.target.value)} />
-      </Field>
+      {connected ? (
+        <p className="text-sm text-muted-foreground">
+          Nidus reads the subject and status from Freshdesk and refuses a ticket it cannot find.
+        </p>
+      ) : (
+        <Field>
+          <FieldLabel htmlFor="manual-subject">Subject</FieldLabel>
+          <Input id="manual-subject" value={subject} onChange={(event) => setSubject(event.target.value)} />
+          <FieldDescription>Freshdesk is not connected, so Nidus cannot read the ticket. Type its subject.</FieldDescription>
+        </Field>
+      )}
       <div className="flex justify-end">
-        <Button type="submit" disabled={pending}>
-          {pending ? "Linking…" : "Link ticket"}
+        <Button type="submit" disabled={pending || !ready}>
+          {pending ? "Checking Freshdesk…" : "Link ticket"}
         </Button>
       </div>
     </form>
