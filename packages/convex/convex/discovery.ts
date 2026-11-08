@@ -32,6 +32,7 @@ import {
   type IngestStats,
 } from "./lib/discoveryIngest";
 import {
+  intuneDeviceUrl,
   sampleDevices,
   suggestAssetTag,
   type DiscoveryBucket,
@@ -244,6 +245,51 @@ export const updateDatto = mutation({
       afterJson: JSON.stringify(after),
     });
     return { updatedAt: now, apiSecretLast4: after.apiSecret.last4 };
+  },
+});
+
+/**
+ * "Open in Intune" for one asset. Hidden unless this company's Intune
+ * integration is on and the asset is linked to an Intune device. Only this
+ * company's source records are read, so another company's device id never
+ * reaches the link.
+ */
+export const intuneDeviceLink = query({
+  args: { assetId: v.id("assets") },
+  returns: v.union(
+    v.object({ state: v.literal("hidden") }),
+    v.object({ state: v.literal("ready"), url: v.string() }),
+    v.object({ state: v.literal("unavailable"), reason: v.string() }),
+  ),
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const company = access.company;
+    const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), company._id, "Asset was not found.");
+    if (!(await providerIsEnabled(ctx, company, "intune"))) {
+      return { state: "hidden" as const };
+    }
+    const records = (
+      await ctx.db
+        .query("assetSourceRecords")
+        .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+        .take(20)
+    )
+      .filter((record) => record.tenantId === company._id && record.source === "intune")
+      .sort((left, right) => right.lastSeenAt - left.lastSeenAt);
+    if (records.length === 0) {
+      return { state: "hidden" as const };
+    }
+    const present = records.filter((record) => record.absentSince === undefined);
+    if (present.length === 0) {
+      return { state: "unavailable" as const, reason: "Intune no longer reports this device." };
+    }
+    for (const record of present) {
+      const url = intuneDeviceUrl(record.externalId);
+      if (url) {
+        return { state: "ready" as const, url };
+      }
+    }
+    return { state: "unavailable" as const, reason: "The linked Intune record has no valid managed device id." };
   },
 });
 

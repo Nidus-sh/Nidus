@@ -3,6 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import { fetchIntuneDevices, parseDattoPage, parseIntunePage } from "./lib/discoveryFetch";
+import { intuneDeviceUrl } from "./lib/discoveryModel";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -441,5 +442,108 @@ describe("discovery sync and approval", () => {
     await admin.mutation(api.discovery.decide, { candidateId, decision: "ignore" });
     const ignored = await admin.query(api.discovery.queue, { bucket: "ignored" });
     expect(ignored.candidates.map((row) => row.externalId)).toContain("perm-1");
+  });
+});
+
+describe("open device in Intune", () => {
+  const DEVICE_ID = "9a8b7c6d-1234-4abc-8def-0123456789ab";
+
+  test("builds the managed device overview URL only from a GUID", () => {
+    expect(intuneDeviceUrl(` ${DEVICE_ID.toUpperCase()} `)).toBe(
+      `https://intune.microsoft.com/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/${DEVICE_ID}`,
+    );
+    expect(intuneDeviceUrl("sample-intune-new")).toBeNull();
+    expect(intuneDeviceUrl(`${DEVICE_ID}/../x`)).toBeNull();
+    expect(intuneDeviceUrl("")).toBeNull();
+  });
+
+  test("shows the link only when Intune is on and the asset has a usable Intune record", async () => {
+    const { t, admin, other } = await boot();
+    const categoryId = await category(admin);
+    const created = await admin.mutation(api.assets.create, {
+      assetTag: "LAPTOP-1",
+      categoryId,
+      name: "Laptop",
+      condition: "good",
+      status: "in_stock",
+      serials: [],
+      customFields: [],
+    });
+    const assetId = created.assetId;
+
+    // Not connected: hidden even with no record.
+    expect(await admin.query(api.discovery.intuneDeviceLink, { assetId })).toEqual({ state: "hidden" });
+
+    await admin.mutation(api.discovery.updateIntune, { enabled: true, credentialSource: "entra" });
+    // Connected but not linked to Intune: hidden.
+    expect(await admin.query(api.discovery.intuneDeviceLink, { assetId })).toEqual({ state: "hidden" });
+
+    const recordId = await t.run(async (ctx) => {
+      const asset = await ctx.db.get(assetId);
+      if (!asset) {
+        throw new Error("missing asset");
+      }
+      return await ctx.db.insert("assetSourceRecords", {
+        tenantId: asset.tenantId,
+        assetId,
+        source: "intune",
+        externalId: "sample-intune-new",
+        payloadJson: "{}",
+        lastSeenAt: Date.now(),
+      });
+    });
+    const bad = await admin.query(api.discovery.intuneDeviceLink, { assetId });
+    expect(bad.state).toBe("unavailable");
+
+    await t.run(async (ctx) => ctx.db.patch(recordId, { externalId: DEVICE_ID }));
+    expect(await admin.query(api.discovery.intuneDeviceLink, { assetId })).toEqual({
+      state: "ready",
+      url: intuneDeviceUrl(DEVICE_ID),
+    });
+
+    await t.run(async (ctx) => ctx.db.patch(recordId, { absentSince: Date.now() }));
+    expect(await admin.query(api.discovery.intuneDeviceLink, { assetId })).toEqual({
+      state: "unavailable",
+      reason: "Intune no longer reports this device.",
+    });
+
+    // Another company cannot read this asset's Intune link.
+    await expect(other.query(api.discovery.intuneDeviceLink, { assetId })).rejects.toThrow();
+
+    await admin.mutation(api.discovery.updateIntune, { enabled: false, credentialSource: "entra" });
+    expect(await admin.query(api.discovery.intuneDeviceLink, { assetId })).toEqual({ state: "hidden" });
+  });
+
+  test("ignores another company's Intune record on the asset", async () => {
+    const { t, admin } = await boot();
+    const categoryId = await category(admin);
+    const { assetId } = await admin.mutation(api.assets.create, {
+      assetTag: "LAPTOP-2",
+      categoryId,
+      name: "Laptop",
+      condition: "good",
+      status: "in_stock",
+      serials: [],
+      customFields: [],
+    });
+    await admin.mutation(api.discovery.updateIntune, { enabled: true, credentialSource: "entra" });
+    await t.run(async (ctx) => {
+      const northwind = await ctx.db
+        .query("tenants")
+        .filter((q) => q.eq(q.field("slug"), "northwind"))
+        .unique();
+      if (!northwind) {
+        throw new Error("missing northwind");
+      }
+      await ctx.db.insert("assetSourceRecords", {
+        tenantId: northwind._id,
+        assetId,
+        source: "intune",
+        externalId: DEVICE_ID,
+        payloadJson: "{}",
+        lastSeenAt: Date.now(),
+      });
+    });
+    expect(await admin.query(api.discovery.intuneDeviceLink, { assetId })).toEqual({ state: "hidden" });
   });
 });

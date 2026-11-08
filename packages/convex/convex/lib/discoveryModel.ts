@@ -198,3 +198,19 @@ export const SAMPLE_DEVICES: Record<DiscoveryProvider, SourceDevice[]> = {
 export function sampleDevices(provider: DiscoveryProvider) {
   return SAMPLE_DEVICES[provider];
 }
+
+const INTUNE_DEVICE_ID = /^[0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12}$/i;
+
+/**
+ * Intune admin center URL for a managed device's Overview blade.
+ * Takes the Intune managed device id (Graph deviceManagement/managedDevices/{id}),
+ * not the Entra device object id. Returns null when the id is not a GUID, so a
+ * bad or sample id never ends up in a link.
+ */
+export function intuneDeviceUrl(managedDeviceId: string): string | null {
+  const id = managedDeviceId.trim();
+  if (!INTUNE_DEVICE_ID.test(id)) {
+    return null;
+  }
+  return `https://intune.microsoft.com/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/${id.toLowerCase()}`;
+}

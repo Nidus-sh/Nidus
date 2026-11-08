@@ -710,3 +710,10 @@ Setup aids on Admin → Integrations: **Test connection** (`support.testConnecti
 - The `push` alert channel stays in the model. With no provider it records `not_configured`, or `dry_run` in fixtures mode. APNs registration and send come with the iOS app.
 - iOS auth is not decided yet. Options are the company email/password endpoint with a bearer session, or Microsoft SSO through `ASWebAuthenticationSession` with a new callback scheme. Pick one before adding the first trusted origin back.
 - After deploy, remove `ITAM_TRUST_EXPO_DEV`, `ITAM_EXTRA_TRUSTED_ORIGINS` and `EXPO_ACCESS_TOKEN` from Convex dev and prod if they are set. Nothing reads them any more.
+
+## Open device in Intune (#59, 2026-11-08)
+
+- The asset header shows **Open in Intune** from `discovery.intuneDeviceLink` (`assets.read`). The link is `https://intune.microsoft.com/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/{id}`, where `{id}` is the Intune managed device id (Graph `managedDevices/{id}`, stored as the Intune `assetSourceRecords.externalId`). It is not the Entra device object id. The older `endpoint.microsoft.com` / `DeviceSettingsBlade` forms are not used.
+- Hidden when this company's Intune integration is off or has a problem, or when the asset has no Intune source record. Disabled with a reason when every Intune record is marked absent, or when no record has a GUID id (sample data). Only the company's own source records are read, and only GUID ids are put in a URL.
+- The link does not pick the Microsoft tenant. A user signed in to several directories must switch to the company's directory in the Intune admin center.
+- Not yet checked against a live tenant device. Do that before release (issue #59 caveat 1).

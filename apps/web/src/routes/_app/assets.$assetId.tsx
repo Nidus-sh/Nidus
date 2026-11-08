@@ -86,6 +86,7 @@ function AssetDetailPage() {
   const asset = useQuery(api.assets.get, assetArgs);
   const history = useQuery(api.custody.assignmentsForAsset, assetArgs);
   const suggestion = useQuery(api.custody.intuneSuggestion, assetArgs);
+  const intuneLink = useQuery(api.discovery.intuneDeviceLink, assetArgs);
   const pending = useQuery(
     api.custody.pendingAcknowledgments,
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
@@ -189,6 +190,23 @@ function AssetDetailPage() {
         actions={
           <>
             <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
+            {intuneLink?.state === "ready" ? (
+              <Button type="button" variant="outline" asChild>
+                <a href={intuneLink.url} target="_blank" rel="noopener noreferrer">
+                  <ExternalLink />
+                  Open in Intune
+                </a>
+              </Button>
+            ) : null}
+            {intuneLink?.state === "unavailable" ? (
+              // The button ignores pointer events while disabled, so the wrapper carries the reason.
+              <span title={intuneLink.reason} tabIndex={0} aria-label={`Open in Intune unavailable: ${intuneLink.reason}`}>
+                <Button type="button" variant="outline" disabled tabIndex={-1}>
+                  <ExternalLink />
+                  Open in Intune
+                </Button>
+              </span>
+            ) : null}
             {canDelete && !asset.isArchived ? (
               <Button
                 type="button"
