@@ -604,6 +604,8 @@ export default defineSchema({
     href: v.optional(v.string()),
     isRead: v.boolean(),
     readAt: v.optional(v.number()),
+    /** Hidden from the inbox. Per user, like read state. */
+    dismissedAt: v.optional(v.number()),
     digestKey: v.optional(v.string()),
     ruleKey: v.optional(v.string()),
     includedInDigestAt: v.optional(v.number()),
@@ -612,6 +614,7 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_company_user_read", ["tenantId", "userId", "isRead"])
     .index("by_company_user_digest", ["tenantId", "userId", "digestKey"])
+    .index("by_company_user_created", ["tenantId", "userId", "createdAt"])
     .index("by_created", ["createdAt"]),
 
   notificationDeliveries: defineTable({

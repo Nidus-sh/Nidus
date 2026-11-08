@@ -2,6 +2,7 @@ import type { Permission } from "@itam/shared";
 import {
   Bell,
   Boxes,
+  Inbox,
   ChartColumn,
   KeyRound,
   Lightbulb,
@@ -25,6 +26,7 @@ import {
 
 export type NavPath =
   | "/dashboard"
+  | "/inbox"
   | "/assets"
   | "/invoices"
   | "/scan"
@@ -167,6 +169,13 @@ export const NAV_ITEMS: NavItem[] = [
     label: "Dashboard",
     description: "Tasks, access, and integration health",
     icon: LayoutDashboard,
+  },
+  {
+    to: "/inbox",
+    label: "Inbox",
+    description: "Alerts, sync failures, and integration warnings for you",
+    icon: Inbox,
+    permission: "notifications.read",
   },
   {
     to: "/scan",
@@ -318,6 +327,7 @@ export type NavSection = { key: NavSectionKey; label: string; items: NavItem[] }
 
 const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/dashboard": "overview",
+  "/inbox": "overview",
   "/scan": "overview",
   "/assets": "catalog",
   "/inventory": "catalog",

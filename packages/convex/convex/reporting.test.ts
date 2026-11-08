@@ -501,6 +501,93 @@ describe("reporting and alerts", () => {
     }
   });
 
+  test("web inbox pages, counts, marks, and dismisses only the user's own alerts", async () => {
+    const { t, admin, viewer, other, companyA, companyB } = await boot();
+    const adminUser = (await admin.query(api.authz.getMyAccess, {})).user;
+    const viewerUser = (await viewer.query(api.authz.getMyAccess, {})).user;
+    const otherUser = (await other.query(api.authz.getMyAccess, {})).user;
+    if (!adminUser || !viewerUser || !otherUser) throw new Error("Test users were not ready.");
+    const base = Date.UTC(2026, 9, 23, 12, 0, 0);
+    await t.run(async (ctx) => {
+      for (let index = 0; index < 30; index += 1) {
+        await ctx.db.insert("notifications", {
+          tenantId: companyA,
+          userId: adminUser.id,
+          channel: "in_app",
+          severity: index === 29 ? "urgent" : "info",
+          title: `alert ${index}`,
+          body: "body",
+          href: "/discovery",
+          isRead: index < 5,
+          createdAt: base + index * 1000,
+        });
+      }
+      await ctx.db.insert("notifications", {
+        tenantId: companyA,
+        userId: viewerUser.id,
+        channel: "in_app",
+        severity: "info",
+        title: "viewer only",
+        body: "body",
+        isRead: false,
+        createdAt: base,
+      });
+      await ctx.db.insert("notifications", {
+        tenantId: companyB,
+        userId: otherUser.id,
+        channel: "in_app",
+        severity: "info",
+        title: "other company",
+        body: "body",
+        isRead: false,
+        createdAt: base,
+      });
+    });
+
+    expect(await admin.query(api.notifications.unreadCount, {})).toEqual({ count: 25, capped: false });
+
+    const first = await admin.query(api.notifications.inbox, { view: "all", paginationOpts: { numItems: 20, cursor: null } });
+    expect(first.page).toHaveLength(20);
+    expect(first.page[0]?.title).toBe("alert 29");
+    expect(first.isDone).toBe(false);
+    const second = await admin.query(api.notifications.inbox, {
+      view: "all",
+      paginationOpts: { numItems: 20, cursor: first.continueCursor },
+    });
+    expect(second.page).toHaveLength(10);
+    expect([...first.page, ...second.page].every((row) => row.title.startsWith("alert "))).toBe(true);
+
+    const unread = await admin.query(api.notifications.inbox, { view: "unread", paginationOpts: { numItems: 100, cursor: null } });
+    expect(unread.page).toHaveLength(25);
+    expect(unread.page.every((row) => !row.isRead)).toBe(true);
+
+    const top = first.page[0]!;
+    await admin.mutation(api.notifications.markRead, { notificationId: top.id });
+    expect((await admin.query(api.notifications.unreadCount, {})).count).toBe(24);
+    await admin.mutation(api.notifications.markUnread, { notificationId: top.id });
+    expect((await admin.query(api.notifications.unreadCount, {})).count).toBe(25);
+
+    await admin.mutation(api.notifications.dismiss, { notificationId: top.id });
+    expect((await admin.query(api.notifications.unreadCount, {})).count).toBe(24);
+    const afterDismiss = await admin.query(api.notifications.inbox, { view: "all", paginationOpts: { numItems: 100, cursor: null } });
+    expect(afterDismiss.page.some((row) => row.id === top.id)).toBe(false);
+    expect((await admin.query(api.notifications.listMine, {})).notifications.some((row) => row.id === top.id)).toBe(false);
+    await admin.mutation(api.notifications.restore, { notificationId: top.id });
+    const afterRestore = await admin.query(api.notifications.inbox, { view: "all", paginationOpts: { numItems: 100, cursor: null } });
+    expect(afterRestore.page.some((row) => row.id === top.id)).toBe(true);
+
+    // Someone else's alert reads as not found, even inside the same company.
+    const viewerRow = (await viewer.query(api.notifications.listMine, {})).notifications[0]!;
+    await expect(admin.mutation(api.notifications.dismiss, { notificationId: viewerRow.id })).rejects.toThrow(/not found/i);
+    await expect(admin.mutation(api.notifications.markRead, { notificationId: viewerRow.id })).rejects.toThrow(/not found/i);
+
+    const marked = await admin.mutation(api.notifications.markAllRead, {});
+    expect(marked).toEqual({ marked: 24, remaining: false });
+    expect(await admin.query(api.notifications.unreadCount, {})).toEqual({ count: 0, capped: false });
+    expect((await viewer.query(api.notifications.unreadCount, {})).count).toBe(1);
+    expect((await other.query(api.notifications.unreadCount, {})).count).toBe(1);
+  });
+
   test("refuses sample alerts when the dry run is off", async () => {
     delete process.env.ITAM_NOTIFY_DRY_RUN;
     const { admin } = await boot();

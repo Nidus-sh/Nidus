@@ -39,6 +39,7 @@ import { useCompanyTheme } from "~/hooks/use-company-theme";
 import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import { activeNavLabel, mobileTabItems, navSections, visibleNavItems, type NavItem, type NavSection } from "~/lib/navigation";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
+import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
 
 export function AppShell({
@@ -156,6 +157,7 @@ export function AppShell({
       <IosInstallDialog open={hintOpen} onOpenChange={setHintOpen} />
       <SidebarInset className="min-w-0" data-theme-color-source="">
         <MobileTopBar
+          showInbox={permissions.includes("notifications.read")}
           title={pathname === "/profile" ? "Profile" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus")}
           companyName={company ? company.name : "Organization sign-in"}
         />
@@ -180,7 +182,7 @@ export function AppShell({
  * trigger inside the sidebar header is hidden with it, so without this bar
  * there is no way to open navigation on a phone.
  */
-function MobileTopBar({ title, companyName }: { title: string; companyName: string }) {
+function MobileTopBar({ title, companyName, showInbox }: { title: string; companyName: string; showInbox: boolean }) {
   return (
     <header className="sticky top-0 z-20 flex min-h-14 items-center gap-2 border-b bg-background/95 pt-[env(safe-area-inset-top)] pr-[max(0.5rem,env(safe-area-inset-right))] pl-[max(0.5rem,env(safe-area-inset-left))] backdrop-blur supports-[backdrop-filter]:bg-background/80 md:hidden">
       <OpenNavButton />
@@ -189,6 +191,7 @@ function MobileTopBar({ title, companyName }: { title: string; companyName: stri
         <span className="truncate text-xs text-muted-foreground">{companyName}</span>
       </div>
       <SearchTrigger compact className="ml-auto" />
+      {showInbox ? <InboxBellButton /> : null}
     </header>
   );
 }
@@ -296,6 +299,7 @@ function NavLeaf({ item, pathname }: { item: NavItem; pathname: string }) {
           <span>{item.label}</span>
         </Link>
       </SidebarMenuButton>
+      {item.to === "/inbox" ? <InboxNavBadge /> : null}
     </SidebarMenuItem>
   );
 }
