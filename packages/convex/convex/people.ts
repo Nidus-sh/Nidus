@@ -1,6 +1,7 @@
 import { LIST_CAP } from "@itam/shared";
+import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
@@ -36,6 +37,167 @@ export const list = query({
     return {
       people,
       capped: rows.length > LIST_CAP,
+    };
+  },
+});
+
+const PAGE_MAX = 100;
+const COUNT_CAP = 5000;
+const SEARCH_MAX = 25;
+
+async function listRow(ctx: QueryCtx, person: Doc<"users">) {
+  const counts = await assignmentCounts(ctx, person.tenantId, person._id);
+  return {
+    id: person._id,
+    displayName: person.displayName,
+    email: person.email ?? null,
+    userPrincipalName: person.userPrincipalName ?? null,
+    department: person.department ?? null,
+    jobTitle: person.jobTitle ?? null,
+    lifecycle: person.lifecycle,
+    activeAssignmentCount: counts.active,
+    returnRequestedCount: counts.returnRequested,
+  };
+}
+
+function cleanTerm(search: string | undefined) {
+  return search?.trim().slice(0, 200) ?? "";
+}
+
+/**
+ * Account list with a cursor (companies without a synced directory).
+ * A term with "@" searches email, otherwise the name.
+ */
+export const listPage = query({
+  args: {
+    paginationOpts: paginationOptsValidator,
+    search: v.optional(v.string()),
+    lifecycle: v.optional(personLifecycle),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "people.read");
+    const tenantId = access.company._id;
+    const term = cleanTerm(args.search);
+    const lifecycle = args.lifecycle;
+    const paginationOpts = {
+      ...args.paginationOpts,
+      numItems: Math.min(Math.max(args.paginationOpts.numItems, 1), PAGE_MAX),
+    };
+    const result = term
+      ? await ctx.db
+          .query("users")
+          .withSearchIndex(term.includes("@") ? "search_email" : "search_name", (q) => {
+            const scoped = (
+              term.includes("@") ? q.search("email", term) : q.search("displayName", term)
+            )
+              .eq("tenantId", tenantId)
+              .eq("isArchived", false);
+            return lifecycle ? scoped.eq("lifecycle", lifecycle) : scoped;
+          })
+          .paginate(paginationOpts)
+      : await ctx.db
+          .query("users")
+          .withIndex("by_tenant_archived_and_lifecycle", (q) => {
+            const scoped = q.eq("tenantId", tenantId).eq("isArchived", false);
+            return lifecycle ? scoped.eq("lifecycle", lifecycle) : scoped;
+          })
+          .paginate(paginationOpts);
+    const page = [];
+    for (const person of result.page) page.push(await listRow(ctx, person));
+    return { ...result, page };
+  },
+});
+
+/**
+ * Server search for people pickers and global search: name or email,
+ * never a client filter over a capped list. Empty term returns the first people.
+ */
+export const search = query({
+  args: {
+    search: v.string(),
+    lifecycle: v.optional(personLifecycle),
+    limit: v.optional(v.number()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "people.read");
+    const tenantId = access.company._id;
+    const term = cleanTerm(args.search);
+    const lifecycle = args.lifecycle;
+    const limit = Math.min(Math.max(Math.floor(args.limit ?? 20), 1), SEARCH_MAX);
+    const found = new Map<Id<"users">, Doc<"users">>();
+    if (!term) {
+      const rows = await ctx.db
+        .query("users")
+        .withIndex("by_tenant_archived_and_lifecycle", (q) => {
+          const scoped = q.eq("tenantId", tenantId).eq("isArchived", false);
+          return lifecycle ? scoped.eq("lifecycle", lifecycle) : scoped;
+        })
+        .take(limit + 1);
+      for (const person of rows) found.set(person._id, person);
+    } else {
+      const byName = await ctx.db
+        .query("users")
+        .withSearchIndex("search_name", (q) => {
+          const scoped = q.search("displayName", term).eq("tenantId", tenantId).eq("isArchived", false);
+          return lifecycle ? scoped.eq("lifecycle", lifecycle) : scoped;
+        })
+        .take(limit + 1);
+      const byEmail = await ctx.db
+        .query("users")
+        .withSearchIndex("search_email", (q) => {
+          const scoped = q.search("email", term).eq("tenantId", tenantId).eq("isArchived", false);
+          return lifecycle ? scoped.eq("lifecycle", lifecycle) : scoped;
+        })
+        .take(limit + 1);
+      for (const person of [...byName, ...byEmail]) found.set(person._id, person);
+    }
+    const rows = [...found.values()];
+    return {
+      people: rows.slice(0, limit).map((person) => ({
+        id: person._id,
+        displayName: person.displayName,
+        email: person.email ?? person.userPrincipalName ?? null,
+        lifecycle: person.lifecycle,
+      })),
+      /** More people match; the picker asks for a narrower term. */
+      more: rows.length > limit,
+    };
+  },
+});
+
+/** Tile counts for the account list, independent of the loaded page. */
+export const stats = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "people.read");
+    const tenantId = access.company._id;
+    let capped = false;
+    const count = async (lifecycle: Doc<"users">["lifecycle"]) => {
+      const rows = await ctx.db
+        .query("users")
+        .withIndex("by_tenant_archived_and_lifecycle", (q) =>
+          q.eq("tenantId", tenantId).eq("isArchived", false).eq("lifecycle", lifecycle),
+        )
+        .take(COUNT_CAP + 1);
+      if (rows.length > COUNT_CAP) capped = true;
+      return Math.min(rows.length, COUNT_CAP);
+    };
+    const active = await count("active");
+    const offboarding = await count("offboarding");
+    const offboarded = await count("offboarded");
+    const assignments = await ctx.db
+      .query("custodyAssignments")
+      .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "active"))
+      .take(COUNT_CAP + 1);
+    if (assignments.length > COUNT_CAP) capped = true;
+    const holders = new Set(assignments.slice(0, COUNT_CAP).map((row) => row.assigneeId));
+    return {
+      total: active + offboarding + offboarded,
+      active,
+      offboarding,
+      offboarded,
+      holding: holders.size,
+      capped,
     };
   },
 });

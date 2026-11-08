@@ -97,7 +97,10 @@ function SearchBody({
   const invoices = useQuery(api.invoices.search, (canAssets || canStock) && term ? { query: term } : "skip");
   const facets = useQuery(api.directory.facets, canPeople ? {} : "skip");
   const directory = useQuery(api.directory.searchPeople, canPeople && facets?.hasDirectory && term ? { search: term } : "skip");
-  const accounts = useQuery(api.people.list, canPeople && facets && !facets.hasDirectory && term ? {} : "skip");
+  const accounts = useQuery(
+    api.people.search,
+    canPeople && facets && !facets.hasDirectory && term ? { search: term, limit: 10 } : "skip",
+  );
 
   const lower = text.trim().toLowerCase();
   const pages = sections
@@ -111,14 +114,7 @@ function SearchBody({
     );
   const people = facets?.hasDirectory
     ? (directory ?? []).map((person) => ({ id: person.id, name: person.displayName, detail: person.jobTitle, directory: true }))
-    : (accounts?.people ?? [])
-        .filter(
-          (person) =>
-            person.displayName.toLowerCase().includes(lower) ||
-            (person.email ?? "").toLowerCase().includes(lower),
-        )
-        .slice(0, 10)
-        .map((person) => ({ id: person.id, name: person.displayName, detail: person.email, directory: false }));
+    : (accounts?.people ?? []).map((person) => ({ id: person.id, name: person.displayName, detail: person.email, directory: false }));
   const searching =
     Boolean(term) &&
     ((canAssets && assets === undefined) ||

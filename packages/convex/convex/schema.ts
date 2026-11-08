@@ -171,8 +171,18 @@ export default defineSchema({
     .index("by_entra_object_id", ["entraObjectId"])
     .index("by_tenant", ["tenantId"])
     .index("by_tenant_and_lifecycle", ["tenantId", "lifecycle"])
+    .index("by_tenant_archived_and_lifecycle", ["tenantId", "isArchived", "lifecycle"])
     .index("by_lifecycle", ["lifecycle"])
-    .index("by_is_archived", ["isArchived"]),
+    .index("by_is_archived", ["isArchived"])
+    // People pickers and the account list search name or email on the server, not a capped page.
+    .searchIndex("search_name", {
+      searchField: "displayName",
+      filterFields: ["tenantId", "isArchived", "lifecycle"],
+    })
+    .searchIndex("search_email", {
+      searchField: "email",
+      filterFields: ["tenantId", "isArchived", "lifecycle"],
+    }),
 
   roles: defineTable({
     key: roleKey,
@@ -339,9 +349,10 @@ export default defineSchema({
     .index("by_company_and_location", ["tenantId", "locationId"])
     .index("by_company_and_assignee", ["tenantId", "assigneeId"])
     .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_company_archived_and_status", ["tenantId", "isArchived", "status"])
     .searchIndex("search_text", {
       searchField: "searchText",
-      filterFields: ["tenantId", "isArchived"],
+      filterFields: ["tenantId", "isArchived", "status"],
     }),
 
   assetSerials: defineTable({

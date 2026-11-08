@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/shared";
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { CheckField } from "~/components/check-field";
@@ -20,6 +20,9 @@ import {
 import { AssetStatusBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { useDebounced } from "~/lib/use-debounced";
+
+const PAGE_SIZE = 50;
 
 export const Route = createFileRoute("/_app/assets")({
   component: AssetsPage,
@@ -41,11 +44,16 @@ function AssetsList() {
   const [term, setTerm] = useState("");
   const [status, setStatus] = useState<AssetStatus | "all">("all");
   const [includeArchived, setIncludeArchived] = useState(false);
-  const result = useQuery(api.assets.search, {
-    query: term,
-    includeArchived,
-    ...(status === "all" ? {} : { status }),
-  });
+  const query = useDebounced(term.trim());
+  const {
+    results,
+    status: pageStatus,
+    loadMore,
+  } = usePaginatedQuery(
+    api.assets.listPage,
+    { query, includeArchived, ...(status === "all" ? {} : { status }) },
+    { initialNumItems: PAGE_SIZE },
+  );
   const canWrite = access?.permissions.includes("assets.write") ?? false;
   const total = counts ? Object.values(counts.counts).reduce((sum, value) => sum + (value ?? 0), 0) : null;
   const pick = (next: AssetStatus | "all") => setStatus((current) => (current === next && next !== "all" ? "all" : next));
@@ -124,16 +132,16 @@ function AssetsList() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {result === undefined ? (
+              {pageStatus === "LoadingFirstPage" ? (
                 <TableMessage colSpan={8}>Loading assets…</TableMessage>
-              ) : result.assets.length === 0 ? (
+              ) : results.length === 0 ? (
                 <TableMessage colSpan={8}>
                   {term.trim() || status !== "all"
                     ? "No asset matches these filters."
                     : "No assets yet. Use New asset to add a tagged asset."}
                 </TableMessage>
               ) : (
-                result.assets.map((asset) => (
+                results.map((asset) => (
                   <TableRow
                     key={asset.id}
                     {...clickableRow(() => void navigate({ to: "/assets/$assetId", params: { assetId: asset.id } }))}
@@ -158,8 +166,15 @@ function AssetsList() {
             </TableBody>
           </Table>
         </TableFrame>
-        {result?.capped ? (
-          <p className="text-sm text-muted-foreground">Showing the first 50. Search or filter to narrow the list.</p>
+        {pageStatus === "CanLoadMore" ? (
+          <div className="flex flex-col items-center gap-1">
+            <Button variant="outline" onClick={() => loadMore(PAGE_SIZE)}>
+              Load more
+            </Button>
+            <p className="text-xs text-muted-foreground">Showing {results.length}. Search or filter to jump ahead.</p>
+          </div>
+        ) : pageStatus === "LoadingMore" ? (
+          <p className="text-center text-sm text-muted-foreground">Loading…</p>
         ) : null}
       </div>
     </Page>

@@ -21,6 +21,7 @@ import { AssetInvoices } from "~/components/asset-invoices";
 import { AssetPhotos } from "~/components/asset-photos";
 import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
 import { OptionSelect } from "~/components/option-select";
+import { PersonPicker } from "~/components/person-picker";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
 import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
@@ -88,10 +89,10 @@ function AssetDetailPage() {
     api.custody.pendingAcknowledgments,
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
   );
-  const people = useQuery(api.people.list, access?.permissions.includes("people.read") ? {} : "skip");
   const assign = useMutation(api.custody.assign);
   const returnToStock = useMutation(api.custody.returnToStock);
   const [assigneeId, setAssigneeId] = useState("");
+  const [assigneeName, setAssigneeName] = useState("");
   const [touchedAssignee, setTouchedAssignee] = useState(false);
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
@@ -114,8 +115,9 @@ function AssetDetailPage() {
   useEffect(() => {
     if (!touchedAssignee && suggestion?.suggestion?.userId) {
       setAssigneeId(suggestion.suggestion.userId);
+      setAssigneeName(suggestion.suggestion.displayName ?? suggestion.suggestion.userPrincipalName ?? "Intune user");
     }
-  }, [suggestion?.suggestion?.userId, touchedAssignee]);
+  }, [suggestion?.suggestion?.userId, suggestion?.suggestion?.displayName, suggestion?.suggestion?.userPrincipalName, touchedAssignee]);
 
   if (deleting) {
     return <p className="text-sm text-muted-foreground">Deleting asset…</p>;
@@ -403,17 +405,15 @@ function AssetDetailPage() {
                       )}
                       <Field>
                         <FieldLabel htmlFor="assignee">Assign to</FieldLabel>
-                        <OptionSelect
+                        <PersonPicker
                           id="assignee"
-                          value={assigneeId}
-                          placeholder="Select a person"
-                          onValueChange={(value) => {
+                          value={assigneeId ? { id: assigneeId, displayName: assigneeName } : null}
+                          disabled={!access?.permissions.includes("people.read")}
+                          onChange={(person) => {
                             setTouchedAssignee(true);
-                            setAssigneeId(value);
+                            setAssigneeId(person.id);
+                            setAssigneeName(person.displayName);
                           }}
-                          options={(people?.people ?? [])
-                            .filter((person) => person.lifecycle === "active")
-                            .map((person) => ({ value: person.id, label: person.displayName }))}
                         />
                       </Field>
                       <Button type="submit" disabled={!canAssign || !assigneeId || asset.isArchived}>

@@ -824,6 +824,8 @@ export const getPerson = query({
         manager: await managerSummary(ctx, person),
       },
       directReports: reports.slice(0, 50).filter((r) => !r.excluded).map((r) => ({ id: r._id, displayName: r.displayName })),
+      /** More than 50 reports exist; the page shows "50+". */
+      directReportsCapped: reports.length > 50,
       overrides,
       canEdit,
       editingEnabled: settings.allowEditing,

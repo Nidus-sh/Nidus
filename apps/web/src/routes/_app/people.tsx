@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
+import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
 import { DirectoryPeopleList } from "~/components/directory-people-list";
@@ -17,7 +17,11 @@ import {
   clickableRow,
 } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
+import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { useDebounced } from "~/lib/use-debounced";
+
+const PAGE_SIZE = 50;
 
 export const Route = createFileRoute("/_app/people")({
   component: PeoplePage,
@@ -49,21 +53,20 @@ function PeoplePage() {
 
 function PeopleList() {
   const navigate = useNavigate();
-  const people = useQuery(api.people.list, {});
+  const stats = useQuery(api.people.stats, {});
   const [search, setSearch] = useState("");
   const [lifecycle, setLifecycle] = useState<Lifecycle | "">("");
-  const rows = people?.people ?? [];
-  const term = search.trim().toLowerCase();
-  const visible = rows
-    .filter((person) => !lifecycle || person.lifecycle === lifecycle)
-    .filter(
-      (person) =>
-        !term ||
-        person.displayName.toLowerCase().includes(term) ||
-        (person.email ?? person.userPrincipalName ?? "").toLowerCase().includes(term),
-    );
-  const count = (value: Lifecycle) => rows.filter((person) => person.lifecycle === value).length;
-  const holding = rows.filter((person) => person.activeAssignmentCount > 0).length;
+  const term = useDebounced(search.trim());
+  const {
+    results: visible,
+    status: pageStatus,
+    loadMore,
+  } = usePaginatedQuery(
+    api.people.listPage,
+    { ...(term ? { search: term } : {}), ...(lifecycle ? { lifecycle } : {}) },
+    { initialNumItems: PAGE_SIZE },
+  );
+  const plus = stats?.capped ? "+" : "";
   const pick = (value: Lifecycle | "") => setLifecycle((current) => (current === value ? "" : value));
 
   return (
@@ -73,18 +76,23 @@ function PeopleList() {
         description="Everyone in this company. Manage passwords and direct roles under Administration → Users."
       />
       <StatGrid>
-        <StatTile label="People" value={people ? rows.length : null} onClick={() => setLifecycle("")} active={lifecycle === ""} />
-        <StatTile label="Holding assets" value={people ? holding : null} />
+        <StatTile
+          label="People"
+          value={stats ? `${stats.total}${plus}` : null}
+          onClick={() => setLifecycle("")}
+          active={lifecycle === ""}
+        />
+        <StatTile label="Holding assets" value={stats ? `${stats.holding}${plus}` : null} />
         <StatTile
           label="Offboarding"
-          value={people ? count("offboarding") : null}
-          tone={count("offboarding") > 0 ? "warn" : undefined}
+          value={stats?.offboarding ?? null}
+          tone={(stats?.offboarding ?? 0) > 0 ? "warn" : undefined}
           onClick={() => pick("offboarding")}
           active={lifecycle === "offboarding"}
         />
         <StatTile
           label="Offboarded"
-          value={people ? count("offboarded") : null}
+          value={stats?.offboarded ?? null}
           onClick={() => pick("offboarded")}
           active={lifecycle === "offboarded"}
         />
@@ -105,7 +113,7 @@ function PeopleList() {
               </TableRow>
             </TableHeader>
             <TableBody>
-              {people === undefined ? (
+              {pageStatus === "LoadingFirstPage" ? (
                 <TableMessage colSpan={5}>Loading people…</TableMessage>
               ) : visible.length === 0 ? (
                 <TableMessage colSpan={5}>No people match these filters.</TableMessage>
@@ -149,6 +157,13 @@ function PeopleList() {
             </TableBody>
           </Table>
         </TableFrame>
+        {pageStatus === "CanLoadMore" ? (
+          <Button variant="outline" className="self-center" onClick={() => loadMore(PAGE_SIZE)}>
+            Load more
+          </Button>
+        ) : pageStatus === "LoadingMore" ? (
+          <p className="text-center text-sm text-muted-foreground">Loading…</p>
+        ) : null}
       </div>
     </Page>
   );
