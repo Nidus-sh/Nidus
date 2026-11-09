@@ -34,30 +34,79 @@ export const DYMO_DPI = 300;
 const TWIPS_PER_INCH = 1440;
 
 type DymoPaper = {
-  /** DLS paper id. */
+  /** DLS paper id, as DYMO's own label library lists it. */
   id: string;
   /** Driver paper name, exactly as the DYMO LabelWriter driver lists it. */
   paperName: string;
   /**
-   * Portrait when the printed page's long edge runs across the print head
-   * (30334, and the square 30333 pair); Landscape when it runs along the feed.
+   * DYMO's default orientation for the paper. Portrait: the label's x axis
+   * runs across the print head. Landscape: it runs along the feed.
    */
   orientation: "Portrait" | "Landscape";
-  cornerTwips: number;
+  /** The die-cut outline, copied from DYMO's paper definition (portrait twips). */
+  drawCommands: string;
+};
+
+const roundRect = (width: number, height: number, r: number, x = 0) =>
+  `<RoundRectangle X="${x}" Y="0" Width="${width}" Height="${height}" Rx="${r}" Ry="${r}" />`;
+
+/**
+ * Ids, outlines and default orientations come from the DieCutLabel and Paper
+ * definitions inside DYMO Connect's DYMO.LabelAPI.dll (1.6.4); paper names
+ * match the LabelWriter driver's PPD. Earlier ids for 30334, 30347 and 30333
+ * were guesses DYMO does not know, and 30333 printed its pair rotated across
+ * both labels.
+ */
+export const DYMO_PAPERS: Record<LabelSizeId, DymoPaper> = {
+  "30334": {
+    id: "Small30334",
+    paperName: "30334 2-1/4 in x 1-1/4 in",
+    orientation: "Portrait",
+    drawCommands: roundRect(3240, 1800, 270),
+  },
+  "30336": {
+    id: "Small30336",
+    paperName: "30336 1 in x 2-1/8 in",
+    orientation: "Landscape",
+    drawCommands: roundRect(1440, 3060, 180),
+  },
+  "30252": {
+    id: "Address",
+    paperName: "30252 Address",
+    orientation: "Landscape",
+    drawCommands: roundRect(1581, 5040, 270),
+  },
+  "30347": {
+    id: "Small30347",
+    paperName: "30347 1 in x 1-1/2 in",
+    orientation: "Landscape",
+    drawCommands: roundRect(1440, 2160, 180),
+  },
+  // Two 1/2" x 1" labels side by side across the head. In Landscape each
+  // label reads along the feed, so the pair is drawn one above the other.
+  "30333": {
+    id: "Small30333",
+    paperName: "30333 1/2 in x 1 in (2 up)",
+    orientation: "Landscape",
+    drawCommands: `<Path>${roundRect(720, 1440, 180)}${roundRect(720, 1440, 180, 720)}</Path>`,
+  },
 };
 
 /**
- * Paper names come from the DYMO LabelWriter driver (CUPS PPD `PageSize`
- * names, which DLS label files use as `PaperName`). 30334's driver page is
- * 162 x 90 pt, so it prints portrait; 30333's is the 72 x 72 pt pair.
+ * The page a direct DYMO print draws, in inches, in the label file's own
+ * orientation. One-across stock is the label. 2-up stock in Landscape is one
+ * label wide (along the feed) and `across` labels tall (across the head), so
+ * each label is drawn unrotated and stacked, unlike the browser sheet, which
+ * prints the driver's portrait page with rotated columns.
  */
-export const DYMO_PAPERS: Record<LabelSizeId, DymoPaper> = {
-  "30334": { id: "Multipurpose30334", paperName: "30334 2-1/4 in x 1-1/4 in", orientation: "Portrait", cornerTwips: 180 },
-  "30336": { id: "Small30336", paperName: "30336 1 in x 2-1/8 in", orientation: "Landscape", cornerTwips: 180 },
-  "30252": { id: "Address", paperName: "30252 Address", orientation: "Landscape", cornerTwips: 270 },
-  "30347": { id: "BookSpine30347", paperName: "30347 1 in x 1-1/2 in", orientation: "Landscape", cornerTwips: 180 },
-  "30333": { id: "ExtraSmall2Up30333", paperName: "30333 1/2 in x 1 in (2 up)", orientation: "Portrait", cornerTwips: 90 },
-};
+export function dymoPageInches(sizeId: LabelSizeId) {
+  const size = LABEL_SIZES[sizeId];
+  const across = labelsPerPage(sizeId);
+  if (across > 1 && DYMO_PAPERS[sizeId].orientation === "Landscape") {
+    return { widthIn: size.widthIn, heightIn: size.heightIn * across };
+  }
+  return labelPageInches(sizeId);
+}
 
 export type DymoQrOp = {
   kind: "qr";
@@ -91,13 +140,13 @@ export type DymoLabelPlan = {
 };
 
 export type DymoPagePlan = {
-  /** The printed page in dots, as the driver page (labelPageInches). */
+  /** The printed page in dots (dymoPageInches). */
   width: number;
   height: number;
   /**
-   * Labels on the page. `rotate: -90` turns a landscape label a quarter turn
-   * into a 2-up column: draw it at (x, y) after rotating -90 degrees, the same
-   * transform the HTML sheet uses.
+   * Labels on the page, drawn at (x, y). `rotate: -90` (portrait 2-up only)
+   * turns a landscape label a quarter turn into a column, the same transform
+   * the HTML sheet uses. Landscape 2-up stock (30333) stacks labels unrotated.
    */
   slots: Array<{ x: number; y: number; rotate: 0 | -90; label: DymoLabelPlan }>;
   /** Identical copies of this page to print. */
@@ -226,17 +275,17 @@ export function dymoPagePlans(input: { labels: LabelContent[]; sizeId: LabelSize
     };
   }
   const size = LABEL_SIZES[sizeId];
-  const page = labelPageInches(sizeId);
+  const page = dymoPageInches(sizeId);
   const across = labelsPerPage(sizeId);
   const pageWidth = dots(page.widthIn);
   const pageHeight = dots(page.heightIn);
-  // A landscape label turned into a portrait column, as the HTML sheet does.
-  const column = (index: number, label: DymoLabelPlan) => ({
-    x: dots(size.heightIn) * index,
-    y: dots(size.widthIn),
-    rotate: -90 as const,
-    label,
-  });
+  const stacked = DYMO_PAPERS[sizeId].orientation === "Landscape";
+  // Landscape 2-up: labels one above the other, unrotated. Portrait 2-up: a
+  // landscape label turned into a portrait column, as the HTML sheet does.
+  const column = (index: number, label: DymoLabelPlan) =>
+    stacked
+      ? { x: 0, y: dots(size.heightIn) * index, rotate: 0 as const, label }
+      : { x: dots(size.heightIn) * index, y: dots(size.widthIn), rotate: -90 as const, label };
   const pages: DymoPagePlan[] = [];
   if (across === 1) {
     for (const label of valid) {
@@ -293,21 +342,18 @@ export function dymoLabelXml(sizeId: LabelSizeId, pngBase64: string) {
     throw new Error("Label image is not base64.");
   }
   const paper = DYMO_PAPERS[sizeId];
-  const page = labelPageInches(sizeId);
+  const page = dymoPageInches(sizeId);
   const pageW = Math.round(page.widthIn * TWIPS_PER_INCH);
   const pageH = Math.round(page.heightIn * TWIPS_PER_INCH);
   // DrawCommands give the die-cut outline in portrait; Bounds are in the
   // label's own orientation.
-  const outlineW = paper.orientation === "Portrait" ? pageW : pageH;
-  const outlineH = paper.orientation === "Portrait" ? pageH : pageW;
-  const r = paper.cornerTwips;
   return `<?xml version="1.0" encoding="utf-8"?>
 <DieCutLabel Version="8.0" Units="twips">
   <PaperOrientation>${paper.orientation}</PaperOrientation>
   <Id>${escapeXml(paper.id)}</Id>
   <PaperName>${escapeXml(paper.paperName)}</PaperName>
   <DrawCommands>
-    <RoundRectangle X="0" Y="0" Width="${outlineW}" Height="${outlineH}" Rx="${r}" Ry="${r}" />
+    ${paper.drawCommands}
   </DrawCommands>
   <ObjectInfo>
     <ImageObject>

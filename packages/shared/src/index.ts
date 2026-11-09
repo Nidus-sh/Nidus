@@ -360,6 +360,7 @@ export {
   DYMO_DPI,
   DYMO_PAPERS,
   dymoLabelXml,
+  dymoPageInches,
   dymoPagePlans,
   dymoPrintParamsXml,
   parseDymoPrinters,

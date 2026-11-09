@@ -5,8 +5,8 @@ import {
   LABEL_SIZE_IDS,
   dymoLabelXml,
   dymoPagePlans,
+  dymoPageInches,
   dymoPrintParamsXml,
-  labelPageInches,
   parseDymoPrinters,
   type DymoPagePlan,
 } from "@itam/shared";
@@ -62,7 +62,7 @@ describe("DYMO direct print", () => {
         expect(plan.pages).toHaveLength(1);
         const page = plan.pages[0]!;
         expect(page.copies).toBe(3);
-        const inches = labelPageInches(sizeId);
+        const inches = dymoPageInches(sizeId);
         expect(page.width).toBeCloseTo(inches.widthIn * DYMO_DPI);
         expect(page.height).toBeCloseTo(inches.heightIn * DYMO_DPI);
         for (const slot of page.slots) {
@@ -93,7 +93,24 @@ describe("DYMO direct print", () => {
     const [qrLabel, nameLabel] = plan.pages[0]!.slots;
     expect(qrLabel?.label.ops.map((op) => op.kind)).toEqual(["qr"]);
     expect(nameLabel?.label.ops.map((op) => op.kind)).toEqual(["text"]);
-    expect(nameLabel?.x).toBeCloseTo(0.5 * DYMO_DPI);
+    // Landscape pair: QR label on top, name label below, neither rotated.
+    expect(qrLabel).toMatchObject({ x: 0, y: 0, rotate: 0 });
+    expect(nameLabel).toMatchObject({ x: 0, rotate: 0 });
+    expect(nameLabel?.y).toBeCloseTo(0.5 * DYMO_DPI);
+    expect(plan.pages[0]!.width).toBeCloseTo(DYMO_DPI);
+    expect(plan.pages[0]!.height).toBeCloseTo(DYMO_DPI);
+  });
+
+  test("30333 uses DYMO's own paper id, two-label outline, and Landscape", () => {
+    const xml = dymoLabelXml("30333", "AAAA");
+    expect(xml).toContain("<Id>Small30333</Id>");
+    expect(xml).toContain("<PaperOrientation>Landscape</PaperOrientation>");
+    expect(xml).toContain(
+      '<Path><RoundRectangle X="0" Y="0" Width="720" Height="1440" Rx="180" Ry="180" /><RoundRectangle X="720" Y="0" Width="720" Height="1440" Rx="180" Ry="180" /></Path>',
+    );
+    expect(xml).toContain('<Bounds X="0" Y="0" Width="1440" Height="1440" />');
+    expect(dymoLabelXml("30334", "AAAA")).toContain("<Id>Small30334</Id>");
+    expect(dymoLabelXml("30347", "AAAA")).toContain("<Id>Small30347</Id>");
   });
 
   test("rejects unsafe payloads and over-limit jobs like the sheet does", () => {
@@ -108,7 +125,7 @@ describe("DYMO direct print", () => {
     const xml = dymoLabelXml("30252", "iVBORw0KGgo=");
     expect(xml).toContain("<PaperName>30252 Address</PaperName>");
     expect(xml).toContain("<PaperOrientation>Landscape</PaperOrientation>");
-    expect(xml).toContain('<RoundRectangle X="0" Y="0" Width="1620" Height="5040"');
+    expect(xml).toContain('<RoundRectangle X="0" Y="0" Width="1581" Height="5040"');
     expect(xml).toContain('<Bounds X="0" Y="0" Width="5040" Height="1620" />');
     expect(xml).toContain("<Image>iVBORw0KGgo=</Image>");
 
