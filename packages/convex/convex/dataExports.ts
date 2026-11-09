@@ -1,0 +1,528 @@
+/**
+ * Export center (issue #63). `start` checks the module permission and queues a
+ * job. A background action reads the module one page at a time (each page is
+ * its own query, so a large company never hits one query's read limit or a
+ * Worker request timeout), writes one CSV to file storage, and marks the job
+ * ready. The page lists the person's recent jobs with a download link while
+ * they still hold the permission. Files are deleted after EXPORT_RETENTION_MS.
+ *
+ * Pages are read one after another, so a file is not a single snapshot: a row
+ * changed while the export runs can appear as it was before or after.
+ */
+
+import {
+  canExport,
+  customFieldCell,
+  EXPORT_COLUMNS,
+  EXPORT_MAX_ACTIVE,
+  EXPORT_MAX_ROWS,
+  EXPORT_PAGE_SIZE,
+  EXPORT_RETENTION_MS,
+  EXPORT_STALE_MS,
+  exportFileName,
+  exportHasArchived,
+  exportTimestamp,
+  isoDate,
+  minorToAmount,
+  toCsv,
+  type ExportKind,
+} from "@itam/shared";
+import { paginationOptsValidator } from "convex/server";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
+import { requireActor } from "./lib/access";
+import { writeAudit } from "./lib/audit";
+import { itamError } from "./lib/errors";
+import { assetStatus, exportKind } from "./validators";
+
+const CUSTOM_PREFIX = "field:";
+
+type PageRow = { cells: string[]; custom: Array<{ key: string; value: string }>; sort: string };
+type Page = { rows: PageRow[]; isDone: boolean; continueCursor: string };
+
+export const start = mutation({
+  args: {
+    kind: exportKind,
+    includeArchived: v.optional(v.boolean()),
+    assetStatus: v.optional(assetStatus),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireActor(ctx);
+    if (!canExport(args.kind, access.permissions)) {
+      throw itamError("FORBIDDEN", "You cannot export this module.");
+    }
+    const now = Date.now();
+    const recent = await ctx.db
+      .query("exportJobs")
+      .withIndex("by_company_user_created", (q) =>
+        q.eq("tenantId", access.company._id).eq("requestedByUserId", access.user._id),
+      )
+      .order("desc")
+      .take(20);
+    const active = recent.filter(
+      (job) => (job.status === "queued" || job.status === "running") && now - job.createdAt < EXPORT_STALE_MS,
+    );
+    if (active.length >= EXPORT_MAX_ACTIVE) {
+      throw itamError("BAD_REQUEST", `You already have ${active.length} exports running. Wait for one to finish.`);
+    }
+    const includeArchived = exportHasArchived(args.kind) && args.includeArchived === true;
+    const status = args.kind === "assets" ? args.assetStatus : undefined;
+    const jobId = await ctx.db.insert("exportJobs", {
+      tenantId: access.company._id,
+      requestedByUserId: access.user._id,
+      kind: args.kind,
+      includeArchived,
+      ...(status ? { assetStatus: status } : {}),
+      status: "queued",
+      fileName: exportFileName(access.company.slug, args.kind, now),
+      createdAt: now,
+      expiresAt: now + EXPORT_RETENTION_MS,
+    });
+    await ctx.scheduler.runAfter(0, internal.dataExports.build, { jobId });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "export.requested",
+      entityTable: "exportJobs",
+      entityId: jobId,
+      metadataJson: JSON.stringify({ kind: args.kind, includeArchived, ...(status ? { assetStatus: status } : {}) }),
+    });
+    return { jobId };
+  },
+});
+
+/** The signed-in person's recent exports, newest first. */
+export const listMine = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requireActor(ctx);
+    const now = Date.now();
+    const rows = await ctx.db
+      .query("exportJobs")
+      .withIndex("by_company_user_created", (q) =>
+        q.eq("tenantId", access.company._id).eq("requestedByUserId", access.user._id),
+      )
+      .order("desc")
+      .take(20);
+    const jobs = [];
+    for (const job of rows) {
+      if (job.expiresAt <= now) {
+        continue;
+      }
+      const stale = (job.status === "queued" || job.status === "running") && now - job.createdAt >= EXPORT_STALE_MS;
+      const allowed = canExport(job.kind, access.permissions);
+      jobs.push({
+        id: job._id,
+        kind: job.kind,
+        includeArchived: job.includeArchived,
+        assetStatus: job.assetStatus ?? null,
+        status: stale ? ("failed" as const) : job.status,
+        error: stale ? "The export stopped before it finished. Start it again." : (job.error ?? null),
+        fileName: job.fileName,
+        rowCount: job.rowCount ?? null,
+        byteSize: job.byteSize ?? null,
+        truncated: job.truncated === true,
+        createdAt: job.createdAt,
+        finishedAt: job.finishedAt ?? null,
+        expiresAt: job.expiresAt,
+        allowed,
+        // The link is handed out only while the person can still view the module.
+        downloadUrl:
+          job.status === "ready" && job.storageId && allowed ? await ctx.storage.getUrl(job.storageId) : null,
+      });
+    }
+    return { jobs };
+  },
+});
+
+export const build = internalAction({
+  args: { jobId: v.id("exportJobs") },
+  handler: async (ctx, args): Promise<null> => {
+    const job: Doc<"exportJobs"> | null = await ctx.runMutation(internal.dataExports.markRunning, args);
+    if (!job) {
+      return null;
+    }
+    try {
+      const rows: PageRow[] = [];
+      let cursor: string | null = null;
+      let truncated = false;
+      for (;;) {
+        const page: Page = await ctx.runQuery(internal.dataExports.page, {
+          jobId: args.jobId,
+          paginationOpts: { numItems: EXPORT_PAGE_SIZE, cursor },
+        });
+        rows.push(...page.rows);
+        if (rows.length > EXPORT_MAX_ROWS) {
+          rows.length = EXPORT_MAX_ROWS;
+          truncated = true;
+          break;
+        }
+        if (page.isDone) {
+          break;
+        }
+        cursor = page.continueCursor;
+      }
+      if (job.kind === "locations" || job.kind === "categories") {
+        rows.sort((left, right) => left.sort.localeCompare(right.sort));
+      }
+      const customKeys = [...new Set(rows.flatMap((row) => row.custom.map((item) => item.key)))].sort();
+      const headers = [...EXPORT_COLUMNS[job.kind], ...customKeys.map((key) => `${CUSTOM_PREFIX}${key}`)];
+      const body = rows.map((row) => {
+        const custom = new Map(row.custom.map((item) => [item.key, item.value]));
+        return [...row.cells, ...customKeys.map((key) => custom.get(key) ?? "")];
+      });
+      const csv = toCsv(headers, body);
+      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const storageId = await ctx.storage.store(blob);
+      await ctx.runMutation(internal.dataExports.finish, {
+        jobId: args.jobId,
+        storageId,
+        rowCount: body.length,
+        byteSize: blob.size,
+        truncated,
+      });
+    } catch (error) {
+      console.error("export failed", args.jobId, error);
+      await ctx.runMutation(internal.dataExports.fail, {
+        jobId: args.jobId,
+        error: "The export failed. Try again; if it keeps failing, export with fewer rows.",
+      });
+    }
+    return null;
+  },
+});
+
+export const markRunning = internalMutation({
+  args: { jobId: v.id("exportJobs") },
+  handler: async (ctx, args) => {
+    const job = await ctx.db.get(args.jobId);
+    if (!job || job.status !== "queued") {
+      return null;
+    }
+    await ctx.db.patch(job._id, { status: "running", startedAt: Date.now() });
+    return job;
+  },
+});
+
+export const finish = internalMutation({
+  args: {
+    jobId: v.id("exportJobs"),
+    storageId: v.id("_storage"),
+    rowCount: v.number(),
+    byteSize: v.number(),
+    truncated: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const job = await ctx.db.get(args.jobId);
+    if (!job) {
+      await ctx.storage.delete(args.storageId);
+      return;
+    }
+    await ctx.db.patch(job._id, {
+      status: "ready",
+      storageId: args.storageId,
+      rowCount: args.rowCount,
+      byteSize: args.byteSize,
+      truncated: args.truncated,
+      finishedAt: Date.now(),
+    });
+  },
+});
+
+export const fail = internalMutation({
+  args: { jobId: v.id("exportJobs"), error: v.string() },
+  handler: async (ctx, args) => {
+    const job = await ctx.db.get(args.jobId);
+    if (job) {
+      await ctx.db.patch(job._id, { status: "failed", error: args.error, finishedAt: Date.now() });
+    }
+  },
+});
+
+/** Daily: delete expired jobs and their files. */
+export const pruneExpired = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const expired = await ctx.db
+      .query("exportJobs")
+      .withIndex("by_expires", (q) => q.lt("expiresAt", Date.now()))
+      .take(200);
+    for (const job of expired) {
+      if (job.storageId) {
+        await ctx.storage.delete(job.storageId);
+      }
+      await ctx.db.delete(job._id);
+    }
+    if (expired.length === 200) {
+      await ctx.scheduler.runAfter(0, internal.dataExports.pruneExpired, {});
+    }
+    return { deleted: expired.length };
+  },
+});
+
+/* ------------------------------------ pages ----------------------------------- */
+
+export const page = internalQuery({
+  args: { jobId: v.id("exportJobs"), paginationOpts: paginationOptsValidator },
+  handler: async (ctx, args): Promise<Page> => {
+    const job = await ctx.db.get(args.jobId);
+    if (!job) {
+      return { rows: [], isDone: true, continueCursor: "" };
+    }
+    const lookup = new Lookup(ctx, job.tenantId);
+    return await PAGES[job.kind](ctx, job, args.paginationOpts, lookup);
+  },
+});
+
+type PaginationOpts = { numItems: number; cursor: string | null };
+type PageBuilder = (ctx: QueryCtx, job: Doc<"exportJobs">, opts: PaginationOpts, lookup: Lookup) => Promise<Page>;
+
+/** Per-page cache for the names a row points at. Every hit is checked against the company. */
+class Lookup {
+  private readonly cache = new Map<string, unknown>();
+  constructor(
+    private readonly ctx: QueryCtx,
+    private readonly tenantId: Id<"tenants">,
+  ) {}
+
+  private async get<T extends "categories" | "locations" | "users" | "assets">(id: Id<T>) {
+    if (!this.cache.has(id)) {
+      const doc = await this.ctx.db.get(id);
+      this.cache.set(id, doc && doc.tenantId === this.tenantId ? doc : null);
+    }
+    return this.cache.get(id) as Doc<T> | null;
+  }
+
+  async categoryName(id: Id<"categories"> | undefined) {
+    return id ? ((await this.get(id))?.name ?? "") : "";
+  }
+
+  /** The code when there is one, otherwise the path: what the CSV import reads. */
+  async locationRef(id: Id<"locations"> | undefined) {
+    if (!id) {
+      return "";
+    }
+    const location = await this.get(id);
+    return location ? (location.code ?? location.path) : "";
+  }
+
+  async user(id: Id<"users"> | undefined) {
+    return id ? await this.get(id) : null;
+  }
+
+  async assetTag(id: Id<"assets">) {
+    return (await this.get(id))?.assetTag ?? null;
+  }
+}
+
+const yesNo = (value: boolean) => (value ? "yes" : "no");
+const day = (ms: number | undefined) => (ms === undefined ? "" : isoDate(ms));
+const stamp = (ms: number | undefined) => (ms === undefined ? "" : exportTimestamp(ms));
+
+const assetsPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const result = await ctx.db
+    .query("assets")
+    .withIndex("by_company_and_tag", (q) => q.eq("tenantId", job.tenantId))
+    .paginate(opts);
+  const rows: PageRow[] = [];
+  for (const asset of result.page) {
+    if ((!job.includeArchived && asset.isArchived) || (job.assetStatus && asset.status !== job.assetStatus)) {
+      continue;
+    }
+    const serials = await ctx.db
+      .query("assetSerials")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .take(20);
+    const own = serials.filter((serial) => serial.tenantId === job.tenantId);
+    const primary = own.find((serial) => serial.isPrimary) ?? own[0];
+    const others = own.filter((serial) => serial !== primary).map((serial) => serial.serialRaw);
+    const assignee = await lookup.user(asset.assigneeId);
+    rows.push({
+      cells: [
+        asset.assetTag,
+        asset.name,
+        await lookup.categoryName(asset.categoryId),
+        asset.status,
+        asset.condition,
+        await lookup.locationRef(asset.locationId),
+        asset.make ?? "",
+        asset.model ?? "",
+        primary?.serialRaw ?? "",
+        others.join("; "),
+        day(asset.purchaseDate),
+        asset.purchaseCostMinor === undefined ? "" : minorToAmount(asset.purchaseCostMinor),
+        asset.purchaseCurrency ?? "",
+        asset.vendor ?? "",
+        day(asset.warrantyExpiresAt),
+        asset.notes ?? "",
+        assignee?.displayName ?? "",
+        assignee?.email ?? "",
+        yesNo(asset.isArchived),
+        stamp(asset.createdAt),
+        stamp(asset.updatedAt),
+      ],
+      custom: asset.customFields.map((field) => ({ key: field.key, value: customFieldCell(field.valueJson) })),
+      sort: asset.assetTag,
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
+const stockPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const result = await ctx.db
+    .query("stockItems")
+    .withIndex("by_company_and_sku", (q) => q.eq("tenantId", job.tenantId))
+    .paginate(opts);
+  const rows: PageRow[] = [];
+  for (const item of result.page) {
+    if (!job.includeArchived && item.isArchived) {
+      continue;
+    }
+    const category = await lookup.categoryName(item.categoryId);
+    const base = (location: string, quantity: string, updatedAt: number) => [
+      item.sku,
+      item.name,
+      item.unit,
+      item.description ?? "",
+      category,
+      location,
+      quantity,
+      yesNo(item.isArchived),
+      stamp(updatedAt),
+    ];
+    const balances = (
+      await ctx.db
+        .query("stockBalances")
+        .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
+        .take(500)
+    ).filter((balance) => balance.tenantId === job.tenantId);
+    const lines = [];
+    for (const balance of balances) {
+      lines.push({ location: await lookup.locationRef(balance.locationId), balance });
+    }
+    lines.sort((left, right) => left.location.localeCompare(right.location));
+    if (lines.length === 0) {
+      rows.push({ cells: base("", "", item.updatedAt), custom: [], sort: item.sku });
+    }
+    for (const line of lines) {
+      rows.push({
+        cells: base(line.location, String(line.balance.quantity), Math.max(item.updatedAt, line.balance.updatedAt)),
+        custom: [],
+        sort: item.sku,
+      });
+    }
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
+const ticketsPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const result = await ctx.db
+    .query("tickets")
+    .withIndex("by_company_and_opened", (q) => q.eq("tenantId", job.tenantId))
+    .order("desc")
+    .paginate(opts);
+  const rows: PageRow[] = [];
+  for (const ticket of result.page) {
+    const links = await ctx.db
+      .query("ticketAssetLinks")
+      .withIndex("by_ticket", (q) => q.eq("ticketId", ticket._id))
+      .take(50);
+    const tags: string[] = [];
+    for (const link of links) {
+      const tag = link.tenantId === job.tenantId ? await lookup.assetTag(link.assetId) : null;
+      if (tag && !tags.includes(tag)) {
+        tags.push(tag);
+      }
+    }
+    rows.push({
+      cells: [
+        ticket.freshdeskTicketId,
+        ticket.subject,
+        ticket.status,
+        ticket.classification,
+        stamp(ticket.openedAt),
+        ticket.requesterEmail ?? "",
+        ticket.origin,
+        tags.sort().join("; "),
+        ticket.url ?? "",
+      ],
+      custom: [],
+      sort: "",
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
+const locationsPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const result = await ctx.db
+    .query("locations")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", job.tenantId))
+    .paginate(opts);
+  const rows: PageRow[] = [];
+  for (const location of result.page) {
+    if (!job.includeArchived && location.isArchived) {
+      continue;
+    }
+    rows.push({
+      cells: [
+        location.name,
+        location.code ?? "",
+        location.kind,
+        location.path,
+        await lookup.locationRef(location.parentId),
+        yesNo(location.isArchived),
+        stamp(location.createdAt),
+        stamp(location.updatedAt),
+      ],
+      custom: [],
+      sort: location.path,
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
+const categoriesPage: PageBuilder = async (ctx, job, opts) => {
+  const result = await ctx.db
+    .query("categories")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", job.tenantId))
+    .paginate(opts);
+  const rows: PageRow[] = [];
+  for (const category of result.page) {
+    if (!job.includeArchived && category.isArchived) {
+      continue;
+    }
+    const fields = await ctx.db
+      .query("categoryFields")
+      .withIndex("by_category", (q) => q.eq("categoryId", category._id))
+      .take(100);
+    const keys = fields
+      .filter((field) => field.tenantId === job.tenantId && !field.isArchived)
+      .sort((left, right) => left.sortOrder - right.sortOrder)
+      .map((field) => field.key);
+    rows.push({
+      cells: [
+        category.name,
+        category.slug,
+        category.kind,
+        category.description ?? "",
+        keys.join("; "),
+        yesNo(category.isArchived),
+        stamp(category.createdAt),
+        stamp(category.updatedAt),
+      ],
+      custom: [],
+      sort: `${category.kind}\u0000${category.name.toLowerCase()}`,
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
+const PAGES: Record<ExportKind, PageBuilder> = {
+  assets: assetsPage,
+  stock: stockPage,
+  tickets: ticketsPage,
+  locations: locationsPage,
+  categories: categoriesPage,
+};

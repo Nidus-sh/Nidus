@@ -2,6 +2,7 @@ import type { Permission } from "@itam/shared";
 import {
   Bell,
   Boxes,
+  FileDown,
   Inbox,
   ChartColumn,
   KeyRound,
@@ -37,6 +38,7 @@ export type NavPath =
   | "/people"
   | "/support"
   | "/reports"
+  | "/exports"
   | "/admin/groups"
   | "/admin/users"
   | "/admin/entra"
@@ -246,6 +248,13 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Saved views and exports",
     icon: ChartColumn,
     permission: "reports.read",
+  },
+  {
+    to: "/exports",
+    label: "Exports",
+    description: "CSV downloads of assets, stock, tickets, locations, and categories",
+    icon: FileDown,
+    anyPermission: ["assets.read", "inventory.read", "support.read"],
   },
   {
     to: "/admin/groups",

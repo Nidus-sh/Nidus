@@ -302,6 +302,29 @@ export {
 } from "./reporting";
 export { toExcelSpreadsheetMl, toPdfDocument, type TabularExport } from "./exportDocuments";
 export {
+  canExport,
+  csvCell,
+  customFieldCell,
+  EXPORT_COLUMNS,
+  EXPORT_KIND_DESCRIPTIONS,
+  EXPORT_KIND_LABELS,
+  EXPORT_KINDS,
+  EXPORT_MAX_ACTIVE,
+  EXPORT_MAX_ROWS,
+  EXPORT_PAGE_SIZE,
+  EXPORT_PERMISSIONS,
+  EXPORT_RETENTION_MS,
+  EXPORT_STALE_MS,
+  exportFileName,
+  exportHasArchived,
+  exportTimestamp,
+  isExportKind,
+  minorToAmount,
+  neutralizeFormula,
+  toCsv,
+  type ExportKind,
+} from "./dataExport";
+export {
   isPermission,
   isRoleKey,
   PERMISSION_LABELS,

@@ -1,0 +1,273 @@
+import { api } from "@itam/convex/api";
+import type { Id } from "@itam/convex/dataModel";
+import {
+  ASSET_STATUS_LABELS,
+  ASSET_STATUSES,
+  canExport,
+  EXPORT_KIND_DESCRIPTIONS,
+  EXPORT_KIND_LABELS,
+  EXPORT_KINDS,
+  EXPORT_MAX_ROWS,
+  EXPORT_RETENTION_MS,
+  exportHasArchived,
+  isExportKind,
+  readConvexError,
+  type AssetStatus,
+  type ExportKind,
+} from "@itam/shared";
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery } from "convex/react";
+import { Download, FileDown } from "lucide-react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { CheckField } from "~/components/check-field";
+import { FilterSelect, Page, PageHeader, Section, TableFrame, TableMessage, formatWhen } from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "~/components/ui/card";
+import { Spinner } from "~/components/ui/spinner";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { cn } from "~/lib/utils";
+
+export const Route = createFileRoute("/_app/exports")({
+  head: () => ({ meta: [{ title: "Exports · Nidus" }] }),
+  validateSearch: (search: Record<string, unknown>): { kind?: ExportKind } =>
+    typeof search.kind === "string" && isExportKind(search.kind) ? { kind: search.kind } : {},
+  component: ExportsPage,
+});
+
+const RETENTION_DAYS = Math.round(EXPORT_RETENTION_MS / 86_400_000);
+
+function ExportsPage() {
+  const access = useQuery(api.authz.getMyAccess, {});
+  const search = Route.useSearch();
+  if (access === undefined) {
+    return <p className="text-sm text-muted-foreground">Loading…</p>;
+  }
+  const permissions = access?.permissions ?? [];
+  const kinds = EXPORT_KINDS.filter((kind) => canExport(kind, permissions));
+  if (kinds.length === 0) {
+    return (
+      <Alert>
+        <AlertTitle>Nothing to export</AlertTitle>
+        <AlertDescription>Exports follow what you can view. Ask an admin for access to assets, stock, or support.</AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <Page>
+      <PageHeader
+        title="Exports"
+        description={`Download company data as CSV. Large exports run in the background; files stay here for ${RETENTION_DAYS} days.`}
+      />
+      <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
+        {kinds.map((kind) => (
+          <ExportCard key={kind} kind={kind} highlighted={search.kind === kind} />
+        ))}
+      </div>
+      <RecentExports />
+    </Page>
+  );
+}
+
+function ExportCard({ kind, highlighted }: { kind: ExportKind; highlighted: boolean }) {
+  const start = useMutation(api.dataExports.start);
+  const [includeArchived, setIncludeArchived] = useState(false);
+  const [status, setStatus] = useState<AssetStatus | "">("");
+  const [busy, setBusy] = useState(false);
+
+  async function run() {
+    setBusy(true);
+    try {
+      await start({
+        kind,
+        ...(exportHasArchived(kind) ? { includeArchived } : {}),
+        ...(kind === "assets" && status ? { assetStatus: status } : {}),
+      });
+      toast.success(`${EXPORT_KIND_LABELS[kind]} export started. It appears below when it is ready.`);
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not start the export."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Card className={cn("gap-4", highlighted && "ring-2 ring-primary/40")}>
+      <CardHeader>
+        <CardTitle>{EXPORT_KIND_LABELS[kind]}</CardTitle>
+        <CardDescription>{EXPORT_KIND_DESCRIPTIONS[kind]}</CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-1 flex-col gap-3">
+        {kind === "assets" ? (
+          <FilterSelect
+            id="export-asset-status"
+            ariaLabel="Asset status"
+            value={status}
+            onValueChange={(value) => setStatus(value as AssetStatus | "")}
+            placeholder="Any status"
+            className="sm:w-full"
+            options={[
+              { value: "", label: "Any status" },
+              ...ASSET_STATUSES.map((item) => ({ value: item, label: ASSET_STATUS_LABELS[item] })),
+            ]}
+          />
+        ) : null}
+        {exportHasArchived(kind) ? (
+          <CheckField
+            id={`export-${kind}-archived`}
+            label="Include archived"
+            checked={includeArchived}
+            onCheckedChange={setIncludeArchived}
+          />
+        ) : null}
+      </CardContent>
+      <CardFooter>
+        <Button type="button" variant="outline" onClick={() => void run()} disabled={busy}>
+          {busy ? <Spinner /> : <FileDown />}
+          Export CSV
+        </Button>
+      </CardFooter>
+    </Card>
+  );
+}
+
+type Job = NonNullable<ReturnType<typeof useRecent>>["jobs"][number];
+
+function useRecent() {
+  return useQuery(api.dataExports.listMine, {});
+}
+
+function RecentExports() {
+  const recent = useRecent();
+  return (
+    <Section title="Your recent exports" description="Only you can see these. Each export is also in the audit log.">
+      <TableFrame className="overflow-x-auto">
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Module</TableHead>
+              <TableHead>Filters</TableHead>
+              <TableHead>Requested</TableHead>
+              <TableHead className="text-right">Rows</TableHead>
+              <TableHead>Status</TableHead>
+              <TableHead className="text-right">File</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {recent === undefined ? (
+              <TableMessage colSpan={6}>Loading…</TableMessage>
+            ) : recent.jobs.length === 0 ? (
+              <TableMessage colSpan={6}>No exports yet. Pick a module above.</TableMessage>
+            ) : (
+              recent.jobs.map((job) => <JobRow key={job.id} job={job} />)
+            )}
+          </TableBody>
+        </Table>
+      </TableFrame>
+    </Section>
+  );
+}
+
+function JobRow({ job }: { job: Job }) {
+  const filters = [
+    job.assetStatus ? ASSET_STATUS_LABELS[job.assetStatus] : null,
+    job.includeArchived ? "With archived" : null,
+  ].filter(Boolean);
+  return (
+    <TableRow>
+      <TableCell className="font-medium">{EXPORT_KIND_LABELS[job.kind]}</TableCell>
+      <TableCell className="text-sm text-muted-foreground">{filters.join(", ") || "—"}</TableCell>
+      <TableCell className="text-sm">{formatWhen(job.createdAt)}</TableCell>
+      <TableCell className="text-right tabular-nums">{job.rowCount ?? "—"}</TableCell>
+      <TableCell className="max-w-72 text-sm whitespace-normal">
+        <JobStatus job={job} />
+      </TableCell>
+      <TableCell className="text-right">
+        {job.downloadUrl ? (
+          <DownloadButton id={job.id} url={job.downloadUrl} fileName={job.fileName} />
+        ) : job.status === "ready" && !job.allowed ? (
+          <span className="text-xs text-muted-foreground">No longer allowed</span>
+        ) : null}
+      </TableCell>
+    </TableRow>
+  );
+}
+
+function JobStatus({ job }: { job: Job }) {
+  if (job.status === "queued" || job.status === "running") {
+    return (
+      <span className="inline-flex items-center gap-2 text-muted-foreground">
+        <Spinner className="size-3.5" />
+        {job.status === "queued" ? "Queued" : "Building"}
+      </span>
+    );
+  }
+  if (job.status === "failed") {
+    return (
+      <div className="flex flex-col gap-1">
+        <ToneBadge tone="bad">Failed</ToneBadge>
+        {job.error ? <span className="text-xs text-muted-foreground">{job.error}</span> : null}
+      </div>
+    );
+  }
+  return (
+    <div className="flex flex-col gap-1">
+      <ToneBadge tone="good">Ready{job.byteSize !== null ? ` · ${formatBytes(job.byteSize)}` : ""}</ToneBadge>
+      {job.truncated ? (
+        <span className="text-xs text-muted-foreground">
+          Stopped at {EXPORT_MAX_ROWS.toLocaleString()} rows. Use a filter to export the rest.
+        </span>
+      ) : null}
+    </div>
+  );
+}
+
+/**
+ * Fetch the file and save it under its export name (a cross-origin link
+ * would save it under the storage id). If the fetch fails, open the link.
+ */
+function DownloadButton({ id, url, fileName }: { id: Id<"exportJobs">; url: string; fileName: string }) {
+  const [busy, setBusy] = useState(false);
+  async function download() {
+    setBusy(true);
+    try {
+      const response = await fetch(url);
+      if (!response.ok) {
+        throw new Error(`Download failed (${response.status}).`);
+      }
+      const blob = await response.blob();
+      const href = URL.createObjectURL(blob);
+      const anchor = document.createElement("a");
+      anchor.href = href;
+      anchor.download = fileName;
+      anchor.click();
+      setTimeout(() => URL.revokeObjectURL(href), 1000);
+    } catch {
+      window.open(url, "_blank", "noopener");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button
+      type="button"
+      size="sm"
+      variant="outline"
+      onClick={() => void download()}
+      disabled={busy}
+      title={fileName}
+      data-export-id={id}
+    >
+      {busy ? <Spinner /> : <Download />}
+      Download
+    </Button>
+  );
+}
+
+function formatBytes(bytes: number) {
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${Math.round(bytes / 1024)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}

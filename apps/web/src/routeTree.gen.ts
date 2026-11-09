@@ -32,6 +32,7 @@ import { Route as AppAssetsRouteImport } from './routes/_app/assets'
 import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
+import { Route as AppExportsRouteImport } from './routes/_app/exports'
 import { Route as AppImportRouteImport } from './routes/_app/import'
 import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
@@ -191,6 +192,11 @@ const AppDashboardRoute = AppDashboardRouteImport.update({
 const AppDiscoveryRoute = AppDiscoveryRouteImport.update({
   id: '/discovery',
   path: '/discovery',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppExportsRoute = AppExportsRouteImport.update({
+  id: '/exports',
+  path: '/exports',
   getParentRoute: () => AppRoute,
 } as any)
 const AppImportRoute = AppImportRouteImport.update({
@@ -451,6 +457,7 @@ export interface FileRoutesByFullPath {
   '/categories': typeof AppCategoriesRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
+  '/exports': typeof AppExportsRoute
   '/import': typeof AppImportRoute
   '/inbox': typeof AppInboxRoute
   '/inventory': typeof AppInventoryRouteWithChildren
@@ -521,6 +528,7 @@ export interface FileRoutesByTo {
   '/categories': typeof AppCategoriesRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
+  '/exports': typeof AppExportsRoute
   '/import': typeof AppImportRoute
   '/inbox': typeof AppInboxRoute
   '/inventory': typeof AppInventoryRouteWithChildren
@@ -592,6 +600,7 @@ export interface FileRoutesById {
   '/_app/categories': typeof AppCategoriesRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
+  '/_app/exports': typeof AppExportsRoute
   '/_app/import': typeof AppImportRoute
   '/_app/inbox': typeof AppInboxRoute
   '/_app/inventory': typeof AppInventoryRouteWithChildren
@@ -664,6 +673,7 @@ export interface FileRouteTypes {
     | '/categories'
     | '/dashboard'
     | '/discovery'
+    | '/exports'
     | '/import'
     | '/inbox'
     | '/inventory'
@@ -734,6 +744,7 @@ export interface FileRouteTypes {
     | '/categories'
     | '/dashboard'
     | '/discovery'
+    | '/exports'
     | '/import'
     | '/inbox'
     | '/inventory'
@@ -804,6 +815,7 @@ export interface FileRouteTypes {
     | '/_app/categories'
     | '/_app/dashboard'
     | '/_app/discovery'
+    | '/_app/exports'
     | '/_app/import'
     | '/_app/inbox'
     | '/_app/inventory'
@@ -1047,6 +1059,13 @@ declare module '@tanstack/react-router' {
       path: '/discovery'
       fullPath: '/discovery'
       preLoaderRoute: typeof AppDiscoveryRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/exports': {
+      id: '/_app/exports'
+      path: '/exports'
+      fullPath: '/exports'
+      preLoaderRoute: typeof AppExportsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/import': {
@@ -1460,6 +1479,7 @@ interface AppRouteChildren {
   AppCategoriesRoute: typeof AppCategoriesRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
+  AppExportsRoute: typeof AppExportsRoute
   AppImportRoute: typeof AppImportRoute
   AppInboxRoute: typeof AppInboxRoute
   AppInventoryRoute: typeof AppInventoryRouteWithChildren
@@ -1478,6 +1498,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppCategoriesRoute: AppCategoriesRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,
+  AppExportsRoute: AppExportsRoute,
   AppImportRoute: AppImportRoute,
   AppInboxRoute: AppInboxRoute,
   AppInventoryRoute: AppInventoryRouteWithChildren,

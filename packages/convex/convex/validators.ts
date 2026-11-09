@@ -64,7 +64,7 @@ import {
   type TicketLinkSource,
   type TicketOrigin,
 } from "@itam/shared";
-import { PERMISSIONS, ROLE_KEYS, type Permission, type RoleKey } from "@itam/shared";
+import { EXPORT_KINDS, PERMISSIONS, ROLE_KEYS, type ExportKind, type Permission, type RoleKey } from "@itam/shared";
 import { v, type Infer, type Validator } from "convex/values";
 
 type Equal<A, B> = [A] extends [B] ? ([B] extends [A] ? true : false) : false;
@@ -122,6 +122,14 @@ export const attachmentKind = literals(ATTACHMENT_KINDS);
 export const locationScope = literals(LOCATION_SCOPES);
 export const membershipSource = literals(MEMBERSHIP_SOURCES);
 
+export const exportKind = literals(EXPORT_KINDS);
+export const exportJobStatus = v.union(
+  v.literal("queued"),
+  v.literal("running"),
+  v.literal("ready"),
+  v.literal("failed"),
+);
+
 export const customFieldValue = v.object({
   key: v.string(),
   valueJson: v.string(),
@@ -162,4 +170,5 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof attachmentKind>, AttachmentKind>>,
   Expect<Equal<Infer<typeof locationScope>, LocationScope>>,
   Expect<Equal<Infer<typeof membershipSource>, MembershipSource>>,
+  Expect<Equal<Infer<typeof exportKind>, ExportKind>>,
 ];

@@ -56,6 +56,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `discovery.ts` with `lib/discovery*.ts`: Intune/Datto
   - `crons.ts`, `lib/assetTags.ts`, `lib/assetDelete.ts`
   - `imports.ts` with shared `csvImport.ts`: asset and stock CSV import (dry-run query, all-or-nothing commit)
+  - `dataExports.ts` with shared `dataExport.ts`: export center (background CSV jobs in file storage, 7-day retention)
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices
 - `apps/web/src/routes/_app/`: app pages (assets, people, people.directory, discovery, inventory, admin/…). Workers config is in `apps/web/wrangler.jsonc`.
 - `DECISIONS.md`: decision log and deploy notes.

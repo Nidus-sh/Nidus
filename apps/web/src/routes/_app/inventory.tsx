@@ -2,7 +2,7 @@ import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
 import { createFileRoute, Link, Outlet, redirect, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeftRight, ChevronRight, FileUp, PackagePlus } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, FileDown, FileUp, PackagePlus } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { DiscrepancyReview } from "~/components/discrepancy-review";
@@ -87,29 +87,37 @@ function InventoryPage() {
         title="Inventory"
         description="Consumables and spares, counted by location."
         actions={
-          canWrite ? (
           <div className="flex flex-wrap gap-2">
             <Button asChild variant="outline">
-              <Link to="/import" search={{ kind: "stock" }}>
-                <FileUp />
-                Import CSV
+              <Link to="/exports" search={{ kind: "stock" }}>
+                <FileDown />
+                Export CSV
               </Link>
             </Button>
-            <Button
-              type="button"
-              variant="outline"
-              disabled={!items || !locations}
-              onClick={() => setTransferring(true)}
-            >
-              <ArrowLeftRight />
-              Transfer
-            </Button>
-            <Button type="button" onClick={() => setCreating(true)}>
-              <PackagePlus />
-              New item
-            </Button>
+            {canWrite ? (
+              <>
+                <Button asChild variant="outline">
+                  <Link to="/import" search={{ kind: "stock" }}>
+                    <FileUp />
+                    Import CSV
+                  </Link>
+                </Button>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={!items || !locations}
+                  onClick={() => setTransferring(true)}
+                >
+                  <ArrowLeftRight />
+                  Transfer
+                </Button>
+                <Button type="button" onClick={() => setCreating(true)}>
+                  <PackagePlus />
+                  New item
+                </Button>
+              </>
+            ) : null}
           </div>
-        ) : null
         }
       />
 

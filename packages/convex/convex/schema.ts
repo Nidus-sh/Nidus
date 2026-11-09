@@ -5,6 +5,8 @@ import {
   emailDeliveryStatus,
   assetCondition,
   assetStatus,
+  exportJobStatus,
+  exportKind,
   attachmentKind,
   categoryKind,
   countLineKind,
@@ -473,6 +475,32 @@ export default defineSchema({
    * every row it created or changed, so a run row exists only for an import
    * that fully applied. Per-row audit events carry its id in metadataJson.
    */
+  /**
+   * Export center (issue #63). A background action writes the CSV to file
+   * storage; the row and the file are deleted after EXPORT_RETENTION_MS.
+   */
+  exportJobs: defineTable({
+    tenantId: v.id("tenants"),
+    requestedByUserId: v.id("users"),
+    kind: exportKind,
+    includeArchived: v.boolean(),
+    assetStatus: v.optional(assetStatus),
+    status: exportJobStatus,
+    fileName: v.string(),
+    storageId: v.optional(v.id("_storage")),
+    rowCount: v.optional(v.number()),
+    byteSize: v.optional(v.number()),
+    /** True when the file stopped at EXPORT_MAX_ROWS. */
+    truncated: v.optional(v.boolean()),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+    startedAt: v.optional(v.number()),
+    finishedAt: v.optional(v.number()),
+    expiresAt: v.number(),
+  })
+    .index("by_company_user_created", ["tenantId", "requestedByUserId", "createdAt"])
+    .index("by_expires", ["expiresAt"]),
+
   importRuns: defineTable({
     tenantId: v.id("tenants"),
     kind: v.union(v.literal("assets"), v.literal("stock")),
