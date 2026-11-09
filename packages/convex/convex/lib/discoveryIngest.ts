@@ -2,7 +2,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
 import { loadTenets } from "./tenets";
-import { buildSearchText } from "@itam/shared";
+import { assetSearchText } from "@itam/shared";
 import {
   DISCOVERY_DEVICE_CAP,
   assetFieldFlags,
@@ -211,13 +211,10 @@ async function syncDiscoveredAssetName(
   await ctx.db.patch(asset._id, {
     name: nextName,
     discoveryName: nextName,
-    searchText: buildSearchText([
-      asset.assetTag,
-      nextName,
-      asset.make,
-      asset.model,
-      ...serials.map((serial) => serial.serialRaw),
-    ]),
+    searchText: assetSearchText(
+      { ...asset, name: nextName },
+      serials.map((serial) => serial.serialRaw),
+    ),
     updatedAt: seenAt,
   });
   await writeAudit(ctx, {

@@ -1,4 +1,12 @@
-import { LIST_CAP, slugifyName, type LocationKind } from "@itam/shared";
+import {
+  LIST_CAP,
+  LOCATION_KIND_LABEL_MAX,
+  cleanExtraFields,
+  locationKindLabel,
+  slugifyName,
+  type ExtraField,
+  type LocationKind,
+} from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
@@ -7,7 +15,7 @@ import { assertInScope, denialFor, inScope, requireAnyScoped } from "./lib/locat
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { locationKind } from "./validators";
+import { extraField, locationKind } from "./validators";
 
 const SCOPE_LOCATION_MESSAGE = "That location is outside the locations you can work in.";
 const SCOPE_PARENT_MESSAGE = "Put it under a location you can work in.";
@@ -43,13 +51,18 @@ export const create = mutation({
   args: {
     name: v.string(),
     kind: locationKind,
+    /** Custom name for kind "other", e.g. "Cabinet". */
+    kindLabel: v.optional(v.string()),
     parentId: v.optional(v.id("locations")),
     code: v.optional(v.string()),
+    extraFields: v.optional(v.array(extraField)),
   },
   handler: async (ctx, args) => {
     const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write"]);
     const name = cleanName(args.name);
     const code = cleanCode(args.code);
+    const kindLabel = cleanKindLabel(args.kind, args.kindLabel);
+    const extra = requireExtraFields(args.extraFields ?? []);
     const parent = await parentOrNull(ctx, access.company._id, args.parentId);
     // A scoped person adds locations only under one they work in (#66).
     assertInScope(access.scope, parent?._id, denialFor(access, "catalog.location_created"), SCOPE_PARENT_MESSAGE);
@@ -61,6 +74,8 @@ export const create = mutation({
       name,
       kind: args.kind,
       path,
+      ...(kindLabel ? { kindLabel } : {}),
+      ...(extra.length > 0 ? { extraFields: extra } : {}),
       ...(code ? { code } : {}),
       ...(parent ? { parentId: parent._id } : {}),
       isArchived: false,
@@ -73,7 +88,7 @@ export const create = mutation({
       action: "catalog.location_created",
       entityTable: "locations",
       entityId: locationId,
-      afterJson: JSON.stringify({ name, kind: args.kind, path, code }),
+      afterJson: JSON.stringify({ name, kind: args.kind, kindLabel, path, code }),
     });
     return { locationId };
   },
@@ -84,8 +99,12 @@ export const update = mutation({
     locationId: v.id("locations"),
     name: v.string(),
     kind: locationKind,
+    /** Custom name for kind "other". Omit to keep it; send "" to clear it. */
+    kindLabel: v.optional(v.string()),
     parentId: v.optional(v.id("locations")),
     code: v.optional(v.string()),
+    /** Omit to keep the location's custom fields as they are. */
+    extraFields: v.optional(v.array(extraField)),
   },
   handler: async (ctx, args) => {
     const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write"]);
@@ -100,6 +119,9 @@ export const update = mutation({
     }
     const name = cleanName(args.name);
     const code = cleanCode(args.code);
+    const kindLabel = cleanKindLabel(args.kind, args.kindLabel ?? location.kindLabel);
+    const extra =
+      args.extraFields === undefined ? (location.extraFields ?? []) : requireExtraFields(args.extraFields);
     const parent = await parentOrNull(ctx, access.company._id, args.parentId);
     if (parent?._id !== location.parentId) {
       assertInScope(access.scope, parent?._id, denialFor(access, "catalog.location_updated"), SCOPE_PARENT_MESSAGE);
@@ -113,6 +135,8 @@ export const update = mutation({
     await ctx.db.patch(location._id, {
       name,
       kind: args.kind,
+      kindLabel,
+      extraFields: extra.length > 0 ? extra : undefined,
       path,
       code: code ?? undefined,
       parentId: parent?._id,
@@ -125,8 +149,8 @@ export const update = mutation({
       action: "catalog.location_updated",
       entityTable: "locations",
       entityId: location._id,
-      beforeJson: JSON.stringify({ name: location.name, path: location.path }),
-      afterJson: JSON.stringify({ name, path, kind: args.kind }),
+      beforeJson: JSON.stringify({ name: location.name, path: location.path, kind: location.kind, kindLabel: location.kindLabel }),
+      afterJson: JSON.stringify({ name, path, kind: args.kind, kindLabel }),
     });
     return { locationId: location._id };
   },
@@ -189,6 +213,11 @@ function summarize(location: Doc<"locations">) {
     name: location.name,
     code: location.code ?? null,
     kind: location.kind as LocationKind,
+    /** Custom name for kind "other", or null. */
+    kindLabel: location.kind === "other" ? (location.kindLabel ?? null) : null,
+    /** What the kind reads as: the custom name for "other", else the standard label. */
+    kindName: locationKindLabel(location.kind, location.kindLabel),
+    extraFields: location.extraFields ?? [],
     parentId: location.parentId ?? null,
     path: location.path,
     isArchived: location.isArchived,
@@ -201,6 +230,26 @@ function cleanName(name: string) {
     throw itamError("BAD_REQUEST", "Location name must be 1–80 characters.");
   }
   return trimmed;
+}
+
+/** Only kind "other" keeps a custom name; other kinds drop it. */
+function cleanKindLabel(kind: LocationKind, raw: string | undefined) {
+  if (kind !== "other") {
+    return undefined;
+  }
+  const label = raw?.trim().replace(/\s+/g, " ") ?? "";
+  if (label.length > LOCATION_KIND_LABEL_MAX) {
+    throw itamError("BAD_REQUEST", `The kind name must be ${LOCATION_KIND_LABEL_MAX} characters or fewer.`);
+  }
+  return label || undefined;
+}
+
+function requireExtraFields(rows: ExtraField[]) {
+  const cleaned = cleanExtraFields(rows);
+  if (!cleaned.ok) {
+    throw itamError("BAD_REQUEST", cleaned.error);
+  }
+  return cleaned.values;
 }
 
 function cleanCode(code: string | undefined) {

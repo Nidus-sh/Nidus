@@ -229,3 +229,134 @@ export function readConvexError(error: unknown, fallback: string) {
   }
   return fallback;
 }
+
+/**
+ * Free-form fields a person adds to one record (an asset, a stock item, or a
+ * location), such as "Desk: 4B". Unlike category fields, nobody defines them
+ * up front.
+ */
+export type ExtraField = { label: string; value: string };
+
+export const EXTRA_FIELDS_MAX = 20;
+export const EXTRA_FIELD_LABEL_MAX = 60;
+export const EXTRA_FIELD_VALUE_MAX = 500;
+
+/**
+ * Trims rows, drops rows left fully blank, and checks lengths and duplicate
+ * labels (case-insensitive). Order is kept.
+ */
+export function cleanExtraFields(rows: ExtraField[]) {
+  const values: ExtraField[] = [];
+  const seen = new Set<string>();
+  for (const row of rows) {
+    const label = row.label.trim().replace(/\s+/g, " ");
+    const value = row.value.trim();
+    if (!label && !value) {
+      continue;
+    }
+    if (!label) {
+      return { ok: false as const, error: "Each custom field needs a name." };
+    }
+    if (label.length > EXTRA_FIELD_LABEL_MAX) {
+      return { ok: false as const, error: `Custom field names stay within ${EXTRA_FIELD_LABEL_MAX} characters.` };
+    }
+    if (value.length > EXTRA_FIELD_VALUE_MAX) {
+      return { ok: false as const, error: `${label} must be ${EXTRA_FIELD_VALUE_MAX} characters or fewer.` };
+    }
+    const folded = label.toLowerCase();
+    if (seen.has(folded)) {
+      return { ok: false as const, error: `${label} is listed twice.` };
+    }
+    seen.add(folded);
+    values.push({ label, value });
+  }
+  if (values.length > EXTRA_FIELDS_MAX) {
+    return { ok: false as const, error: `A record can have at most ${EXTRA_FIELDS_MAX} custom fields.` };
+  }
+  return { ok: true as const, values };
+}
+
+/** Longest custom name for a location of kind "other" (e.g. "Cabinet"). */
+export const LOCATION_KIND_LABEL_MAX = 40;
+
+/** What an asset's `searchText` is built from. */
+export type AssetSearchFields = {
+  assetTag: string;
+  name: string;
+  make?: string | null;
+  model?: string | null;
+  vendor?: string | null;
+  purchaseCostMinor?: number | null;
+  purchaseCurrency?: string | null;
+  customFields?: Array<{ key: string; valueJson: string }>;
+  extraFields?: ExtraField[];
+  notes?: string | null;
+};
+
+/**
+ * The text the asset search index matches: tag, name, make, model, serials,
+ * vendor, cost, category field values, custom field values, then notes (last,
+ * so a long note is what the 800-character cap trims). Every writer of
+ * `assets.searchText` uses this, so search covers the same details everywhere.
+ */
+export function assetSearchText(fields: AssetSearchFields, serialRaws: string[]) {
+  return buildSearchText([
+    fields.assetTag,
+    fields.name,
+    fields.make,
+    fields.model,
+    ...serialRaws,
+    fields.vendor,
+    ...costSearchTerms(fields.purchaseCostMinor, fields.purchaseCurrency),
+    ...(fields.customFields ?? []).map((field) => searchableValue(field.valueJson)),
+    ...(fields.extraFields ?? []).map((field) => field.value),
+    fields.notes,
+  ]);
+}
+
+/**
+ * Ways a person types a cost: 129900 minor units in USD → "1299", "1299.00",
+ * "1,299", "1,299.00", "USD". The index splits on punctuation, so each form
+ * matches what someone types.
+ */
+export function costSearchTerms(minor: number | null | undefined, currency: string | null | undefined) {
+  if (minor === null || minor === undefined || !Number.isSafeInteger(minor) || minor < 0) {
+    return [];
+  }
+  const major = Math.floor(minor / 100);
+  const cents = String(minor % 100).padStart(2, "0");
+  const grouped = major.toLocaleString("en-US");
+  const terms = [String(major), `${major}.${cents}`];
+  if (grouped !== String(major)) {
+    terms.push(grouped, `${grouped}.${cents}`);
+  }
+  if (currency?.trim()) {
+    terms.push(currency.trim().toUpperCase());
+  }
+  return terms;
+}
+
+/** Text and numbers from a category field value. Yes/no values are left out: "true" finds nothing useful. */
+function searchableValue(valueJson: string) {
+  try {
+    const parsed = JSON.parse(valueJson) as unknown;
+    return typeof parsed === "string" || typeof parsed === "number" ? String(parsed) : null;
+  } catch {
+    return null;
+  }
+}
+
+/** The text the stock search index matches: SKU, name, description, then custom field values. */
+export function stockSearchText(fields: {
+  sku: string;
+  name: string;
+  description?: string | null;
+  extraFields?: ExtraField[];
+}) {
+  return buildSearchText([
+    fields.sku,
+    fields.name,
+    fields.description,
+    ...(fields.extraFields ?? []).map((field) => field.value),
+  ]);
+}

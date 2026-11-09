@@ -135,6 +135,12 @@ export const customFieldValue = v.object({
   valueJson: v.string(),
 });
 
+/** A free-form field on one record (see `cleanExtraFields` in @itam/shared). */
+export const extraField = v.object({
+  label: v.string(),
+  value: v.string(),
+});
+
 export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof roleKey>, RoleKey>>,
   Expect<Equal<Infer<typeof permission>, Permission>>,

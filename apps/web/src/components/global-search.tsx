@@ -156,7 +156,12 @@ function SearchBody({
                 <Boxes />
                 <span className="truncate">{asset.name}</span>
                 <span className="truncate text-xs text-muted-foreground">
-                  {asset.assigneeName ? `with ${asset.assigneeName}` : asset.statusLabel}
+                  {[
+                    [asset.make, asset.model].filter(Boolean).join(" "),
+                    asset.assigneeName ? `with ${asset.assigneeName}` : asset.statusLabel,
+                  ]
+                    .filter(Boolean)
+                    .join(" · ")}
                 </span>
                 <CommandShortcut className="font-mono tracking-normal">{asset.assetTag}</CommandShortcut>
               </CommandItem>

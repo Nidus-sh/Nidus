@@ -10,7 +10,8 @@
  */
 import {
   CSV_IMPORT_MAX_ISSUES,
-  buildSearchText,
+  assetSearchText,
+  stockSearchText,
   canonicalAssetTag,
   canonicalSku,
   MAX_REORDER_POINT,
@@ -238,7 +239,7 @@ export const commitStock = mutation({
           const next = { ...item.existing, ...item.patch };
           await ctx.db.patch(stockItemId, {
             ...item.patch,
-            searchText: buildSearchText([next.sku, next.name, next.description]),
+            searchText: stockSearchText(next),
             updatedAt: now,
           });
           await writeAudit(ctx, {
@@ -260,7 +261,7 @@ export const commitStock = mutation({
           sku: item.sku,
           name: fields.name,
           unit: fields.unit,
-          searchText: buildSearchText([item.sku, fields.name, fields.description]),
+          searchText: stockSearchText({ sku: item.sku, name: fields.name, description: fields.description }),
           isArchived: false,
           createdAt: now,
           updatedAt: now,
@@ -685,7 +686,20 @@ async function planAssets(ctx: Reader, tenantId: TenantId, csv: string) {
         condition: condition ?? "unknown",
         status: status ?? "in_stock",
         customFields,
-        searchText: buildSearchText([assetTag, name, text.make, text.model, ...(serials ?? []).map((serial) => serial.serialRaw)]),
+        searchText: assetSearchText(
+          {
+            assetTag,
+            name,
+            make: text.make,
+            model: text.model,
+            vendor: text.vendor,
+            purchaseCostMinor: cost !== undefined && currency ? cost : undefined,
+            purchaseCurrency: cost !== undefined && currency ? currency : undefined,
+            customFields,
+            notes: text.notes,
+          },
+          (serials ?? []).map((serial) => serial.serialRaw),
+        ),
         isArchived: false,
         ...(text.make ? { make: text.make } : {}),
         ...(text.model ? { model: text.model } : {}),
@@ -790,7 +804,8 @@ async function planAssets(ctx: Reader, tenantId: TenantId, csv: string) {
       });
       continue;
     }
-    if (patch.name !== undefined || patch.make !== undefined || patch.model !== undefined || serialChange) {
+    {
+      // Any change can touch a searched detail (vendor, cost, fields, notes), so rebuild every time.
       const serialRaws = serialChange
         ? serialChange.map((serial) => serial.serialRaw)
         : (
@@ -800,7 +815,7 @@ async function planAssets(ctx: Reader, tenantId: TenantId, csv: string) {
               .take(12)
           ).map((serial) => serial.serialRaw);
       const next = { ...asset, ...patch };
-      patch.searchText = buildSearchText([next.assetTag, next.name, next.make, next.model, ...serialRaws]);
+      patch.searchText = assetSearchText(next, serialRaws);
     }
     steps.push({ action: "update", row: row.row, asset, patch, serials: serialChange, changes });
     results.push({ row: row.row, key: assetTag, action: "update", changes });

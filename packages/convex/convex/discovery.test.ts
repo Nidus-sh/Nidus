@@ -208,6 +208,40 @@ describe("discovery sync and approval", () => {
     expect(queue.candidates[0]?.conflictFlags).not.toContain("serial_ambiguous");
   });
 
+  test("queue search and filters cover the whole bucket", async () => {
+    const { t, admin } = await boot();
+    const tenantId = (await admin.query(api.authz.getMyAccess, {})).company?.id;
+    if (!tenantId) {
+      throw new Error("missing company");
+    }
+    const seenAt = Date.now();
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "intune",
+      seenAt,
+      devices: [
+        { externalId: "i-1", name: "Finance laptop", serialRaw: "SN-FIN-1", manufacturer: "Dell", model: "Latitude" },
+        { externalId: "i-2", name: "Design laptop", serialRaw: "SN-DES-1", manufacturer: "Apple", model: "MacBook Pro" },
+      ],
+    });
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "datto",
+      seenAt,
+      devices: [{ externalId: "d-1", name: "Front desk PC", serialRaw: "SN-FD-1", manufacturer: "Dell" }],
+    });
+    const names = async (args: { search?: string; source?: "intune" | "datto"; manufacturer?: string }) =>
+      (await admin.query(api.discovery.queue, { bucket: "new", ...args })).candidates.map((row) => row.displayName).sort();
+
+    expect((await admin.query(api.discovery.queue, { bucket: "new" })).manufacturers).toEqual(["Apple", "Dell"]);
+    expect(await names({ search: "macbook" })).toEqual(["Design laptop"]);
+    expect(await names({ search: "sn-fin" })).toEqual(["Finance laptop"]);
+    expect(await names({ source: "datto" })).toEqual(["Front desk PC"]);
+    expect(await names({ manufacturer: "Dell", source: "intune" })).toEqual(["Finance laptop"]);
+    const none = await admin.query(api.discovery.queue, { bucket: "new", search: "nothing like this" });
+    expect(none).toMatchObject({ candidates: [], matching: 0 });
+  });
+
   test("hides another company's candidates and treats their ids as missing", async () => {
     const { t, admin, other } = await boot();
     const access = await admin.query(api.authz.getMyAccess, {});

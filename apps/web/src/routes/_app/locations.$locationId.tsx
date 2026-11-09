@@ -2,13 +2,17 @@ import { api } from "@itam/convex/api";
 import { LOCATION_KIND_LABELS, locationLabelPayload } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { ChevronRight } from "lucide-react";
-import { useMemo } from "react";
+import { ChevronRight, MoreHorizontal, Pencil } from "lucide-react";
+import { useMemo, useState } from "react";
+import { extraFieldRows } from "~/components/extra-fields-editor";
 import { PageSkeleton } from "~/components/loading";
-import { Page, PageHeader, Section, TableFrame, TableMessage, clickableRow } from "~/components/page-kit";
+import { LocationForm } from "~/components/location-form";
+import { DetailList, Page, PageHeader, Section, TableFrame, TableMessage, clickableRow } from "~/components/page-kit";
 import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
 import { ToneBadge } from "~/components/status-badges";
+import { Button } from "~/components/ui/button";
+import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { treeOrder } from "~/lib/location-tree";
 
@@ -20,6 +24,9 @@ function LocationPage() {
   const { locationId } = Route.useParams();
   const navigate = useNavigate();
   const locations = useQuery(api.locations.list, {});
+  const access = useQuery(api.authz.getMyAccess, {});
+  const canWrite = (access?.permissions ?? []).some((permission) => permission === "assets.write" || permission === "inventory.write");
+  const [editing, setEditing] = useState(false);
   const tree = useMemo(() => treeOrder(locations?.locations ?? []), [locations]);
   if (locations === undefined) {
     return <PageSkeleton variant="detail" stats={0} label="Loading location…" />;
@@ -52,14 +59,55 @@ function LocationPage() {
         title={current.name}
         description={
           <span className="mt-1 flex flex-wrap items-center gap-2">
-            <ToneBadge tone={current.kind === "office" ? "info" : "neutral"}>{LOCATION_KIND_LABELS[current.kind]}</ToneBadge>
+            <ToneBadge tone={current.kind === "office" ? "info" : "neutral"}>
+              {current.kindName ?? LOCATION_KIND_LABELS[current.kind]}
+            </ToneBadge>
             <span className="font-mono text-xs">{current.code ?? "No code"}</span>
           </span>
         }
         actions={
-          current.code ? <PrintLabelButton labels={[{ payload: locationLabelPayload(current.code), name: current.name }]} /> : null
+          <>
+            {current.code ? (
+              <PrintLabelButton labels={[{ payload: locationLabelPayload(current.code), name: current.name }]} />
+            ) : null}
+            {canWrite ? (
+              <DropdownMenu>
+                <DropdownMenuTrigger asChild>
+                  <Button type="button" variant="outline" size="icon" aria-label="More actions">
+                    <MoreHorizontal />
+                  </Button>
+                </DropdownMenuTrigger>
+                <DropdownMenuContent align="end">
+                  <DropdownMenuItem disabled={editing} onSelect={() => setEditing(true)}>
+                    <Pencil />
+                    Edit location
+                  </DropdownMenuItem>
+                </DropdownMenuContent>
+              </DropdownMenu>
+            ) : null}
+          </>
         }
       />
+
+      {editing && canWrite ? (
+        <Section title="Edit location">
+          <div className="rounded-lg border p-4">
+            <LocationForm
+              key={current.id}
+              locations={tree}
+              location={current}
+              onSaved={() => setEditing(false)}
+              onCancel={() => setEditing(false)}
+            />
+          </div>
+        </Section>
+      ) : (current.extraFields ?? []).length > 0 ? (
+        <Section title="Details">
+          <div className="rounded-lg border p-4">
+            <DetailList items={extraFieldRows(current.extraFields ?? [])} />
+          </div>
+        </Section>
+      ) : null}
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
         <div className="flex min-w-0 flex-col gap-6">
@@ -86,7 +134,7 @@ function LocationPage() {
                         <TableCell className="font-medium">{row.name}</TableCell>
                         <TableCell className="font-mono text-xs">{row.code ?? <span className="text-muted-foreground">—</span>}</TableCell>
                         <TableCell className="hidden sm:table-cell">
-                          <ToneBadge tone={row.kind === "office" ? "info" : "neutral"}>{LOCATION_KIND_LABELS[row.kind]}</ToneBadge>
+                          <ToneBadge tone={row.kind === "office" ? "info" : "neutral"}>{row.kindName ?? LOCATION_KIND_LABELS[row.kind]}</ToneBadge>
                         </TableCell>
                         <TableCell>
                           <ChevronRight className="size-4 text-muted-foreground" />

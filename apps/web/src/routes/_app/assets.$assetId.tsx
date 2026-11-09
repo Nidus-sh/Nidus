@@ -20,7 +20,9 @@ import { BlockSkeleton, PageSkeleton, TableBlockSkeleton, TableSkeleton } from "
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { AssetInvoices } from "~/components/asset-invoices";
 import { AssetPhotos } from "~/components/asset-photos";
+import { AssetEditForm } from "~/components/asset-edit-form";
 import { AssetSupportActions } from "~/components/asset-support-actions";
+import { extraFieldRows } from "~/components/extra-fields-editor";
 import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
 import { OptionSelect } from "~/components/option-select";
 import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
@@ -37,7 +39,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Archive, ArchiveRestore, ChevronRight, ExternalLink, MoreHorizontal, Tag, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronRight, ExternalLink, MoreHorizontal, Pencil, Tag, Trash2 } from "lucide-react";
 import { Initials } from "~/components/initials";
 import {
   DetailList,
@@ -114,8 +116,12 @@ function AssetDetailPage() {
   // not surface as a "not found" error before we navigate away.
   const [deleting, setDeleting] = useState(false);
   const [editingTag, setEditingTag] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [tab, setTab] = useState("overview");
   const assetArgs = deleting ? "skip" : { assetId: assetId as never };
   const asset = useQuery(api.assets.get, assetArgs);
+  // Category field labels, so details show "Screen size" rather than its key.
+  const assetCategory = useQuery(api.categories.get, asset ? { categoryId: asset.categoryId } : "skip");
   const history = useQuery(api.custody.assignmentsForAsset, assetArgs);
   const suggestion = useQuery(api.custody.intuneSuggestion, assetArgs);
   const intuneLink = useQuery(api.discovery.intuneDeviceLink, assetArgs);
@@ -266,6 +272,17 @@ function AssetDetailPage() {
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
                   {canTransfer && !asset.isArchived ? (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setTab("overview");
+                        setEditingDetails(true);
+                      }}
+                    >
+                      <Pencil />
+                      Edit details
+                    </DropdownMenuItem>
+                  ) : null}
+                  {canTransfer && !asset.isArchived ? (
                     <DropdownMenuItem onSelect={() => setEditingTag(true)}>
                       <Tag />
                       Edit tag
@@ -306,7 +323,7 @@ function AssetDetailPage() {
         />
       </StatGrid>
 
-      <Tabs defaultValue="overview" className="gap-4">
+      <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
@@ -326,12 +343,16 @@ function AssetDetailPage() {
         <TabsContent value="overview">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <div className="flex min-w-0 flex-col gap-6">
-              <Section title="Details">
+              <Section title={editingDetails ? "Edit details" : "Details"}>
+                {editingDetails && canTransfer && !asset.isArchived ? (
+                  <AssetEditForm asset={asset} onDone={() => setEditingDetails(false)} />
+                ) : (
                 <div className="rounded-lg border p-4">
                   <DetailList
                     items={[
                       ["Tag", <span className="font-mono">{asset.assetTag}</span>],
                       ["Category", asset.categoryName],
+                      ["Condition", asset.conditionLabel],
                       ["Make and model", [asset.make, asset.model].filter(Boolean).join(" ") || null],
                       [
                         "Serial",
@@ -349,8 +370,12 @@ function AssetDetailPage() {
                       ],
                       ["Warranty ends", asset.warrantyExpiresAt ? formatUtcDate(asset.warrantyExpiresAt) : null],
                       ...asset.customFields.map(
-                        (field): [string, string] => [field.key, readCustomValue(field.valueJson)],
+                        (field): [string, string] => [
+                          assetCategory?.fields.find((spec) => spec.key === field.key)?.label ?? field.key,
+                          readCustomValue(field.valueJson),
+                        ],
                       ),
+                      ...extraFieldRows(asset.extraFields),
                     ]}
                   />
                   {asset.notes ? (
@@ -366,6 +391,7 @@ function AssetDetailPage() {
                     </p>
                   ) : null}
                 </div>
+                )}
               </Section>
               {canTransfer ? (
                 <AssetTransferForm

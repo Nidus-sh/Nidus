@@ -1,10 +1,15 @@
-import type { LocationKind } from "@itam/shared";
+import type { ExtraField, LocationKind } from "@itam/shared";
 
 export type LocationRow = {
   id: string;
   name: string;
   code: string | null;
   kind: LocationKind;
+  /** Custom name for kind "other", or null. */
+  kindLabel?: string | null;
+  /** What the kind reads as (the custom name for "other"). */
+  kindName?: string;
+  extraFields?: ExtraField[];
   parentId: string | null;
   path: string;
 };

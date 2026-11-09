@@ -1,10 +1,13 @@
 import {
+  ASSET_CONDITION_LABELS,
   LIST_CAP,
   MAX_REORDER_POINT,
-  buildSearchText,
   canonicalSku,
+  cleanExtraFields,
+  stockSearchText,
   effectiveReorderPoint,
   isValidReorderPoint,
+  type ExtraField,
   type StockMovementType,
 } from "@itam/shared";
 import { v } from "convex/values";
@@ -25,7 +28,7 @@ import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
-import { stockMovementType } from "./validators";
+import { assetCondition, extraField, stockMovementType } from "./validators";
 
 const MAX_QTY = 1_000_000;
 
@@ -212,12 +215,15 @@ export const create = mutation({
     description: v.optional(v.string()),
     categoryId: v.optional(v.id("categories")),
     reorderPoint: v.optional(v.number()),
+    condition: v.optional(assetCondition),
+    extraFields: v.optional(v.array(extraField)),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "inventory.write");
     const sku = requireSku(args.sku);
     const reorderPoint = args.reorderPoint === undefined ? undefined : requireReorderPoint(args.reorderPoint);
     const name = requireName(args.name);
+    const extra = requireExtraFields(args.extraFields ?? []);
     const duplicate = await ctx.db
       .query("stockItems")
       .withIndex("by_company_and_sku", (q) => q.eq("tenantId", access.company._id).eq("sku", sku))
@@ -226,14 +232,7 @@ export const create = mutation({
       throw itamError("BAD_REQUEST", "That SKU is already used in this company.");
     }
     if (args.categoryId) {
-      const category = await requireCompanyDoc(
-        await ctx.db.get(args.categoryId),
-        access.company._id,
-        "Category was not found.",
-      );
-      if (category.isArchived || (category.kind !== "stock" && category.kind !== "both")) {
-        throw itamError("BAD_REQUEST", "Stock items use a stock category.");
-      }
+      await requireStockCategory(ctx, access.company._id, args.categoryId);
     }
     const now = Date.now();
     const stockItemId = await ctx.db.insert("stockItems", {
@@ -241,13 +240,15 @@ export const create = mutation({
       sku,
       name,
       unit: cleanUnit(args.unit),
-      searchText: buildSearchText([sku, name, args.description]),
+      searchText: stockSearchText({ sku, name, description: args.description, extraFields: extra }),
       isArchived: false,
       createdAt: now,
       updatedAt: now,
       ...(args.description?.trim() ? { description: args.description.trim().slice(0, 400) } : {}),
       ...(args.categoryId ? { categoryId: args.categoryId } : {}),
       ...(reorderPoint !== undefined ? { reorderPoint } : {}),
+      ...(args.condition ? { condition: args.condition } : {}),
+      ...(extra.length > 0 ? { extraFields: extra } : {}),
     });
     await writeAudit(ctx, {
       tenantId: access.company._id,
@@ -258,6 +259,64 @@ export const create = mutation({
       afterJson: JSON.stringify({ sku, name, ...(reorderPoint !== undefined ? { reorderPoint } : {}) }),
     });
     return { stockItemId };
+  },
+});
+
+/**
+ * Edits an item's details: name, unit, description, category, condition, and
+ * custom fields. The SKU stays fixed because printed labels carry it. The item
+ * is shared by every location, so this needs access to all locations, like
+ * the reorder point.
+ */
+export const update = mutation({
+  args: {
+    stockItemId: v.id("stockItems"),
+    name: v.string(),
+    unit: v.optional(v.string()),
+    description: v.optional(v.string()),
+    categoryId: v.optional(v.id("categories")),
+    /** Omit to clear the condition. */
+    condition: v.optional(assetCondition),
+    extraFields: v.array(extraField),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireScoped(ctx, "inventory.write");
+    assertUnscoped(access.scope, denialFor(access, "stock.item_updated"), "A stock item's details");
+    const item = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Stock item was not found.",
+    );
+    if (item.isArchived) {
+      throw itamError("BAD_REQUEST", "Restore the item before editing it.");
+    }
+    const name = requireName(args.name);
+    const unit = cleanUnit(args.unit);
+    const description = args.description?.trim().slice(0, 400) || undefined;
+    const extra = requireExtraFields(args.extraFields);
+    if (args.categoryId && args.categoryId !== item.categoryId) {
+      await requireStockCategory(ctx, access.company._id, args.categoryId);
+    }
+    await ctx.db.patch(item._id, {
+      name,
+      unit,
+      description,
+      categoryId: args.categoryId,
+      condition: args.condition,
+      extraFields: extra.length > 0 ? extra : undefined,
+      searchText: stockSearchText({ sku: item.sku, name, description, extraFields: extra }),
+      updatedAt: Date.now(),
+    });
+    await writeAudit(ctx, {
+      tenantId: item.tenantId,
+      actorUserId: access.user._id,
+      action: "stock.item_updated",
+      entityTable: "stockItems",
+      entityId: item._id,
+      beforeJson: JSON.stringify({ name: item.name, unit: item.unit, condition: item.condition ?? null }),
+      afterJson: JSON.stringify({ name, unit, condition: args.condition ?? null }),
+    });
+    return { stockItemId: item._id };
   },
 });
 
@@ -816,6 +875,9 @@ function summarizeItem(item: Doc<"stockItems">, company: Pick<Doc<"tenants">, "d
     unit: item.unit,
     description: item.description ?? null,
     categoryId: item.categoryId ?? null,
+    condition: item.condition ?? null,
+    conditionLabel: item.condition ? ASSET_CONDITION_LABELS[item.condition] : null,
+    extraFields: item.extraFields ?? [],
     isArchived: item.isArchived,
     /** The item's own reorder point, or null when it follows the company default. */
     reorderPoint: isValidReorderPoint(item.reorderPoint) ? item.reorderPoint : null,
@@ -848,6 +910,22 @@ function requireSku(raw: string) {
     throw itamError("BAD_REQUEST", "SKU must start with a letter or number and stay within 40 characters.");
   }
   return sku;
+}
+
+async function requireStockCategory(ctx: MutationCtx, tenantId: Id<"tenants">, categoryId: Id<"categories">) {
+  const category = await requireCompanyDoc(await ctx.db.get(categoryId), tenantId, "Category was not found.");
+  if (category.isArchived || (category.kind !== "stock" && category.kind !== "both")) {
+    throw itamError("BAD_REQUEST", "Stock items use a stock category.");
+  }
+  return category;
+}
+
+function requireExtraFields(rows: ExtraField[]) {
+  const cleaned = cleanExtraFields(rows);
+  if (!cleaned.ok) {
+    throw itamError("BAD_REQUEST", cleaned.error);
+  }
+  return cleaned.values;
 }
 
 function requireName(raw: string) {

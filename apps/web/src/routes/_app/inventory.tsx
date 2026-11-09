@@ -251,7 +251,7 @@ function StockTable({
   return (
     <div className="flex flex-col gap-3">
       <div className="flex flex-wrap items-center gap-2">
-        <SearchInput value={query} onChange={setQuery} placeholder="Search SKU or name" label="Search stock" />
+        <SearchInput value={query} onChange={setQuery} placeholder="Search SKU, name, or details" label="Search stock" />
         <FilterSelect
           ariaLabel="Category"
           value={category}

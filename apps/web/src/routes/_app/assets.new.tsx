@@ -4,11 +4,10 @@ import {
   ASSET_CONDITION_LABELS,
   ASSET_STATUSES,
   ASSET_STATUS_LABELS,
+  cleanExtraFields,
   readConvexError,
-  validateCustomFields,
   validateMoney,
-  type FieldSpec,
-  type FieldType,
+  type ExtraField,
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -16,7 +15,8 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
 import { BlockSkeleton } from "~/components/loading";
-import { CheckField } from "~/components/check-field";
+import { buildCustomFields, CustomFieldControl, minorUnits, shownValue, utcDateMs } from "~/components/category-fields";
+import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
 import { track } from "~/lib/analytics";
 import { OptionSelect } from "~/components/option-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -34,16 +34,6 @@ export const Route = createFileRoute("/_app/assets/new")({
 });
 
 const editableStatuses = ASSET_STATUSES.filter((status) => status !== "assigned");
-
-type CategoryField = {
-  key: string;
-  label: string;
-  fieldType: FieldType;
-  required: boolean;
-  allowedValues: string[];
-  defaultJson: string | null;
-  isArchived: boolean;
-};
 
 function NewAssetPage() {
   const navigate = useNavigate();
@@ -71,6 +61,7 @@ function NewAssetPage() {
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [invoiceFile, setInvoiceFile] = useState<File | null>(null);
   const [custom, setCustom] = useState<Record<string, string>>({});
+  const [extra, setExtra] = useState<ExtraField[]>([]);
   const [pending, setPending] = useState(false);
   const category = useQuery(api.categories.get, categoryId ? { categoryId: categoryId as never } : "skip");
 
@@ -131,6 +122,11 @@ function NewAssetPage() {
           toast.error(built.error);
           return;
         }
+        const extraFields = cleanExtraFields(extra);
+        if (!extraFields.ok) {
+          toast.error(extraFields.error);
+          return;
+        }
         if (invoiceNumber.trim() && !invoiceFile) {
           toast.error("Choose the invoice file, or clear the invoice number.");
           return;
@@ -151,6 +147,7 @@ function NewAssetPage() {
           status,
           serials: serial.trim() ? [{ serialRaw: serial.trim(), isPrimary: true }] : [],
           customFields: built.values,
+          ...(extraFields.values.length > 0 ? { extraFields: extraFields.values } : {}),
           ...(locationId ? { locationId: locationId as never } : {}),
           ...(make.trim() ? { make: make.trim() } : {}),
           ...(model.trim() ? { model: model.trim() } : {}),
@@ -377,6 +374,18 @@ function NewAssetPage() {
 
       <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Custom fields</h2>
+          <p className="text-sm text-muted-foreground">
+            Anything else worth keeping on this asset, such as the exact desk or drawer it lives in.
+          </p>
+        </div>
+        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+          <ExtraFieldsEditor idPrefix="new-extra" value={extra} onChange={setExtra} />
+        </div>
+      </section>
+
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
           <h2 className="font-medium">Invoice</h2>
           <p className="text-sm text-muted-foreground">
             Optional. The same file or invoice number is stored once and can also be linked to other assets and stock.
@@ -431,137 +440,4 @@ function NewAssetPage() {
       </div>
     </form>
   );
-}
-
-function CustomFieldControl({
-  field,
-  value,
-  onChange,
-}: {
-  field: CategoryField;
-  value: string;
-  onChange: (value: string) => void;
-}) {
-  const id = `custom-${field.key}`;
-  const label = field.required ? `${field.label}` : field.label;
-  if (field.fieldType === "boolean") {
-    return (
-      <div className="md:col-span-2">
-        <CheckField id={id} label={label} checked={value === "true"} onCheckedChange={(checked) => onChange(checked ? "true" : "false")} />
-      </div>
-    );
-  }
-  if (field.fieldType === "select") {
-    return (
-      <Field>
-        <FieldLabel htmlFor={id}>{label}</FieldLabel>
-        <OptionSelect
-          id={id}
-          value={value}
-          onValueChange={onChange}
-          placeholder="Select"
-          options={[
-            ...(field.required ? [] : [{ value: "", label: "None" }]),
-            ...field.allowedValues.map((item) => ({ value: item, label: item })),
-          ]}
-        />
-      </Field>
-    );
-  }
-  return (
-    <Field>
-      <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <Input
-        id={id}
-        type={field.fieldType === "number" ? "number" : field.fieldType === "date" ? "date" : "text"}
-        value={value}
-        required={field.required && field.fieldType !== "number"}
-        onChange={(event) => onChange(event.target.value)}
-        autoComplete="off"
-      />
-    </Field>
-  );
-}
-
-function shownValue(field: CategoryField, custom: Record<string, string>) {
-  if (Object.prototype.hasOwnProperty.call(custom, field.key)) {
-    return custom[field.key] ?? "";
-  }
-  return defaultRaw(field);
-}
-
-function defaultRaw(field: CategoryField) {
-  if (!field.defaultJson) {
-    return field.fieldType === "boolean" ? "false" : "";
-  }
-  try {
-    const parsed = JSON.parse(field.defaultJson) as unknown;
-    if (typeof parsed === "string" || typeof parsed === "number") {
-      return String(parsed);
-    }
-    if (typeof parsed === "boolean") {
-      return parsed ? "true" : "false";
-    }
-  } catch {
-    return "";
-  }
-  return "";
-}
-
-function buildCustomFields(fields: CategoryField[], custom: Record<string, string>) {
-  const specs: FieldSpec[] = fields.map((field) => ({
-    key: field.key,
-    label: field.label,
-    fieldType: field.fieldType,
-    required: field.required,
-    allowedValues: field.allowedValues,
-    ...(field.defaultJson ? { defaultJson: field.defaultJson } : {}),
-    isArchived: false,
-  }));
-  const drafts = [];
-  for (const field of fields) {
-    const touched = Object.prototype.hasOwnProperty.call(custom, field.key);
-    const raw = touched ? (custom[field.key] ?? "") : defaultRaw(field);
-    if (field.fieldType === "boolean") {
-      if (!touched && raw !== "true" && !field.required) {
-        continue;
-      }
-      drafts.push({ key: field.key, valueJson: JSON.stringify(raw === "true") });
-      continue;
-    }
-    if (raw.trim() === "") {
-      continue;
-    }
-    if (field.fieldType === "number") {
-      const parsed = Number(raw);
-      if (!Number.isFinite(parsed)) {
-        return { ok: false as const, error: `${field.label} must be a number.` };
-      }
-      drafts.push({ key: field.key, valueJson: JSON.stringify(parsed) });
-      continue;
-    }
-    drafts.push({ key: field.key, valueJson: JSON.stringify(raw.trim()) });
-  }
-  return validateCustomFields(specs, drafts);
-}
-
-/** Whole minor units for a 2-decimal currency. Undefined when the text is not a valid amount. */
-function minorUnits(raw: string) {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return undefined;
-  }
-  if (!/^\d+(\.\d{1,2})?$/.test(trimmed)) {
-    return undefined;
-  }
-  const [major, fraction = ""] = trimmed.split(".");
-  return Number(major) * 100 + Number(fraction.padEnd(2, "0"));
-}
-
-function utcDateMs(iso: string) {
-  if (!iso) {
-    return undefined;
-  }
-  const ms = Date.parse(`${iso}T00:00:00.000Z`);
-  return Number.isNaN(ms) ? undefined : ms;
 }

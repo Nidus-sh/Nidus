@@ -14,6 +14,9 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { AssetInvoices } from "~/components/asset-invoices";
+import { extraFieldRows } from "~/components/extra-fields-editor";
+import { useScoped } from "~/components/scope-notice";
+import { StockEditForm } from "~/components/stock-edit-form";
 import { OptionSelect } from "~/components/option-select";
 import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
 import {
@@ -63,6 +66,11 @@ function StockItemPage() {
   const canWrite = access?.permissions.includes("inventory.write") ?? false;
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [editingReorder, setEditingReorder] = useState(false);
+  const [editingDetails, setEditingDetails] = useState(false);
+  const [tab, setTab] = useState("overview");
+  // Item details are shared by every location, so a location-scoped person cannot edit them (#66).
+  const scoped = useScoped();
+  const canEditDetails = canWrite && !scoped;
 
   if (detail === undefined) {
     return <PageSkeleton variant="detail" label="Loading stock item…" />;
@@ -97,6 +105,11 @@ function StockItemPage() {
           <span className="mt-1 flex flex-wrap items-center gap-2">
             {detail.isArchived ? <ToneBadge tone="neutral">Removed</ToneBadge> : null}
             <LevelBadge onHand={onHand} reorderPoint={detail.effectiveReorderPoint} />
+            {detail.conditionLabel ? (
+              <ToneBadge tone={detail.condition === "damaged" || detail.condition === "poor" ? "warn" : "neutral"}>
+                {detail.conditionLabel}
+              </ToneBadge>
+            ) : null}
             <span className="text-muted-foreground">{detail.description ?? `Counted in ${unitLabel}.`}</span>
           </span>
         }
@@ -111,6 +124,17 @@ function StockItemPage() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  {canEditDetails ? (
+                    <DropdownMenuItem
+                      onSelect={() => {
+                        setTab("overview");
+                        setEditingDetails(true);
+                      }}
+                    >
+                      <Pencil />
+                      Edit details
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem onSelect={() => setEditingReorder(true)}>
                     <Pencil />
                     Set reorder point
@@ -147,7 +171,7 @@ function StockItemPage() {
         />
       </StatGrid>
 
-      <Tabs defaultValue="overview" className="gap-4">
+      <Tabs value={tab} onValueChange={setTab} className="gap-4">
         <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
@@ -157,17 +181,23 @@ function StockItemPage() {
         <TabsContent value="overview">
           <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_22rem]">
             <div className="flex min-w-0 flex-col gap-6">
-              <Section title="Details">
-                <div className="rounded-lg border p-4">
-                  <DetailList
-                    items={[
-                      ["SKU", <span className="font-mono">{detail.sku}</span>],
-                      ["Category", categoryName],
-                      ["Unit", detail.unit],
-                      ["Description", detail.description],
-                    ]}
-                  />
-                </div>
+              <Section title={editingDetails ? "Edit details" : "Details"}>
+                {editingDetails && canEditDetails && !detail.isArchived ? (
+                  <StockEditForm item={detail} onDone={() => setEditingDetails(false)} />
+                ) : (
+                  <div className="rounded-lg border p-4">
+                    <DetailList
+                      items={[
+                        ["SKU", <span className="font-mono">{detail.sku}</span>],
+                        ["Category", categoryName],
+                        ["Unit", detail.unit],
+                        ["Condition", detail.conditionLabel ?? "Not set"],
+                        ["Description", detail.description],
+                        ...extraFieldRows(detail.extraFields),
+                      ]}
+                    />
+                  </div>
+                )}
               </Section>
               <Section title="Stock by location">
                 <TableFrame>

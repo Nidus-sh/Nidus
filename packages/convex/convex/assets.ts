@@ -3,19 +3,22 @@ import {
   ASSET_STATUSES,
   ASSET_STATUS_LABELS,
   LIST_CAP,
-  buildSearchText,
+  assetSearchText,
   canonicalAssetTag,
+  cleanExtraFields,
   normalizeSerial,
   validateCustomFields,
   validateMoney,
   type AssetStatus,
+  type ExtraField,
   type FieldSpec,
 } from "@itam/shared";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { assertInScope, denialFor, inScope, requireScoped, scopedAssets, type LocationScope } from "./lib/locationScope";
 import { assertUnderAssetLimit } from "./lib/companyLimits";
 import { loadTenets } from "./lib/tenets";
@@ -24,7 +27,7 @@ import { holderLabel } from "./lib/assignees";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
-import { assetCondition, assetStatus, customFieldValue } from "./validators";
+import { assetCondition, assetStatus, customFieldValue, extraField } from "./validators";
 import { resolveAssetPreview } from "./lib/photos";
 import { deleteAssetCascade, isTooMuchHistory } from "./lib/assetDelete";
 import {
@@ -363,6 +366,7 @@ export const create = mutation({
     notes: v.optional(v.string()),
     serials: v.array(serialInput),
     customFields: v.array(customFieldValue),
+    extraFields: v.optional(v.array(extraField)),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.write");
@@ -401,6 +405,7 @@ export const create = mutation({
       throw itamError("BAD_REQUEST", custom.error);
     }
     const name = requireName(args.name);
+    const extra = requireExtraFields(args.extraFields ?? []);
     await assertUnderAssetLimit(ctx, access.company._id);
     const now = Date.now();
     const assetId = await ctx.db.insert("assets", {
@@ -411,13 +416,21 @@ export const create = mutation({
       condition: args.condition,
       status: args.status,
       customFields: custom.values,
-      searchText: buildSearchText([
-        assetTag,
-        name,
-        args.make,
-        args.model,
-        ...serials.map((serial) => serial.serialRaw),
-      ]),
+      searchText: assetSearchText(
+        {
+          assetTag,
+          name,
+          make: args.make,
+          model: args.model,
+          vendor: args.vendor,
+          purchaseCostMinor: args.purchaseCostMinor,
+          purchaseCurrency: args.purchaseCurrency,
+          customFields: custom.values,
+          extraFields: extra,
+          notes: args.notes,
+        },
+        serials.map((serial) => serial.serialRaw),
+      ),
       isArchived: false,
       createdByUserId: access.user._id,
       createdAt: now,
@@ -435,6 +448,7 @@ export const create = mutation({
       ...(args.vendor?.trim() ? { vendor: args.vendor.trim() } : {}),
       ...(args.warrantyExpiresAt !== undefined ? { warrantyExpiresAt: args.warrantyExpiresAt } : {}),
       ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}),
+      ...(extra.length > 0 ? { extraFields: extra } : {}),
     });
     for (const serial of serials) {
       await ctx.db.insert("assetSerials", {
@@ -476,6 +490,8 @@ export const update = mutation({
     notes: v.optional(v.string()),
     serials: v.array(serialInput),
     customFields: v.array(customFieldValue),
+    /** Omit to keep the asset's custom fields as they are. */
+    extraFields: v.optional(v.array(extraField)),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.write");
@@ -488,13 +504,22 @@ export const update = mutation({
     if (asset.isArchived) {
       throw itamError("BAD_REQUEST", "Restore the asset before editing it.");
     }
-    if (asset.status === "assigned" || asset.assigneeId) {
-      throw itamError("BAD_REQUEST", "Return the asset before editing catalog fields.");
+    // Someone holds it: details and condition stay editable, but status and
+    // location follow custody (return to stock, transfer).
+    const held = asset.status === "assigned" || Boolean(asset.assigneeId) || Boolean(asset.assigneePersonId);
+    if (held) {
+      if (args.status !== asset.status) {
+        throw itamError("BAD_REQUEST", "Return the asset before changing its status.");
+      }
+    } else {
+      assertEditableStatus(args.status);
     }
-    assertEditableStatus(args.status);
     const assetTag = requireTag(args.assetTag);
     const category = await requireAssetCategory(ctx, access.company._id, args.categoryId);
     const location = await optionalLocation(ctx, access.company._id, args.locationId);
+    if (held && location?._id !== asset.locationId) {
+      throw itamError("BAD_REQUEST", "Move an assigned asset with a transfer.");
+    }
     if (location?._id !== asset.locationId) {
       // Clearing the location counts too: an unlocated asset is outside every scope.
       assertInScope(access.scope, location?._id, denialFor(access, "catalog.asset_updated"), SCOPE_LOCATION_MESSAGE);
@@ -519,6 +544,7 @@ export const update = mutation({
       throw itamError("BAD_REQUEST", custom.error);
     }
     const name = requireName(args.name);
+    const extra = args.extraFields === undefined ? (asset.extraFields ?? []) : requireExtraFields(args.extraFields);
     const now = Date.now();
     await ctx.db.patch(asset._id, {
       assetTag,
@@ -527,13 +553,22 @@ export const update = mutation({
       condition: args.condition,
       status: args.status,
       customFields: custom.values,
-      searchText: buildSearchText([
-        assetTag,
-        name,
-        args.make,
-        args.model,
-        ...serials.map((serial) => serial.serialRaw),
-      ]),
+      extraFields: extra.length > 0 ? extra : undefined,
+      searchText: assetSearchText(
+        {
+          assetTag,
+          name,
+          make: args.make,
+          model: args.model,
+          vendor: args.vendor,
+          purchaseCostMinor: args.purchaseCostMinor,
+          purchaseCurrency: args.purchaseCurrency,
+          customFields: custom.values,
+          extraFields: extra,
+          notes: args.notes,
+        },
+        serials.map((serial) => serial.serialRaw),
+      ),
       make: args.make?.trim() || undefined,
       model: args.model?.trim() || undefined,
       locationId: location?._id,
@@ -545,17 +580,62 @@ export const update = mutation({
       notes: args.notes?.trim() || undefined,
       updatedAt: now,
     });
-    await replaceSerials(ctx, asset, serials, now);
+    if (await serialsChanged(ctx, asset, serials)) {
+      // Unchanged serials keep their source (Intune, Datto), so only rewrite on a real edit.
+      await replaceSerials(ctx, asset, serials, now);
+    }
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
       action: "catalog.asset_updated",
       entityTable: "assets",
       entityId: asset._id,
-      beforeJson: JSON.stringify({ assetTag: asset.assetTag, name: asset.name, status: asset.status }),
-      afterJson: JSON.stringify({ assetTag, name, status: args.status }),
+      beforeJson: JSON.stringify({
+        assetTag: asset.assetTag,
+        name: asset.name,
+        status: asset.status,
+        condition: asset.condition,
+      }),
+      afterJson: JSON.stringify({ assetTag, name, status: args.status, condition: args.condition }),
     });
     return { assetId: asset._id };
+  },
+});
+
+const BACKFILL_BATCH = 100;
+
+/**
+ * Rebuilds `searchText` for every asset (all companies), a batch at a time,
+ * so assets saved before search covered vendor, cost, category and custom
+ * fields, and notes become findable by them. Safe to run again. Run once
+ * after deploying: `npx convex run assets:backfillSearchText` (add `--prod`).
+ */
+export const backfillSearchText = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args) => {
+    const page = await ctx.db
+      .query("assets")
+      .paginate({ cursor: args.cursor ?? null, numItems: BACKFILL_BATCH });
+    let updated = 0;
+    for (const asset of page.page) {
+      const serials = await ctx.db
+        .query("assetSerials")
+        .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+        .take(12);
+      const searchText = assetSearchText(
+        asset,
+        serials.filter((serial) => serial.tenantId === asset.tenantId).map((serial) => serial.serialRaw),
+      );
+      if (searchText !== asset.searchText) {
+        // updatedAt is left alone: nothing a person sees changed.
+        await ctx.db.patch(asset._id, { searchText });
+        updated += 1;
+      }
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.assets.backfillSearchText, { cursor: page.continueCursor });
+    }
+    return { scanned: page.page.length, updated, done: page.isDone };
   },
 });
 
@@ -955,6 +1035,7 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     vendor: asset.vendor ?? null,
     warrantyExpiresAt: asset.warrantyExpiresAt ?? null,
     customFields: asset.customFields,
+    extraFields: asset.extraFields ?? [],
     sourceAbsentSince: asset.sourceAbsentSince ?? null,
     previewPhotoUrl: preview?.storageId ? await ctx.storage.getUrl(preview.storageId) : null,
     serials: serials
@@ -1001,6 +1082,33 @@ function requireTag(raw: string) {
     throw itamError("BAD_REQUEST", "Asset tags use letters, numbers, and . _ / -.");
   }
   return tag;
+}
+
+function requireExtraFields(rows: ExtraField[]) {
+  const cleaned = cleanExtraFields(rows);
+  if (!cleaned.ok) {
+    throw itamError("BAD_REQUEST", cleaned.error);
+  }
+  return cleaned.values;
+}
+
+async function serialsChanged(
+  ctx: MutationCtx,
+  asset: Doc<"assets">,
+  next: Array<{ serialRaw: string; serialNormalized: string; isPrimary: boolean }>,
+) {
+  const existing = (
+    await ctx.db
+      .query("assetSerials")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .take(12)
+  ).filter((serial) => serial.tenantId === asset.tenantId);
+  const key = (rows: Array<{ serialRaw: string; isPrimary: boolean }>) =>
+    rows
+      .map((row) => `${row.isPrimary ? "1" : "0"}:${row.serialRaw}`)
+      .sort()
+      .join("\n");
+  return key(existing) !== key(next);
 }
 
 function requireName(name: string) {

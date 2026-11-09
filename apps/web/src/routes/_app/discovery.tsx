@@ -1,12 +1,23 @@
 import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
-import { createFileRoute, Link } from "@tanstack/react-router";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useRef, useState, type ReactNode } from "react";
+import { useDebounced } from "~/lib/use-debounced";
 import { toast } from "sonner";
 import { ChevronDown, EyeOff, Link2, Plus, RefreshCw } from "lucide-react";
 import { PageSkeleton } from "~/components/loading";
-import { Page, PageHeader, StatGrid, StatTile, TableFrame, TableMessage } from "~/components/page-kit";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+} from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -49,12 +60,32 @@ const BUCKETS = [
 ] as const;
 
 type Bucket = (typeof BUCKETS)[number][0];
+type SourceFilter = "" | "intune" | "datto";
+
+type Filters = { search: string; source: SourceFilter; manufacturer: string };
+const NO_FILTERS: Filters = { search: "", source: "", manufacturer: "" };
 
 function DiscoveryPage() {
   const access = useQuery(api.authz.getMyAccess, {});
   const allowed = access?.permissions.includes("discovery.read") ?? false;
   const [bucket, setBucket] = useState<Bucket>("new");
-  const queue = useQuery(api.discovery.queue, allowed ? { bucket } : "skip");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const search = useDebounced(filters.search.trim());
+  const live = useQuery(
+    api.discovery.queue,
+    allowed
+      ? {
+          bucket,
+          ...(search ? { search } : {}),
+          ...(filters.source ? { source: filters.source } : {}),
+          ...(filters.manufacturer ? { manufacturer: filters.manufacturer } : {}),
+        }
+      : "skip",
+  );
+  // Keep showing the last result while a new search or tab loads, instead of a full-page skeleton.
+  const last = useRef(live);
+  if (live !== undefined) last.current = live;
+  const queue = live ?? last.current;
 
   if (access === undefined || (allowed && queue === undefined)) {
     return <PageSkeleton variant="list" label="Loading discovery…" />;
@@ -76,6 +107,9 @@ function DiscoveryPage() {
       bucket={bucket}
       onBucket={setBucket}
       queue={queue}
+      loading={live === undefined}
+      filters={filters}
+      onFilters={setFilters}
       canApprove={canApprove}
       canAdmin={canAdmin}
     />
@@ -86,12 +120,18 @@ function DiscoveryQueue({
   bucket,
   onBucket,
   queue,
+  loading,
+  filters,
+  onFilters,
   canApprove,
   canAdmin,
 }: {
   bucket: Bucket;
   onBucket: (bucket: Bucket) => void;
   queue: NonNullable<ReturnType<typeof useQuery<typeof api.discovery.queue>>>;
+  loading: boolean;
+  filters: Filters;
+  onFilters: (filters: Filters) => void;
   canApprove: boolean;
   canAdmin: boolean;
 }) {
@@ -103,6 +143,10 @@ function DiscoveryQueue({
   const categoryOptions = (categories?.categories ?? [])
     .filter((category) => category.kind !== "stock" && !category.isArchived)
     .map((category) => ({ value: category.id, label: category.name }));
+  const filtering = Boolean(filters.search.trim() || filters.source || filters.manufacturer);
+  const manufacturerOptions = [
+    ...new Set([...queue.manufacturers, ...(filters.manufacturer ? [filters.manufacturer] : [])]),
+  ].map((value) => ({ value, label: value }));
   const failures = [queue.health.intune, queue.health.datto].filter(
     (provider) => provider.lastStatus === "failed" || provider.problem,
   );
@@ -219,6 +263,39 @@ function DiscoveryQueue({
       </Tabs>
 
       <div className="flex flex-col gap-3">
+        <Toolbar>
+          <SearchInput
+            value={filters.search}
+            onChange={(search) => onFilters({ ...filters, search })}
+            placeholder="Search name, serial, make, or model"
+          />
+          <FilterSelect
+            ariaLabel="Source"
+            value={filters.source}
+            onValueChange={(source) => onFilters({ ...filters, source: source as SourceFilter })}
+            options={[
+              { value: "", label: "Any source" },
+              { value: "intune", label: "Intune" },
+              { value: "datto", label: "Datto RMM" },
+            ]}
+          />
+          <FilterSelect
+            ariaLabel="Manufacturer"
+            value={filters.manufacturer}
+            onValueChange={(manufacturer) => onFilters({ ...filters, manufacturer })}
+            options={[{ value: "", label: "Any manufacturer" }, ...manufacturerOptions]}
+          />
+          {filtering ? (
+            <Button type="button" variant="ghost" onClick={() => onFilters(NO_FILTERS)}>
+              Clear
+            </Button>
+          ) : null}
+          {filtering ? (
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              {loading ? "Searching…" : `${queue.matching} ${queue.matching === 1 ? "match" : "matches"}`}
+            </span>
+          ) : null}
+        </Toolbar>
         <TableFrame>
           <Table>
             <TableHeader>
@@ -233,7 +310,9 @@ function DiscoveryQueue({
             <TableBody>
               {queue.candidates.length === 0 ? (
                 <TableMessage colSpan={5}>
-                  {queue.sampleSyncAllowed
+                  {filtering
+                    ? "No devices in this queue match the search and filters."
+                    : queue.sampleSyncAllowed
                     ? "Nothing here. Load sample devices to review matches without Intune or Datto credentials."
                     : "Nothing in this queue. Hourly sync fills it."}
                 </TableMessage>
@@ -288,7 +367,9 @@ function DiscoveryQueue({
           </Table>
         </TableFrame>
         {queue.capped ? (
-          <p className="text-sm text-muted-foreground">Showing the first 50 devices in this queue.</p>
+          <p className="text-sm text-muted-foreground">
+            Showing the first 50 of {queue.matching} devices. Search or filter to narrow the list.
+          </p>
         ) : null}
       </div>
     </Page>
@@ -355,6 +436,7 @@ function CandidateActions({
 }) {
   const decide = useMutation(api.discovery.decide);
   const reopen = useMutation(api.discovery.reopen);
+  const navigate = useNavigate();
   const [open, setOpen] = useState(false);
   const [tag, setTag] = useState("");
   const [busy, setBusy] = useState(false);
@@ -411,6 +493,10 @@ function CandidateActions({
         );
         setOpen(false);
         setTag("");
+        // A new asset opens straight away so it can be finished (location, assignee, details).
+        if (decision === "approve_create" && result.assetId) {
+          void navigate({ to: "/assets/$assetId", params: { assetId: result.assetId } });
+        }
       })
       .catch((error: unknown) => toast.error(readConvexError(error, "The decision was rejected.")))
       .finally(() => setBusy(false));

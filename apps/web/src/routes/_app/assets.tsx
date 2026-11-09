@@ -125,7 +125,7 @@ function AssetsList() {
 
       <div className="flex flex-col gap-3">
         <Toolbar>
-          <SearchInput value={term} onChange={setTerm} placeholder="Search tag, serial, or name" />
+          <SearchInput value={term} onChange={setTerm} placeholder="Search tag, serial, make, vendor, cost…" />
           <FilterSelect
             ariaLabel="Status"
             value={status}

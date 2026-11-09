@@ -1,12 +1,11 @@
 import { api } from "@itam/convex/api";
-import { LOCATION_KINDS, LOCATION_KIND_LABELS, locationLabelPayload, readConvexError, type LocationKind } from "@itam/shared";
+import { LOCATION_KINDS, LOCATION_KIND_LABELS, locationLabelPayload, type LocationKind } from "@itam/shared";
 import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useQuery } from "convex/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
-import { toast } from "sonner";
 import { TableSkeleton } from "~/components/loading";
-import { OptionSelect } from "~/components/option-select";
+import { LocationForm } from "~/components/location-form";
 import {
   FilterSelect,
   Page,
@@ -23,10 +22,8 @@ import { PrintLabelButton } from "~/components/print-label";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
-import { Field, FieldLabel } from "~/components/ui/field";
-import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
-import { treeOrder, type LocationRow } from "~/lib/location-tree";
+import { treeOrder } from "~/lib/location-tree";
 
 export const Route = createFileRoute("/_app/locations")({
   component: LocationsRoute,
@@ -125,7 +122,7 @@ function LocationsPage() {
                     </TableCell>
                     <TableCell className="font-mono text-xs">{row.code ?? <span className="text-muted-foreground">—</span>}</TableCell>
                     <TableCell className="hidden sm:table-cell">
-                      <ToneBadge tone={row.kind === "office" ? "info" : "neutral"}>{LOCATION_KIND_LABELS[row.kind]}</ToneBadge>
+                      <ToneBadge tone={row.kind === "office" ? "info" : "neutral"}>{row.kindName ?? LOCATION_KIND_LABELS[row.kind]}</ToneBadge>
                     </TableCell>
                     <TableCell>
                       <ChevronRight className="size-4 text-muted-foreground" />
@@ -144,93 +141,9 @@ function LocationsPage() {
             <DialogTitle>New location</DialogTitle>
             <DialogDescription>Codes are unique in this company. Nest a room, shelf, or bin under its parent.</DialogDescription>
           </DialogHeader>
-          <CreateLocationForm locations={tree} onCreated={() => setCreating(false)} />
+          <LocationForm locations={tree} onSaved={() => setCreating(false)} />
         </DialogContent>
       </Dialog>
     </Page>
-  );
-}
-
-function CreateLocationForm({
-  locations,
-  onCreated,
-}: {
-  locations: Array<LocationRow & { depth: number; trail: string[] }>;
-  onCreated: () => void;
-}) {
-  const create = useMutation(api.locations.create);
-  const [name, setName] = useState("");
-  const [code, setCode] = useState("");
-  const [parentId, setParentId] = useState("");
-  const [kind, setKind] = useState<LocationKind>("room");
-  const [busy, setBusy] = useState(false);
-  return (
-    <form
-      className="flex flex-col gap-4"
-      onSubmit={(event) => {
-        event.preventDefault();
-        setBusy(true);
-        void create({
-          name,
-          kind,
-          ...(code.trim() ? { code } : {}),
-          ...(parentId ? { parentId: parentId as never } : {}),
-        })
-          .then(() => {
-            toast.success("Location created");
-            onCreated();
-          })
-          .catch((error: unknown) => toast.error(readConvexError(error, "Could not create the location.")))
-          .finally(() => setBusy(false));
-      }}
-    >
-      <div className="grid gap-4 sm:grid-cols-[1fr_9rem]">
-        <Field>
-          <FieldLabel htmlFor="location-name">Name</FieldLabel>
-          <Input id="location-name" value={name} onChange={(event) => setName(event.target.value)} required />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="location-code">Code</FieldLabel>
-          <Input
-            id="location-code"
-            value={code}
-            onChange={(event) => setCode(event.target.value.toUpperCase())}
-            placeholder="CHI-4A"
-          />
-        </Field>
-      </div>
-      <div className="grid gap-4 sm:grid-cols-2">
-        <Field>
-          <FieldLabel htmlFor="location-kind">Kind</FieldLabel>
-          <OptionSelect
-            id="location-kind"
-            value={kind}
-            onValueChange={(value) => setKind(value as LocationKind)}
-            options={LOCATION_KINDS.map((value) => ({ value, label: LOCATION_KIND_LABELS[value] }))}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="location-parent">Inside</FieldLabel>
-          <OptionSelect
-            id="location-parent"
-            value={parentId}
-            onValueChange={setParentId}
-            placeholder="Top level"
-            options={[
-              { value: "", label: "Top level" },
-              ...locations.map((location) => ({
-                value: location.id,
-                label: [...location.trail, location.name].join(" / "),
-              })),
-            ]}
-          />
-        </Field>
-      </div>
-      <div className="flex justify-end">
-        <Button type="submit" disabled={busy}>
-          Create location
-        </Button>
-      </div>
-    </form>
   );
 }

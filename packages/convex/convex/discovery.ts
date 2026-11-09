@@ -1,5 +1,5 @@
 import {
-  buildSearchText,
+  assetSearchText,
   canonicalAssetTag,
   validateCustomFields,
   type FieldSpec,
@@ -413,7 +413,14 @@ export const dattoWebRemoteLink = query({
 });
 
 export const queue = query({
-  args: { bucket: bucketValidator },
+  args: {
+    bucket: bucketValidator,
+    /** Matches device name, serial, make, model, or source id (case-insensitive). */
+    search: v.optional(v.string()),
+    source: v.optional(v.union(v.literal("intune"), v.literal("datto"))),
+    /** Exact manufacturer, as listed in `manufacturers`. */
+    manufacturer: v.optional(v.string()),
+  },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "discovery.read");
     const companyId = access.company._id;
@@ -422,7 +429,17 @@ export const queue = query({
       .query("discoveryCandidates")
       .withIndex("by_company_and_status", (q) => q.eq("tenantId", companyId))
       .take(DEVICE_CAP);
-    const filtered = rows.filter((row) => inBucket(row, args.bucket));
+    const inThisBucket = rows.filter((row) => inBucket(row, args.bucket));
+    const term = args.search?.trim().toLowerCase().slice(0, 100) ?? "";
+    const filtered = inThisBucket.filter(
+      (row) =>
+        (!args.source || row.source === args.source) &&
+        (!args.manufacturer || row.manufacturer === args.manufacturer) &&
+        (!term ||
+          [row.displayName, row.serialRaw, row.manufacturer, row.model, row.externalId].some((field) =>
+            field?.toLowerCase().includes(term),
+          )),
+    );
     const page = filtered.slice(0, LIST_CAP);
     const candidates = [];
     for (const row of page) {
@@ -432,6 +449,12 @@ export const queue = query({
       bucket: args.bucket,
       candidates,
       capped: filtered.length > LIST_CAP,
+      /** Devices in this bucket that match the search and filters. */
+      matching: filtered.length,
+      /** Manufacturers seen in this bucket, for the filter. */
+      manufacturers: [
+        ...new Set(inThisBucket.flatMap((row) => (row.manufacturer?.trim() ? [row.manufacturer] : []))),
+      ].sort((left, right) => left.localeCompare(right)),
       counts,
       health: {
         intune: await providerHealth(ctx, access.company, "intune"),
@@ -1181,7 +1204,16 @@ async function createFromCandidate(
     condition: "unknown",
     status: "in_stock",
     customFields: custom.values,
-    searchText: buildSearchText([assetTag, device.name, device.manufacturer, device.model, device.serialRaw]),
+    searchText: assetSearchText(
+      {
+        assetTag,
+        name: device.name,
+        make: device.manufacturer,
+        model: device.model,
+        customFields: custom.values,
+      },
+      device.serialRaw ? [device.serialRaw] : [],
+    ),
     isArchived: false,
     ...(args.actorId ? { createdByUserId: args.actorId } : {}),
     createdAt: args.now,

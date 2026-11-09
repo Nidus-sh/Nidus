@@ -13,6 +13,7 @@ import {
   countReviewStatus,
   custodyStatus,
   customFieldValue,
+  extraField,
   discrepancySource,
   discrepancyStatus,
   discoveryDecision,
@@ -307,8 +308,12 @@ export default defineSchema({
     name: v.string(),
     code: v.optional(v.string()),
     kind: locationKind,
+    /** Custom name for kind "other" (e.g. "Cabinet"). Ignored for other kinds. */
+    kindLabel: v.optional(v.string()),
     parentId: v.optional(v.id("locations")),
     path: v.string(),
+    /** Free-form fields, e.g. "Floor: 3" or "Door code: on the badge". */
+    extraFields: v.optional(v.array(extraField)),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
@@ -349,6 +354,8 @@ export default defineSchema({
     vendor: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
     customFields: v.array(customFieldValue),
+    /** Free-form fields a person added to this asset, beyond its category fields. */
+    extraFields: v.optional(v.array(extraField)),
     notes: v.optional(v.string()),
     searchText: v.string(),
     /**
@@ -455,6 +462,10 @@ export default defineSchema({
      * `defaultReorderPoint`, then 3 (the fixed threshold before #64).
      */
     reorderPoint: v.optional(v.number()),
+    /** Condition of the stock on hand. Unset until someone records it. */
+    condition: v.optional(assetCondition),
+    /** Free-form fields a person added to this item. */
+    extraFields: v.optional(v.array(extraField)),
     searchText: v.string(),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),

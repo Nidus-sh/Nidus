@@ -79,6 +79,14 @@ export const LOCATION_KIND_LABELS: Record<LocationKind, string> = {
   other: "Other",
 };
 
+/** What a location's kind reads as: its custom name when the kind is "other" and one is set. */
+export function locationKindLabel(kind: LocationKind, kindLabel?: string | null) {
+  if (kind === "other" && kindLabel?.trim()) {
+    return kindLabel.trim();
+  }
+  return LOCATION_KIND_LABELS[kind];
+}
+
 export const SERIAL_SOURCES = ["itam", "intune", "datto", "import"] as const;
 export type SerialSource = (typeof SERIAL_SOURCES)[number];
 
