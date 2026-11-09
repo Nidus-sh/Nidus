@@ -19,6 +19,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { assertUnscoped, assetOutOfScope, denialFor, loadLocationScope } from "./lib/locationScope";
 import { assertUnderAssetLimit } from "./lib/companyLimits";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
@@ -290,6 +291,9 @@ export const intuneDeviceLink = query({
   returns: deviceLinkValidator,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.read");
+    if (await assetOutOfScope(ctx, access, args.assetId)) {
+      return { state: "hidden" as const };
+    }
     const company = access.company;
     const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), company._id, "Asset was not found.");
     if (!(await providerIsEnabled(ctx, company, "intune"))) {
@@ -375,6 +379,9 @@ export const dattoDeviceLink = query({
   returns: deviceLinkValidator,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.read");
+    if (await assetOutOfScope(ctx, access, args.assetId)) {
+      return { state: "hidden" as const };
+    }
     return await dattoLink(ctx, access.company, args.assetId, (apiUrl, ids) =>
       dattoDeviceUrl({ apiUrl, consoleDeviceId: ids.consoleDeviceId, portalUrl: ids.portalUrl }),
     );
@@ -393,6 +400,9 @@ export const dattoWebRemoteLink = query({
   returns: deviceLinkValidator,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.read");
+    if (await assetOutOfScope(ctx, access, args.assetId)) {
+      return { state: "hidden" as const };
+    }
     if (!access.permissions.includes("support.write")) {
       return { state: "hidden" as const };
     }
@@ -443,6 +453,7 @@ export const decide = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "discovery.approve");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "discovery.decided"), "Discovery approval");
     const candidate = await requireCompanyDoc(
       await ctx.db.get(args.candidateId),
       access.company._id,
@@ -551,6 +562,7 @@ export const reopen = mutation({
   args: { candidateId: v.id("discoveryCandidates") },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "discovery.approve");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "discovery.decided"), "Discovery approval");
     const candidate = await requireCompanyDoc(
       await ctx.db.get(args.candidateId),
       access.company._id,
@@ -581,6 +593,7 @@ export const loadSample = mutation({
   args: {},
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "discovery.approve");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "discovery.decided"), "Discovery approval");
     if (!localDevBypassEnabled()) {
       throw itamError(
         "FORBIDDEN",

@@ -2,9 +2,10 @@ import { api } from "@itam/convex/api";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { ChevronRight } from "lucide-react";
+import { PageSkeleton } from "~/components/loading";
 import { Initials } from "~/components/initials";
 import { Page, PageHeader, StatGrid, StatTile } from "~/components/page-kit";
-import { LIFECYCLE_LABELS, LifecycleActions, PersonAssets, lifecycleTone } from "~/components/person-assets";
+import { IssuedStock, LIFECYCLE_LABELS, LifecycleActions, PersonAssets, lifecycleTone } from "~/components/person-assets";
 import { ToneBadge } from "~/components/status-badges";
 
 export const Route = createFileRoute("/_app/people/$userId")({
@@ -16,7 +17,7 @@ function PersonPage() {
   const profile = useQuery(api.people.get, { userId: userId as never });
 
   if (profile === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading person…</p>;
+    return <PageSkeleton variant="detail" label="Loading person…" />;
   }
   const { person } = profile;
   const unsigned = profile.currentAssets.filter((row) => !row.handoffComplete).length;
@@ -55,6 +56,7 @@ function PersonPage() {
         <StatTile label="All time" value={profile.history.length} hint="Assignments" />
       </StatGrid>
       <PersonAssets current={profile.currentAssets} history={profile.history} />
+      <IssuedStock rows={profile.stockIssued} />
     </Page>
   );
 }

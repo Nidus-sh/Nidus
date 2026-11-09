@@ -16,6 +16,7 @@ import {
   Toolbar,
   formatWhen,
 } from "~/components/page-kit";
+import { PageSkeleton } from "~/components/loading";
 import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -51,7 +52,7 @@ function AuditPage() {
   const [search, setSearch] = useState("");
 
   if (access === undefined || (allowed && (audit === undefined || recovery === undefined))) {
-    return <p className="text-sm text-muted-foreground">Loading audit…</p>;
+    return <PageSkeleton variant="list" label="Loading audit…" />;
   }
   if (!allowed || !audit || !recovery) {
     return (

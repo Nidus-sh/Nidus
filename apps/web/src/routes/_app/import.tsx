@@ -23,6 +23,7 @@ import {
   TableMessage,
   formatWhen,
 } from "~/components/page-kit";
+import { PageSkeleton, TableSkeleton } from "~/components/loading";
 import { FilePicker } from "~/components/file-picker";
 import { ToneBadge } from "~/components/status-badges";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -55,7 +56,7 @@ function ImportPage() {
   const search = Route.useSearch();
   const navigate = useNavigate();
   if (access === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return <PageSkeleton variant="settings" label="Loading…" />;
   }
   const canAssets = access?.permissions.includes("assets.write") ?? false;
   const canStock = access?.permissions.includes("inventory.write") ?? false;
@@ -302,7 +303,7 @@ function Importer({ kind }: { kind: ImportKind }) {
             </TableHeader>
             <TableBody>
               {recent === undefined ? (
-                <TableMessage colSpan={6}>Loading…</TableMessage>
+                <TableSkeleton colSpan={6} label="Loading…" />
               ) : recent.runs.length === 0 ? (
                 <TableMessage colSpan={6}>No {kind === "assets" ? "asset" : "stock"} imports yet.</TableMessage>
               ) : (

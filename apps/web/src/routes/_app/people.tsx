@@ -3,6 +3,7 @@ import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronRight } from "lucide-react";
 import { useState } from "react";
+import { InlineLoading, PageSkeleton, TableSkeleton } from "~/components/loading";
 import { DirectoryPeopleList } from "~/components/directory-people-list";
 import { Initials } from "~/components/initials";
 import {
@@ -42,7 +43,7 @@ function PeoplePage() {
     return <Outlet />;
   }
   if (facets === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading people…</p>;
+    return <PageSkeleton variant="list" label="Loading people…" />;
   }
   // Companies with a synced Entra directory get the full directory; others keep the account list.
   if (facets.hasDirectory) {
@@ -114,7 +115,7 @@ function PeopleList() {
             </TableHeader>
             <TableBody>
               {pageStatus === "LoadingFirstPage" ? (
-                <TableMessage colSpan={5}>Loading people…</TableMessage>
+                <TableSkeleton colSpan={5} label="Loading people…" />
               ) : visible.length === 0 ? (
                 <TableMessage colSpan={5}>No people match these filters.</TableMessage>
               ) : (
@@ -162,7 +163,7 @@ function PeopleList() {
             Load more
           </Button>
         ) : pageStatus === "LoadingMore" ? (
-          <p className="text-center text-sm text-muted-foreground">Loading…</p>
+          <InlineLoading>Loading more…</InlineLoading>
         ) : null}
       </div>
     </Page>

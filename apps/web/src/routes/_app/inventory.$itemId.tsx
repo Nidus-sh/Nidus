@@ -12,8 +12,10 @@ import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
 import { AssetInvoices } from "~/components/asset-invoices";
 import { OptionSelect } from "~/components/option-select";
+import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
 import {
   DetailList,
   Page,
@@ -63,7 +65,7 @@ function StockItemPage() {
   const [editingReorder, setEditingReorder] = useState(false);
 
   if (detail === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading stock item…</p>;
+    return <PageSkeleton variant="detail" label="Loading stock item…" />;
   }
   if (detail === null) {
     return <p className="text-sm text-muted-foreground">This stock item was not found in your company.</p>;
@@ -228,6 +230,12 @@ function StockItemPage() {
                         <span className="text-muted-foreground">
                           {movementPlace(movement.fromLocationName, movement.toLocationName)}
                         </span>
+                        {movement.recipient ? (
+                          <span className="ml-1 inline-flex items-center gap-1 text-muted-foreground">
+                            · to {movement.recipient.name}
+                            <NoAccountBadge kind={movement.recipient.kind} />
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell className="hidden text-muted-foreground md:table-cell">{movement.reason ?? "—"}</TableCell>
                       <TableCell className="hidden sm:table-cell">{movement.actorName ?? "—"}</TableCell>
@@ -459,6 +467,7 @@ function MoveForm({
   const [quantity, setQuantity] = useState("1");
   const [fromLocationId, setFromLocationId] = useState("");
   const [toLocationId, setToLocationId] = useState("");
+  const [recipient, setRecipient] = useState<PickedPerson | null>(null);
   const needsFrom = movementType === "issue" || movementType === "transfer";
   const needsTo = movementType !== "issue";
   const ledgerTypes = STOCK_MOVEMENT_TYPES.filter((value) => value !== "transfer" && value !== "count");
@@ -474,9 +483,15 @@ function MoveForm({
           quantity: Number(quantity),
           ...(needsFrom && fromLocationId ? { fromLocationId: fromLocationId as never } : {}),
           ...(needsTo && toLocationId ? { toLocationId: toLocationId as never } : {}),
+          ...(movementType === "issue" && recipient
+            ? recipient.userId
+              ? { recipientUserId: recipient.userId }
+              : { recipientPersonId: recipient.personId! }
+            : {}),
         })
           .then(() => {
             setQuantity("1");
+            setRecipient(null);
             toast.success("Movement recorded");
           })
           .catch((error: unknown) => toast.error(readConvexError(error, "Movement failed.")));
@@ -501,6 +516,15 @@ function MoveForm({
         <Field>
           <FieldLabel htmlFor="move-from">From</FieldLabel>
           <OptionSelect id="move-from" value={fromLocationId} onValueChange={setFromLocationId} options={locationOptions} />
+        </Field>
+      ) : null}
+      {movementType === "issue" ? (
+        <Field>
+          <FieldLabel htmlFor="move-recipient">Issued to (optional)</FieldLabel>
+          <PersonPicker id="move-recipient" value={recipient} onChange={setRecipient} placeholder="Nobody in particular" />
+          {recipient?.kind === "directory" ? (
+            <p className="text-xs text-muted-foreground">No Nidus sign-in. Recorded against their directory entry; no account is created.</p>
+          ) : null}
         </Field>
       ) : null}
       {needsTo ? (

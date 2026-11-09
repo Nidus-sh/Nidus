@@ -55,6 +55,8 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `directory.ts` with `lib/directoryGraph.ts` and `lib/directoryPeople.ts`: people sync
   - `discovery.ts` with `lib/discovery*.ts`: Intune/Datto
   - `crons.ts`, `lib/assetTags.ts`, `lib/assetDelete.ts`
+  - `lib/assignees.ts`: asset/stock holders that may be directory-only people (#65)
+  - `lib/locationScope.ts`: per-user location scope (#66); use `requireScoped` for asset/stock endpoints
   - `imports.ts` with shared `csvImport.ts`: asset and stock CSV import (dry-run query, all-or-nothing commit)
   - `dataExports.ts` with shared `dataExport.ts`: export center (background CSV jobs in file storage, 7-day retention)
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices

@@ -1,10 +1,11 @@
 import { api } from "@itam/convex/api";
 import { LOCATION_KINDS, LOCATION_KIND_LABELS, locationLabelPayload, readConvexError, type LocationKind } from "@itam/shared";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useMemo, useState } from "react";
 import { toast } from "sonner";
+import { TableSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import {
   FilterSelect,
@@ -19,51 +20,27 @@ import {
   clickableRow,
 } from "~/components/page-kit";
 import { PrintLabelButton } from "~/components/print-label";
-import { ScanLabel } from "~/components/scan-label";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "~/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { treeOrder, type LocationRow } from "~/lib/location-tree";
 
 export const Route = createFileRoute("/_app/locations")({
-  component: LocationsPage,
+  component: LocationsRoute,
 });
 
-type LocationRow = {
-  id: string;
-  name: string;
-  code: string | null;
-  kind: LocationKind;
-  parentId: string | null;
-  path: string;
-};
-
-/** Parents before children, each with its depth and the chain of names above it. */
-function treeOrder(rows: LocationRow[]) {
-  const byParent = new Map<string | null, LocationRow[]>();
-  const ids = new Set(rows.map((row) => row.id));
-  for (const row of rows) {
-    const parent = row.parentId && ids.has(row.parentId) ? row.parentId : null;
-    byParent.set(parent, [...(byParent.get(parent) ?? []), row]);
-  }
-  const out: Array<LocationRow & { depth: number; trail: string[] }> = [];
-  const walk = (parent: string | null, depth: number, trail: string[]) => {
-    for (const row of (byParent.get(parent) ?? []).sort((a, b) => a.name.localeCompare(b.name))) {
-      out.push({ ...row, depth, trail });
-      walk(row.id, depth + 1, [...trail, row.name]);
-    }
-  };
-  walk(null, 0, []);
-  return out;
+function LocationsRoute() {
+  const detail = useMatch({ from: "/_app/locations/$locationId", shouldThrow: false });
+  return detail ? <Outlet /> : <LocationsPage />;
 }
 
 function LocationsPage() {
   const locations = useQuery(api.locations.list, {});
   const [creating, setCreating] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<LocationKind | "">("");
   const tree = useMemo(() => treeOrder(locations?.locations ?? []), [locations]);
@@ -74,7 +51,6 @@ function LocationsPage() {
     .filter((row) => !term || row.name.toLowerCase().includes(term) || (row.code ?? "").toLowerCase().includes(term));
   const count = (value: LocationKind) => tree.filter((row) => row.kind === value).length;
   const withoutCode = tree.filter((row) => !row.code).length;
-  const current = tree.find((row) => row.id === selected) ?? null;
   const labels = tree.flatMap((row) => (row.code ? [{ payload: locationLabelPayload(row.code), name: row.name }] : []));
   const pick = (value: LocationKind) => setKind((now) => (now === value ? "" : value));
 
@@ -128,14 +104,14 @@ function LocationsPage() {
             </TableHeader>
             <TableBody>
               {locations === undefined ? (
-                <TableMessage colSpan={4}>Loading locations…</TableMessage>
+                <TableSkeleton colSpan={4} label="Loading locations…" />
               ) : visible.length === 0 ? (
                 <TableMessage colSpan={4}>
                   {tree.length === 0 ? "No locations yet. Add an office to start." : "No location matches these filters."}
                 </TableMessage>
               ) : (
                 visible.map((row) => (
-                  <TableRow key={row.id} {...clickableRow(() => setSelected(row.id))}>
+                  <TableRow key={row.id} {...clickableRow(() => void navigate({ to: "/locations/$locationId", params: { locationId: row.id } }))}>
                     <TableCell>
                       <div
                         className="flex min-w-0 flex-col"
@@ -161,56 +137,6 @@ function LocationsPage() {
           </Table>
         </TableFrame>
       </div>
-
-      <Sheet open={current !== null} onOpenChange={(open) => (open ? null : setSelected(null))}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-md">
-          {current ? (
-            <>
-              <SheetHeader className="border-b">
-                <p className="font-mono text-xs text-muted-foreground">{current.code ?? "No code"}</p>
-                <SheetTitle className="text-lg">{current.name}</SheetTitle>
-                <SheetDescription>
-                  {LOCATION_KIND_LABELS[current.kind]}
-                  {current.trail.length > 0 ? ` in ${current.trail.join(" / ")}` : ""}
-                </SheetDescription>
-              </SheetHeader>
-              <div className="flex flex-col gap-4 p-4">
-                {current.code ? (
-                  <>
-                    <ScanLabel title="Location label" payload={locationLabelPayload(current.code)} />
-                    <div>
-                      <PrintLabelButton labels={[{ payload: locationLabelPayload(current.code), name: current.name }]} />
-                    </div>
-                  </>
-                ) : (
-                  <p className="text-sm text-muted-foreground">This location has no code, so it has no label to scan or print.</p>
-                )}
-                {tree.some((row) => row.parentId === current.id) ? (
-                  <div className="flex flex-col gap-2">
-                    <h3 className="text-sm font-medium">Inside</h3>
-                    <ul className="divide-y rounded-lg border text-sm">
-                      {tree
-                        .filter((row) => row.parentId === current.id)
-                        .map((row) => (
-                          <li key={row.id}>
-                            <button
-                              type="button"
-                              className="flex w-full items-center justify-between px-3 py-2 text-left hover:bg-accent/50"
-                              onClick={() => setSelected(row.id)}
-                            >
-                              <span>{row.name}</span>
-                              <span className="text-xs text-muted-foreground">{LOCATION_KIND_LABELS[row.kind]}</span>
-                            </button>
-                          </li>
-                        ))}
-                    </ul>
-                  </div>
-                ) : null}
-              </div>
-            </>
-          ) : null}
-        </SheetContent>
-      </Sheet>
 
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent>

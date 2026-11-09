@@ -12,6 +12,7 @@ import { changeUserDisplayName } from "./lib/displayName";
 import { assertUnderUserLimit } from "./lib/companyLimits";
 import { normalizeClientIp } from "./lib/clientIp";
 import { itamError } from "./lib/errors";
+import { MAX_SCOPE_LOCATIONS, scopeRows } from "./lib/locationScope";
 import { hashPassword, isStoredPasswordHash } from "./lib/password";
 import { queueSecurityNotice } from "./lib/email/notices";
 import { emailReady } from "./lib/email/send";
@@ -55,6 +56,80 @@ function pendingAuthId(companyId: string) {
   return `pending:${companyId}:${Date.now()}:${Math.floor(Math.random() * 1e9)}`;
 }
 
+/** The locations a person is limited to (#66); empty means every location. */
+async function scopeSummary(ctx: Ctx, tenantId: Id<"tenants">, userId: Id<"users">) {
+  const rows = await scopeRows(ctx, tenantId, userId);
+  const locations = [];
+  for (const row of rows) {
+    const location = await ctx.db.get(row.locationId);
+    if (location && location.tenantId === tenantId) {
+      locations.push({ id: location._id, name: location.name, path: location.path, isArchived: location.isArchived });
+    }
+  }
+  return locations.sort((left, right) => left.path.localeCompare(right.path));
+}
+
+/**
+ * Limits a person to some locations and everything under them (#66). An empty
+ * list removes the limit. Admins (`admin.access`) are never limited, so a
+ * scope saved for one applies only if they lose the Admin role. Works for SSO
+ * companies too: Entra group refreshes replace role grants, not this list.
+ */
+export const setLocationScope = mutation({
+  args: { userId: v.id("users"), locationIds: v.array(v.id("locations")) },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const company = access.company;
+    const target = await ctx.db.get(args.userId);
+    if (!target || target.tenantId !== company._id || target.isArchived) {
+      throw itamError("NOT_FOUND", "That person was not found.");
+    }
+    const wanted = [...new Set(args.locationIds)];
+    if (wanted.length > MAX_SCOPE_LOCATIONS) {
+      throw itamError("BAD_REQUEST", `Choose at most ${MAX_SCOPE_LOCATIONS} locations.`);
+    }
+    const paths: string[] = [];
+    for (const locationId of wanted) {
+      const location = await ctx.db.get(locationId);
+      if (!location || location.tenantId !== company._id) {
+        throw itamError("NOT_FOUND", "Location was not found.");
+      }
+      if (location.isArchived) {
+        throw itamError("BAD_REQUEST", `${location.path} is archived.`);
+      }
+      paths.push(location.path);
+    }
+    const before = await scopeSummary(ctx, company._id, target._id);
+    const existing = await scopeRows(ctx, company._id, target._id);
+    for (const row of existing) {
+      if (!wanted.includes(row.locationId)) await ctx.db.delete(row._id);
+    }
+    const kept = new Set(existing.map((row) => row.locationId));
+    const now = Date.now();
+    for (const locationId of wanted) {
+      if (kept.has(locationId)) continue;
+      await ctx.db.insert("userLocationScopes", {
+        tenantId: company._id,
+        userId: target._id,
+        locationId,
+        grantedByUserId: access.user._id,
+        createdAt: now,
+      });
+    }
+    const roles = await rolesForUser(ctx, target._id);
+    await writeAudit(ctx, {
+      tenantId: company._id,
+      actorUserId: access.user._id,
+      action: "admin.location_scope_set",
+      entityTable: "users",
+      entityId: target._id,
+      beforeJson: JSON.stringify({ locations: before.map((row) => row.path) }),
+      afterJson: JSON.stringify({ locations: paths.sort(), allLocations: wanted.length === 0 }),
+    });
+    return { userId: target._id, locationCount: wanted.length, admin: roles.some((role) => role.key === "admin") };
+  },
+});
+
 export const signInOptions = query({
   args: { slug: v.string() },
   returns: v.object({
@@ -88,33 +163,58 @@ export const listUsers = query({
     const users = [];
     for (const user of rows.slice(0, LIST_CAP)) {
       if (user.isArchived) continue;
-      const cred = await ctx.db.query("companyCredentials").withIndex("by_user", (q) => q.eq("userId", user._id)).unique();
-      users.push({
-        id: user._id,
-        displayName: user.displayName,
-        email: user.email ?? null,
-        lifecycle: user.lifecycle,
-        accountEnabled: user.accountEnabled,
-        isOwner: company.ownerUserId === user._id,
-        hasPassword: Boolean(cred && !cred.disabledAt),
-        invitePending: Boolean(cred && !cred.disabledAt && cred.invitePending),
-        emailVerified: Boolean(cred && !cred.disabledAt && cred.emailVerifiedAt),
-        fromDirectory: Boolean(user.entraObjectId),
-        customName: user.displayNameEditedAt !== undefined,
-        directoryDisplayName: user.directoryDisplayName ?? null,
-        roles: await rolesForUser(ctx, user._id),
-      });
+      users.push(await userRow(ctx, company, user));
     }
     return {
       users,
       capped: rows.length > LIST_CAP,
-      ssoAddonEnabled: ssoAddonEnabled(company),
-      ssoConfigured: ssoConfigured(company),
-      passwordEnabled: passwordSignInEnabled(company),
-      emailReady: emailReady(),
+      ...companySignInFlags(company),
     };
   },
 });
+
+/** One person for the admin user page, reachable past the list's first 50. */
+export const getUser = query({
+  args: { userId: v.id("users") },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const company = access.company;
+    const user = await ctx.db.get(args.userId);
+    if (!user || user.tenantId !== company._id || user.isArchived) {
+      throw itamError("NOT_FOUND", "That person was not found.");
+    }
+    return { user: await userRow(ctx, company, user), ...companySignInFlags(company) };
+  },
+});
+
+function companySignInFlags(company: Doc<"tenants">) {
+  return {
+    ssoAddonEnabled: ssoAddonEnabled(company),
+    ssoConfigured: ssoConfigured(company),
+    passwordEnabled: passwordSignInEnabled(company),
+    emailReady: emailReady(),
+  };
+}
+
+async function userRow(ctx: Ctx, company: Doc<"tenants">, user: Doc<"users">) {
+  const cred = await ctx.db.query("companyCredentials").withIndex("by_user", (q) => q.eq("userId", user._id)).unique();
+  return {
+    id: user._id,
+    displayName: user.displayName,
+    email: user.email ?? null,
+    lifecycle: user.lifecycle,
+    accountEnabled: user.accountEnabled,
+    isOwner: company.ownerUserId === user._id,
+    hasPassword: Boolean(cred && !cred.disabledAt),
+    invitePending: Boolean(cred && !cred.disabledAt && cred.invitePending),
+    emailVerified: Boolean(cred && !cred.disabledAt && cred.emailVerifiedAt),
+    fromDirectory: Boolean(user.entraObjectId),
+    customName: user.displayNameEditedAt !== undefined,
+    directoryDisplayName: user.directoryDisplayName ?? null,
+    roles: await rolesForUser(ctx, user._id),
+    locationScope: await scopeSummary(ctx, company._id, user._id),
+  };
+}
 
 /**
  * Admin adds a password user. With `password` the admin sets it (and passes

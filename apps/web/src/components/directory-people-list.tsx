@@ -5,6 +5,7 @@ import { useConvex, usePaginatedQuery, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { ChevronRight, Download } from "lucide-react";
+import { InlineLoading, TableSkeleton } from "~/components/loading";
 import { Initials } from "~/components/initials";
 import {
   FilterSelect,
@@ -225,7 +226,7 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
             </TableHeader>
             <TableBody>
               {pageStatus === "LoadingFirstPage" ? (
-                <TableMessage colSpan={7}>Loading people…</TableMessage>
+                <TableSkeleton colSpan={7} label="Loading people…" />
               ) : results.length === 0 ? (
                 <TableMessage colSpan={7}>No people match these filters.</TableMessage>
               ) : (
@@ -274,7 +275,7 @@ export function DirectoryPeopleList({ facets }: { facets: Facets }) {
             Load more
           </Button>
         ) : pageStatus === "LoadingMore" ? (
-          <p className="text-center text-sm text-muted-foreground">Loading…</p>
+          <InlineLoading>Loading more…</InlineLoading>
         ) : null}
       </div>
     </Page>

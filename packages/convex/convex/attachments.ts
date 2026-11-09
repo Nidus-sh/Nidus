@@ -3,6 +3,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requireAnyPermission } from "./lib/access";
+import { assertInScope, denialFor, inScope, requireAnyScoped, type LocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
@@ -28,7 +29,7 @@ export const record = mutation({
     contentType: v.string(),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write", "assets.assign"]);
+    const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write", "assets.assign"]);
     const fileName = args.fileName.trim().slice(0, 120);
     const contentType = args.contentType.trim().toLowerCase();
     if (!fileName || contentType.length < 3 || contentType.length > 80) {
@@ -37,7 +38,7 @@ export const record = mutation({
     if (args.kind === "photo" && !contentType.startsWith("image/")) {
       throw itamError("BAD_REQUEST", "Photos must be images.");
     }
-    const ownerId = await ownerInCompany(ctx, access.company._id, args);
+    const ownerId = await ownerInCompany(ctx, access.company._id, args, access.scope);
     const url = await ctx.storage.getUrl(args.storageId);
     if (!url) {
       throw itamError("BAD_REQUEST", "Upload the photo before recording it.");
@@ -72,8 +73,8 @@ export const listForOwner = query({
     countLineId: v.optional(v.id("countLines")),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
-    const ownerId = await ownerInCompany(ctx, access.company._id, args);
+    const access = await requireAnyScoped(ctx, ["assets.read", "inventory.read"]);
+    const ownerId = await ownerInCompany(ctx, access.company._id, args, access.scope);
     // Newest first, so the gallery and the default preview agree.
     const rows = await ctx.db
       .query("attachments")
@@ -117,8 +118,9 @@ export const setPreview = mutation({
     attachmentId: v.id("attachments"),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write", "assets.assign"]);
+    const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write", "assets.assign"]);
     const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), access.company._id, "Asset was not found.");
+    assertInScope(access.scope, asset.locationId, denialFor(access, "attachment.preview_set"), OUT_OF_SCOPE);
     const attachment = await requireCompanyDoc(
       await ctx.db.get(args.attachmentId),
       access.company._id,
@@ -155,12 +157,15 @@ async function ownerInCompany(
     assetId?: Id<"assets">;
     countLineId?: Id<"countLines">;
   },
+  scope: LocationScope,
 ) {
   if (args.ownerTable === "assets") {
     if (!args.assetId) {
       throw itamError("BAD_REQUEST", "An asset id is required.");
     }
     const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), tenantId, "Asset was not found.");
+    // Location scope (#66): out-of-scope assets read as missing.
+    if (!inScope(scope, asset.locationId)) throw itamError("NOT_FOUND", "Asset was not found.");
     return asset._id;
   }
   if (!args.countLineId) {
@@ -171,5 +176,11 @@ async function ownerInCompany(
     tenantId,
     "Count line was not found.",
   );
+  if (!scope.all) {
+    const session = await ctx.db.get(line.sessionId);
+    if (!session || !inScope(scope, session.locationId)) throw itamError("NOT_FOUND", "Count line was not found.");
+  }
   return line._id;
 }
+
+const OUT_OF_SCOPE = "That asset is in a location outside the ones you can work in.";

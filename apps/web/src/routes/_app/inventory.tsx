@@ -5,6 +5,8 @@ import { useMutation, useQuery } from "convex/react";
 import { ArrowLeftRight, ChevronRight, FileDown, FileUp, PackagePlus } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
+import { BlockSkeleton, TableSkeleton } from "~/components/loading";
+import { ScopeNotice, useScoped } from "~/components/scope-notice";
 import { DiscrepancyReview } from "~/components/discrepancy-review";
 import { OfflineCountPanel } from "~/components/offline-count-panel";
 import { FilterSelect, PageHeader, SearchInput, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
@@ -50,6 +52,8 @@ function InventoryRoute() {
 
 function InventoryPage() {
   const access = useQuery(api.authz.getMyAccess, {});
+  // Bulk import and export cover every location, so a location-scoped person cannot use them (#66).
+  const scoped = useScoped();
   const items = useQuery(api.stock.list, {});
   const locations = useQuery(api.locations.list, {});
   const openDiscrepancies = useQuery(api.discrepancies.list, { status: "open" });
@@ -90,20 +94,24 @@ function InventoryPage() {
         description="Consumables and spares, counted by location."
         actions={
           <div className="flex flex-wrap gap-2">
-            <Button asChild variant="outline">
-              <Link to="/exports" search={{ kind: "stock" }}>
-                <FileDown />
-                Export CSV
-              </Link>
-            </Button>
+            {scoped ? null : (
+              <Button asChild variant="outline">
+                <Link to="/exports" search={{ kind: "stock" }}>
+                  <FileDown />
+                  Export CSV
+                </Link>
+              </Button>
+            )}
             {canWrite ? (
               <>
-                <Button asChild variant="outline">
-                  <Link to="/import" search={{ kind: "stock" }}>
-                    <FileUp />
-                    Import CSV
-                  </Link>
-                </Button>
+                {scoped ? null : (
+                  <Button asChild variant="outline">
+                    <Link to="/import" search={{ kind: "stock" }}>
+                      <FileUp />
+                      Import CSV
+                    </Link>
+                  </Button>
+                )}
                 <Button
                   type="button"
                   variant="outline"
@@ -122,6 +130,7 @@ function InventoryPage() {
           </div>
         }
       />
+      <ScopeNotice />
 
       <StatGrid>
         <StatTile label="Items" value={items ? rows.length : null} onClick={() => showFilter("all")} active={tab === "stock" && filter === "all"} />
@@ -275,11 +284,7 @@ function StockTable({
           </TableHeader>
           <TableBody>
             {loading ? (
-              <TableRow>
-                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
-                  Loading stock…
-                </TableCell>
-              </TableRow>
+              <TableSkeleton colSpan={7} label="Loading stock…" />
             ) : visible.length === 0 ? (
               <TableRow>
                 <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
@@ -344,7 +349,7 @@ function CountSessions() {
       </div>
       <div className="rounded-lg border p-4">
         {sessions === undefined ? (
-          <p className="text-sm text-muted-foreground">Loading counts…</p>
+          <BlockSkeleton bordered={false} lines={2} label="Loading counts…" />
         ) : sessions.sessions.length === 0 ? (
           <p className="text-sm text-muted-foreground">No synced counts yet.</p>
         ) : (
@@ -429,11 +434,7 @@ function ActivityTable() {
         </TableHeader>
         <TableBody>
           {activity === undefined ? (
-            <TableRow>
-              <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">
-                Loading activity…
-              </TableCell>
-            </TableRow>
+            <TableSkeleton colSpan={5} label="Loading activity…" />
           ) : rows.length === 0 ? (
             <TableRow>
               <TableCell colSpan={5} className="py-8 text-center text-muted-foreground">

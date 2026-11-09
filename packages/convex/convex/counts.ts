@@ -12,7 +12,7 @@ import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { requireAnyPermission } from "./lib/access";
+import { assertInScope, denialFor, inScope, requireAnyScoped } from "./lib/locationScope";
 import { assertUnderAssetLimit } from "./lib/companyLimits";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
@@ -34,13 +34,14 @@ const lineInput = v.object({
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const access = await requireAnyPermission(ctx, ["inventory.read", "assets.read"]);
+    const access = await requireAnyScoped(ctx, ["inventory.read", "assets.read"]);
     const rows = await ctx.db
       .query("countSessions")
       .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", "synced"))
       .take(LIST_CAP);
     const sessions = [];
     for (const row of rows) {
+      if (!inScope(access.scope, row.locationId)) continue;
       const actor = await ctx.db.get(row.startedByUserId);
       sessions.push({
         id: row._id,
@@ -72,12 +73,15 @@ export const reviewLines = query({
     onlyDiscrepancies: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["inventory.read", "assets.read"]);
+    const access = await requireAnyScoped(ctx, ["inventory.read", "assets.read"]);
     const session = await requireCompanyDoc(
       await ctx.db.get(args.sessionId),
       access.company._id,
       "Count session was not found.",
     );
+    if (!inScope(access.scope, session.locationId)) {
+      throw itamError("NOT_FOUND", "Count session was not found.");
+    }
     const rows = [];
     let total = 0;
     let discrepancies = 0;
@@ -119,12 +123,15 @@ export const reviewLines = query({
 export const get = query({
   args: { sessionId: v.id("countSessions") },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["inventory.read", "assets.read"]);
+    const access = await requireAnyScoped(ctx, ["inventory.read", "assets.read"]);
     const session = await requireCompanyDoc(
       await ctx.db.get(args.sessionId),
       access.company._id,
       "Count session was not found.",
     );
+    if (!inScope(access.scope, session.locationId)) {
+      throw itamError("NOT_FOUND", "Count session was not found.");
+    }
     const lines = await ctx.db
       .query("countLines")
       .withIndex("by_session", (q) => q.eq("sessionId", session._id))
@@ -168,7 +175,7 @@ export const sync = mutation({
     lines: v.array(lineInput),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["inventory.write", "assets.write"]);
+    const access = await requireAnyScoped(ctx, ["inventory.write", "assets.write"]);
     const clientSessionKey = requireKey(args.clientSessionKey, "Session key");
     if (args.lines.length === 0) {
       throw itamError("BAD_REQUEST", "Add at least one count line.");
@@ -196,6 +203,13 @@ export const sync = mutation({
       }
       requestedLocationId = location._id;
     }
+    // A scoped person counts only in their own locations (#66).
+    assertInScope(
+      access.scope,
+      requestedLocationId,
+      denialFor(access, "count.synced"),
+      "Count in a location you can work in.",
+    );
 
     const now = Date.now();
     const existing = await ctx.db

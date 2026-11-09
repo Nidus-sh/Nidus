@@ -38,6 +38,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { loadFields, replaceSerials } from "./assets";
 import { requirePermission } from "./lib/access";
+import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { findAssetByTag } from "./lib/assetTags";
 import { writeAudit } from "./lib/audit";
 import { loadTenets } from "./lib/tenets";
@@ -99,6 +100,7 @@ export const previewAssets = query({
   args: importArgs,
   handler: async (ctx, args): Promise<ImportPreview> => {
     const access = await requirePermission(ctx, "assets.write");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "import.assets_previewed"), "A CSV import");
     return toPreview(await planAssets(ctx, access.company._id, args.csv));
   },
 });
@@ -107,6 +109,7 @@ export const previewStock = query({
   args: importArgs,
   handler: async (ctx, args): Promise<ImportPreview> => {
     const access = await requirePermission(ctx, "inventory.write");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "import.stock_previewed"), "A CSV import");
     return toPreview(await planStock(ctx, access.company._id, args.csv));
   },
 });
@@ -146,6 +149,7 @@ export const commitAssets = mutation({
   args: importArgs,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.write");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "import.assets_committed"), "A CSV import");
     const tenantId = access.company._id;
     const plan = await planAssets(ctx, tenantId, args.csv);
     const preview = toPreview(plan);
@@ -209,6 +213,7 @@ export const commitStock = mutation({
   args: importArgs,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "inventory.write");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "import.stock_committed"), "A CSV import");
     const tenantId = access.company._id;
     const plan = await planStock(ctx, tenantId, args.csv);
     const preview = toPreview(plan);

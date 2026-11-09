@@ -1,6 +1,7 @@
 import { localDevBypassEnabled } from "./localDevBypass";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { adoptDirectoryCustody } from "./assignees";
 import { writeAudit } from "./audit";
 import type { DirectoryUser } from "./directoryGraph";
 import { loadEntraAuthMaterialForCompany } from "./entraSettings";
@@ -96,13 +97,25 @@ export async function directorySyncBlocker(ctx: Reader, company: Doc<"tenants">)
   return null;
 }
 
-async function activeAssignmentCount(ctx: MutationCtx, tenantId: Id<"tenants">, userId: Id<"users"> | undefined) {
-  if (!userId) return 0;
-  const rows = await ctx.db
+/** Active custody held by the person's account and by their directory id (#65), counted once. */
+async function activeAssignmentCount(ctx: MutationCtx, person: Doc<"directoryPeople">) {
+  const held = new Set<string>();
+  if (person.userId) {
+    const userId = person.userId;
+    const rows = await ctx.db
+      .query("custodyAssignments")
+      .withIndex("by_company_and_assignee", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId))
+      .take(200);
+    for (const row of rows) if (row.status === "active") held.add(row._id);
+  }
+  const byPerson = await ctx.db
     .query("custodyAssignments")
-    .withIndex("by_company_and_assignee", (q) => q.eq("tenantId", tenantId).eq("assigneeId", userId))
+    .withIndex("by_company_and_assignee_person", (q) =>
+      q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id),
+    )
     .take(200);
-  return rows.filter((row) => row.status === "active").length;
+  for (const row of byPerson) if (row.status === "active") held.add(row._id);
+  return held.size;
 }
 
 /** Disabled or departed: never deleted; flags assets the person still holds. */
@@ -112,7 +125,7 @@ async function recordExit(
   status: "disabled" | "departed",
   now: number,
 ) {
-  const held = await activeAssignmentCount(ctx, person.tenantId, person.userId);
+  const held = await activeAssignmentCount(ctx, person);
   await ctx.db.patch(person._id, {
     status,
     ...(status === "departed" ? { departedAt: now } : {}),
@@ -259,6 +272,11 @@ export async function upsertDirectoryPerson(
     await ctx.db.patch(report._id, { managerPersonId: personId });
   }
   if (userId) await mirrorToUser(ctx, userId, fields.department, fields.jobTitle);
+  if (existing && !existing.userId && userId) {
+    // Linked by this sync instead of at sign-in: custody given to the directory row moves too.
+    const [person, account] = [await ctx.db.get(personId), await ctx.db.get(userId)];
+    if (person && account) await adoptDirectoryCustody(ctx, person, account);
+  }
   return "upserted";
 }
 
@@ -286,4 +304,5 @@ export async function linkDirectoryPersonToUser(ctx: MutationCtx, user: Doc<"use
   if (!person || person.userId === user._id) return;
   await ctx.db.patch(person._id, { userId: user._id });
   await mirrorToUser(ctx, user._id, person.department, person.jobTitle);
+  await adoptDirectoryCustody(ctx, person, user);
 }

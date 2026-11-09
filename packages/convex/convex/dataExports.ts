@@ -33,6 +33,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import { requireActor } from "./lib/access";
+import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { assetStatus, exportKind } from "./validators";
@@ -53,6 +54,7 @@ export const start = mutation({
     if (!canExport(args.kind, access.permissions)) {
       throw itamError("FORBIDDEN", "You cannot export this module.");
     }
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "export.requested"), "An export");
     const now = Date.now();
     const recent = await ctx.db
       .query("exportJobs")
@@ -287,7 +289,7 @@ class Lookup {
     private readonly tenantId: Id<"tenants">,
   ) {}
 
-  private async get<T extends "categories" | "locations" | "users" | "assets">(id: Id<T>) {
+  private async get<T extends "categories" | "locations" | "users" | "assets" | "directoryPeople">(id: Id<T>) {
     if (!this.cache.has(id)) {
       const doc = await this.ctx.db.get(id);
       this.cache.set(id, doc && doc.tenantId === this.tenantId ? doc : null);
@@ -310,6 +312,14 @@ class Lookup {
 
   async user(id: Id<"users"> | undefined) {
     return id ? await this.get(id) : null;
+  }
+
+  /** Account holder first, else the directory-only person (#65). */
+  async holder(userId: Id<"users"> | undefined, personId: Id<"directoryPeople"> | undefined) {
+    const user = await this.user(userId);
+    if (user) return { displayName: user.displayName, email: user.email ?? null };
+    const person = personId ? await this.get(personId) : null;
+    return person ? { displayName: person.displayName, email: person.mail ?? person.userPrincipalName ?? null } : null;
   }
 
   async assetTag(id: Id<"assets">) {
@@ -338,7 +348,7 @@ const assetsPage: PageBuilder = async (ctx, job, opts, lookup) => {
     const own = serials.filter((serial) => serial.tenantId === job.tenantId);
     const primary = own.find((serial) => serial.isPrimary) ?? own[0];
     const others = own.filter((serial) => serial !== primary).map((serial) => serial.serialRaw);
-    const assignee = await lookup.user(asset.assigneeId);
+    const assignee = await lookup.holder(asset.assigneeId, asset.assigneePersonId);
     rows.push({
       cells: [
         asset.assetTag,

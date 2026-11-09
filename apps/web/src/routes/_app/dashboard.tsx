@@ -3,13 +3,13 @@ import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
+import { HeaderSkeleton, SectionSkeleton, StatsSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { ChevronRight, Settings2 } from "lucide-react";
 import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
-import { Skeleton } from "~/components/ui/skeleton";
 
 export const Route = createFileRoute("/_app/dashboard")({
   component: DashboardPage,
@@ -37,9 +37,17 @@ function DashboardPage() {
     (access?.permissions.includes("notifications.read") === true && delivery === undefined);
   if (!access || access.status !== "allowed" || !access.user || dashboard === undefined || sectionsLoading) {
     return (
-      <div className="flex flex-col gap-3">
-        <Skeleton className="h-8 w-64" />
-        <Skeleton className="h-28 w-full" />
+      <div role="status" aria-busy="true" className="flex flex-col gap-6">
+        <span className="sr-only">Loading your dashboard</span>
+        <HeaderSkeleton actions={1} />
+        <StatsSkeleton />
+        <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_20rem]">
+          <div className="flex flex-col gap-6">
+            <SectionSkeleton lines={4} />
+            <SectionSkeleton lines={3} />
+          </div>
+          <SectionSkeleton lines={5} />
+        </div>
       </div>
     );
   }

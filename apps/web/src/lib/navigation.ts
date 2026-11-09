@@ -266,12 +266,17 @@ export const NAV_ITEMS: NavItem[] = [
   },
 ];
 
+/** Company-wide pages a location-scoped person cannot use (#66). */
+const COMPANY_WIDE_PATHS: readonly string[] = ["/reports", "/exports"];
+
 /** Sidebar items visible for the given permissions and SSO add-on state. */
 export function visibleNavItems(
   permissions: readonly Permission[],
   ssoAddonEnabled: boolean | undefined,
+  locationScoped = false,
 ): NavItem[] {
   return NAV_ITEMS.filter((item) => {
+    if (locationScoped && COMPANY_WIDE_PATHS.includes(item.to)) return false;
     if (item.anyPermission) {
       return item.anyPermission.some((permission) => permissions.includes(permission));
     }
@@ -316,8 +321,10 @@ export function activeNavLabel(pathname: string, items: readonly NavItem[]): str
 export function mobileBackTarget(pathname: string, items: readonly NavItem[]): NavPath | null {
   const path = pathname.length > 1 ? pathname.replace(/\/+$/, "") : pathname;
   for (const item of items) {
-    if (item.children?.some((entry) => navPathIsActive(path, entry.to))) {
-      return null;
+    const child = item.children?.find((entry) => navPathIsActive(path, entry.to));
+    if (child) {
+      // An admin section is a top page; a record under it (a user) goes back to the section.
+      return path.startsWith(`${child.to}/`) ? child.to : null;
     }
     if (path.startsWith(`${item.to}/`)) {
       return item.to;

@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { renderSVG } from "uqr";
 import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import {
@@ -60,7 +61,7 @@ function OwnerRecoveryPage() {
   const status = useQuery(api.ownerRecovery.getStatus, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && status === undefined)) {
-    return <p className="text-sm text-muted-foreground">Loading owner recovery…</p>;
+    return <PageSkeleton variant="settings" label="Loading owner recovery…" />;
   }
   if (!allowed || !status) {
     return (

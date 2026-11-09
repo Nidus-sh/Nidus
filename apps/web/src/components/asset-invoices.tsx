@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
+import { BlockSkeleton } from "~/components/loading";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { FilePicker } from "~/components/file-picker";
@@ -127,7 +128,7 @@ export function AssetInvoices({
       </div>
       <div className="rounded-lg border p-4 flex flex-col gap-4">
         {listed === undefined ? (
-          <p className="text-sm text-muted-foreground">Loading invoices…</p>
+          <BlockSkeleton bordered={false} lines={2} label="Loading invoices…" />
         ) : listed.invoices.length === 0 ? (
           <p className="text-sm text-muted-foreground">No invoice is linked to this {subject} yet.</p>
         ) : (

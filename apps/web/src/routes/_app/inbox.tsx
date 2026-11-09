@@ -6,6 +6,7 @@ import { useMutation, usePaginatedQuery, useQuery } from "convex/react";
 import { ArrowRight, Bell, BellOff, CheckCheck, Mail, MailOpen, Siren, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
+import { TableBlockSkeleton } from "~/components/loading";
 import { Page, PageHeader } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
@@ -103,10 +104,7 @@ function InboxPage() {
       </Tabs>
 
       {status === "LoadingFirstPage" || access === undefined ? (
-        <div className="flex items-center gap-2 py-10 text-sm text-muted-foreground">
-          <Spinner />
-          Loading alerts…
-        </div>
+        <TableBlockSkeleton rows={5} columns={2} />
       ) : results.length === 0 ? (
         <Empty className="rounded-lg border">
           <EmptyHeader>

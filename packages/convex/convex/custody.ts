@@ -5,12 +5,14 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requireAnyPermission, requirePermission } from "./lib/access";
+import { assertInScope, denialFor, inScope, requireScoped } from "./lib/locationScope";
 import { loadTenets, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { emailOutbound } from "./lib/notifyMode";
 import { sendEmail } from "./lib/email/send";
 import { acknowledgmentEmail } from "./lib/email/templates";
 import { writeAudit } from "./lib/audit";
 import { companyEmailBrand } from "./lib/email/brand";
+import { holderLabel, resolveHolder } from "./lib/assignees";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { readIntunePrimaryUser, samePrincipal } from "./lib/intunePrimaryUser";
@@ -95,12 +97,15 @@ export const pendingAcknowledgments = query({
 export const assignmentsForAsset = query({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.read");
+    const access = await requireScoped(ctx, "assets.read");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
     );
+    if (!inScope(access.scope, asset.locationId)) {
+      throw itamError("NOT_FOUND", "Asset was not found.");
+    }
     const rows = await ctx.db
       .query("custodyAssignments")
       .withIndex("by_company_asset_status", (q) =>
@@ -121,12 +126,15 @@ export const assignmentsForAsset = query({
 export const intuneSuggestion = query({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.read");
+    const access = await requireScoped(ctx, "assets.read");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
     );
+    if (!inScope(access.scope, asset.locationId)) {
+      throw itamError("NOT_FOUND", "Asset was not found.");
+    }
     const suggestion = await findIntuneSuggestion(ctx, access.company._id, asset._id);
     if (!suggestion) {
       return { suggestion: null };
@@ -135,9 +143,11 @@ export const intuneSuggestion = query({
       suggestion: {
         userPrincipalName: suggestion.userPrincipalName,
         userId: suggestion.user?._id ?? null,
-        displayName: suggestion.user?.displayName ?? null,
+        /** Set when the primary user is a directory person with no Nidus account. */
+        personId: suggestion.user ? null : (suggestion.person?._id ?? null),
+        displayName: suggestion.user?.displayName ?? suggestion.person?.displayName ?? null,
         sourceAbsent: suggestion.sourceAbsent,
-        matched: suggestion.user !== null,
+        matched: suggestion.user !== null || suggestion.person !== null,
       },
     };
   },
@@ -146,16 +156,25 @@ export const intuneSuggestion = query({
 export const assign = mutation({
   args: {
     assetId: v.id("assets"),
-    assigneeId: v.id("users"),
+    /** An account holder. Pass this or `assigneePersonId`. */
+    assigneeId: v.optional(v.id("users")),
+    /** A directory person, with or without a Nidus account (#65). */
+    assigneePersonId: v.optional(v.id("directoryPeople")),
     notes: v.optional(v.string()),
     acceptIntuneSuggestion: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.assign");
+    const access = await requireScoped(ctx, "assets.assign");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
+    );
+    assertInScope(
+      access.scope,
+      asset.locationId,
+      denialFor(access, "custody.assigned"),
+      "That asset is in a location outside the ones you can work in.",
     );
     if (asset.isArchived) {
       throw itamError("BAD_REQUEST", "Archived assets cannot be assigned.");
@@ -166,21 +185,22 @@ export const assign = mutation({
         q.eq("tenantId", access.company._id).eq("assetId", asset._id).eq("status", "active"),
       )
       .take(1);
-    if (active.length > 0 || asset.assigneeId) {
+    if (active.length > 0 || asset.assigneeId || asset.assigneePersonId) {
       throw itamError("BAD_REQUEST", "Return the asset before assigning it again.");
     }
-    const assignee = await requireCompanyDoc(
-      await ctx.db.get(args.assigneeId),
-      access.company._id,
-      "That person is not in this company.",
-    );
-    if (assignee.isArchived || assignee.lifecycle !== "active") {
-      throw itamError("BAD_REQUEST", "That person cannot take custody.");
-    }
+    // Never creates an account: a directory-only person is stored by their directory id.
+    const holder = await resolveHolder(ctx, access.company._id, {
+      userId: args.assigneeId,
+      personId: args.assigneePersonId,
+    });
+    const assignee = holder.userId ? await ctx.db.get(holder.userId) : null;
     const suggestion = await findIntuneSuggestion(ctx, access.company._id, asset._id);
     let suggestedFromIntune = false;
     if (args.acceptIntuneSuggestion) {
-      if (!suggestion?.user || suggestion.user._id !== assignee._id) {
+      const matches = assignee
+        ? suggestion?.user?._id === assignee._id
+        : Boolean(holder.personId && suggestion?.person?._id === holder.personId);
+      if (!matches) {
         throw itamError(
           "BAD_REQUEST",
           "Intune did not suggest that person. Confirm the primary user, or assign someone else without the Intune flag.",
@@ -191,11 +211,11 @@ export const assign = mutation({
     const now = Date.now();
     const tenets = await loadTenets(ctx, access.company._id);
     const acknowledgmentRequired = tenets.custody.acknowledgmentRequired;
-    const emailDelivery: EmailDeliveryStatus = assignee.email?.includes("@") ? "queued" : "no_address";
     const assignmentId = await ctx.db.insert("custodyAssignments", {
       tenantId: access.company._id,
       assetId: asset._id,
-      assigneeId: assignee._id,
+      ...(holder.userId ? { assigneeId: holder.userId } : {}),
+      ...(holder.personId ? { assigneePersonId: holder.personId } : {}),
       assignedByUserId: access.user._id,
       status: "active",
       assignedAt: now,
@@ -204,6 +224,42 @@ export const assign = mutation({
       ...(asset.locationId ? { locationId: asset.locationId } : {}),
       ...(args.notes?.trim() ? { notes: args.notes.trim().slice(0, 400) } : {}),
     });
+    await ctx.db.patch(asset._id, {
+      assigneeId: holder.userId,
+      assigneePersonId: holder.personId,
+      status: "assigned",
+      updatedAt: now,
+    });
+    if (!assignee) {
+      // Directory-only: nobody can sign in to acknowledge, so no request, inbox
+      // item, or email. When they first sign in, linking opens the request.
+      await writeAudit(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        action: "custody.assigned",
+        entityTable: "assets",
+        entityId: asset._id,
+        beforeJson: JSON.stringify({ status: asset.status, assigneeId: null }),
+        afterJson: JSON.stringify({
+          status: "assigned",
+          assigneeId: null,
+          assigneePersonId: holder.personId,
+          assigneeKind: "directory",
+          assignmentId,
+          acknowledgmentId: null,
+          suggestedFromIntune,
+          handoffComplete: !acknowledgmentRequired,
+        }),
+      });
+      return {
+        assignmentId,
+        acknowledgmentId: null,
+        handoffComplete: !acknowledgmentRequired,
+        emailDelivery: null,
+        assigneeKind: "directory" as const,
+      };
+    }
+    const emailDelivery: EmailDeliveryStatus = assignee.email?.includes("@") ? "queued" : "no_address";
     const acknowledgmentId = await ctx.db.insert("acknowledgments", {
       tenantId: access.company._id,
       custodyAssignmentId: assignmentId,
@@ -213,11 +269,6 @@ export const assign = mutation({
       ...(acknowledgmentRequired ? {} : { signedAt: now }),
       acknowledgmentTextVersion: ASSIGNMENT_ACK_TEXT_VERSION,
       emailDelivery: acknowledgmentRequired ? emailDelivery : "not_configured",
-    });
-    await ctx.db.patch(asset._id, {
-      assigneeId: assignee._id,
-      status: "assigned",
-      updatedAt: now,
     });
     const storedDelivery = acknowledgmentRequired ? emailDelivery : ("not_configured" as const);
     await ctx.db.insert("notifications", {
@@ -246,6 +297,8 @@ export const assign = mutation({
       afterJson: JSON.stringify({
         status: "assigned",
         assigneeId: assignee._id,
+        assigneePersonId: holder.personId ?? null,
+        assigneeKind: "account",
         assignmentId,
         acknowledgmentId,
         suggestedFromIntune,
@@ -258,6 +311,7 @@ export const assign = mutation({
       acknowledgmentId,
       handoffComplete: !acknowledgmentRequired,
       emailDelivery: storedDelivery,
+      assigneeKind: "account" as const,
     };
   },
 });
@@ -270,11 +324,17 @@ export const returnToStock = mutation({
     notes: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.assign");
+    const access = await requireScoped(ctx, "assets.assign");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
+    );
+    assertInScope(
+      access.scope,
+      asset.locationId,
+      denialFor(access, "custody.returned"),
+      "That asset is in a location outside the ones you can work in.",
     );
     const active = await ctx.db
       .query("custodyAssignments")
@@ -296,6 +356,7 @@ export const returnToStock = mutation({
       if (location.isArchived) {
         throw itamError("BAD_REQUEST", "That location is archived.");
       }
+      assertInScope(access.scope, location._id, denialFor(access, "custody.returned"), "Choose a location you can work in.");
       locationId = location._id;
     }
     const now = Date.now();
@@ -309,6 +370,7 @@ export const returnToStock = mutation({
     await expirePending(ctx, access.company._id, assignment._id);
     await ctx.db.patch(asset._id, {
       assigneeId: undefined,
+      assigneePersonId: undefined,
       status: "in_stock",
       updatedAt: now,
       ...(args.returnCondition ? { condition: args.returnCondition } : {}),
@@ -334,6 +396,7 @@ export const returnToStock = mutation({
       beforeJson: JSON.stringify({
         status: asset.status,
         assigneeId: asset.assigneeId ?? null,
+        assigneePersonId: asset.assigneePersonId ?? null,
         isArchived: asset.isArchived,
       }),
       afterJson: JSON.stringify({
@@ -507,13 +570,16 @@ export const dispatchAcknowledgmentEmail = internalAction({
 });
 
 async function presentAssignment(ctx: Reader, tenantId: Id<"tenants">, row: Doc<"custodyAssignments">) {
-  const assignee = await ctx.db.get(row.assigneeId);
+  const assignee = await holderLabel(ctx, tenantId, row.assigneeId, row.assigneePersonId);
   const ack = await latestAck(ctx, tenantId, row._id);
   return {
     id: row._id,
     status: row.status,
-    assigneeId: row.assigneeId,
-    assigneeName: assignee && assignee.tenantId === tenantId ? assignee.displayName : "Unknown",
+    assigneeId: row.assigneeId ?? null,
+    assigneePersonId: row.assigneePersonId ?? null,
+    /** "directory": a directory person with no Nidus login, so no acknowledgment can be collected yet. */
+    assigneeKind: assignee?.kind ?? null,
+    assigneeName: assignee?.name ?? "Unknown",
     assignedAt: row.assignedAt,
     returnedAt: row.returnedAt ?? null,
     returnCondition: row.returnCondition ?? null,
@@ -611,11 +677,31 @@ async function findIntuneSuggestion(ctx: Reader, tenantId: Id<"tenants">, assetI
           (samePrincipal(person.userPrincipalName, userPrincipalName) ||
             samePrincipal(person.email, userPrincipalName)),
       ) ?? null;
+    // No account: the primary user may still be a synced directory person (#65).
+    const person = user ? null : await directoryPersonByPrincipal(ctx, tenantId, userPrincipalName);
     return {
       userPrincipalName,
       user,
+      person,
       sourceAbsent: record.absentSince !== undefined,
     };
+  }
+  return null;
+}
+
+async function directoryPersonByPrincipal(ctx: Reader, tenantId: Id<"tenants">, principal: string) {
+  const trimmed = principal.trim();
+  for (const candidate of new Set([trimmed, trimmed.toLowerCase()])) {
+    const byUpn = await ctx.db
+      .query("directoryPeople")
+      .withIndex("by_tenant_and_upn", (q) => q.eq("tenantId", tenantId).eq("userPrincipalName", candidate))
+      .take(2);
+    const byMail = await ctx.db
+      .query("directoryPeople")
+      .withIndex("by_tenant_and_mail", (q) => q.eq("tenantId", tenantId).eq("mail", candidate))
+      .take(2);
+    const match = [...byUpn, ...byMail].find((row) => !row.excluded && row.status === "active");
+    if (match) return match;
   }
   return null;
 }
@@ -639,7 +725,7 @@ export async function applyIntuneSuggestionsIfEnabled(ctx: MutationCtx, tenantId
       continue;
     }
     const asset = await ctx.db.get(record.assetId);
-    if (!asset || asset.tenantId !== tenantId || asset.isArchived || asset.assigneeId) {
+    if (!asset || asset.tenantId !== tenantId || asset.isArchived || asset.assigneeId || asset.assigneePersonId) {
       continue;
     }
     const suggestion = await findIntuneSuggestion(ctx, tenantId, asset._id);

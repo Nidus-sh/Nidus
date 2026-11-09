@@ -15,6 +15,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
+import { BlockSkeleton } from "~/components/loading";
 import { CheckField } from "~/components/check-field";
 import { track } from "~/lib/analytics";
 import { OptionSelect } from "~/components/option-select";
@@ -351,7 +352,7 @@ function NewAssetPage() {
       </section>
 
       {categoryId && category === undefined ? (
-        <p className="text-sm text-muted-foreground">Loading category fields…</p>
+        <BlockSkeleton lines={2} label="Loading category fields…" />
       ) : null}
       {fields.length > 0 ? (
         <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">

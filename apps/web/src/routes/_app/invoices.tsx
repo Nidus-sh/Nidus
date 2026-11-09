@@ -16,6 +16,7 @@ import {
   clickableRow,
   formatDate,
 } from "~/components/page-kit";
+import { TableSkeleton } from "~/components/loading";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -79,7 +80,7 @@ function InvoicesList() {
             </TableHeader>
             <TableBody>
               {listed === undefined ? (
-                <TableMessage colSpan={5}>Loading invoices…</TableMessage>
+                <TableSkeleton colSpan={5} label="Loading invoices…" />
               ) : rows.length === 0 ? (
                 <TableMessage colSpan={5}>
                   {query.trim() ? "No invoice matches that search." : "No invoices yet. Upload one to start the library."}

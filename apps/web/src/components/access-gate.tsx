@@ -13,6 +13,7 @@ import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { identifyAnalyticsUser } from "~/lib/analytics";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
+import { PageSkeleton } from "~/components/loading";
 import { Skeleton } from "~/components/ui/skeleton";
 
 export function AccessGate({ children }: { children: ReactNode }) {
@@ -142,9 +143,9 @@ export function AccessGate({ children }: { children: ReactNode }) {
         // them unauthenticated ("Sign in required" on a hard load of a detail
         // page). Hold the page until auth settles; this is the same frame the
         // server renders, so hydration matches.
-        <div className="flex flex-col gap-4" aria-busy="true" data-testid="page-auth-pending">
-          <Skeleton className="h-8 w-56" />
-          <Skeleton className="h-40 w-full" />
+        <div data-testid="page-auth-pending">
+          {/* Pick the page's likely shape from its URL; deterministic, so SSR and hydration agree. */}
+          <PageSkeleton variant={pendingVariant(returnTo)} label="Signing you in" />
         </div>
       ) : (
         children
@@ -185,4 +186,13 @@ async function recoverRevokedSession() {
   }
   // Clears the cookie; the gate then sees a signed-out session and goes to sign-in.
   await authClient.signOut().catch(() => undefined);
+}
+
+/** The likely shape of the page at this path, for the auth-pending placeholder. */
+function pendingVariant(path: string | null | undefined): "list" | "detail" | "settings" {
+  const parts = (path ?? "").split("?")[0]!.split("/").filter(Boolean);
+  const [section, child] = parts;
+  if (section === "admin") return child === "audit" || (child === "users" && parts.length === 2) ? "list" : "settings";
+  if (section === "profile" || section === "import" || section === "exports" || section === "scan") return "settings";
+  return parts.length > 1 && child !== "new" ? "detail" : "list";
 }

@@ -13,6 +13,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { ExternalLink, Link2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import {
   FilterSelect,
@@ -52,7 +53,7 @@ function SupportPage() {
   const [unmatchedOnly, setUnmatchedOnly] = useState(false);
 
   if (access === undefined || (allowed && overview === undefined)) {
-    return <p className="text-sm text-muted-foreground">Loading support…</p>;
+    return <PageSkeleton variant="list" label="Loading support…" />;
   }
   if (!allowed || !overview) {
     return (

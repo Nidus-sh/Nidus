@@ -625,7 +625,8 @@ type ListFilterArgs = {
 
 type PeopleSettings = { syncCostCenter: boolean; hideUnlicensed: boolean };
 
-function peopleQuery(ctx: QueryCtx, tenantId: Id<"tenants">, args: ListFilterArgs, settings: PeopleSettings) {
+/** The People list query; the custody and stock recipient picker reuses it (#65). */
+export function peopleQuery(ctx: QueryCtx, tenantId: Id<"tenants">, args: ListFilterArgs, settings: PeopleSettings) {
   const costCenter = settings.syncCostCenter ? args.costCenter : undefined;
   const search = args.search?.trim().toLowerCase().slice(0, 200);
   const hideUnlicensed = settings.hideUnlicensed && !args.showHidden;

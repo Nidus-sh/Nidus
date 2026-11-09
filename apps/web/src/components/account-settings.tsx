@@ -6,6 +6,7 @@ import { Copy, Download, KeyRound, Laptop, LogOut, Smartphone, Trash2 } from "lu
 import { useCallback, useEffect, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { renderSVG } from "uqr";
+import { BlockSkeleton } from "~/components/loading";
 import { EditNameDialog } from "~/components/edit-name-dialog";
 import { formatWhen } from "~/components/page-kit";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -857,7 +858,7 @@ export function SessionsSection() {
       description="Browsers and devices signed in to your account. Sign out any you do not recognize, then change your password."
     >
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
-      {sessions === null && !error ? <p className="text-sm text-muted-foreground">Loading sessions…</p> : null}
+      {sessions === null && !error ? <BlockSkeleton lines={2} label="Loading sessions…" /> : null}
       {rows.length > 0 ? (
         <ul className="flex flex-col divide-y rounded-md border">
           {rows.map((row) => {
@@ -959,7 +960,7 @@ export function ActivitySection() {
       title="Recent activity"
       description="Sign-ins and security changes on your account. If something here was not you, change your password and tell your admin."
     >
-      {activity === undefined ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+      {activity === undefined ? <BlockSkeleton lines={3} label="Loading activity…" /> : null}
       {activity && activity.length === 0 ? <p className="text-sm text-muted-foreground">Nothing yet.</p> : null}
       {activity && activity.length > 0 ? (
         <ul className="flex flex-col gap-2 text-sm">

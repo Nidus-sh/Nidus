@@ -4,6 +4,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -24,7 +25,7 @@ function IntegrationsPage() {
   const freshdesk = useQuery(api.support.getSettings, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && (settings === undefined || freshdesk === undefined))) {
-    return <p className="text-sm text-muted-foreground">Loading integrations…</p>;
+    return <PageSkeleton variant="settings" label="Loading integrations…" />;
   }
   if (!allowed || !settings || !freshdesk) {
     return (

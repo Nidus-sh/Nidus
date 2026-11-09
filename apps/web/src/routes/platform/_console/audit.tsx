@@ -2,6 +2,7 @@ import { api } from "@itam/convex/api";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { useState } from "react";
+import { TableSkeleton } from "~/components/loading";
 import { formatWhen } from "~/components/operator/format";
 import { Page, PageHeader, SearchInput, TableFrame, TableMessage, Toolbar } from "~/components/page-kit";
 import { Button } from "~/components/ui/button";
@@ -60,7 +61,7 @@ function AuditPage() {
             </TableHeader>
             <TableBody>
               {log === undefined ? (
-                <TableMessage colSpan={5}>Loading events…</TableMessage>
+                <TableSkeleton colSpan={5} label="Loading events…" />
               ) : log.events.length === 0 ? (
                 <TableMessage colSpan={5}>
                   {slug.trim()

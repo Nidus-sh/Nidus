@@ -4,6 +4,7 @@ import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -26,7 +27,7 @@ function EntraSettingsPage() {
   const settings = useQuery(api.entraConfig.getSettings, allowed && !showSsoNotice ? {} : "skip");
 
   if (access === undefined || (allowed && !showSsoNotice && settings === undefined)) {
-    return <p className="text-sm text-muted-foreground">Loading Entra settings…</p>;
+    return <PageSkeleton variant="settings" label="Loading Entra settings…" />;
   }
   if (allowed && showSsoNotice) {
     return <SsoAddonNotice />;

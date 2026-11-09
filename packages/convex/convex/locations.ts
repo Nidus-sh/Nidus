@@ -3,16 +3,19 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { requireAnyPermission } from "./lib/access";
+import { assertInScope, denialFor, inScope, requireAnyScoped } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { locationKind } from "./validators";
 
+const SCOPE_LOCATION_MESSAGE = "That location is outside the locations you can work in.";
+const SCOPE_PARENT_MESSAGE = "Put it under a location you can work in.";
+
 export const list = query({
   args: { includeArchived: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
+    const access = await requireAnyScoped(ctx, ["assets.read", "inventory.read"]);
     const active = await ctx.db
       .query("locations")
       .withIndex("by_company_and_archived", (q) =>
@@ -28,6 +31,7 @@ export const list = query({
           .take(LIST_CAP + 1)
       : [];
     const locations = [...active, ...archived]
+      .filter((location) => inScope(access.scope, location._id))
       .slice(0, LIST_CAP)
       .map(summarize)
       .sort((left, right) => left.path.localeCompare(right.path));
@@ -43,10 +47,12 @@ export const create = mutation({
     code: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write"]);
     const name = cleanName(args.name);
     const code = cleanCode(args.code);
     const parent = await parentOrNull(ctx, access.company._id, args.parentId);
+    // A scoped person adds locations only under one they work in (#66).
+    assertInScope(access.scope, parent?._id, denialFor(access, "catalog.location_created"), SCOPE_PARENT_MESSAGE);
     await assertCodeAvailable(ctx, access.company._id, code, null);
     const path = await buildPath(ctx, access.company._id, parent, name);
     const now = Date.now();
@@ -82,18 +88,22 @@ export const update = mutation({
     code: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write"]);
     const location = await requireCompanyDoc(
       await ctx.db.get(args.locationId),
       access.company._id,
       "Location was not found.",
     );
+    assertInScope(access.scope, location._id, denialFor(access, "catalog.location_updated"), SCOPE_LOCATION_MESSAGE);
     if (location.isArchived) {
       throw itamError("BAD_REQUEST", "Archived locations stay as history.");
     }
     const name = cleanName(args.name);
     const code = cleanCode(args.code);
     const parent = await parentOrNull(ctx, access.company._id, args.parentId);
+    if (parent?._id !== location.parentId) {
+      assertInScope(access.scope, parent?._id, denialFor(access, "catalog.location_updated"), SCOPE_PARENT_MESSAGE);
+    }
     if (parent && (parent._id === location._id || parent.path.startsWith(`${location.path}/`))) {
       throw itamError("BAD_REQUEST", "A location cannot move under itself.");
     }
@@ -125,12 +135,13 @@ export const update = mutation({
 export const archive = mutation({
   args: { locationId: v.id("locations") },
   handler: async (ctx, args) => {
-    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write"]);
     const location = await requireCompanyDoc(
       await ctx.db.get(args.locationId),
       access.company._id,
       "Location was not found.",
     );
+    assertInScope(access.scope, location._id, denialFor(access, "catalog.location_archived"), SCOPE_LOCATION_MESSAGE);
     const children = await ctx.db
       .query("locations")
       .withIndex("by_company_and_parent", (q) =>

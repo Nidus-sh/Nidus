@@ -2,6 +2,7 @@ import { api } from "@itam/convex/api";
 import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
+import { BlockSkeleton } from "~/components/loading";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -35,7 +36,7 @@ export function DirectorySyncCard() {
   const update = useMutation(api.directory.updateSettings);
 
   if (status === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading directory sync…</p>;
+    return <BlockSkeleton label="Loading directory sync…" />;
   }
   const { settings, current, lastSuccess, counts, blocker } = status;
   const running = current?.status === "running";

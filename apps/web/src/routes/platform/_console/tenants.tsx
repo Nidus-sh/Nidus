@@ -5,6 +5,7 @@ import { useAction, useQuery } from "convex/react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { TableSkeleton } from "~/components/loading";
 import { formatWhen, StageBadge } from "~/components/operator/format";
 import {
   FilterSelect,
@@ -121,7 +122,7 @@ function TenantsList() {
             </TableHeader>
             <TableBody>
               {listed === undefined ? (
-                <TableMessage colSpan={8}>Loading companies…</TableMessage>
+                <TableSkeleton colSpan={8} label="Loading companies…" />
               ) : listed.total === 0 ? (
                 <TableMessage colSpan={8}>
                   <span className="block font-medium text-foreground">

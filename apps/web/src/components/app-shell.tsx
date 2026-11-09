@@ -4,6 +4,7 @@ import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-r
 import { api } from "@itam/convex/api";
 import { ChevronDown, ChevronLeft, ChevronsUpDown, Ellipsis, LogOut, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { useScoped } from "~/components/scope-notice";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
 import {
@@ -88,7 +89,8 @@ export function AppShell({
   children: ReactNode;
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
-  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled);
+  const scoped = useScoped();
+  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled, scoped);
   const [preview, setPreview] = useState<{ primaryColor: string; accentColor: string } | null>(null);
   const brand = useCompanyTheme(preview ?? company);
   const myColors = useMemo<MyColorsValue | null>(

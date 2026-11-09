@@ -9,6 +9,7 @@ import {
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { TableBlockSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import {
@@ -59,7 +60,7 @@ export function DiscrepancyReview({
         />
       </div>
       {rows === undefined ? (
-        <p className="text-sm text-muted-foreground">Loading discrepancies…</p>
+        <TableBlockSkeleton rows={4} columns={4} />
       ) : (
         <div className="rounded-lg border">
         <Table>

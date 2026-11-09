@@ -17,6 +17,7 @@ import {
   TableMessage,
   formatDate,
 } from "~/components/page-kit";
+import { PageSkeleton } from "~/components/loading";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -55,7 +56,7 @@ function InvoicePage() {
   }
 
   if (invoice === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading invoice…</p>;
+    return <PageSkeleton variant="detail" label="Loading invoice…" />;
   }
   if (invoice === null) {
     return (

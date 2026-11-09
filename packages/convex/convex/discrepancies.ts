@@ -4,6 +4,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requireActor } from "./lib/access";
+import { assertInScope, denialFor, inScope, loadLocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
@@ -17,6 +18,7 @@ export const list = query({
     if (!access.permissions.includes("inventory.read") && !access.permissions.includes("assets.read")) {
       throw itamError("FORBIDDEN", "Missing permission inventory.read or assets.read.");
     }
+    const scope = await loadLocationScope(ctx, access);
     const status = args.status ?? "open";
     const rows = await ctx.db
       .query("discrepancies")
@@ -24,6 +26,7 @@ export const list = query({
       .take(LIST_CAP + 1);
     const discrepancies = [];
     for (const row of rows.slice(0, LIST_CAP)) {
+      if (!inScope(scope, row.locationId)) continue;
       discrepancies.push(await summarize(ctx, row));
     }
     return { discrepancies, capped: rows.length > LIST_CAP };
@@ -42,6 +45,9 @@ export const get = query({
       access.company._id,
       "Discrepancy was not found.",
     );
+    if (!inScope(await loadLocationScope(ctx, access), row.locationId)) {
+      throw itamError("NOT_FOUND", "Discrepancy was not found.");
+    }
     return await summarize(ctx, row);
   },
 });
@@ -57,6 +63,12 @@ export const resolve = mutation({
       await ctx.db.get(args.discrepancyId),
       access.company._id,
       "Discrepancy was not found.",
+    );
+    assertInScope(
+      await loadLocationScope(ctx, access),
+      row.locationId,
+      denialFor(access, "inventory.discrepancy_resolved"),
+      "That discrepancy is in a location outside the ones you can work in.",
     );
     if (row.status !== "open") {
       if (

@@ -8,9 +8,10 @@ import {
   utcDateKey,
 } from "@itam/shared";
 import { v } from "convex/values";
-import type { Id } from "./_generated/dataModel";
+import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query } from "./_generated/server";
 import { requireActor, requirePermission } from "./lib/access";
+import { assertUnscoped, denialFor, inScope, loadLocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
@@ -73,6 +74,7 @@ export const dashboard = query({
   args: {},
   handler: async (ctx) => {
     const access = await requireActor(ctx);
+    const scope = await loadLocationScope(ctx, access);
     const layout = await ctx.db
       .query("dashboardLayouts")
       .withIndex("by_company_and_user", (q) =>
@@ -85,6 +87,7 @@ export const dashboard = query({
       permissions: access.permissions,
       hidden: layout?.hiddenCardKeys ?? [],
       now: Date.now(),
+      ...(scope.all ? {} : { assetFilter: (asset: Doc<"assets">) => inScope(scope, asset.locationId) }),
     });
   },
 });
@@ -127,6 +130,7 @@ export const run = query({
   args: { family: reportFamily, filters: reportFilters },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "reports.read");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "report.run"), "A report");
     const report = await buildReport(
       ctx,
       access.company._id,
@@ -150,6 +154,7 @@ export const exportDocument = query({
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "reports.read");
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "report.run"), "A report");
     const report = await buildReport(
       ctx,
       access.company._id,

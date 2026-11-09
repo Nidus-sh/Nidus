@@ -9,9 +9,18 @@ import {
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import type { MutationCtx } from "./_generated/server";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { holderLabel, resolveHolder } from "./lib/assignees";
+import {
+  assertInScope,
+  assertUnscoped,
+  denialFor,
+  inScope,
+  requireScoped,
+  type LocationScope,
+} from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
@@ -23,7 +32,7 @@ const MAX_QTY = 1_000_000;
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const access = await requirePermission(ctx, "inventory.read");
+    const access = await requireScoped(ctx, "inventory.read");
     const rows = await ctx.db
       .query("stockItems")
       .withIndex("by_company_and_archived", (q) =>
@@ -37,7 +46,9 @@ export const list = query({
         .query("stockBalances")
         .withIndex("by_item", (q) => q.eq("stockItemId", row._id))
         .take(40);
-      const own = balances.filter((balance) => balance.tenantId === access.company._id);
+      const companyRows = balances.filter((balance) => balance.tenantId === access.company._id);
+      if (!itemVisible(access.scope, companyRows)) continue;
+      const own = companyRows.filter((balance) => inScope(access.scope, balance.locationId));
       let categoryName: string | null = null;
       if (row.categoryId) {
         if (!categoryNames.has(row.categoryId)) {
@@ -67,7 +78,7 @@ export const search = query({
     includeArchived: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "inventory.read");
+    const access = await requireScoped(ctx, "inventory.read");
     const term = args.query.trim();
     const includeArchived = args.includeArchived === true;
     if (!term) {
@@ -77,9 +88,10 @@ export const search = query({
           q.eq("tenantId", access.company._id).eq("isArchived", includeArchived),
         )
         .take(LIST_CAP + 1);
+      const visible = await visibleItems(ctx, access.scope, rows);
       return {
-        items: rows.slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
-        capped: rows.length > LIST_CAP,
+        items: visible.slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
+        capped: visible.length > LIST_CAP,
       };
     }
     const found = new Map<string, Doc<"stockItems">>();
@@ -103,9 +115,10 @@ export const search = query({
     for (const item of searched) {
       found.set(item._id, item);
     }
+    const visible = await visibleItems(ctx, access.scope, [...found.values()]);
     return {
-      items: [...found.values()].slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
-      capped: found.size > LIST_CAP,
+      items: visible.slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
+      capped: visible.length > LIST_CAP,
     };
   },
 });
@@ -113,7 +126,7 @@ export const search = query({
 export const get = query({
   args: { stockItemId: v.id("stockItems") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "inventory.read");
+    const access = await requireScoped(ctx, "inventory.read");
     const item = await requireCompanyDoc(
       await ctx.db.get(args.stockItemId),
       access.company._id,
@@ -123,13 +136,21 @@ export const get = query({
       .query("stockBalances")
       .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
       .take(40);
-    const movements = await ctx.db
-      .query("stockMovements")
-      .withIndex("by_company_and_item", (q) =>
-        q.eq("tenantId", access.company._id).eq("stockItemId", item._id),
-      )
-      .order("desc")
-      .take(20);
+    if (!itemVisible(access.scope, balances.filter((row) => row.tenantId === access.company._id))) {
+      throw itamError("NOT_FOUND", "Stock item was not found.");
+    }
+    const movements = (
+      await ctx.db
+        .query("stockMovements")
+        .withIndex("by_company_and_item", (q) =>
+          q.eq("tenantId", access.company._id).eq("stockItemId", item._id),
+        )
+        .order("desc")
+        .take(access.scope.all ? 20 : 200)
+    )
+      // A scoped person sees movements that touched one of their locations.
+      .filter((row) => inScope(access.scope, row.fromLocationId) || inScope(access.scope, row.toLocationId))
+      .slice(0, 20);
     const locationNames = new Map<string, string | null>();
     const locationName = async (locationId: Id<"locations"> | undefined) => {
       if (!locationId) return null;
@@ -149,7 +170,7 @@ export const get = query({
     };
     const ownBalances = [];
     for (const row of balances) {
-      if (row.tenantId !== access.company._id) continue;
+      if (row.tenantId !== access.company._id || !inScope(access.scope, row.locationId)) continue;
       ownBalances.push({
         locationId: row.locationId,
         locationName: await locationName(row.locationId),
@@ -167,6 +188,9 @@ export const get = query({
         fromLocationName: await locationName(row.fromLocationId),
         toLocationName: await locationName(row.toLocationId),
         actorName: await actorName(row.actorUserId),
+        recipient: await holderLabel(ctx, access.company._id, row.recipientUserId, row.recipientPersonId),
+        recipientPersonId: row.recipientPersonId ?? null,
+        recipientUserId: row.recipientUserId ?? null,
         reason: row.reason ?? null,
         createdAt: row.createdAt,
       });
@@ -244,7 +268,8 @@ export const create = mutation({
 export const setReorderPoint = mutation({
   args: { stockItemId: v.id("stockItems"), reorderPoint: v.union(v.number(), v.null()) },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "inventory.write");
+    const access = await requireScoped(ctx, "inventory.write");
+    assertUnscoped(access.scope, denialFor(access, "stock.item_updated"), "A reorder point");
     const item = await requireCompanyDoc(
       await ctx.db.get(args.stockItemId),
       access.company._id,
@@ -303,7 +328,8 @@ export const setDefaultReorderPoint = mutation({
 export const archive = mutation({
   args: { stockItemId: v.id("stockItems"), writeOffRemaining: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "inventory.write");
+    const access = await requireScoped(ctx, "inventory.write");
+    assertUnscoped(access.scope, denialFor(access, "stock.item_archived"), "Removing a stock item");
     const item = await requireCompanyDoc(
       await ctx.db.get(args.stockItemId),
       access.company._id,
@@ -351,7 +377,8 @@ export const archive = mutation({
 export const restore = mutation({
   args: { stockItemId: v.id("stockItems") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "inventory.write");
+    const access = await requireScoped(ctx, "inventory.write");
+    assertUnscoped(access.scope, denialFor(access, "stock.item_restored"), "Restoring a stock item");
     const item = await requireCompanyDoc(
       await ctx.db.get(args.stockItemId),
       access.company._id,
@@ -383,7 +410,7 @@ export const confirmTransfer = mutation({
     reason: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "inventory.write");
+    const access = await requireScoped(ctx, "inventory.write");
     const key = cleanKey(args.idempotencyKey);
     const expectedQuantity = requireWhole(args.expectedQuantity, "Expected quantity");
     const actualQuantity = requireWhole(args.actualQuantity, "Confirmed quantity");
@@ -440,6 +467,9 @@ export const confirmTransfer = mutation({
     }
     const from = await requireLocation(ctx, access.company._id, args.fromLocationId, "A source location is required.");
     const to = await requireLocation(ctx, access.company._id, args.toLocationId, "A destination location is required.");
+    // Both ends change on-hand, so both must be in the caller's locations (#66).
+    assertInScope(access.scope, from._id, denialFor(access, "inventory.transfer_confirmed"), SCOPE_MESSAGE);
+    assertInScope(access.scope, to._id, denialFor(access, "inventory.transfer_confirmed"), SCOPE_MESSAGE);
     if (from._id === to._id) {
       throw itamError("BAD_REQUEST", "Transfer locations must be different.");
     }
@@ -519,13 +549,17 @@ export const move = mutation({
     toLocationId: v.optional(v.id("locations")),
     reason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
+    /** Issue only (#65): the account holder or directory person who received it. */
+    recipientUserId: v.optional(v.id("users")),
+    recipientPersonId: v.optional(v.id("directoryPeople")),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "inventory.write");
+    const access = await requireScoped(ctx, "inventory.write");
     return await applyStockMovement(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
       ...args,
+      scope: access.scope,
     });
   },
 });
@@ -542,6 +576,10 @@ export async function applyStockMovement(
     toLocationId?: Id<"locations">;
     reason?: string;
     idempotencyKey?: string;
+    recipientUserId?: Id<"users">;
+    recipientPersonId?: Id<"directoryPeople">;
+    /** The caller's location scope (#66). Internal callers (import, write-off) pass none. */
+    scope?: LocationScope;
   },
 ) {
   const key = cleanKey(args.idempotencyKey);
@@ -578,9 +616,22 @@ export async function applyStockMovement(
   if (from && to && from._id === to._id) {
     throw itamError("BAD_REQUEST", "Transfer locations must be different.");
   }
+  if (args.scope) {
+    const denial = { tenantId: args.tenantId, userId: args.actorUserId, action: "stock.moved" };
+    if (from) assertInScope(args.scope, from._id, denial, SCOPE_MESSAGE);
+    if (to) assertInScope(args.scope, to._id, denial, SCOPE_MESSAGE);
+  }
   if (plan.from && args.toLocationId && args.movementType === "issue") {
     throw itamError("BAD_REQUEST", "An issue records only the source location.");
   }
+  const wantsRecipient = Boolean(args.recipientUserId || args.recipientPersonId);
+  if (wantsRecipient && args.movementType !== "issue") {
+    throw itamError("BAD_REQUEST", "Only an issue records who received the stock.");
+  }
+  // Never creates an account: a directory-only person is stored by their directory id.
+  const recipient = wantsRecipient
+    ? await resolveHolder(ctx, args.tenantId, { userId: args.recipientUserId, personId: args.recipientPersonId })
+    : null;
 
   const now = Date.now();
   const movementId = await ctx.db.insert("stockMovements", {
@@ -594,6 +645,8 @@ export async function applyStockMovement(
     ...(to ? { toLocationId: to._id } : {}),
     ...(args.reason?.trim() ? { reason: args.reason.trim().slice(0, 200) } : {}),
     ...(key ? { idempotencyKey: key } : {}),
+    ...(recipient?.userId ? { recipientUserId: recipient.userId } : {}),
+    ...(recipient?.personId ? { recipientPersonId: recipient.personId } : {}),
   });
 
   const balances: { from?: number; to?: number } = {};
@@ -618,6 +671,13 @@ export async function applyStockMovement(
       movementType: args.movementType,
       quantity: plan.storedQuantity,
       balances,
+      ...(recipient
+        ? {
+            recipientUserId: recipient.userId ?? null,
+            recipientPersonId: recipient.personId ?? null,
+            recipientKind: recipient.kind,
+          }
+        : {}),
     }),
   });
   return { movementId, replayed: false as const };
@@ -721,6 +781,31 @@ async function adjustBalance(
     });
   }
   return next;
+}
+
+const SCOPE_MESSAGE = "That location is outside the locations you can work in.";
+
+/**
+ * Location scope (#66): a scoped person sees items stocked in one of their
+ * locations, and catalog entries never stocked anywhere (so they can receive
+ * them). Items stocked only elsewhere are hidden.
+ */
+function itemVisible(scope: LocationScope, balances: Doc<"stockBalances">[]) {
+  if (scope.all || balances.length === 0) return true;
+  return balances.some((balance) => inScope(scope, balance.locationId));
+}
+
+async function visibleItems(ctx: QueryCtx, scope: LocationScope, items: Doc<"stockItems">[]) {
+  if (scope.all) return items;
+  const visible = [];
+  for (const item of items) {
+    const balances = await ctx.db
+      .query("stockBalances")
+      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
+      .take(40);
+    if (itemVisible(scope, balances.filter((row) => row.tenantId === item.tenantId))) visible.push(item);
+  }
+  return visible;
 }
 
 function summarizeItem(item: Doc<"stockItems">, company: Pick<Doc<"tenants">, "defaultReorderPoint">) {

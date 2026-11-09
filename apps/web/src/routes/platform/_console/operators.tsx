@@ -6,6 +6,7 @@ import { useMutation, useQuery } from "convex/react";
 import { UserPlus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { TableSkeleton } from "~/components/loading";
 import { OperatorPasskeys } from "~/components/operator-passkeys";
 import { ConfirmDialog } from "~/components/operator/confirm-dialog";
 import { formatWhen } from "~/components/operator/format";
@@ -90,7 +91,7 @@ function OperatorsPage() {
           </TableHeader>
           <TableBody>
             {listed === undefined ? (
-              <TableMessage colSpan={5}>Loading operators…</TableMessage>
+              <TableSkeleton colSpan={5} label="Loading operators…" />
             ) : listed.operators.length === 0 ? (
               <TableMessage colSpan={5}>No operators. Invite the first operator to get started.</TableMessage>
             ) : (

@@ -16,6 +16,7 @@ import {
 } from "@itam/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
+import { holderLabel } from "./assignees";
 import { requireCompanyDoc } from "./company";
 
 type Reader = QueryCtx;
@@ -92,15 +93,13 @@ async function locationName(ctx: Reader, tenantId: Id<"tenants">, locationId: Id
   return location.name;
 }
 
-async function personName(ctx: Reader, tenantId: Id<"tenants">, userId: Id<"users"> | undefined) {
-  if (!userId) {
-    return "—";
-  }
-  const user = await ctx.db.get(userId);
-  if (!user || user.tenantId !== tenantId) {
-    return "—";
-  }
-  return user.displayName;
+async function personName(
+  ctx: Reader,
+  tenantId: Id<"tenants">,
+  userId: Id<"users"> | undefined,
+  personId?: Id<"directoryPeople">,
+) {
+  return (await holderLabel(ctx, tenantId, userId, personId))?.name ?? "—";
 }
 
 export async function buildReport(
@@ -156,7 +155,7 @@ async function assetReport(
       asset.status,
       asset.condition,
       await locationName(ctx, tenantId, asset.locationId),
-      await personName(ctx, tenantId, asset.assigneeId),
+      await personName(ctx, tenantId, asset.assigneeId, asset.assigneePersonId),
       asset.warrantyExpiresAt ? isoDate(asset.warrantyExpiresAt) : "—",
       asset.isArchived ? "Yes" : "No",
     ]);
@@ -207,7 +206,7 @@ async function custodyReport(
       rows.push([
         asset.assetTag,
         asset.name,
-        await personName(ctx, tenantId, assignment.assigneeId),
+        await personName(ctx, tenantId, assignment.assigneeId, assignment.assigneePersonId),
         assignment.status,
         assignment.acknowledgedAt !== undefined ? "Signed" : assignment.status === "active" ? "Pending" : "—",
         isoDate(assignment.assignedAt),
@@ -483,6 +482,8 @@ export async function buildDashboard(
     permissions: Permission[];
     hidden: string[];
     now: number;
+    /** Location scope (#66): only these assets count. Omitted means every asset. */
+    assetFilter?: (asset: Doc<"assets">) => boolean;
   },
 ) {
   const hidden = new Set(args.hidden);
@@ -501,9 +502,13 @@ export async function buildDashboard(
     ? await dashboardTasks(ctx, args.tenantId, args.userId, args.permissions)
     : null;
   const needAssets = show("asset_kpis") || show("financial");
-  const assetScan = needAssets
+  const loadedAssets = needAssets
     ? await loadAssets(ctx, args.tenantId, false, DASHBOARD_SCAN_CAP)
     : null;
+  const assetScan =
+    loadedAssets && args.assetFilter
+      ? { ...loadedAssets, assets: loadedAssets.assets.filter(args.assetFilter) }
+      : loadedAssets;
   const archivedScan = show("asset_kpis")
     ? await ctx.db
         .query("assets")
@@ -519,7 +524,9 @@ export async function buildDashboard(
         assigned: assetScan?.assets.filter((asset) => asset.status === "assigned").length ?? 0,
         inStock: assetScan?.assets.filter((asset) => asset.status === "in_stock").length ?? 0,
         sourceAbsent: assetScan?.assets.filter((asset) => asset.sourceAbsentSince !== undefined).length ?? 0,
-        archivedExcluded: archivedScan.filter((asset) => asset.tenantId === args.tenantId).length,
+        archivedExcluded: archivedScan.filter(
+          (asset) => asset.tenantId === args.tenantId && (!args.assetFilter || args.assetFilter(asset)),
+        ).length,
         capped: Boolean(assetScan?.capped) || archivedScan.length > DASHBOARD_SCAN_CAP,
       }
     : null;

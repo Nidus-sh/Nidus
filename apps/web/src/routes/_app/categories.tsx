@@ -2,17 +2,15 @@ import { api } from "@itam/convex/api";
 import {
   CATEGORY_KINDS,
   CATEGORY_KIND_LABELS,
-  FIELD_TYPES,
-  FIELD_TYPE_LABELS,
   readConvexError,
   type CategoryKind,
 } from "@itam/shared";
-import { createFileRoute } from "@tanstack/react-router";
+import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { CheckField } from "~/components/check-field";
+import { TableSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import {
   Page,
@@ -30,19 +28,23 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
-import { Sheet, SheetContent, SheetDescription, SheetHeader, SheetTitle } from "~/components/ui/sheet";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 export const Route = createFileRoute("/_app/categories")({
-  component: CategoriesPage,
+  component: CategoriesRoute,
 });
+
+function CategoriesRoute() {
+  const detail = useMatch({ from: "/_app/categories/$categoryId", shouldThrow: false });
+  return detail ? <Outlet /> : <CategoriesPage />;
+}
 
 const KIND_TONES = { asset: "info", stock: "good", both: "neutral" } as const;
 
 function CategoriesPage() {
   const categories = useQuery(api.categories.list, { includeArchived: false });
   const [creating, setCreating] = useState(false);
-  const [selected, setSelected] = useState<string | null>(null);
+  const navigate = useNavigate();
   const [search, setSearch] = useState("");
   const [kind, setKind] = useState<CategoryKind | "">("");
   const rows = categories?.categories ?? [];
@@ -89,14 +91,14 @@ function CategoriesPage() {
             </TableHeader>
             <TableBody>
               {categories === undefined ? (
-                <TableMessage colSpan={3}>Loading categories…</TableMessage>
+                <TableSkeleton colSpan={3} label="Loading categories…" />
               ) : visible.length === 0 ? (
                 <TableMessage colSpan={3}>
                   {rows.length === 0 ? "No categories yet." : "No category matches these filters."}
                 </TableMessage>
               ) : (
                 visible.map((category) => (
-                  <TableRow key={category.id} {...clickableRow(() => setSelected(category.id))}>
+                  <TableRow key={category.id} {...clickableRow(() => void navigate({ to: "/categories/$categoryId", params: { categoryId: category.id } }))}>
                     <TableCell>
                       <div className="font-medium">{category.name}</div>
                       {category.description ? (
@@ -116,12 +118,6 @@ function CategoriesPage() {
           </Table>
         </TableFrame>
       </div>
-
-      <Sheet open={selected !== null} onOpenChange={(open) => (open ? null : setSelected(null))}>
-        <SheetContent className="w-full overflow-y-auto sm:max-w-lg">
-          {selected ? <CategoryDetail categoryId={selected} /> : null}
-        </SheetContent>
-      </Sheet>
 
       <Dialog open={creating} onOpenChange={setCreating}>
         <DialogContent>
@@ -177,100 +173,5 @@ function CreateCategoryForm({ onCreated }: { onCreated: () => void }) {
         </Button>
       </div>
     </form>
-  );
-}
-
-function CategoryDetail({ categoryId }: { categoryId: string }) {
-  const category = useQuery(api.categories.get, { categoryId: categoryId as never });
-  const createField = useMutation(api.categories.createField);
-  const [key, setKey] = useState("");
-  const [label, setLabel] = useState("");
-  const [fieldType, setFieldType] = useState<(typeof FIELD_TYPES)[number]>("text");
-  const [required, setRequired] = useState(false);
-  if (!category) {
-    return (
-      <SheetHeader>
-        <SheetTitle>Loading…</SheetTitle>
-        <SheetDescription className="sr-only">Loading the category.</SheetDescription>
-      </SheetHeader>
-    );
-  }
-  const fields = category.fields.filter((field) => !field.isArchived);
-  return (
-    <>
-      <SheetHeader className="border-b">
-        <SheetTitle className="text-lg">{category.name}</SheetTitle>
-        <SheetDescription>{CATEGORY_KIND_LABELS[category.kind]} category</SheetDescription>
-      </SheetHeader>
-      <div className="flex flex-col gap-6 p-4">
-        <section className="flex flex-col gap-3">
-          <h3 className="text-sm font-medium">Custom fields</h3>
-          {fields.length === 0 ? (
-            <p className="text-sm text-muted-foreground">No custom fields.</p>
-          ) : (
-            <ul className="divide-y rounded-lg border text-sm">
-              {fields.map((field) => (
-                <li key={field.id} className="flex items-center justify-between gap-3 px-3 py-2">
-                  <div className="min-w-0">
-                    <div className="font-medium">{field.label}</div>
-                    <div className="font-mono text-xs text-muted-foreground">{field.key}</div>
-                  </div>
-                  <div className="flex shrink-0 gap-1">
-                    <ToneBadge>{FIELD_TYPE_LABELS[field.fieldType]}</ToneBadge>
-                    {field.required ? <ToneBadge tone="warn">Required</ToneBadge> : null}
-                  </div>
-                </li>
-              ))}
-            </ul>
-          )}
-          <p className="text-xs text-muted-foreground">Archived field values are dropped the next time an asset is edited.</p>
-        </section>
-        {category.kind === "stock" ? (
-          <p className="text-sm text-muted-foreground">Custom fields belong on asset categories.</p>
-        ) : (
-          <section className="flex flex-col gap-3">
-            <h3 className="text-sm font-medium">Add a field</h3>
-            <form
-              className="grid gap-3 rounded-lg border p-3 sm:grid-cols-2"
-              onSubmit={(event) => {
-                event.preventDefault();
-                void createField({ categoryId: category.id, key, label, fieldType, required })
-                  .then(() => {
-                    setKey("");
-                    setLabel("");
-                    setRequired(false);
-                    toast.success("Field added");
-                  })
-                  .catch((error: unknown) => toast.error(readConvexError(error, "Could not add the field.")));
-              }}
-            >
-              <Field>
-                <FieldLabel htmlFor="field-label">Label</FieldLabel>
-                <Input id="field-label" value={label} onChange={(event) => setLabel(event.target.value)} required />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="field-key">Key</FieldLabel>
-                <Input id="field-key" value={key} onChange={(event) => setKey(event.target.value)} placeholder="ram_gb" required />
-              </Field>
-              <Field>
-                <FieldLabel htmlFor="field-type">Type</FieldLabel>
-                <OptionSelect
-                  id="field-type"
-                  value={fieldType}
-                  onValueChange={(value) => setFieldType(value as typeof fieldType)}
-                  options={FIELD_TYPES.map((value) => ({ value, label: FIELD_TYPE_LABELS[value] }))}
-                />
-              </Field>
-              <div className="flex items-end">
-                <CheckField id="field-required" label="Required" checked={required} onCheckedChange={setRequired} />
-              </div>
-              <div className="flex justify-end sm:col-span-2">
-                <Button type="submit">Add field</Button>
-              </div>
-            </form>
-          </section>
-        )}
-      </div>
-    </>
   );
 }

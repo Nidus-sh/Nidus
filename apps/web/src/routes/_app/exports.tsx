@@ -20,6 +20,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Download, FileDown } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton, TableSkeleton } from "~/components/loading";
 import { CheckField } from "~/components/check-field";
 import { FilterSelect, Page, PageHeader, Section, TableFrame, TableMessage, formatWhen } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
@@ -43,7 +44,7 @@ function ExportsPage() {
   const access = useQuery(api.authz.getMyAccess, {});
   const search = Route.useSearch();
   if (access === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return <PageSkeleton variant="settings" label="Loading…" />;
   }
   const permissions = access?.permissions ?? [];
   const kinds = EXPORT_KINDS.filter((kind) => canExport(kind, permissions));
@@ -157,7 +158,7 @@ function RecentExports() {
           </TableHeader>
           <TableBody>
             {recent === undefined ? (
-              <TableMessage colSpan={6}>Loading…</TableMessage>
+              <TableSkeleton colSpan={6} label="Loading…" />
             ) : recent.jobs.length === 0 ? (
               <TableMessage colSpan={6}>No exports yet. Pick a module above.</TableMessage>
             ) : (

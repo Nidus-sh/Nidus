@@ -1,6 +1,7 @@
 import { api } from "@itam/convex/api";
 import { createFileRoute, Navigate, Outlet, useRouterState } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
+import { PageSkeleton } from "~/components/loading";
 import { AdminSectionNav } from "~/components/admin-section-nav";
 import { adminLandingPath } from "~/lib/navigation";
 
@@ -15,7 +16,7 @@ function AdminLayout() {
 
   if (isIndex) {
     if (access === undefined) {
-      return <p className="text-sm text-muted-foreground">Loading administration…</p>;
+      return <PageSkeleton variant="settings" label="Loading administration…" />;
     }
     return <Navigate to={adminLandingPath(access.company?.ssoAddonEnabled)} />;
   }

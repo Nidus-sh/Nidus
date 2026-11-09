@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { Plus, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton, TableSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { Page, PageHeader, SearchInput, StatGrid, StatTile, TableFrame, TableMessage, Toolbar } from "~/components/page-kit";
 import { SsoAddonNotice } from "~/components/sso-addon-notice";
@@ -38,7 +39,7 @@ function GroupMappingsPage() {
   const [search, setSearch] = useState("");
 
   if (access === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading group mappings…</p>;
+    return <PageSkeleton variant="list" label="Loading group mappings…" />;
   }
   if (!allowed) {
     return (
@@ -108,7 +109,7 @@ function GroupMappingsPage() {
               </TableHeader>
               <TableBody>
                 {mappings === undefined ? (
-                  <TableMessage colSpan={3}>Loading mappings…</TableMessage>
+                  <TableSkeleton colSpan={3} label="Loading mappings…" />
                 ) : visible.length === 0 ? (
                   <TableMessage colSpan={3}>
                     {rows.length === 0

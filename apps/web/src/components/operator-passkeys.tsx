@@ -2,6 +2,7 @@ import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
+import { BlockSkeleton } from "~/components/loading";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -65,7 +66,7 @@ export function OperatorPasskeys() {
           ? " Add another passkey when you can, so one lost device is not the only one."
           : ""}
       </p>
-      {listed === undefined ? <p className="text-sm text-muted-foreground">Loading passkeys…</p> : null}
+      {listed === undefined ? <BlockSkeleton lines={2} label="Loading passkeys…" /> : null}
       {listed && listed.passkeys.length === 0 ? (
         <p className="text-sm">No passkeys yet.</p>
       ) : null}

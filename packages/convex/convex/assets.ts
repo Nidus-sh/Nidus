@@ -16,10 +16,11 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { requirePermission } from "./lib/access";
+import { assertInScope, denialFor, inScope, requireScoped, scopedAssets, type LocationScope } from "./lib/locationScope";
 import { assertUnderAssetLimit } from "./lib/companyLimits";
 import { loadTenets } from "./lib/tenets";
 import { writeAudit } from "./lib/audit";
+import { holderLabel } from "./lib/assignees";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
@@ -44,13 +45,17 @@ const serialInput = v.object({
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const access = await requirePermission(ctx, "assets.read");
-    const rows = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_archived", (q) =>
-        q.eq("tenantId", access.company._id).eq("isArchived", false),
-      )
-      .take(LIST_CAP + 1);
+    const access = await requireScoped(ctx, "assets.read");
+    const rows = access.scope.all
+      ? await ctx.db
+          .query("assets")
+          .withIndex("by_company_and_archived", (q) =>
+            q.eq("tenantId", access.company._id).eq("isArchived", false),
+          )
+          .take(LIST_CAP + 1)
+      : (await scopedAssets(ctx, access.company._id, access.scope, SCOPED_CAP)).assets
+          .filter((asset) => !asset.isArchived)
+          .slice(0, LIST_CAP + 1);
     const assets = [];
     for (const asset of rows.slice(0, LIST_CAP)) {
       assets.push(await toListItem(ctx, asset));
@@ -67,9 +72,19 @@ export const search = query({
     status: v.optional(assetStatus),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.read");
+    const access = await requireScoped(ctx, "assets.read");
     const term = args.query.trim();
     const status = args.status;
+    if (!term && !access.scope.all) {
+      const rows = (await scopedAssets(ctx, access.company._id, access.scope, SCOPED_CAP)).assets.filter(
+        (asset) => asset.isArchived === (args.includeArchived === true) && (!status || asset.status === status),
+      );
+      const assets = [];
+      for (const asset of rows.slice(0, LIST_CAP)) {
+        assets.push(await toListItem(ctx, asset));
+      }
+      return { assets, capped: rows.length > LIST_CAP };
+    }
     if (!term && status) {
       const rows = await ctx.db
         .query("assets")
@@ -129,7 +144,9 @@ export const search = query({
     for (const asset of searched) {
       found.set(asset._id, asset);
     }
-    const matched = [...found.values()].filter((asset) => !status || asset.status === status);
+    const matched = [...found.values()].filter(
+      (asset) => (!status || asset.status === status) && inScope(access.scope, asset.locationId),
+    );
     const assets = [];
     for (const asset of matched.slice(0, LIST_CAP)) {
       assets.push(await toListItem(ctx, asset));
@@ -140,6 +157,8 @@ export const search = query({
 
 /** Largest page a client may ask for. */
 const PAGE_MAX = 100;
+/** Most assets read for a location-scoped person (#66). */
+const SCOPED_CAP = 2000;
 
 /**
  * Asset list with a cursor, so any asset in a large company can be reached.
@@ -155,7 +174,7 @@ export const listPage = query({
     status: v.optional(assetStatus),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.read");
+    const access = await requireScoped(ctx, "assets.read");
     const tenantId = access.company._id;
     const archived = args.includeArchived === true;
     const status = args.status;
@@ -166,7 +185,20 @@ export const listPage = query({
     };
     // "Include archived" means archived rows too, so it reads both halves of the index.
     const keep = (asset: Doc<"assets">) =>
-      (archived || !asset.isArchived) && (!status || asset.status === status);
+      (archived || !asset.isArchived) && (!status || asset.status === status) && inScope(access.scope, asset.locationId);
+
+    if (!term && !access.scope.all) {
+      // A scope is read through the location index (a few locations), then
+      // paged by offset, so a small site in a large company still fills pages.
+      const rows = (await scopedAssets(ctx, tenantId, access.scope, SCOPED_CAP)).assets
+        .filter(keep)
+        .sort((left, right) => right._creationTime - left._creationTime);
+      const offset = Math.max(0, Number.parseInt(args.paginationOpts.cursor ?? "0", 10) || 0);
+      const end = offset + paginationOpts.numItems;
+      const page = [];
+      for (const asset of rows.slice(offset, end)) page.push(await toListItem(ctx, asset));
+      return { page, isDone: end >= rows.length, continueCursor: String(end) };
+    }
 
     if (!term) {
       const base = status
@@ -219,7 +251,7 @@ export const listPage = query({
       .paginate(paginationOpts);
     const rows = [
       ...(args.paginationOpts.cursor === null ? [...exact.values()] : []),
-      ...result.page.filter((asset) => !exact.has(asset._id)),
+      ...result.page.filter((asset) => !exact.has(asset._id) && inScope(access.scope, asset.locationId)),
     ];
     const page = [];
     for (const asset of rows) page.push(await toListItem(ctx, asset));
@@ -233,9 +265,16 @@ const COUNT_CAP = 5000;
 export const statusCounts = query({
   args: {},
   handler: async (ctx) => {
-    const access = await requirePermission(ctx, "assets.read");
+    const access = await requireScoped(ctx, "assets.read");
     const counts: Partial<Record<Doc<"assets">["status"], number>> = {};
     let capped = false;
+    if (!access.scope.all) {
+      const scoped = await scopedAssets(ctx, access.company._id, access.scope, COUNT_CAP);
+      for (const status of ASSET_STATUSES) {
+        counts[status] = scoped.assets.filter((asset) => !asset.isArchived && asset.status === status).length;
+      }
+      return { counts, capped: scoped.capped };
+    }
     for (const status of ASSET_STATUSES) {
       const rows = await ctx.db
         .query("assets")
@@ -251,12 +290,15 @@ export const statusCounts = query({
 export const get = query({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.read");
+    const access = await requireScoped(ctx, "assets.read");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
     );
+    if (!inScope(access.scope, asset.locationId)) {
+      throw itamError("NOT_FOUND", "Asset was not found.");
+    }
     return await detail(ctx, asset);
   },
 });
@@ -264,14 +306,14 @@ export const get = query({
 export const getByTag = query({
   args: { assetTag: v.string() },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.read");
+    const access = await requireScoped(ctx, "assets.read");
     const assetTag = canonicalAssetTag(args.assetTag);
     if (!assetTag) {
       return null;
     }
     // An old tag still opens the asset: printed labels keep working.
     const asset = (await findAssetByTag(ctx, access.company._id, assetTag))?.asset;
-    if (!asset || asset.isArchived) {
+    if (!asset || asset.isArchived || !inScope(access.scope, asset.locationId)) {
       return null;
     }
     return await detail(ctx, asset);
@@ -281,7 +323,7 @@ export const getByTag = query({
 export const findBySerial = query({
   args: { serial: v.string() },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.read");
+    const access = await requireScoped(ctx, "assets.read");
     const serialNormalized = normalizeSerial(args.serial);
     if (!serialNormalized) {
       return [];
@@ -295,7 +337,7 @@ export const findBySerial = query({
     const assets = [];
     for (const serial of serials) {
       const asset = await ctx.db.get(serial.assetId);
-      if (asset && asset.tenantId === access.company._id && !asset.isArchived) {
+      if (asset && asset.tenantId === access.company._id && !asset.isArchived && inScope(access.scope, asset.locationId)) {
         assets.push(await toListItem(ctx, asset));
       }
     }
@@ -323,11 +365,14 @@ export const create = mutation({
     customFields: v.array(customFieldValue),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireScoped(ctx, "assets.write");
     const assetTag = requireTag(args.assetTag);
     assertEditableStatus(args.status);
     const category = await requireAssetCategory(ctx, access.company._id, args.categoryId);
     const location = await optionalLocation(ctx, access.company._id, args.locationId);
+    if (!access.scope.all) {
+      assertInScope(access.scope, location?._id, denialFor(access, "catalog.asset_created"), SCOPE_LOCATION_MESSAGE);
+    }
     const moneyError = validateMoney(args.purchaseCostMinor, args.purchaseCurrency);
     if (moneyError) {
       throw itamError("BAD_REQUEST", moneyError);
@@ -433,12 +478,13 @@ export const update = mutation({
     customFields: v.array(customFieldValue),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireScoped(ctx, "assets.write");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
     );
+    guardAsset(access, asset, "catalog.asset_updated");
     if (asset.isArchived) {
       throw itamError("BAD_REQUEST", "Restore the asset before editing it.");
     }
@@ -449,6 +495,10 @@ export const update = mutation({
     const assetTag = requireTag(args.assetTag);
     const category = await requireAssetCategory(ctx, access.company._id, args.categoryId);
     const location = await optionalLocation(ctx, access.company._id, args.locationId);
+    if (location?._id !== asset.locationId) {
+      // Clearing the location counts too: an unlocated asset is outside every scope.
+      assertInScope(access.scope, location?._id, denialFor(access, "catalog.asset_updated"), SCOPE_LOCATION_MESSAGE);
+    }
     const moneyError = validateMoney(args.purchaseCostMinor, args.purchaseCurrency);
     if (moneyError) {
       throw itamError("BAD_REQUEST", moneyError);
@@ -518,12 +568,13 @@ export const update = mutation({
 export const updateTag = mutation({
   args: { assetId: v.id("assets"), assetTag: v.string() },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireScoped(ctx, "assets.write");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
     );
+    guardAsset(access, asset, "catalog.asset_tag_changed");
     if (asset.isArchived) {
       throw itamError("BAD_REQUEST", "Restore the asset before changing its tag.");
     }
@@ -541,12 +592,13 @@ export const updateTag = mutation({
 export const archive = mutation({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.archive");
+    const access = await requireScoped(ctx, "assets.archive");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
     );
+    guardAsset(access, asset, "catalog.asset_archived");
     if (asset.assigneeId || asset.status === "assigned") {
       throw itamError("BAD_REQUEST", "Return the asset before archiving it.");
     }
@@ -574,7 +626,7 @@ export const archive = mutation({
 export const purge = mutation({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.archive");
+    const access = await requireScoped(ctx, "assets.archive");
     const tenets = await loadTenets(ctx, access.company._id);
     if (tenets.catalog.softArchiveOnly) {
       throw itamError(
@@ -587,6 +639,7 @@ export const purge = mutation({
       access.company._id,
       "Asset was not found.",
     );
+    guardAsset(access, asset, "catalog.asset_purged");
     if (asset.assigneeId || asset.status === "assigned") {
       throw itamError("BAD_REQUEST", "Return the asset before deleting it.");
     }
@@ -641,12 +694,13 @@ export const purge = mutation({
 export const restore = mutation({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.archive");
+    const access = await requireScoped(ctx, "assets.archive");
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
       "Asset was not found.",
     );
+    guardAsset(access, asset, "catalog.asset_restored");
     await ctx.db.patch(asset._id, {
       isArchived: false,
       archivedAt: undefined,
@@ -673,7 +727,7 @@ export const transferLocation = mutation({
     idempotencyKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "assets.write");
+    const access = await requireScoped(ctx, "assets.write");
     const key = cleanTransferKey(args.idempotencyKey);
     if (key) {
       const existing = await ctx.db
@@ -713,6 +767,7 @@ export const transferLocation = mutation({
       access.company._id,
       "Asset was not found.",
     );
+    guardAsset(access, asset, "catalog.asset_transferred");
     if (asset.isArchived) {
       throw itamError("BAD_REQUEST", "Archived assets are not moved.");
     }
@@ -724,6 +779,7 @@ export const transferLocation = mutation({
     if (location.isArchived) {
       throw itamError("BAD_REQUEST", "That location is archived.");
     }
+    assertInScope(access.scope, location._id, denialFor(access, "catalog.asset_transferred"), SCOPE_LOCATION_MESSAGE);
     const expectedFrom = args.expectedFromLocationId
       ? await requireActiveLocation(ctx, access.company._id, args.expectedFromLocationId)
       : null;
@@ -821,16 +877,34 @@ export const transferLocation = mutation({
   },
 });
 
+const SCOPE_LOCATION_MESSAGE = "Choose a location you can work in.";
+
+/** Location scope (#66): writes to an asset outside the caller's locations are refused. */
+function guardAsset(
+  access: { user: Doc<"users">; scope: LocationScope },
+  asset: Doc<"assets">,
+  action: string,
+) {
+  assertInScope(
+    access.scope,
+    asset.locationId,
+    denialFor(access, action),
+    "That asset is in a location outside the ones you can work in.",
+  );
+}
+
 async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
   const category = await ctx.db.get(asset.categoryId);
   const location = asset.locationId ? await ctx.db.get(asset.locationId) : null;
-  const assignee = asset.assigneeId ? await ctx.db.get(asset.assigneeId) : null;
+  const assignee = await holderLabel(ctx, asset.tenantId, asset.assigneeId, asset.assigneePersonId);
   return {
     id: asset._id,
     assetTag: asset.assetTag,
     make: asset.make ?? null,
     model: asset.model ?? null,
-    assigneeName: assignee && assignee.tenantId === asset.tenantId ? assignee.displayName : null,
+    assigneeName: assignee?.name ?? null,
+    /** "directory" when the holder has no Nidus login (#65). */
+    assigneeKind: assignee?.kind ?? null,
     name: asset.name,
     status: asset.status,
     statusLabel: ASSET_STATUS_LABELS[asset.status],
@@ -840,6 +914,7 @@ async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     locationName: location && location.tenantId === asset.tenantId ? location.name : null,
     locationId: asset.locationId ?? null,
     assigneeId: asset.assigneeId ?? null,
+    assigneePersonId: asset.assigneePersonId ?? null,
     isArchived: asset.isArchived,
   };
 }

@@ -4,6 +4,8 @@ import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronRight, FileDown, FileUp, Plus } from "lucide-react";
 import { useState } from "react";
+import { InlineLoading, TableSkeleton } from "~/components/loading";
+import { ScopeNotice, useScoped } from "~/components/scope-notice";
 import { CheckField } from "~/components/check-field";
 import {
   FilterSelect,
@@ -40,6 +42,8 @@ function AssetsPage() {
 function AssetsList() {
   const navigate = useNavigate();
   const access = useQuery(api.authz.getMyAccess, {});
+  // Bulk import and export cover every location, so a location-scoped person cannot use them (#66).
+  const scoped = useScoped();
   const counts = useQuery(api.assets.statusCounts, {});
   const [term, setTerm] = useState("");
   const [status, setStatus] = useState<AssetStatus | "all">("all");
@@ -65,20 +69,24 @@ function AssetsList() {
         description="Tagged equipment the company owns, where it is, and who has it."
         actions={
           <>
-            <Button asChild variant="outline">
-              <Link to="/exports" search={{ kind: "assets" }}>
-                <FileDown />
-                Export CSV
-              </Link>
-            </Button>
+            {scoped ? null : (
+              <Button asChild variant="outline">
+                <Link to="/exports" search={{ kind: "assets" }}>
+                  <FileDown />
+                  Export CSV
+                </Link>
+              </Button>
+            )}
             {canWrite ? (
               <>
-                <Button asChild variant="outline">
-                  <Link to="/import" search={{ kind: "assets" }}>
-                    <FileUp />
-                    Import CSV
-                  </Link>
-                </Button>
+                {scoped ? null : (
+                  <Button asChild variant="outline">
+                    <Link to="/import" search={{ kind: "assets" }}>
+                      <FileUp />
+                      Import CSV
+                    </Link>
+                  </Button>
+                )}
                 <Button asChild>
                   <Link to="/assets/new">
                     <Plus />
@@ -90,6 +98,7 @@ function AssetsList() {
           </>
         }
       />
+      <ScopeNotice />
 
       <StatGrid>
         <StatTile label="Active assets" value={total} onClick={() => pick("all")} active={status === "all"} />
@@ -149,7 +158,7 @@ function AssetsList() {
             </TableHeader>
             <TableBody>
               {pageStatus === "LoadingFirstPage" ? (
-                <TableMessage colSpan={8}>Loading assets…</TableMessage>
+                <TableSkeleton colSpan={8} label="Loading assets…" />
               ) : results.length === 0 ? (
                 <TableMessage colSpan={8}>
                   {term.trim() || status !== "all"
@@ -190,7 +199,7 @@ function AssetsList() {
             <p className="text-xs text-muted-foreground">Showing {results.length}. Search or filter to jump ahead.</p>
           </div>
         ) : pageStatus === "LoadingMore" ? (
-          <p className="text-center text-sm text-muted-foreground">Loading…</p>
+          <InlineLoading>Loading more…</InlineLoading>
         ) : null}
       </div>
     </Page>

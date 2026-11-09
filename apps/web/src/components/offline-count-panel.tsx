@@ -12,6 +12,7 @@ import { useMutation } from "convex/react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { loadWebCountDraft, saveWebCountDraft } from "~/lib/offline-counts";
+import { BlockSkeleton } from "~/components/loading";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -32,7 +33,7 @@ export function OfflineCountPanel() {
   }
 
   if (!draft) {
-    return <p className="text-sm text-muted-foreground">Loading the offline count…</p>;
+    return <BlockSkeleton label="Loading the offline count…" />;
   }
 
   return (

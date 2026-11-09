@@ -4,6 +4,7 @@ import { readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { Skeleton } from "~/components/ui/skeleton";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
@@ -114,7 +115,7 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
       </div>
       <div className="rounded-lg border p-4 flex flex-col gap-3">
         {listed === undefined ? (
-          <p className="text-sm text-muted-foreground">Loading photos…</p>
+          <Skeleton className="aspect-[4/3] w-full" aria-label="Loading photos…" />
         ) : photos.length === 0 || !selected ? (
           <Empty className="border">
             <EmptyHeader>

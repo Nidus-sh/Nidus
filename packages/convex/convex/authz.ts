@@ -12,7 +12,7 @@ import {
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { loadAccess, passwordChangeRequired, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { sessionIsLive } from "./lib/authCleanup";
@@ -27,6 +27,7 @@ import {
 import { readEnvTenantId } from "./lib/entraSettings";
 import { isLocalAdminEmail, localDevBypassEnabled } from "./lib/localDevBypass";
 import { assertNotPlatformOperator } from "./lib/platformAuth";
+import { loadLocationScope } from "./lib/locationScope";
 import { seedSystemRoles } from "./lib/seed";
 import { ssoAddonEnabled as resolveSsoAddonEnabled } from "./lib/sso";
 import { membershipSource, roleKey } from "./validators";
@@ -125,9 +126,22 @@ export const getMyAccess = query({
       roles: mustChangePassword ? [] : roles,
       permissions: mustChangePassword ? ([] as Permission[]) : permissions,
       mustChangePassword,
+      /** Null means every location. Otherwise the locations an admin limited this person to (#66). */
+      locationScope: user && !mustChangePassword ? await scopePaths(ctx, user, permissions) : null,
     };
   },
 });
+
+async function scopePaths(ctx: QueryCtx, user: Doc<"users">, permissions: Permission[]) {
+  const scope = await loadLocationScope(ctx, { user, permissions });
+  if (scope.all) return null;
+  const locations: Array<{ name: string; path: string }> = [];
+  for (const id of scope.rootIds) {
+    const location = await ctx.db.get(id);
+    if (location && location.tenantId === user.tenantId) locations.push({ name: location.name, path: location.path });
+  }
+  return { locations: locations.sort((left, right) => left.path.localeCompare(right.path)) };
+}
 
 export const listRoleCatalog = query({
   args: {},

@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useRef, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { ChevronDown, EyeOff, Link2, Plus, RefreshCw } from "lucide-react";
+import { PageSkeleton } from "~/components/loading";
 import { Page, PageHeader, StatGrid, StatTile, TableFrame, TableMessage } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
@@ -56,7 +57,7 @@ function DiscoveryPage() {
   const queue = useQuery(api.discovery.queue, allowed ? { bucket } : "skip");
 
   if (access === undefined || (allowed && queue === undefined)) {
-    return <p className="text-sm text-muted-foreground">Loading discovery…</p>;
+    return <PageSkeleton variant="list" label="Loading discovery…" />;
   }
   if (!allowed || !queue) {
     return (

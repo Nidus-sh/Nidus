@@ -3,6 +3,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
+import { assertInScope, loadLocationScope } from "./lib/locationScope";
 import { requireAnyPermission, requirePermission } from "./lib/access";
 import { findAssetByTag } from "./lib/assetTags";
 import { writeAudit } from "./lib/audit";
@@ -520,6 +521,16 @@ async function requireLinkTarget(
       throw itamError("FORBIDDEN", "Missing permission assets.write.");
     }
     const asset = await requireCompanyDoc(await ctx.db.get(assetId), access.company._id, "Asset was not found.");
+    // Location scope (#66): a scoped person links invoices only to assets they can work on.
+    assertInScope(
+      await loadLocationScope(ctx, {
+        user: { _id: access.user._id, tenantId: access.company._id },
+        permissions: access.permissions,
+      }),
+      asset.locationId,
+      { tenantId: access.company._id, userId: access.user._id, action: "invoice.asset_linked" },
+      "That asset is in a location outside the ones you can work in.",
+    );
     return { kind: "asset" as const, asset };
   }
   if (!access.permissions.includes("inventory.write")) {

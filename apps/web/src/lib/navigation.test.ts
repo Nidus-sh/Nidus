@@ -184,4 +184,7 @@ test("phone back button goes from a detail page to its list, and nowhere else", 
   assert.equal(mobileBackTarget("/dashboard", items), null);
   assert.equal(mobileBackTarget("/profile", items), null);
   assert.equal(mobileBackTarget("/admin/users", items), null);
+  assert.equal(mobileBackTarget("/admin/users/abc123", items), "/admin/users");
+  assert.equal(mobileBackTarget("/locations/abc123", items), "/locations");
+  assert.equal(mobileBackTarget("/categories/abc123", items), "/categories");
 });

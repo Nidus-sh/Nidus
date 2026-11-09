@@ -254,6 +254,22 @@ export default defineSchema({
     .index("by_role", ["roleId"])
     .index("by_company", ["tenantId"]),
 
+  /**
+   * Location scope (#66). A user with rows here works only in these
+   * locations and the locations under them; no rows means every location.
+   * `admin.access` holders are never scoped. Set by a company admin and kept
+   * across Entra group refreshes, which only replace `userRoleGrants`.
+   */
+  userLocationScopes: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    locationId: v.id("locations"),
+    grantedByUserId: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_user", ["userId"])
+    .index("by_company_and_location", ["tenantId", "locationId"]),
+
   categories: defineTable({
     tenantId: v.id("tenants"),
     name: v.string(),
@@ -320,7 +336,13 @@ export default defineSchema({
     condition: assetCondition,
     status: assetStatus,
     locationId: v.optional(v.id("locations")),
+    /** The account holder holding the asset. Unset for a directory-only holder (#65). */
     assigneeId: v.optional(v.id("users")),
+    /**
+     * The directory person holding the asset. Set for directory-only holders,
+     * who have no Nidus login, and alongside `assigneeId` when the holder has both.
+     */
+    assigneePersonId: v.optional(v.id("directoryPeople")),
     purchaseDate: v.optional(v.number()),
     purchaseCostMinor: v.optional(v.number()),
     purchaseCurrency: v.optional(v.string()),
@@ -352,6 +374,7 @@ export default defineSchema({
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_company_and_location", ["tenantId", "locationId"])
     .index("by_company_and_assignee", ["tenantId", "assigneeId"])
+    .index("by_company_and_assignee_person", ["tenantId", "assigneePersonId"])
     .index("by_company_and_archived", ["tenantId", "isArchived"])
     .index("by_company_archived_and_status", ["tenantId", "isArchived", "status"])
     .searchIndex("search_text", {
@@ -466,11 +489,16 @@ export default defineSchema({
     fromLocationId: v.optional(v.id("locations")),
     toLocationId: v.optional(v.id("locations")),
     actorUserId: v.id("users"),
+    /** Who received an issue (#65): an account holder, a directory person, or both. */
+    recipientUserId: v.optional(v.id("users")),
+    recipientPersonId: v.optional(v.id("directoryPeople")),
     reason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
     createdAt: v.number(),
   })
     .index("by_item", ["stockItemId"])
+    .index("by_company_and_recipient_user", ["tenantId", "recipientUserId"])
+    .index("by_company_and_recipient_person", ["tenantId", "recipientPersonId"])
     .index("by_company_and_item", ["tenantId", "stockItemId"])
     .index("by_company_type_created", ["tenantId", "movementType", "createdAt"])
     .index("by_actor", ["actorUserId"])
@@ -523,7 +551,13 @@ export default defineSchema({
   custodyAssignments: defineTable({
     tenantId: v.id("tenants"),
     assetId: v.id("assets"),
-    assigneeId: v.id("users"),
+    /**
+     * Account holder. Unset when the assignee is a directory person with no
+     * Nidus login (#65); linking their first sign-in fills it in.
+     */
+    assigneeId: v.optional(v.id("users")),
+    /** Directory person, when the assignee was picked from the directory. */
+    assigneePersonId: v.optional(v.id("directoryPeople")),
     assignedByUserId: v.id("users"),
     status: custodyStatus,
     assignedAt: v.number(),
@@ -541,6 +575,7 @@ export default defineSchema({
     .index("by_assignee", ["assigneeId"])
     .index("by_company_asset_status", ["tenantId", "assetId", "status"])
     .index("by_company_and_assignee", ["tenantId", "assigneeId"])
+    .index("by_company_and_assignee_person", ["tenantId", "assigneePersonId"])
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_status", ["status"]),
 

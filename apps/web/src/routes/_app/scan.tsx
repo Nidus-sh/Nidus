@@ -4,6 +4,7 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { Boxes, Camera, CameraOff, Flashlight, MapPin, ScanLine, Search, Warehouse } from "lucide-react";
 import { useCallback, useEffect, useRef, useState, type FormEvent } from "react";
+import { PageSkeleton } from "~/components/loading";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -37,7 +38,7 @@ function ScanPage() {
   }, []);
 
   if (access === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading…</p>;
+    return <PageSkeleton variant="settings" label="Loading…" />;
   }
   if (!allowed) {
     return (

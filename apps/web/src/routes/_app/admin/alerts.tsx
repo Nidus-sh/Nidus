@@ -11,6 +11,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -30,7 +31,7 @@ function AlertsPage() {
   const evaluate = useMutation(api.alerts.evaluateNow);
 
   if (access === undefined || (allowed && settings === undefined)) {
-    return <p className="text-sm text-muted-foreground">Loading alert rules…</p>;
+    return <PageSkeleton variant="settings" label="Loading alert rules…" />;
   }
   if (!allowed || !settings) {
     return (

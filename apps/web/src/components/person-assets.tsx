@@ -148,3 +148,54 @@ export function PersonAssets({ current, history }: { current: HistoryRow[]; hist
     </>
   );
 }
+
+type IssuedRow = {
+  movementId: string;
+  stockItemId: string;
+  sku: string;
+  name: string;
+  unit: string;
+  quantity: number;
+  reason: string | null;
+  createdAt: number;
+};
+
+/** Stock issued to this person (#65). Hidden when nothing was issued. */
+export function IssuedStock({ rows }: { rows: IssuedRow[] }) {
+  const navigate = useNavigate();
+  if (rows.length === 0) return null;
+  return (
+    <Section title="Stock issued" description={rows.length >= 50 ? "The 50 most recent issues." : undefined}>
+      <TableFrame>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>Item</TableHead>
+              <TableHead className="hidden sm:table-cell">Reason</TableHead>
+              <TableHead className="text-right">Quantity</TableHead>
+              <TableHead className="text-right">When</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {rows.map((row) => (
+              <TableRow
+                key={row.movementId}
+                {...clickableRow(() => void navigate({ to: "/inventory/$itemId", params: { itemId: row.stockItemId } }))}
+              >
+                <TableCell>
+                  <div className="font-medium">{row.name}</div>
+                  <div className="font-mono text-xs text-muted-foreground">{row.sku}</div>
+                </TableCell>
+                <TableCell className="hidden text-muted-foreground sm:table-cell">{row.reason ?? "—"}</TableCell>
+                <TableCell className="text-right tabular-nums">
+                  {row.quantity} {row.unit}
+                </TableCell>
+                <TableCell className="text-right text-muted-foreground">{formatDate(row.createdAt)}</TableCell>
+              </TableRow>
+            ))}
+          </TableBody>
+        </Table>
+      </TableFrame>
+    </Section>
+  );
+}

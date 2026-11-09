@@ -16,13 +16,14 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import { BlockSkeleton, PageSkeleton, TableBlockSkeleton, TableSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { AssetInvoices } from "~/components/asset-invoices";
 import { AssetPhotos } from "~/components/asset-photos";
 import { AssetSupportActions } from "~/components/asset-support-actions";
 import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
 import { OptionSelect } from "~/components/option-select";
-import { PersonPicker } from "~/components/person-picker";
+import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
 import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
@@ -126,8 +127,7 @@ function AssetDetailPage() {
   );
   const assign = useMutation(api.custody.assign);
   const returnToStock = useMutation(api.custody.returnToStock);
-  const [assigneeId, setAssigneeId] = useState("");
-  const [assigneeName, setAssigneeName] = useState("");
+  const [assignee, setAssignee] = useState<PickedPerson | null>(null);
   const [touchedAssignee, setTouchedAssignee] = useState(false);
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
@@ -148,18 +148,22 @@ function AssetDetailPage() {
   const [confirmDelete, setConfirmDelete] = useState(false);
   const navigate = useNavigate();
 
+  const suggested = suggestion?.suggestion ?? null;
   useEffect(() => {
-    if (!touchedAssignee && suggestion?.suggestion?.userId) {
-      setAssigneeId(suggestion.suggestion.userId);
-      setAssigneeName(suggestion.suggestion.displayName ?? suggestion.suggestion.userPrincipalName ?? "Intune user");
+    if (touchedAssignee || !suggested) return;
+    const displayName = suggested.displayName ?? suggested.userPrincipalName ?? "Intune user";
+    if (suggested.userId) {
+      setAssignee({ key: `u:${suggested.userId}`, kind: "account", userId: suggested.userId, personId: null, displayName });
+    } else if (suggested.personId) {
+      setAssignee({ key: `p:${suggested.personId}`, kind: "directory", userId: null, personId: suggested.personId, displayName });
     }
-  }, [suggestion?.suggestion?.userId, suggestion?.suggestion?.displayName, suggestion?.suggestion?.userPrincipalName, touchedAssignee]);
+  }, [suggested?.userId, suggested?.personId, suggested?.displayName, suggested?.userPrincipalName, touchedAssignee]);
 
   if (deleting) {
     return <p className="text-sm text-muted-foreground">Deleting asset…</p>;
   }
   if (asset === undefined) {
-    return <p className="text-sm text-muted-foreground">Loading asset…</p>;
+    return <PageSkeleton variant="detail" label="Loading asset…" />;
   }
   if (asset === null) {
     return <p className="text-sm text-muted-foreground">This asset was not found in your company.</p>;
@@ -167,7 +171,8 @@ function AssetDetailPage() {
 
   const active = history?.assignments.find((row) => row.status === "active") ?? null;
   const mine = (pending?.acknowledgments ?? []).filter((row) => row.assetId === asset.id);
-  const suggestedUserId = suggestion?.suggestion?.userId ?? null;
+  const suggestedKey = suggested?.userId ? `u:${suggested.userId}` : suggested?.personId ? `p:${suggested.personId}` : null;
+  const confirmsSuggestion = Boolean(suggestedKey && assignee?.key === suggestedKey);
   const assigned = asset.status === "assigned" || active !== null;
   const warrantyDays = asset.warrantyExpiresAt ? Math.ceil((asset.warrantyExpiresAt - Date.now()) / 86_400_000) : null;
   const openReviews = support?.reviews.filter((review) => review.status === "open").length ?? 0;
@@ -378,7 +383,7 @@ function AssetDetailPage() {
               <Section title="Custody">
                 <div className="flex flex-col gap-3 rounded-lg border p-4 text-sm">
                   {history === undefined ? (
-                    <p className="text-muted-foreground">Loading custody…</p>
+                    <BlockSkeleton bordered={false} lines={3} label="Loading custody…" />
                   ) : asset.status === "assigned" && active ? (
                     <form
                       className="flex flex-col gap-3"
@@ -392,9 +397,16 @@ function AssetDetailPage() {
                       <div className="flex items-center gap-3">
                         <Initials name={active.assigneeName} />
                         <div className="min-w-0">
-                          <div className="truncate font-medium">{active.assigneeName}</div>
+                          <div className="flex items-center gap-2">
+                            <span className="truncate font-medium">{active.assigneeName}</span>
+                            <NoAccountBadge kind={active.assigneeKind} />
+                          </div>
                           <div className="text-xs text-muted-foreground">
-                            {active.handoffComplete ? "Signed for it" : "Has not signed yet"}
+                            {active.handoffComplete
+                              ? "Signed for it"
+                              : active.assigneeKind === "directory"
+                                ? "No Nidus sign-in, so no signature yet. They are asked to sign when they first sign in."
+                                : "Has not signed yet"}
                             {active.returnRequestedAt ? " · return requested" : ""}
                           </div>
                         </div>
@@ -421,13 +433,23 @@ function AssetDetailPage() {
                       className="flex flex-col gap-3"
                       onSubmit={(event) => {
                         event.preventDefault();
-                        const acceptIntuneSuggestion = Boolean(suggestedUserId && assigneeId === suggestedUserId);
+                        if (!assignee) return;
                         void assign({
                           assetId: asset.id,
-                          assigneeId: assigneeId as never,
-                          ...(acceptIntuneSuggestion ? { acceptIntuneSuggestion: true } : {}),
+                          ...(assignee.userId ? { assigneeId: assignee.userId } : { assigneePersonId: assignee.personId! }),
+                          ...(confirmsSuggestion ? { acceptIntuneSuggestion: true } : {}),
                         })
-                          .then(() => toast.success("Assignment requested. The handoff stays open until they sign."))
+                          .then((result) => {
+                            setAssignee(null);
+                            setTouchedAssignee(true);
+                            toast.success(
+                              result.handoffComplete
+                                ? "Assigned."
+                                : result.assigneeKind === "directory"
+                                  ? "Assigned. They have no Nidus sign-in, so the signature waits until they first sign in."
+                                  : "Assignment requested. The handoff stays open until they sign.",
+                            );
+                          })
                           .catch((error: unknown) => toast.error(readConvexError(error, "Assign failed.")));
                       }}
                     >
@@ -446,19 +468,22 @@ function AssetDetailPage() {
                         <FieldLabel htmlFor="assignee">Assign to</FieldLabel>
                         <PersonPicker
                           id="assignee"
-                          value={assigneeId ? { id: assigneeId, displayName: assigneeName } : null}
-                          disabled={!access?.permissions.includes("people.read")}
+                          value={assignee}
+                          disabled={!canAssign}
                           onChange={(person) => {
                             setTouchedAssignee(true);
-                            setAssigneeId(person.id);
-                            setAssigneeName(person.displayName);
+                            setAssignee(person);
                           }}
                         />
                       </Field>
-                      <Button type="submit" disabled={!canAssign || !assigneeId || asset.isArchived}>
-                        {suggestedUserId && assigneeId === suggestedUserId ? "Confirm Intune user" : "Assign"}
+                      <Button type="submit" disabled={!canAssign || !assignee || asset.isArchived}>
+                        {confirmsSuggestion ? "Confirm Intune user" : "Assign"}
                       </Button>
-                      <p className="text-xs text-muted-foreground">They are asked to sign for it.</p>
+                      <p className="text-xs text-muted-foreground">
+                        {assignee?.kind === "directory"
+                          ? "This person has no Nidus sign-in. No account is created; they are asked to sign if they sign in later."
+                          : "They are asked to sign for it."}
+                      </p>
                     </form>
                   )}
                 </div>
@@ -485,14 +510,17 @@ function AssetDetailPage() {
               </TableHeader>
               <TableBody>
                 {history === undefined ? (
-                  <TableMessage colSpan={4}>Loading history…</TableMessage>
+                  <TableSkeleton colSpan={4} label="Loading history…" />
                 ) : history.assignments.length === 0 ? (
                   <TableMessage colSpan={4}>No assignments yet.</TableMessage>
                 ) : (
                   history.assignments.map((row) => (
                     <TableRow key={row.id}>
                       <TableCell>
-                        <div className="font-medium">{row.assigneeName}</div>
+                        <div className="flex items-center gap-2">
+                          <span className="font-medium">{row.assigneeName}</span>
+                          <NoAccountBadge kind={row.assigneeKind} />
+                        </div>
                         {row.suggestedFromIntune ? <div className="text-xs text-muted-foreground">From Intune suggestion</div> : null}
                       </TableCell>
                       <TableCell className="text-muted-foreground">{formatDate(row.assignedAt)}</TableCell>
@@ -527,7 +555,7 @@ function AssetDetailPage() {
         {canReadSupport ? (
           <TabsContent value="support" className="flex flex-col gap-3">
             {support === undefined ? (
-              <p className="text-sm text-muted-foreground">Loading support history…</p>
+              <TableBlockSkeleton rows={4} columns={3} />
             ) : (
               <>
                 <p className="text-sm text-muted-foreground">

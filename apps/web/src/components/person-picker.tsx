@@ -1,18 +1,33 @@
 import { api } from "@itam/convex/api";
+import type { Id } from "@itam/convex/dataModel";
 import { useQuery } from "convex/react";
 import { Check, ChevronsUpDown } from "lucide-react";
 import { useState } from "react";
+import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Command, CommandEmpty, CommandGroup, CommandInput, CommandItem, CommandList } from "~/components/ui/command";
 import { Popover, PopoverContent, PopoverTrigger } from "~/components/ui/popover";
 import { useDebounced } from "~/lib/use-debounced";
 import { cn } from "~/lib/utils";
 
-export type PickedPerson = { id: string; displayName: string };
+/**
+ * A person who can hold an asset or receive stock (#65). `account` people
+ * can sign in to Nidus; `directory` people exist only in the synced Entra
+ * directory. Picking one never creates an account.
+ */
+export type PickedPerson = {
+  key: string;
+  kind: "account" | "directory";
+  userId: Id<"users"> | null;
+  personId: Id<"directoryPeople"> | null;
+  displayName: string;
+};
 
 /**
  * Searchable person picker. Matches come from the server (name or email), so
- * people beyond any first page are reachable. Only active people are offered.
+ * people beyond any first page are reachable. Only active people are offered:
+ * account holders and directory people, following the People list rules for
+ * unlicensed people.
  */
 export function PersonPicker({
   id,
@@ -29,8 +44,12 @@ export function PersonPicker({
 }) {
   const [open, setOpen] = useState(false);
   const [text, setText] = useState("");
+  const [showHidden, setShowHidden] = useState(false);
   const term = useDebounced(text.trim(), 200);
-  const results = useQuery(api.people.search, open ? { search: term, lifecycle: "active", limit: 20 } : "skip");
+  const results = useQuery(
+    api.people.searchRecipients,
+    open ? { search: term, limit: 20, ...(showHidden ? { showHidden: true } : {}) } : "skip",
+  );
   const loading = results === undefined || term !== text.trim();
 
   return (
@@ -60,23 +79,38 @@ export function PersonPicker({
           <CommandInput value={text} onValueChange={setText} placeholder="Search name or email" />
           <CommandList>
             <CommandEmpty>{loading ? "Searching…" : "No active person matches."}</CommandEmpty>
-            {results && results.people.length > 0 ? (
+            {results && results.recipients.length > 0 ? (
               <CommandGroup>
-                {results.people.map((person) => (
+                {results.recipients.map((person) => (
                   <CommandItem
-                    key={person.id}
-                    value={person.id}
+                    key={person.key}
+                    value={person.key}
                     onSelect={() => {
-                      onChange({ id: person.id, displayName: person.displayName });
+                      onChange({
+                        key: person.key,
+                        kind: person.kind,
+                        userId: person.userId,
+                        personId: person.personId,
+                        displayName: person.displayName,
+                      });
                       setOpen(false);
                       setText("");
                     }}
                   >
-                    <Check className={cn("size-4", value?.id === person.id ? "opacity-100" : "opacity-0")} />
-                    <div className="min-w-0">
+                    <Check className={cn("size-4", value?.key === person.key ? "opacity-100" : "opacity-0")} />
+                    <div className="min-w-0 flex-1">
                       <div className="truncate">{person.displayName}</div>
-                      {person.email ? <div className="truncate text-xs text-muted-foreground">{person.email}</div> : null}
+                      {person.email || person.detail ? (
+                        <div className="truncate text-xs text-muted-foreground">
+                          {[person.email, person.detail].filter(Boolean).join(" · ")}
+                        </div>
+                      ) : null}
                     </div>
+                    {person.kind === "directory" ? (
+                      <ToneBadge tone="muted">
+                        No account
+                      </ToneBadge>
+                    ) : null}
                   </CommandItem>
                 ))}
               </CommandGroup>
@@ -84,9 +118,28 @@ export function PersonPicker({
             {results?.more ? (
               <p className="px-3 py-2 text-xs text-muted-foreground">More people match. Keep typing to narrow the list.</p>
             ) : null}
+            {results?.hidingUnlicensed ? (
+              <button
+                type="button"
+                className="w-full px-3 py-2 text-left text-xs text-muted-foreground hover:text-foreground hover:underline"
+                onClick={() => setShowHidden(true)}
+              >
+                Unlicensed people are hidden. Show them
+              </button>
+            ) : null}
           </CommandList>
         </Command>
       </PopoverContent>
     </Popover>
+  );
+}
+
+/** Small label shown next to a holder who has no Nidus sign-in. */
+export function NoAccountBadge({ kind }: { kind: "account" | "directory" | null | undefined }) {
+  if (kind !== "directory") return null;
+  return (
+    <ToneBadge tone="muted">
+      No account
+    </ToneBadge>
   );
 }

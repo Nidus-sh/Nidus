@@ -27,6 +27,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { assetOutOfScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { companyBySlug, requireCompanyDoc } from "./lib/company";
 import { assertSecretOmitted } from "./lib/discoverySettings";
@@ -438,6 +439,9 @@ export const forAsset = query({
       access.company._id,
       "Asset was not found.",
     );
+    if (await assetOutOfScope(ctx, access, asset._id)) {
+      throw itamError("NOT_FOUND", "Asset was not found.");
+    }
     const now = Date.now();
     // Only the public domain leaves the server: never the API key or webhook secret.
     const settings = describeFreshdeskRow(

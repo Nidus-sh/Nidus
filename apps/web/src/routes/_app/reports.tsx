@@ -12,6 +12,7 @@ import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useEffect, useMemo, useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
 import { CheckField } from "~/components/check-field";
 import { FileDown, FileSpreadsheet, X } from "lucide-react";
 import { FilterSelect, Page, PageHeader, TableFrame, TableMessage, Toolbar } from "~/components/page-kit";
@@ -67,7 +68,7 @@ function ReportsPage() {
   }, [exported, exportJob]);
 
   if (access === undefined || (allowed && (report === undefined || saved === undefined))) {
-    return <p className="text-sm text-muted-foreground">Loading reports…</p>;
+    return <PageSkeleton variant="list" label="Loading reports…" />;
   }
   if (!allowed || !report || !saved) {
     return (

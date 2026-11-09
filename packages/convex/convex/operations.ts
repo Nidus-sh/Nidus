@@ -2,12 +2,12 @@ import { LIST_CAP } from "@itam/shared";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { QueryCtx } from "./_generated/server";
 import { query } from "./_generated/server";
-import { requireAnyPermission } from "./lib/access";
+import { inScope, requireAnyScoped, type LocationScope } from "./lib/locationScope";
 
 export const list = query({
   args: {},
   handler: async (ctx) => {
-    const access = await requireAnyPermission(ctx, ["inventory.read", "assets.read"]);
+    const access = await requireAnyScoped(ctx, ["inventory.read", "assets.read"]);
     const tenantId = access.company._id;
     const stockTransfers = await ctx.db
       .query("stockMovements")
@@ -24,10 +24,15 @@ export const list = query({
       .withIndex("by_company_and_created", (q) => q.eq("tenantId", tenantId))
       .order("desc")
       .take(LIST_CAP);
+    // Location scope (#66): only activity that touched one of the caller's locations.
+    const touches = (scope: LocationScope, from: Id<"locations"> | undefined, to: Id<"locations"> | undefined) =>
+      inScope(scope, from) || inScope(scope, to);
+    const mine = <T extends { fromLocationId?: Id<"locations">; toLocationId?: Id<"locations"> }>(rows: T[]) =>
+      rows.filter((row) => touches(access.scope, row.fromLocationId, row.toLocationId));
     return {
-      stockTransfers: await Promise.all(stockTransfers.map((row) => summarizeMovement(ctx, tenantId, row))),
-      adjustments: await Promise.all(adjustments.map((row) => summarizeMovement(ctx, tenantId, row))),
-      assetTransfers: await Promise.all(assetTransfers.map((row) => summarizeAssetTransfer(ctx, tenantId, row))),
+      stockTransfers: await Promise.all(mine(stockTransfers).map((row) => summarizeMovement(ctx, tenantId, row))),
+      adjustments: await Promise.all(mine(adjustments).map((row) => summarizeMovement(ctx, tenantId, row))),
+      assetTransfers: await Promise.all(mine(assetTransfers).map((row) => summarizeAssetTransfer(ctx, tenantId, row))),
     };
   },
 });

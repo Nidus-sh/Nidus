@@ -5,11 +5,12 @@ import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { PageSkeleton, TableBlockSkeleton } from "~/components/loading";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { ChevronRight } from "lucide-react";
 import { Initials } from "~/components/initials";
 import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
-import { LIFECYCLE_LABELS, LifecycleActions, PersonAssets, lifecycleTone } from "~/components/person-assets";
+import { IssuedStock, LIFECYCLE_LABELS, LifecycleActions, PersonAssets, lifecycleTone } from "~/components/person-assets";
 import { ToneBadge } from "~/components/status-badges";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -43,13 +44,16 @@ function DirectoryPersonPage() {
   const { personId } = Route.useParams();
   const data = useQuery(api.directory.getPerson, { personId: personId as Id<"directoryPeople"> });
   const account = useQuery(api.people.get, data?.person.userId ? { userId: data.person.userId } : "skip");
-  if (data === undefined) return <p className="text-sm text-muted-foreground">Loading person…</p>;
+  // Custody and stock held by the directory row and the account (#65); works without an account.
+  const holdings = useQuery(api.people.directoryHoldings, { personId: personId as Id<"directoryPeople"> });
+  if (data === undefined) return <PageSkeleton variant="detail" label="Loading person…" />;
   const { person, overrides, canEdit, editingEnabled, syncCostCenter, directReports, directReportsCapped } = data;
   const reportCount = `${directReports.length}${directReportsCapped ? "+" : ""}`;
   const fields: Field[] = ["displayName", "jobTitle", "department", "officeLocation", ...(syncCostCenter ? (["costCenter"] as const) : []), "managerEntraId"];
   const current = (field: Field) => (field === "managerEntraId" ? (person.manager?.displayName ?? null) : (person[field] ?? null));
-  const holding = account?.currentAssets.length ?? 0;
-  const unsigned = account?.currentAssets.filter((row) => !row.handoffComplete).length ?? 0;
+  const holding = holdings?.currentAssets.length ?? 0;
+  const unsigned = holdings?.currentAssets.filter((row) => !row.handoffComplete).length ?? 0;
+  const hasHoldings = holding > 0 || (holdings?.history.length ?? 0) > 0 || (holdings?.stockIssued.length ?? 0) > 0;
 
   return (
     <Page>
@@ -74,6 +78,7 @@ function DirectoryPersonPage() {
               {person.status.charAt(0).toUpperCase() + person.status.slice(1)}
             </ToneBadge>
             {person.userType === "Guest" ? <ToneBadge tone="info">Guest</ToneBadge> : null}
+            {person.userId ? null : <ToneBadge tone="muted">No Nidus account</ToneBadge>}
             {person.unlicensed ? <ToneBadge tone="muted">Unlicensed</ToneBadge> : null}
             {account ? (
               <ToneBadge tone={lifecycleTone(account.person.lifecycle)}>{LIFECYCLE_LABELS[account.person.lifecycle]}</ToneBadge>
@@ -97,8 +102,13 @@ function DirectoryPersonPage() {
       ) : null}
 
       <StatGrid>
-        <StatTile label="Holding" value={account ? holding : "—"} hint={person.userId ? "Assets assigned now" : "No Nidus account"} />
-        <StatTile label="Unsigned" value={account ? unsigned : "—"} tone={unsigned > 0 ? "warn" : undefined} hint="Handoffs not signed" />
+        <StatTile label="Holding" value={holdings ? holding : "—"} hint="Assets assigned now" />
+        <StatTile
+          label="Unsigned"
+          value={holdings ? unsigned : "—"}
+          tone={unsigned > 0 ? "warn" : undefined}
+          hint={person.userId ? "Handoffs not signed" : "Signed at first sign-in"}
+        />
         <StatTile label="Direct reports" value={reportCount} />
         <StatTile
           label="Last synced"
@@ -107,10 +117,10 @@ function DirectoryPersonPage() {
         />
       </StatGrid>
 
-      <Tabs defaultValue={account && holding > 0 ? "assets" : "profile"} className="gap-4">
+      <Tabs defaultValue={holding > 0 ? "assets" : "profile"} className="gap-4">
         <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="profile">Profile</TabsTrigger>
-          {person.userId ? <TabsTrigger value="assets">Assets</TabsTrigger> : null}
+          {person.userId || hasHoldings ? <TabsTrigger value="assets">Assets</TabsTrigger> : null}
         </TabsList>
         <TabsContent value="profile">
           <div className="grid gap-6 lg:grid-cols-2">
@@ -150,12 +160,15 @@ function DirectoryPersonPage() {
             </Section>
           </div>
         </TabsContent>
-        {person.userId ? (
+        {person.userId || hasHoldings ? (
           <TabsContent value="assets" className="flex flex-col gap-6">
-            {account ? (
-              <PersonAssets current={account.currentAssets} history={account.history} />
+            {holdings ? (
+              <>
+                <PersonAssets current={holdings.currentAssets} history={holdings.history} />
+                <IssuedStock rows={holdings.stockIssued} />
+              </>
             ) : (
-              <p className="text-sm text-muted-foreground">Loading assets…</p>
+              <TableBlockSkeleton rows={4} columns={3} />
             )}
           </TabsContent>
         ) : null}

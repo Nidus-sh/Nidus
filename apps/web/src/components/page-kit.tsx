@@ -2,12 +2,13 @@
  * Shared page layout pieces, so every app page has the same shape:
  * header (title, one-line description, actions on the right), an optional
  * row of stat tiles, then content (usually tabs, a toolbar, and a bordered
- * table whose rows open a side sheet).
+ * table whose rows open a detail page). Loading states live in ./loading.
  */
 import { Search } from "lucide-react";
 import type { ComponentProps, ReactNode } from "react";
 import { OptionSelect } from "~/components/option-select";
 import { Input } from "~/components/ui/input";
+import { Skeleton } from "~/components/ui/skeleton";
 import { TableCell, TableRow } from "~/components/ui/table";
 import { cn } from "~/lib/utils";
 
@@ -69,7 +70,12 @@ export function StatTile({
   const body = (
     <>
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
-      <span className={cn("text-2xl font-semibold tabular-nums", valueClass)}>{value ?? "–"}</span>
+      {value === null || value === undefined ? (
+        // Null means the count is still loading: hold the number's space.
+        <Skeleton className="my-1 h-7 w-12" aria-label="Loading" />
+      ) : (
+        <span className={cn("text-2xl font-semibold tabular-nums", valueClass)}>{value}</span>
+      )}
       {hint ? <span className="text-xs text-muted-foreground">{hint}</span> : null}
     </>
   );
