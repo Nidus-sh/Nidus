@@ -97,6 +97,8 @@ export function parseDattoPage(body: unknown, apiOrigin: string): { devices: Sou
       operatingSystem: text(item.operatingSystem),
       consoleDeviceId: dattoNumericId(item.id),
       portalUrl: text(item.portalUrl),
+      // Datto has spelled this both ways across releases.
+      webRemoteUrl: text(item.webRemoteUrl) ?? text(item.webRemoteURL),
     });
   }
   const page = asRecord(record?.pageDetails);

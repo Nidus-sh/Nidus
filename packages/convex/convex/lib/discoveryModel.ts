@@ -22,6 +22,8 @@ export type SourceDevice = {
   consoleDeviceId?: string;
   /** Datto RMM API `portalUrl` for the device, when the API sends one. */
   portalUrl?: string;
+  /** Datto RMM API `webRemoteUrl` (Web Remote launch) for the device, when sent. */
+  webRemoteUrl?: string;
 };
 
 export type NormalizedDevice = {
@@ -36,6 +38,7 @@ export type NormalizedDevice = {
   userPrincipalName: string | null;
   consoleDeviceId?: string | null;
   portalUrl?: string | null;
+  webRemoteUrl?: string | null;
 };
 
 export type DiscoveryBucket = "new" | "proposed" | "conflict" | "ignored" | "approved" | "absent";
@@ -70,6 +73,7 @@ export function normalizeDevice(device: SourceDevice): NormalizedDevice | null {
     userPrincipalName: cleanText(device.userPrincipalName, 200),
     consoleDeviceId: dattoConsoleDeviceId(device.consoleDeviceId),
     portalUrl: dattoPortalUrl(device.portalUrl),
+    webRemoteUrl: dattoPortalUrl(device.webRemoteUrl),
   };
 }
 
@@ -86,6 +90,7 @@ export function sourcePayload(source: DiscoveryProvider, device: NormalizedDevic
     userPrincipalName: device.userPrincipalName,
     ...(device.consoleDeviceId ? { consoleDeviceId: device.consoleDeviceId } : {}),
     ...(device.portalUrl ? { portalUrl: device.portalUrl } : {}),
+    ...(device.webRemoteUrl ? { webRemoteUrl: device.webRemoteUrl } : {}),
   });
 }
 
@@ -240,9 +245,10 @@ function isDattoConsoleHost(host: string) {
 }
 
 /**
- * The API's portalUrl when it is an https Datto console URL (on
- * *.rmm.datto.com or *.centrastage.net, not an API host). Anything else is
- * dropped, so a tampered payload cannot put another site in the button.
+ * A URL from the Datto API (portalUrl, webRemoteUrl) when it is an https
+ * Datto console URL (on *.rmm.datto.com or *.centrastage.net, not an API
+ * host). Anything else is dropped, so a tampered payload cannot put another
+ * site in the button.
  */
 export function dattoPortalUrl(value: string | undefined | null): string | null {
   const raw = value?.trim() ?? "";
@@ -298,4 +304,28 @@ export function dattoDeviceUrl(args: {
     return null;
   }
   return `https://${platform}.rmm.datto.com/device/${id}`;
+}
+
+/**
+ * Datto RMM Web Remote URL for a device. Uses the API's webRemoteUrl when it
+ * is a valid Datto console URL; otherwise
+ * https://{platform}.rmm.datto.com/web-remote/{id} (the Web Remote link in
+ * Datto's webhook templates), with {id} the numeric device id. Returns null
+ * when neither can be formed.
+ */
+export function dattoWebRemoteUrl(args: {
+  apiUrl: string | null | undefined;
+  consoleDeviceId: string | null | undefined;
+  webRemoteUrl: string | null | undefined;
+}): string | null {
+  const launch = dattoPortalUrl(args.webRemoteUrl);
+  if (launch) {
+    return launch;
+  }
+  const id = dattoConsoleDeviceId(args.consoleDeviceId);
+  const platform = dattoPlatform(args.apiUrl);
+  if (!id || !platform) {
+    return null;
+  }
+  return `https://${platform}.rmm.datto.com/web-remote/${id}`;
 }

@@ -119,6 +119,7 @@ function AssetDetailPage() {
   const suggestion = useQuery(api.custody.intuneSuggestion, assetArgs);
   const intuneLink = useQuery(api.discovery.intuneDeviceLink, assetArgs);
   const dattoLink = useQuery(api.discovery.dattoDeviceLink, assetArgs);
+  const dattoRemote = useQuery(api.discovery.dattoWebRemoteLink, assetArgs);
   const pending = useQuery(
     api.custody.pendingAcknowledgments,
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
@@ -224,6 +225,7 @@ function AssetDetailPage() {
             <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
             <DeviceLinkButton link={intuneLink} label="Open in Intune" />
             <DeviceLinkButton link={dattoLink} label="Open in Datto RMM" />
+            <DeviceLinkButton link={dattoRemote} label="Datto Web Remote" />
             {canDelete && !asset.isArchived ? (
               <Button
                 type="button"

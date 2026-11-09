@@ -3,7 +3,13 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import { fetchIntuneDevices, parseDattoPage, parseIntunePage } from "./lib/discoveryFetch";
-import { dattoDeviceUrl, intuneDeviceUrl, normalizeDevice, sourcePayload } from "./lib/discoveryModel";
+import {
+  dattoDeviceUrl,
+  dattoWebRemoteUrl,
+  intuneDeviceUrl,
+  normalizeDevice,
+  sourcePayload,
+} from "./lib/discoveryModel";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -132,15 +138,18 @@ describe("discovery parsers", () => {
             uid: "d-1",
             hostname: "Desk",
             portalUrl: "https://merlot.centrastage.net/csm/search?qs=uid%3Ad-1",
+            webRemoteUrl: "https://merlot.rmm.datto.com/web-remote/1234567",
           },
-          { id: "not-a-number", uid: "d-2", hostname: "Desk 2" },
+          { id: "not-a-number", uid: "d-2", hostname: "Desk 2", webRemoteURL: "https://evil.example/web-remote/2" },
         ],
       },
       "https://merlot-api.centrastage.net",
     );
     expect(datto.devices[0]?.consoleDeviceId).toBe("1234567");
     expect(datto.devices[0]?.portalUrl).toBe("https://merlot.centrastage.net/csm/search?qs=uid%3Ad-1");
+    expect(datto.devices[0]?.webRemoteUrl).toBe("https://merlot.rmm.datto.com/web-remote/1234567");
     expect(datto.devices[1]?.consoleDeviceId).toBeUndefined();
+    expect(normalizeDevice(datto.devices[1]!)?.webRemoteUrl).toBeNull();
 
     const normalized = normalizeDevice({ ...datto.devices[0]!, portalUrl: "https://evil.example/device/1" });
     expect(normalized?.consoleDeviceId).toBe("1234567");
@@ -148,6 +157,7 @@ describe("discovery parsers", () => {
     const payload = JSON.parse(sourcePayload("datto", normalized!)) as Record<string, unknown>;
     expect(payload.consoleDeviceId).toBe("1234567");
     expect(payload).not.toHaveProperty("portalUrl");
+    expect(payload.webRemoteUrl).toBe("https://merlot.rmm.datto.com/web-remote/1234567");
   });
 
   test("Intune token failures do not include the client secret", async () => {
@@ -707,5 +717,107 @@ describe("open device in Datto RMM", () => {
       });
     });
     expect(await admin.query(api.discovery.dattoDeviceLink, { assetId })).toEqual({ state: "hidden" });
+  });
+});
+
+describe("Datto Web Remote", () => {
+  const API_URL = "https://merlot-api.centrastage.net";
+
+  test("builds the Web Remote URL from webRemoteUrl or platform + numeric id", () => {
+    expect(dattoWebRemoteUrl({ apiUrl: API_URL, consoleDeviceId: "1234567", webRemoteUrl: null })).toBe(
+      "https://merlot.rmm.datto.com/web-remote/1234567",
+    );
+    expect(
+      dattoWebRemoteUrl({
+        apiUrl: API_URL,
+        consoleDeviceId: "1",
+        webRemoteUrl: "https://merlot.rmm.datto.com/web-remote/1234567",
+      }),
+    ).toBe("https://merlot.rmm.datto.com/web-remote/1234567");
+    for (const webRemoteUrl of [
+      "https://evil.example/web-remote/1",
+      "http://merlot.rmm.datto.com/web-remote/1",
+      "https://merlot-api.centrastage.net/web-remote/1",
+    ]) {
+      expect(dattoWebRemoteUrl({ apiUrl: API_URL, consoleDeviceId: "42", webRemoteUrl })).toBe(
+        "https://merlot.rmm.datto.com/web-remote/42",
+      );
+    }
+    expect(dattoWebRemoteUrl({ apiUrl: API_URL, consoleDeviceId: "d-uid", webRemoteUrl: null })).toBeNull();
+    expect(dattoWebRemoteUrl({ apiUrl: null, consoleDeviceId: "42", webRemoteUrl: null })).toBeNull();
+  });
+
+  test("shown only to support.write users with a usable Datto record", async () => {
+    const { t, admin, other } = await boot();
+    const categoryId = await category(admin);
+    const { assetId } = await admin.mutation(api.assets.create, {
+      assetTag: "DESK-3",
+      categoryId,
+      name: "Desktop",
+      condition: "good",
+      status: "in_stock",
+      serials: [],
+      customFields: [],
+    });
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: TECH_GROUP, roleKey: "tech" });
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: VIEWER_GROUP, roleKey: "viewer" });
+    const tech = await syncRole(t, {
+      betterAuthUserId: "ba-tech",
+      entraObjectId: TECH_OID,
+      groupIds: [TECH_GROUP],
+      displayName: "Tech",
+    });
+    const viewer = await syncRole(t, {
+      betterAuthUserId: "ba-viewer",
+      entraObjectId: VIEWER_OID,
+      groupIds: [VIEWER_GROUP],
+      displayName: "Viewer",
+    });
+
+    expect(await tech.query(api.discovery.dattoWebRemoteLink, { assetId })).toEqual({ state: "hidden" });
+    await admin.mutation(api.discovery.updateDatto, {
+      enabled: true,
+      apiUrl: API_URL,
+      username: "datto-user",
+      apiKey: "datto-api-key-1",
+      apiSecret: "datto-api-secret-1",
+      password: "datto-password-1",
+    });
+    const recordId = await t.run(async (ctx) => {
+      const asset = await ctx.db.get(assetId);
+      if (!asset) {
+        throw new Error("missing asset");
+      }
+      return await ctx.db.insert("assetSourceRecords", {
+        tenantId: asset.tenantId,
+        assetId,
+        source: "datto",
+        externalId: "d-uid-3",
+        payloadJson: JSON.stringify({ externalId: "d-uid-3" }),
+        lastSeenAt: Date.now(),
+      });
+    });
+    expect((await tech.query(api.discovery.dattoWebRemoteLink, { assetId })).state).toBe("unavailable");
+
+    await t.run(async (ctx) =>
+      ctx.db.patch(recordId, { payloadJson: JSON.stringify({ externalId: "d-uid-3", consoleDeviceId: "555" }) }),
+    );
+    const ready = { state: "ready", url: "https://merlot.rmm.datto.com/web-remote/555" };
+    expect(await tech.query(api.discovery.dattoWebRemoteLink, { assetId })).toEqual(ready);
+    expect(await admin.query(api.discovery.dattoWebRemoteLink, { assetId })).toEqual(ready);
+    // Viewers can open the device page but not start a remote session.
+    expect(await viewer.query(api.discovery.dattoDeviceLink, { assetId })).toEqual({
+      state: "ready",
+      url: "https://merlot.rmm.datto.com/device/555",
+    });
+    expect(await viewer.query(api.discovery.dattoWebRemoteLink, { assetId })).toEqual({ state: "hidden" });
+
+    await t.run(async (ctx) => ctx.db.patch(recordId, { absentSince: Date.now() }));
+    expect(await tech.query(api.discovery.dattoWebRemoteLink, { assetId })).toEqual({
+      state: "unavailable",
+      reason: "Datto RMM no longer reports this device.",
+    });
+
+    await expect(other.query(api.discovery.dattoWebRemoteLink, { assetId })).rejects.toThrow();
   });
 });

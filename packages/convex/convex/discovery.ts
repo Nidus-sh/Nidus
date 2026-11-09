@@ -33,6 +33,7 @@ import {
 } from "./lib/discoveryIngest";
 import {
   dattoDeviceUrl,
+  dattoWebRemoteUrl,
   intuneDeviceUrl,
   sampleDevices,
   suggestAssetTag,
@@ -83,6 +84,7 @@ const deviceValidator = v.object({
   userPrincipalName: v.optional(v.string()),
   consoleDeviceId: v.optional(v.string()),
   portalUrl: v.optional(v.string()),
+  webRemoteUrl: v.optional(v.string()),
 });
 
 const providerValidator = v.union(v.literal("intune"), v.literal("datto"));
@@ -312,52 +314,91 @@ export const intuneDeviceLink = query({
 });
 
 function dattoPayloadIds(payloadJson: string) {
+  const empty = { consoleDeviceId: null, portalUrl: null, webRemoteUrl: null };
   try {
     const value = JSON.parse(payloadJson) as Record<string, unknown>;
+    const field = (key: string) => (typeof value[key] === "string" ? (value[key] as string) : null);
     return {
-      consoleDeviceId: typeof value.consoleDeviceId === "string" ? value.consoleDeviceId : null,
-      portalUrl: typeof value.portalUrl === "string" ? value.portalUrl : null,
+      consoleDeviceId: field("consoleDeviceId"),
+      portalUrl: field("portalUrl"),
+      webRemoteUrl: field("webRemoteUrl"),
     };
   } catch {
-    return { consoleDeviceId: null, portalUrl: null };
+    return empty;
   }
 }
 
+type DattoPayloadIds = ReturnType<typeof dattoPayloadIds>;
+
 /**
- * "Open in Datto RMM" for one asset. Hidden unless this company's Datto
- * integration is on and the asset is linked to a Datto device. The URL comes
- * from the device's stored portalUrl, or from the company's Datto platform
- * plus the numeric device id. Only this company's source records are read.
+ * A Datto link for one asset: hidden unless this company's Datto integration
+ * is on and the asset is linked to a Datto device, then the first present
+ * record that can form a URL. Only this company's source records are read.
+ */
+async function dattoLink(
+  ctx: Reader,
+  company: Doc<"tenants">,
+  assetId: Id<"assets">,
+  buildUrl: (apiUrl: string | null, ids: DattoPayloadIds) => string | null,
+) {
+  const asset = await requireCompanyDoc(await ctx.db.get(assetId), company._id, "Asset was not found.");
+  const settings = await publicDatto(ctx, company);
+  if (!settings.enabled || settings.problem) {
+    return { state: "hidden" as const };
+  }
+  const records = await linkedSourceRecords(ctx, company, asset._id, "datto");
+  if (records.length === 0) {
+    return { state: "hidden" as const };
+  }
+  const present = records.filter((record) => record.absentSince === undefined);
+  if (present.length === 0) {
+    return { state: "unavailable" as const, reason: "Datto RMM no longer reports this device." };
+  }
+  for (const record of present) {
+    const url = buildUrl(settings.apiUrl, dattoPayloadIds(record.payloadJson));
+    if (url) {
+      return { state: "ready" as const, url };
+    }
+  }
+  return {
+    state: "unavailable" as const,
+    reason: "The linked Datto record has no console device id yet. Run a Datto sync to pick it up.",
+  };
+}
+
+/**
+ * "Open in Datto RMM" for one asset. The URL comes from the device's stored
+ * portalUrl, or from the company's Datto platform plus the numeric device id.
  */
 export const dattoDeviceLink = query({
   args: { assetId: v.id("assets") },
   returns: deviceLinkValidator,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.read");
-    const company = access.company;
-    const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), company._id, "Asset was not found.");
-    const settings = await publicDatto(ctx, company);
-    if (!settings.enabled || settings.problem) {
+    return await dattoLink(ctx, access.company, args.assetId, (apiUrl, ids) =>
+      dattoDeviceUrl({ apiUrl, consoleDeviceId: ids.consoleDeviceId, portalUrl: ids.portalUrl }),
+    );
+  },
+});
+
+/**
+ * "Datto Web Remote" for one asset. Same rules as dattoDeviceLink, and also
+ * hidden from anyone without support.write, since it starts a remote session.
+ * The URL comes from the device's stored webRemoteUrl, or
+ * https://{platform}.rmm.datto.com/web-remote/{id}. Datto still asks the
+ * user to sign in and checks their own Datto permissions.
+ */
+export const dattoWebRemoteLink = query({
+  args: { assetId: v.id("assets") },
+  returns: deviceLinkValidator,
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    if (!access.permissions.includes("support.write")) {
       return { state: "hidden" as const };
     }
-    const records = await linkedSourceRecords(ctx, company, asset._id, "datto");
-    if (records.length === 0) {
-      return { state: "hidden" as const };
-    }
-    const present = records.filter((record) => record.absentSince === undefined);
-    if (present.length === 0) {
-      return { state: "unavailable" as const, reason: "Datto RMM no longer reports this device." };
-    }
-    for (const record of present) {
-      const url = dattoDeviceUrl({ apiUrl: settings.apiUrl, ...dattoPayloadIds(record.payloadJson) });
-      if (url) {
-        return { state: "ready" as const, url };
-      }
-    }
-    return {
-      state: "unavailable" as const,
-      reason: "The linked Datto record has no console device id yet. Run a Datto sync to pick it up.",
-    };
+    return await dattoLink(ctx, access.company, args.assetId, (apiUrl, ids) =>
+      dattoWebRemoteUrl({ apiUrl, consoleDeviceId: ids.consoleDeviceId, webRemoteUrl: ids.webRemoteUrl }),
+    );
   },
 });
 

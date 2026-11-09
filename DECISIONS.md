@@ -745,3 +745,11 @@ The "A new version of Nidus is ready" toast stays, with three rules (`updateDeci
 - **Paper names** are the LabelWriter driver's (CUPS PPD `PageSize`): `30334 2-1/4 in x 1-1/4 in` (162x90 pt, so Portrait), `30336 1 in x 2-1/8 in`, `30252 Address`, `30347 1 in x 1-1/2 in`, and `30333 1/2 in x 1 in (2 up)` (72x72 pt, the pair page, Portrait). Address and Small30336 are known DLS ids. The `<Id>` values for 30334, 30347 and 30333 are best guesses; the paper is chosen by `PaperName`.
 - **Fallback.** If DYMO Connect is missing or a print fails, the toast says so and the dialog stays open, and "Browser print dialog" still works as before.
 - **Not yet tested against a real DYMO Connect install or LabelWriter.** Before relying on it, check each stock: paper chosen, orientation, no clipping at the feed edge, and the 30333 pair layout. Then check the `<Id>` guesses.
+
+## Datto Web Remote from the asset page (#61, 2026-11-08)
+
+- Vendor URL, confirmed from Datto's public docs (written up on #61): the Webhooks payload templates give `https://[platform].rmm.datto.com/web-remote/[device_id]`, and the Device API returns `webRemoteUrl` (RMM 12.2.0+). The older `/csm/remote/rto/{id}` path is not used.
+- The asset header shows **Datto Web Remote** from `discovery.dattoWebRemoteLink`, next to Open in Datto RMM. It shares the #60 rules (hidden when Datto is off, has a problem, or the asset has no Datto record; disabled with a reason when the device is absent or has no console id). Both queries use the shared `dattoLink` helper.
+- URL: the API's `webRemoteUrl` (or `webRemoteURL`) when it passes the same Datto console host check as `portalUrl`. Otherwise `https://{platform}.rmm.datto.com/web-remote/{id}`, with the platform from the company's API URL and `{id}` the numeric device id. Sync now stores `webRemoteUrl` in the Datto source record payload.
+- Needs `support.write` on top of `assets.read`, because it starts a remote session (admin, manager, tech yes; viewer, inventory no). Others get `hidden`. This is UX only: Datto still makes the user sign in and applies their own Datto permissions. No session cookies or embedding; the link opens in a new tab.
+- Still not clicked against a live tenant. Before release, open `/web-remote/{id}` for a known device and confirm it launches Web Remote (or goes through Datto login first).
