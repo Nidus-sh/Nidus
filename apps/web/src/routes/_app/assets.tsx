@@ -2,7 +2,7 @@ import { api } from "@itam/convex/api";
 import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/shared";
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, FileUp, Plus } from "lucide-react";
 import { useState } from "react";
 import { CheckField } from "~/components/check-field";
 import {
@@ -65,12 +65,20 @@ function AssetsList() {
         description="Tagged equipment the company owns, where it is, and who has it."
         actions={
           canWrite ? (
-            <Button asChild>
-              <Link to="/assets/new">
-                <Plus />
-                New asset
-              </Link>
-            </Button>
+            <>
+              <Button asChild variant="outline">
+                <Link to="/import" search={{ kind: "assets" }}>
+                  <FileUp />
+                  Import CSV
+                </Link>
+              </Button>
+              <Button asChild>
+                <Link to="/assets/new">
+                  <Plus />
+                  New asset
+                </Link>
+              </Button>
+            </>
           ) : null
         }
       />

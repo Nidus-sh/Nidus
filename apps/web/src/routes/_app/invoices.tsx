@@ -20,6 +20,7 @@ import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
+import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -197,11 +198,13 @@ function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
     <form className="flex flex-col gap-4" onSubmit={(event) => void upload(event)}>
       <Field>
         <FieldLabel htmlFor="invoice-file">Invoice file</FieldLabel>
-        <Input
+        <FilePicker
           id="invoice-file"
-          type="file"
           accept={INVOICE_ACCEPT}
-          onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+          buttonLabel="Choose invoice file"
+          hint="PDF, JPEG, PNG, or WebP, up to 25 MB."
+          fileName={file?.name ?? null}
+          onFile={setFile}
         />
       </Field>
       <Field className="max-w-56">

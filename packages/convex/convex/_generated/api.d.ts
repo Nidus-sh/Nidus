@@ -31,6 +31,7 @@ import type * as entra from "../entra.js";
 import type * as entraConfig from "../entraConfig.js";
 import type * as featureRequests from "../featureRequests.js";
 import type * as http from "../http.js";
+import type * as imports from "../imports.js";
 import type * as invoices from "../invoices.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_alertEval from "../lib/alertEval.js";
@@ -148,6 +149,7 @@ declare const fullApi: ApiFromModules<{
   entraConfig: typeof entraConfig;
   featureRequests: typeof featureRequests;
   http: typeof http;
+  imports: typeof imports;
   invoices: typeof invoices;
   "lib/access": typeof lib_access;
   "lib/alertEval": typeof lib_alertEval;

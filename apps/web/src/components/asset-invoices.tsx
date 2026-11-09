@@ -8,6 +8,7 @@ import { toast } from "sonner";
 import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
+import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 
@@ -163,12 +164,14 @@ export function AssetInvoices({
             <form className="grid gap-3 md:grid-cols-[1fr_12rem_auto] md:items-end" onSubmit={(event) => void upload(event)}>
               <Field>
                 <FieldLabel htmlFor={`${prefix}-file`}>Upload invoice</FieldLabel>
-                <Input
+                <FilePicker
                   key={fileKey}
                   id={`${prefix}-file`}
-                  type="file"
                   accept={INVOICE_ACCEPT}
-                  onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+                  buttonLabel="Choose invoice file"
+                  hint="PDF, JPEG, PNG, or WebP, up to 25 MB."
+                  fileName={file?.name ?? null}
+                  onFile={setFile}
                 />
               </Field>
               <Field>

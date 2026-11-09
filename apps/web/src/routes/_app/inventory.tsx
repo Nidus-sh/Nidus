@@ -1,8 +1,8 @@
 import { api } from "@itam/convex/api";
 import { readConvexError } from "@itam/shared";
-import { createFileRoute, Outlet, redirect, useMatch, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, redirect, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ArrowLeftRight, ChevronRight, PackagePlus } from "lucide-react";
+import { ArrowLeftRight, ChevronRight, FileUp, PackagePlus } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { DiscrepancyReview } from "~/components/discrepancy-review";
@@ -89,6 +89,12 @@ function InventoryPage() {
         actions={
           canWrite ? (
           <div className="flex flex-wrap gap-2">
+            <Button asChild variant="outline">
+              <Link to="/import" search={{ kind: "stock" }}>
+                <FileUp />
+                Import CSV
+              </Link>
+            </Button>
             <Button
               type="button"
               variant="outline"

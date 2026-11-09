@@ -468,6 +468,23 @@ export default defineSchema({
     .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_created", ["createdAt"]),
 
+  /**
+   * One committed CSV import (issue #62). Written in the same mutation as
+   * every row it created or changed, so a run row exists only for an import
+   * that fully applied. Per-row audit events carry its id in metadataJson.
+   */
+  importRuns: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("assets"), v.literal("stock")),
+    fileName: v.optional(v.string()),
+    actorUserId: v.id("users"),
+    rowCount: v.number(),
+    createdCount: v.number(),
+    updatedCount: v.number(),
+    unchangedCount: v.number(),
+    createdAt: v.number(),
+  }).index("by_company_and_created", ["tenantId", "createdAt"]),
+
   custodyAssignments: defineTable({
     tenantId: v.id("tenants"),
     assetId: v.id("assets"),

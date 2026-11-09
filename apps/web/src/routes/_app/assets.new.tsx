@@ -21,6 +21,7 @@ import { OptionSelect } from "~/components/option-select";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
+import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Textarea } from "~/components/ui/textarea";
@@ -384,13 +385,14 @@ function NewAssetPage() {
           <FieldGroup className="grid gap-3 md:grid-cols-2">
             <Field>
               <FieldLabel htmlFor="new-invoice-file">Invoice file</FieldLabel>
-              <Input
+              <FilePicker
                 id="new-invoice-file"
-                type="file"
                 accept={INVOICE_ACCEPT}
-                onChange={(event) => setInvoiceFile(event.target.files?.[0] ?? null)}
+                buttonLabel="Choose invoice file"
+                hint="PDF, JPEG, PNG, or WebP, up to 25 MB."
+                fileName={invoiceFile?.name ?? null}
+                onFile={setInvoiceFile}
               />
-              <FieldDescription>PDF, JPEG, PNG, or WebP, up to 25 MB.</FieldDescription>
             </Field>
             <Field>
               <FieldLabel htmlFor="new-invoice-number">Invoice number</FieldLabel>

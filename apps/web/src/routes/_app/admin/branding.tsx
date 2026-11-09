@@ -23,6 +23,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
+import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
 import { PageHeader } from "~/components/page-kit";
 
@@ -353,15 +354,12 @@ function BrandingForm({
             </Field>
             <Field>
               <FieldLabel htmlFor="logo">Upload logo</FieldLabel>
-              <Input
+              <FilePicker
                 id="logo"
-                type="file"
                 accept="image/*"
-                onChange={(event) => {
-                  const file = event.target.files?.[0];
-                  if (!file) {
-                    return;
-                  }
+                buttonLabel="Choose logo image"
+                hint="Any image file. Uploads as soon as you choose it."
+                onFile={(file) => {
                   void uploadUrl({})
                     .then(async (url) => {
                       const response = await fetch(url, {

@@ -1001,7 +1001,7 @@ function normalizeSerialInputs(serials: Array<{ serialRaw: string; isPrimary: bo
   return normalized;
 }
 
-async function loadFields(ctx: MutationCtx, category: Doc<"categories">): Promise<FieldSpec[]> {
+export async function loadFields(ctx: QueryCtx | MutationCtx, category: Doc<"categories">): Promise<FieldSpec[]> {
   const fields = await ctx.db
     .query("categoryFields")
     .withIndex("by_category", (q) => q.eq("categoryId", category._id))
@@ -1020,11 +1020,12 @@ async function loadFields(ctx: MutationCtx, category: Doc<"categories">): Promis
     }));
 }
 
-async function replaceSerials(
+export async function replaceSerials(
   ctx: MutationCtx,
   asset: Doc<"assets">,
   serials: Array<{ serialRaw: string; serialNormalized: string; isPrimary: boolean }>,
   now: number,
+  source: "itam" | "import" = "itam",
 ) {
   const existing = await ctx.db
     .query("assetSerials")
@@ -1040,7 +1041,7 @@ async function replaceSerials(
       tenantId: asset.tenantId,
       assetId: asset._id,
       ...serial,
-      source: "itam",
+      source,
       createdAt: now,
     });
   }

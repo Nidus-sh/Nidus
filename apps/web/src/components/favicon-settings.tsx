@@ -16,6 +16,7 @@ import {
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
+import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
 import { Switch } from "~/components/ui/switch";
 import { parseHexColor, toHex } from "~/lib/brand-theme";
@@ -209,18 +210,14 @@ export function FaviconSettings({
         <Field>
           <FieldLabel htmlFor="favicon">Upload favicon</FieldLabel>
           <div className="flex items-center gap-2">
-            <Input
+            <FilePicker
               id="favicon"
-              type="file"
+              className="flex-1"
               accept=".png,.svg,.ico,image/png,image/svg+xml,image/x-icon,image/vnd.microsoft.icon"
+              buttonLabel="Choose favicon image"
+              hint={uploading ? "Uploading…" : "Uploads as soon as you choose it."}
               disabled={uploading}
-              onChange={(event) => {
-                const file = event.target.files?.[0];
-                event.target.value = "";
-                if (file) {
-                  void upload(file);
-                }
-              }}
+              onFile={(file) => void upload(file)}
             />
             {faviconUrl ? (
               <AlertDialog>
