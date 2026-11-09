@@ -709,7 +709,7 @@ Setup aids on Admin → Integrations: **Test connection** (`support.testConnecti
 - `apps/mobile` (Expo / React Native) is deleted. The phone client will be a native SwiftUI app in `apps/ios/` (`apps/ios/Nidus.xcodeproj`), outside the pnpm workspace and outside GitHub Actions.
 - Removed from Convex: the `@better-auth/expo` plugin, the `itam://` and `exp://` trusted origins, `ITAM_TRUST_EXPO_DEV`, `ITAM_EXTRA_TRUSTED_ORIGINS`, Expo push (`EXPO_ACCESS_TOKEN`, `notificationsPush.dispatchPush`, `notifications.registerPushToken`) and the `pushTokens` table. `pushTokens` was empty on dev and prod when it was dropped.
 - The `push` alert channel stays in the model. With no provider it records `not_configured`, or `dry_run` in fixtures mode. APNs registration and send come with the iOS app.
-- iOS auth is not decided yet. Options are the company email/password endpoint with a bearer session, or Microsoft SSO through `ASWebAuthenticationSession` with a new callback scheme. Pick one before adding the first trusted origin back.
+- iOS auth: both, decided 2026-11-09. See [iOS sign-in and backend selection](#ios-sign-in-and-backend-selection-2026-11-09).
 - After deploy, remove `ITAM_TRUST_EXPO_DEV`, `ITAM_EXTRA_TRUSTED_ORIGINS` and `EXPO_ACCESS_TOKEN` from Convex dev and prod if they are set. Nothing reads them any more.
 
 ## Open device in Intune (#59, 2026-11-08)
@@ -822,3 +822,30 @@ The "A new version of Nidus is ready" toast stays, with three rules (`updateDeci
 - **"Other" locations** can carry a custom kind name (`locations.kindLabel`, e.g. "Cabinet"), shown wherever the kind shows (`kindName` from `locations.list`). Any other kind drops it.
 - **Discovery** `queue` takes optional `search` (name, serial, make, model, source id), `source`, and `manufacturer`, applied before the 50-row page so they cover the whole bucket (up to the 200-device read cap). Creating an asset from a device opens the new asset's page.
 - **Search by details.** `assets.searchText` is built only by `assetSearchText` in `@itam/shared`: tag, name, make, model, serials, vendor, cost (`1299`, `1299.00`, `1,299`, currency code), category field text and number values, custom field values, then notes last so the 800-character cap trims a long note first. Stock uses `stockSearchText` (SKU, name, description, custom field values). Every writer (create, update, CSV import, discovery create and rename) goes through these. Condition, location, and category name are left out: they change through other paths (custody, renames) that would each need to rebuild the text. **After deploying, run `npx convex run --prod assets:backfillSearchText` once** so existing assets become findable by vendor and cost; it pages 100 at a time, schedules itself, and is safe to rerun.
+
+## iOS sign-in and backend selection (2026-11-09)
+
+- The app talks to Better Auth on the Convex site (`https://<deployment>.convex.site/api/auth`) with no cookies. Better Auth's `bearer` plugin is on: the session token comes back in `set-auth-token` and goes out as `Authorization: Bearer`. Native requests send no `Origin` and no cookie, so the CSRF origin check does not apply. The web is unchanged.
+- Password: the same `/company/sign-in` endpoint as the web, with `x-itam-company`. Two-step codes and `mustChangePassword` work the same way. Change password uses `/company/change-password` and stores the rotated token.
+- Microsoft: `lib/mobileAuthPlugin.ts`. The app opens `https://<slug>.nidus.sh/api/auth/mobile/sso/start?company=&challenge=` in an ephemeral `ASWebAuthenticationSession`. That page makes the web's `/sign-in/social` call from the browser sheet, so the state cookie, Entra redirect URI, SSO add-on checks and first-sign-in hooks are the same as the web. The callback lands on `/mobile/sso/finish`, which stores the session token under a one-time code for 2 minutes and redirects to `nidus://sso?code=`. `/mobile/sso/exchange` takes `{ code, verifier }` (PKCE S256), is single use, and returns the token. No trusted origin is added: the Better Auth callbackURL is a relative path.
+- Convex calls use the HTTP API (`/api/query|mutation|action`) with the JWT from `/api/auth/convex/token`. The app swaps to `convex-swift` when it needs live subscriptions.
+- After sign-in the app calls `entra:refreshMyAccess` once when `getMyAccess` is pending or denied, like the web access gate.
+- Backend selection: `Backend` in `apps/ios/Nidus/Backend/Backend.swift`. Release has only `.production`. The dev case, its URLs and the picker are behind the `NIDUS_DEV_BACKENDS` compilation condition, which only the Debug configuration sets, so a shipped binary cannot reach dev (checked with `strings` on the Release build). Debug builds install as `sh.nidus.app.dev` ("Nidus Dev") next to the real app. Each backend has its own Keychain session. A token from one deployment is not valid on the other anyway (separate secrets and JWT keys).
+- Dev SSO: dev's `SITE_URL` is `http://127.0.0.1:43123`, so Microsoft on dev needs `pnpm dev:web` and works in the Simulator only. Dev password sign-in works anywhere.
+
+## Dev uses a real password company, not "Continue as local admin" (2026-11-09)
+
+- The "Continue as local admin" button is gone from the company sign-in page. Dev (`flippant-puma-801`) has a normal password company, **`acme` ("Acme Demo")**, with Jonathen as owner and Admin. It was provisioned like an operator-created company, with a temporary password that must be changed at first sign-in, and seeded with the demo data.
+- New dev-only helpers: `devSeed:createDevCompany` (prints the temporary password once) and `devSeed:run '{"slug":"<slug>"}'` (seeds any company; without a slug it still seeds `local-preview`). Both refuse to run unless the local dev bypass is on.
+- `ITAM_LOCAL_DEV_BYPASS` stays on for dev. It also keeps email, notifications, discovery, support and directory in dry-run/sample mode there. The `local-preview` company was deleted from dev on 2026-11-09 (3,455 rows, via the dev-only `devSeed:deleteLocalPreview`, which reuses the operator delete batches). A local-admin email sign-in would recreate it (`ensurePreviewCompany`), but nothing in the UI offers one now. The local operator was removed too (see below).
+
+## Background group refresh retries a dropped connection (2026-11-09)
+
+- The access gate runs `entra:refreshMyAccess` once per app load. A Convex action is not retried by the client, so a websocket drop mid-call (backgrounded tab, phone asleep, deploy reconnect) rejected it with "Connection lost while action was in flight", and the gate showed "The last group refresh did not finish" to people who already had access.
+- Now a dropped connection is retried after 2s and 6s. If it still fails and the person is already allowed, nothing is shown; the next app load checks again. Real errors still show at once, without the `[CONVEX A(...)]` / "Called by client" wrapping (`backgroundRefreshFailure`, `cleanRefreshError` in `apps/web/src/lib/access-gate-state.ts`).
+- The card also has **Sign out** next to **Check again**.
+
+## Local operator removed (2026-11-09)
+
+- "Continue as local operator" is gone from `/platform/sign-in`, along with `platform.localDevOperatorSession`, `localDevOperatorAllowed`/`isLocalOperatorEmail` and the `LOCAL_DEV_OPERATOR_*` constants. That account skipped the password-route block and the verification-app gate on the console; now every operator, dev included, uses email + password + TOTP or a passkey.
+- The `local-operator@nidus.localhost` row and its Better Auth user were deleted from dev with the dev-only `devSeed:deleteLocalOperator`. Dev's operator is `jonathen@joncolon.dev`.

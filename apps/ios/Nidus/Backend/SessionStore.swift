@@ -1,0 +1,181 @@
+import AuthenticationServices
+import Foundation
+import Observation
+import SwiftUI
+
+/// App-wide sign-in state for the selected backend.
+@Observable
+final class SessionStore {
+    enum Phase: Equatable {
+        case restoring
+        case signedOut
+        case signedIn
+    }
+
+    private(set) var backend: Backend
+    private(set) var phase: Phase = .restoring
+    private(set) var access: MyAccess?
+    private(set) var accessError: String?
+    private(set) var convex: ConvexClient
+
+    private var sessionToken: String?
+
+    init() {
+        let backend = Backend.saved
+        self.backend = backend
+        self.sessionToken = SessionKeychain.token(for: backend)
+        self.convex = ConvexClient(backend: backend, sessionToken: { nil })
+        rebuildClient()
+    }
+
+    private var auth: AuthClient { AuthClient(backend: backend) }
+
+    private func rebuildClient() {
+        convex = ConvexClient(backend: backend, sessionToken: { [weak self] in self?.sessionToken })
+    }
+
+    // MARK: Backend
+
+    /// Only while signed out. Each backend has its own Keychain session.
+    func select(_ backend: Backend) {
+        guard phase == .signedOut, backend != self.backend else { return }
+        self.backend = backend
+        Backend.saved = backend
+        sessionToken = SessionKeychain.token(for: backend)
+        rebuildClient()
+        Task { await restore() }
+    }
+
+    // MARK: Lifecycle
+
+    func restore() async {
+        guard sessionToken != nil else {
+            phase = .signedOut
+            return
+        }
+        phase = .restoring
+        await loadAccess()
+    }
+
+    /// Loads `authz:getMyAccess`. A first sign-in shows "pending" until the
+    /// company role sync runs, so this calls `entra:refreshMyAccess` once, like
+    /// the web access gate.
+    func loadAccess() async {
+        accessError = nil
+        do {
+            var current: MyAccess = try await convex.query("authz:getMyAccess")
+            if current.status == .signedOut {
+                await endSession(callServer: false)
+                return
+            }
+            if current.status == .pending || current.status == .denied {
+                let refreshed: RefreshResult = try await convex.action("entra:refreshMyAccess")
+                current = try await convex.query("authz:getMyAccess")
+                if refreshed.status != "synced", current.status != .allowed {
+                    accessError = refreshed.message
+                }
+            }
+            access = current
+            phase = .signedIn
+        } catch let error as NidusError where error.status == 401 {
+            await endSession(callServer: false)
+        } catch {
+            // Keep the session: this is usually the network. The home screen offers a retry.
+            accessError = error.localizedDescription
+            phase = .signedIn
+        }
+    }
+
+    // MARK: Sign in
+
+    func signInOptions(slug: String) async throws -> SignInOptions {
+        try await convex.query("companyUsers:signInOptions", SlugArgs(slug: slug))
+    }
+
+    func companyPreview(slug: String) async -> CompanyPreview? {
+        try? await convex.query("tenants:previewBySlug", SlugArgs(slug: slug))
+    }
+
+    /// Returns false when the account needs a two-step verification code.
+    func signInWithPassword(slug: String, email: String, password: String, code: String?) async throws -> Bool {
+        switch try await auth.signInWithPassword(slug: slug, email: email, password: password, code: code) {
+        case .secondFactorRequired:
+            return false
+        case let .signedIn(token, _):
+            await begin(token)
+            return true
+        }
+    }
+
+    func signInWithMicrosoft(slug: String, using webAuth: WebAuthenticationSession) async throws {
+        let pkce = PKCE()
+        let start = auth.microsoftStartURL(slug: slug, challenge: pkce.challenge)
+        let callback: URL
+        do {
+            callback = try await webAuth.authenticate(
+                using: start,
+                callback: .customScheme("nidus"),
+                preferredBrowserSession: .ephemeral,
+                additionalHeaderFields: [:]
+            )
+        } catch let error as ASWebAuthenticationSessionError where error.code == .canceledLogin {
+            throw CancellationError()
+        }
+        let items = URLComponents(url: callback, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if let failure = items.first(where: { $0.name == "error" })?.value {
+            throw NidusError(message: Self.microsoftMessage(failure), code: failure)
+        }
+        guard let code = items.first(where: { $0.name == "code" })?.value else {
+            throw NidusError(message: "Microsoft sign-in did not complete. Try again.")
+        }
+        let token = try await auth.exchangeMicrosoftCode(code, verifier: pkce.verifier)
+        await begin(token)
+    }
+
+    func changePassword(current: String, new: String) async throws {
+        guard let sessionToken else { throw NidusError.unauthorized }
+        if let rotated = try await auth.changePassword(session: sessionToken, current: current, new: new) {
+            store(rotated)
+        }
+        await loadAccess()
+    }
+
+    func signOut() async {
+        await endSession(callServer: true)
+    }
+
+    // MARK: Private
+
+    private func begin(_ token: String) async {
+        store(token)
+        phase = .restoring
+        await loadAccess()
+    }
+
+    private func store(_ token: String) {
+        sessionToken = token
+        SessionKeychain.save(token, for: backend)
+        convex.resetToken()
+    }
+
+    private func endSession(callServer: Bool) async {
+        if callServer, let sessionToken {
+            await auth.signOut(session: sessionToken)
+        }
+        sessionToken = nil
+        SessionKeychain.clear(for: backend)
+        convex.resetToken()
+        access = nil
+        accessError = nil
+        phase = .signedOut
+    }
+
+    private static func microsoftMessage(_ code: String) -> String {
+        switch code {
+        case "access_denied": "Microsoft sign-in was cancelled or not allowed."
+        case "no_session", "handoff_failed": "Microsoft sign-in did not finish. Try again."
+        case "start_failed": "Microsoft sign-in is not available for this company."
+        default: "Microsoft sign-in failed (\(code))."
+        }
+    }
+}

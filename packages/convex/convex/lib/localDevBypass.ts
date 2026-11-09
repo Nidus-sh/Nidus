@@ -1,19 +1,10 @@
-import { LOCAL_DEV_ADMIN_EMAIL, LOCAL_DEV_OPERATOR_EMAIL } from "@itam/shared";
+import { LOCAL_DEV_ADMIN_EMAIL } from "@itam/shared";
 import { readSiteUrl } from "./entraSettings";
 
 const LOCAL_EMAIL_PATHS = new Set(["/sign-in/email", "/sign-up/email"]);
 
 export function isLocalAdminEmail(email: string | null | undefined) {
   return email?.trim().toLowerCase() === LOCAL_DEV_ADMIN_EMAIL;
-}
-
-export function isLocalOperatorEmail(email: string | null | undefined) {
-  return email?.trim().toLowerCase() === LOCAL_DEV_OPERATOR_EMAIL;
-}
-
-/** True only for the fixed local operator while the localhost bypass is on. */
-export function localDevOperatorAllowed(email: string | null | undefined) {
-  return localDevBypassEnabled() && isLocalOperatorEmail(email);
 }
 
 /** Hostname only. A URL that merely contains the word localhost does not qualify. */
@@ -61,7 +52,7 @@ export function localEmailAuthRejection(path: string, email: unknown) {
   if (!LOCAL_EMAIL_PATHS.has(normalized)) {
     return null;
   }
-  if (typeof email === "string" && (isLocalAdminEmail(email) || isLocalOperatorEmail(email))) {
+  if (typeof email === "string" && isLocalAdminEmail(email)) {
     return null;
   }
   return "Local email sign-in is only the preview admin account.";

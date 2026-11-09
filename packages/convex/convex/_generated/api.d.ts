@@ -78,6 +78,8 @@ import type * as lib_identify from "../lib/identify.js";
 import type * as lib_intunePrimaryUser from "../lib/intunePrimaryUser.js";
 import type * as lib_localDevBypass from "../lib/localDevBypass.js";
 import type * as lib_locationScope from "../lib/locationScope.js";
+import type * as lib_mobileAuth from "../lib/mobileAuth.js";
+import type * as lib_mobileAuthPlugin from "../lib/mobileAuthPlugin.js";
 import type * as lib_notifyFanout from "../lib/notifyFanout.js";
 import type * as lib_notifyMode from "../lib/notifyMode.js";
 import type * as lib_operatorAttempt from "../lib/operatorAttempt.js";
@@ -199,6 +201,8 @@ declare const fullApi: ApiFromModules<{
   "lib/intunePrimaryUser": typeof lib_intunePrimaryUser;
   "lib/localDevBypass": typeof lib_localDevBypass;
   "lib/locationScope": typeof lib_locationScope;
+  "lib/mobileAuth": typeof lib_mobileAuth;
+  "lib/mobileAuthPlugin": typeof lib_mobileAuthPlugin;
   "lib/notifyFanout": typeof lib_notifyFanout;
   "lib/notifyMode": typeof lib_notifyMode;
   "lib/operatorAttempt": typeof lib_operatorAttempt;

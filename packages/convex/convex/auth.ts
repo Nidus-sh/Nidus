@@ -10,6 +10,7 @@ import {
 } from "@itam/shared";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth/minimal";
+import { bearer } from "better-auth/plugins/bearer";
 import { api, components, internal } from "./_generated/api";
 import type { DataModel } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -31,6 +32,7 @@ import { operatorSignInPlugin } from "./lib/operatorSignInPlugin";
 import { companySignInPlugin } from "./lib/companySignInPlugin";
 import { ownerRecoveryPlugin } from "./lib/ownerRecoveryPlugin";
 import { emailLinksPlugin } from "./lib/emailLinksPlugin";
+import { mobileAuthPlugin } from "./lib/mobileAuthPlugin";
 import { blockOperatorPasswordRoute } from "./lib/operatorRoute";
 import {
   clearPlatformTotp,
@@ -358,6 +360,10 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       ownerRecoveryPlugin(ctx),
       // Forgot password + reset / invite links (company users and operators).
       emailLinksPlugin(ctx),
+      // Native iOS: `Authorization: Bearer <session token>` instead of a cookie,
+      // and the Microsoft sign-in handoff to the app (lib/mobileAuthPlugin.ts).
+      bearer({ requireSignature: false }),
+      mobileAuthPlugin(),
     ],
   } satisfies BetterAuthOptions);
 };

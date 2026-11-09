@@ -23,8 +23,6 @@ import {
   signupPolicy,
 } from "./lib/tenets";
 import { commitTotpAttempt } from "./lib/operatorAttempt";
-import { localDevOperatorAllowed } from "./lib/localDevBypass";
-import { LOCAL_DEV_OPERATOR_EMAIL, LOCAL_DEV_OPERATOR_NAME } from "@itam/shared";
 import { generateTotpSecret, otpauthUrl, totpMatches } from "./lib/totp";
 import { mergeTenets, normalizeCompanyOverride, normalizeTenets } from "@itam/shared";
 
@@ -169,50 +167,6 @@ export const bootstrap = mutation({
       afterJson: JSON.stringify({ email }),
     });
     return { email };
-  },
-});
-
-/**
- * Localhost bypass only. After the fixed local operator signs in with email
- * and password, create or relink its operator row so the console opens with
- * no verification app. Refuses every other email, and refuses everything when
- * ITAM_LOCAL_DEV_BYPASS is off or SITE_URL is not localhost.
- */
-export const localDevOperatorSession = mutation({
-  args: {},
-  returns: v.object({ ready: v.boolean() }),
-  handler: async (ctx) => {
-    const identity = await requireIdentity(ctx);
-    if (!localDevOperatorAllowed(identity.email)) {
-      throw itamError("FORBIDDEN", "Local operator sign-in is only for the localhost preview.");
-    }
-    const now = Date.now();
-    const existing = await operatorByEmail(ctx, LOCAL_DEV_OPERATOR_EMAIL);
-    if (existing) {
-      await ctx.db.patch(existing._id, {
-        betterAuthUserId: identity.subject,
-        totpEnrolled: true,
-        disabledAt: undefined,
-        updatedAt: now,
-      });
-      return { ready: true };
-    }
-    const operatorId = await ctx.db.insert("platformOperators", {
-      email: LOCAL_DEV_OPERATOR_EMAIL,
-      displayName: LOCAL_DEV_OPERATOR_NAME,
-      betterAuthUserId: identity.subject,
-      totpEnrolled: true,
-      createdAt: now,
-      updatedAt: now,
-    });
-    await writeAudit(ctx, {
-      actorOperatorId: operatorId,
-      action: "platform.local_operator_created",
-      entityTable: "platformOperators",
-      entityId: operatorId,
-      afterJson: JSON.stringify({ email: LOCAL_DEV_OPERATOR_EMAIL }),
-    });
-    return { ready: true };
   },
 });
 

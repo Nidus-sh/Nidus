@@ -53,3 +53,49 @@ export function revokedSessionAction(input: {
   }
   return "reload";
 }
+
+/**
+ * The Convex client rejects an action when the websocket drops mid-call (tab
+ * backgrounded, phone asleep, network change, deploy reconnect). Actions are
+ * never retried by the client, so the gate retries these itself.
+ */
+export function isTransientRefreshError(message: string) {
+  return /connection lost while action was in flight|failed to fetch|network ?error|load failed|websocket/i.test(message);
+}
+
+/** Background group-refresh retry delays (ms). */
+export const REFRESH_RETRY_DELAYS_MS = [2_000, 6_000] as const;
+
+/**
+ * What to do after the background group refresh threw. A dropped connection is
+ * retried; once retries run out it only surfaces when the person has no access
+ * yet. Someone already allowed keeps working on their current roles and the next
+ * app load checks again, so a flaky connection never shows a warning card.
+ */
+export function backgroundRefreshFailure(input: {
+  message: string;
+  attempt: number;
+  accessStatus: AccessStatus | undefined;
+}): { action: "retry"; delayMs: number } | { action: "ignore" } | { action: "show"; message: string } {
+  if (isTransientRefreshError(input.message)) {
+    const delayMs = REFRESH_RETRY_DELAYS_MS[input.attempt];
+    if (delayMs !== undefined) return { action: "retry", delayMs };
+    if (input.accessStatus === "allowed") return { action: "ignore" };
+  }
+  return { action: "show", message: cleanRefreshError(input.message) };
+}
+
+/** Drops Convex's "[CONVEX A(entra:refreshMyAccess)]" / "[Request ID: …] Server Error" wrapping and "Called by client". */
+export function cleanRefreshError(message: string) {
+  const cleaned = message
+    .replace(/\[CONVEX [A-Z]\([^)]*\)\]\s*/g, "")
+    .replace(/\[Request ID: [^\]]*\]\s*/g, "")
+    .replace(/^Server Error\s*/i, "")
+    .replace(/^Uncaught (Convex)?Error:\s*/i, "")
+    .replace(/\s*Called by client\s*$/i, "")
+    .trim();
+  if (isTransientRefreshError(cleaned)) {
+    return "The connection dropped while checking your groups. Check again, or sign out and back in.";
+  }
+  return cleaned || "Access check failed.";
+}

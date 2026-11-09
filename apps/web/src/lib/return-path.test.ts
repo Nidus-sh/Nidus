@@ -1,7 +1,13 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { sanitizeReturnPath } from "../../../../packages/shared/src/return-path.ts";
-import { accessGateDecision, REVOKED_SESSION_RELOAD_WINDOW_MS, revokedSessionAction } from "./access-gate-state.ts";
+import {
+  accessGateDecision,
+  backgroundRefreshFailure,
+  cleanRefreshError,
+  REVOKED_SESSION_RELOAD_WINDOW_MS,
+  revokedSessionAction,
+} from "./access-gate-state.ts";
 
 test("keeps a same-origin path with query and hash", () => {
   assert.equal(sanitizeReturnPath("/admin/branding"), "/admin/branding");
@@ -79,4 +85,24 @@ test("revoked session: reload onto a newer cookie session, else sign out, never 
     revokedSessionAction({ cookieSessionLive: true, lastReloadAt: now - REVOKED_SESSION_RELOAD_WINDOW_MS - 1, now }),
     "reload",
   );
+});
+
+test("background group refresh: retries a dropped connection, then stays quiet for allowed users", () => {
+  const lost = "[CONVEX A(entra:refreshMyAccess)] Connection lost while action was in flight Called by client";
+  assert.deepEqual(backgroundRefreshFailure({ message: lost, attempt: 0, accessStatus: "allowed" }), { action: "retry", delayMs: 2_000 });
+  assert.deepEqual(backgroundRefreshFailure({ message: lost, attempt: 1, accessStatus: "allowed" }), { action: "retry", delayMs: 6_000 });
+  assert.deepEqual(backgroundRefreshFailure({ message: lost, attempt: 2, accessStatus: "allowed" }), { action: "ignore" });
+  const shown = backgroundRefreshFailure({ message: lost, attempt: 2, accessStatus: "pending" });
+  assert.equal(shown.action, "show");
+  assert.ok(shown.action === "show" && !shown.message.includes("CONVEX"));
+});
+
+test("background group refresh: real errors show at once, cleaned", () => {
+  const failure = backgroundRefreshFailure({
+    message: "[CONVEX A(entra:refreshMyAccess)] [Request ID: abc] Server Error\nUncaught Error: Graph said no Called by client",
+    attempt: 0,
+    accessStatus: "allowed",
+  });
+  assert.deepEqual(failure, { action: "show", message: "Graph said no" });
+  assert.equal(cleanRefreshError(""), "Access check failed.");
 });

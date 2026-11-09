@@ -1,15 +1,29 @@
 import SwiftUI
 
 struct ContentView: View {
+    @Environment(SessionStore.self) private var store
+
     var body: some View {
-        ContentUnavailableView(
-            "Nidus",
-            systemImage: "shippingbox",
-            description: Text("Built by IT, for IT.")
-        )
+        Group {
+            switch store.phase {
+            case .restoring:
+                ProgressView("Signing in…")
+            case .signedOut:
+                SignInView()
+            case .signedIn:
+                if store.access?.status == .passwordChangeRequired {
+                    ChangePasswordView()
+                } else {
+                    HomeView()
+                }
+            }
+        }
+        .animation(.default, value: store.phase)
+        .task { await store.restore() }
     }
 }
 
 #Preview {
     ContentView()
+        .environment(SessionStore())
 }

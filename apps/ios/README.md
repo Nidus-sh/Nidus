@@ -20,7 +20,9 @@ Set your development team under Signing & Capabilities before you run on a devic
 ## Backend notes
 
 - Convex prod is `tangible-hummingbird-508` and dev is `flippant-puma-801`.
-- Auth is not wired yet. Better Auth no longer trusts any app scheme (`itam://` and `exp://` were removed). Pick company email/password with a bearer session or Microsoft SSO through `ASWebAuthenticationSession` first, then add the matching trusted origin in `packages/convex/convex/auth.ts`.
+- Sign-in: company email/password and Microsoft (via `ASWebAuthenticationSession` and the `nidus://sso` handoff). Details are in DECISIONS.md under "iOS sign-in and backend selection".
+- Backend: **Debug** builds (`sh.nidus.app.dev`, "Nidus Dev") show a Production/Development picker on the sign-in screen and default to Development. **Release** builds contain only Production (`NIDUS_DEV_BACKENDS` is unset). Switching is only possible while signed out, and each backend keeps its own Keychain session.
+- Dev Microsoft sign-in needs the local web server (`pnpm dev:web`, port 43123) and the Simulator.
 - Push: the `push` alert channel records `not_configured` until APNs registration and send are added.
 - Scanning: read the types in `packages/shared/src/scan.ts` with AVFoundation, and run codes through the same rules as `normalizeScanCode` before lookup. An asset's QR content is exactly its asset tag.
 - App icon source: `apps/web/public/android-chrome-512.png`.

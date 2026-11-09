@@ -1,9 +1,6 @@
 import { api } from "@itam/convex/api";
 import {
   DEFAULT_APEX_DOMAIN,
-  LOCAL_DEV_ADMIN_EMAIL,
-  LOCAL_DEV_ADMIN_NAME,
-  LOCAL_DEV_ADMIN_PASSWORD,
   sanitizeReturnPath,
   signInCallbackUrl,
 } from "@itam/shared";
@@ -95,7 +92,6 @@ async function prefetchSignIn(queryClient: QueryClient, company: string) {
   const args = slugQueryArgs(company);
   const quiet = (promise: Promise<unknown>) => promise.catch(() => undefined);
   await Promise.all([
-    quiet(queryClient.ensureQueryData(convexQuery(api.system.localDevBypass, {}))),
     quiet(queryClient.ensureQueryData(convexQuery(api.system.signupAvailable, {}))),
     ...(args === "skip"
       ? []
@@ -120,41 +116,13 @@ async function responseMessage(response: Response, fallback: string) {
   return fallback;
 }
 
-function authErrorMessage(error: { message?: string } | null | undefined, fallback: string) {
-  return error?.message ?? fallback;
-}
-
-async function continueAsLocalAdmin(returnTo: string) {
-  const target = sanitizeReturnPath(returnTo);
-  const credentials = {
-    email: LOCAL_DEV_ADMIN_EMAIL,
-    password: LOCAL_DEV_ADMIN_PASSWORD,
-    callbackURL: target,
-  };
-  const signedUp = await authClient.signUp.email({
-    ...credentials,
-    name: LOCAL_DEV_ADMIN_NAME,
-  });
-  const alreadyExists =
-    signedUp.error?.code === "USER_ALREADY_EXISTS_USE_ANOTHER_EMAIL" ||
-    signedUp.error?.code === "USER_ALREADY_EXISTS";
-  if (signedUp.error && !alreadyExists) {
-    throw new Error(authErrorMessage(signedUp.error, "Local admin sign-in failed."));
-  }
-  const session = alreadyExists ? await authClient.signIn.email(credentials) : signedUp;
-  if (session.error) {
-    throw new Error(authErrorMessage(session.error, "Local admin sign-in failed."));
-  }
-  window.location.assign(target);
-}
-
 function SignInPage() {
   const search = Route.useSearch();
   const { initialCompany } = Route.useRouteContext();
   const returnTo = sanitizeReturnPath(search.redirect);
   const [company, setCompany] = useState(initialCompany);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
-  const [pending, setPending] = useState<"microsoft" | "local" | "recovery" | "password" | "passkey" | null>(null);
+  const [pending, setPending] = useState<"microsoft" | "recovery" | "password" | "passkey" | null>(null);
   // Set after a correct password when the account has two-step verification on.
   const [codeStep, setCodeStep] = useState(false);
   // Set after "Continue" when the company signs in with a password (not SSO).
@@ -169,13 +137,11 @@ function SignInPage() {
   const [recoveryCode, setRecoveryCode] = useState("");
   const placeholder = convexIsPlaceholder();
   const slugArgs = placeholder ? ("skip" as const) : slugQueryArgs(company);
-  const { data: localDev } = useQuery(convexQuery(api.system.localDevBypass, placeholder ? "skip" : {}));
   const { data: signup } = useQuery(convexQuery(api.system.signupAvailable, placeholder ? "skip" : {}));
   const { data: branding } = useQuery(convexQuery(api.tenants.previewBySlug, slugArgs));
   const { data: recovery } = useQuery(convexQuery(api.ownerRecovery.signInAvailable, slugArgs));
   const { data: signInOptions } = useQuery(convexQuery(api.companyUsers.signInOptions, slugArgs));
   const mode = signInMode(signInOptions);
-  const localPreview = localDev?.enabled === true;
   const brand = useCompanyTheme(branding);
   useCompanyFavicon(branding);
 
@@ -584,31 +550,6 @@ function SignInPage() {
               </form>
             )}
 
-            {localPreview && !passwordStep && !codeStep ? (
-              <div className="flex flex-col gap-2 border-t pt-4">
-                <Button
-                  type="button"
-                  variant="secondary"
-                  disabled={pending !== null}
-                  onClick={() => {
-                    setPending("local");
-                    setError(null);
-                    void continueAsLocalAdmin(returnTo).catch((caught: unknown) => {
-                      setError({
-                        title: "Local admin sign-in did not complete",
-                        message: caught instanceof Error ? caught.message : "Local admin sign-in failed.",
-                      });
-                      setPending(null);
-                    });
-                  }}
-                >
-                  {pending === "local" ? "Signing in as local admin…" : "Continue as local admin"}
-                </Button>
-                <p className="text-center text-xs leading-5 text-muted-foreground">
-                  Local preview only. Signs in a fixed admin on this machine.
-                </p>
-              </div>
-            ) : null}
           </div>
 
           {mode.showSso && companyFound && !placeholder ? (

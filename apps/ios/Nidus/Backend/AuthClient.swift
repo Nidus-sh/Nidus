@@ -1,0 +1,154 @@
+import Foundation
+
+struct NidusError: LocalizedError, Equatable {
+    let message: String
+    var code: String?
+    var status: Int?
+
+    var errorDescription: String? { message }
+
+    static let network = NidusError(message: "Could not reach Nidus. Check your connection and try again.")
+    static let unauthorized = NidusError(message: "Your session ended. Sign in again.", code: "UNAUTHORIZED", status: 401)
+}
+
+enum PasswordSignInResult {
+    case signedIn(token: String, mustChangePassword: Bool)
+    case secondFactorRequired
+}
+
+/// Better Auth on the Convex site (`https://<deployment>.convex.site/api/auth`).
+///
+/// No cookies: the session token comes back in Better Auth's `set-auth-token`
+/// header (bearer plugin) and goes out as `Authorization: Bearer`. The company
+/// is picked with the same `x-itam-company` header the web sign-in sends.
+struct AuthClient {
+    let backend: Backend
+
+    static let session: URLSession = {
+        let config = URLSessionConfiguration.ephemeral
+        config.httpCookieStorage = nil
+        config.httpShouldSetCookies = false
+        config.httpCookieAcceptPolicy = .never
+        config.urlCache = nil
+        config.timeoutIntervalForRequest = 30
+        return URLSession(configuration: config)
+    }()
+
+    private func url(_ path: String) -> URL {
+        backend.siteURL.appending(path: "api/auth").appending(path: path)
+    }
+
+    // MARK: Company email and password
+
+    func signInWithPassword(slug: String, email: String, password: String, code: String?) async throws -> PasswordSignInResult {
+        var body: [String: String] = ["email": email, "password": password]
+        if let code, !code.isEmpty { body["code"] = code }
+        let (data, response) = try await send("company/sign-in", method: "POST", slug: slug, json: body)
+        let payload = try? JSONDecoder().decode(PasswordPayload.self, from: data)
+        if payload?.secondFactorRequired == true {
+            return .secondFactorRequired
+        }
+        guard let token = response.value(forHTTPHeaderField: "set-auth-token"), !token.isEmpty else {
+            throw NidusError(message: "Sign-in failed. Check the company, email and password.")
+        }
+        return .signedIn(token: token, mustChangePassword: payload?.mustChangePassword == true)
+    }
+
+    private struct PasswordPayload: Decodable {
+        var ok: Bool?
+        var secondFactorRequired: Bool?
+        var mustChangePassword: Bool?
+    }
+
+    /// Returns the new session token: the server rotates this device's session.
+    func changePassword(session: String, current: String, new: String) async throws -> String? {
+        let (_, response) = try await send(
+            "company/change-password", method: "POST", bearer: session,
+            json: ["currentPassword": current, "newPassword": new]
+        )
+        return response.value(forHTTPHeaderField: "set-auth-token")
+    }
+
+    // MARK: Microsoft (ASWebAuthenticationSession handoff)
+
+    /// The page the sign-in sheet opens. See `packages/convex/convex/lib/mobileAuthPlugin.ts`.
+    func microsoftStartURL(slug: String, challenge: String) -> URL {
+        var components = URLComponents(
+            url: backend.ssoOrigin(slug: slug).appending(path: "api/auth/mobile/sso/start"),
+            resolvingAgainstBaseURL: false
+        )!
+        components.queryItems = [
+            URLQueryItem(name: "company", value: slug),
+            URLQueryItem(name: "challenge", value: challenge),
+        ]
+        return components.url!
+    }
+
+    func exchangeMicrosoftCode(_ code: String, verifier: String) async throws -> String {
+        let (data, _) = try await send("mobile/sso/exchange", method: "POST", json: ["code": code, "verifier": verifier])
+        struct Payload: Decodable { let token: String }
+        guard let payload = try? JSONDecoder().decode(Payload.self, from: data), !payload.token.isEmpty else {
+            throw NidusError(message: "Microsoft sign-in did not complete. Try again.")
+        }
+        return payload.token
+    }
+
+    // MARK: Session
+
+    /// A short-lived Convex JWT for this session (`@convex-dev/better-auth`).
+    func convexToken(session: String) async throws -> String {
+        let (data, _) = try await send("convex/token", method: "GET", bearer: session)
+        struct Payload: Decodable { let token: String? }
+        guard let token = (try? JSONDecoder().decode(Payload.self, from: data))?.token, !token.isEmpty else {
+            throw NidusError.unauthorized
+        }
+        return token
+    }
+
+    func signOut(session: String) async {
+        _ = try? await send("sign-out", method: "POST", bearer: session, json: [String: String]())
+    }
+
+    // MARK: Transport
+
+    private func send(
+        _ path: String,
+        method: String,
+        slug: String? = nil,
+        bearer: String? = nil,
+        json: [String: String]? = nil
+    ) async throws -> (Data, HTTPURLResponse) {
+        var request = URLRequest(url: url(path))
+        request.httpMethod = method
+        request.setValue("application/json", forHTTPHeaderField: "accept")
+        if let slug { request.setValue(slug, forHTTPHeaderField: "x-itam-company") }
+        if let bearer { request.setValue("Bearer \(bearer)", forHTTPHeaderField: "authorization") }
+        if let json {
+            request.setValue("application/json", forHTTPHeaderField: "content-type")
+            request.httpBody = try JSONEncoder().encode(json)
+        }
+        let data: Data
+        let response: URLResponse
+        do {
+            (data, response) = try await Self.session.data(for: request)
+        } catch {
+            throw NidusError.network
+        }
+        guard let http = response as? HTTPURLResponse else { throw NidusError.network }
+        guard (200..<300).contains(http.statusCode) else {
+            throw Self.error(from: data, status: http.statusCode)
+        }
+        return (data, http)
+    }
+
+    static func error(from data: Data, status: Int) -> NidusError {
+        struct Payload: Decodable { let message: String?; let code: String? }
+        let payload = try? JSONDecoder().decode(Payload.self, from: data)
+        if status == 401, payload?.message == nil { return .unauthorized }
+        return NidusError(
+            message: payload?.message ?? "Something went wrong (\(status)).",
+            code: payload?.code,
+            status: status
+        )
+    }
+}

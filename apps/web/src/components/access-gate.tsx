@@ -2,12 +2,12 @@ import { api } from "@itam/convex/api";
 import { sanitizeReturnPath } from "@itam/shared";
 import type { ReactNode } from "react";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { Navigate, useLoaderData, useRouteContext, useRouterState } from "@tanstack/react-router";
 import { effectiveColors } from "~/lib/brand-theme";
 import { AppShell } from "~/components/app-shell";
 import { ChangePasswordScreen } from "~/components/change-password-screen";
-import { accessGateDecision, revokedSessionAction } from "~/lib/access-gate-state";
+import { accessGateDecision, backgroundRefreshFailure, cleanRefreshError, revokedSessionAction } from "~/lib/access-gate-state";
 import { authClient } from "~/lib/auth-client";
 import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { identifyAnalyticsUser } from "~/lib/analytics";
@@ -36,6 +36,14 @@ export function AccessGate({ children }: { children: ReactNode }) {
   });
   const [refreshError, setRefreshError] = useState<string | null>(null);
   const [attempted, setAttempted] = useState(false);
+  // Retries outlive re-renders (access updates on reconnect); stop only on unmount.
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
 
   const sessionRevoked = access?.status === "signed_out" && access.sessionRevoked === true;
   useEffect(() => {
@@ -56,17 +64,34 @@ export function AccessGate({ children }: { children: ReactNode }) {
       return;
     }
     setAttempted(true);
-    void refresh({})
-      .then((result) => {
-        // "denied" (for example a platform operator session on a company page)
-        // never turns into a role, so leave the spinner and show the reason.
-        if (result.status !== "synced") {
-          setRefreshError(result.message);
-        }
-      })
-      .catch((error: unknown) => {
-        setRefreshError(error instanceof Error ? error.message : "Access check failed.");
-      });
+    const status = access.status;
+    const run = (attempt: number) => {
+      void refresh({})
+        .then((result) => {
+          // "denied" (for example a platform operator session on a company page)
+          // never turns into a role, so leave the spinner and show the reason.
+          if (mounted.current && result.status !== "synced") {
+            setRefreshError(result.message);
+          }
+        })
+        .catch((error: unknown) => {
+          if (!mounted.current) return;
+          // A dropped websocket rejects the action; retry it instead of warning.
+          const next = backgroundRefreshFailure({
+            message: error instanceof Error ? error.message : "Access check failed.",
+            attempt,
+            accessStatus: status,
+          });
+          if (next.action === "retry") {
+            setTimeout(() => {
+              if (mounted.current) run(attempt + 1);
+            }, next.delayMs);
+          } else if (next.action === "show") {
+            setRefreshError(next.message);
+          }
+        });
+    };
+    run(0);
   }, [access, attempted, refresh]);
 
   if (decision === "loading" || !access || (access.status === "pending" && !refreshError)) {
@@ -109,7 +134,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       appearance={access.appearance ?? null}
       onRefreshAccess={() => {
         void refresh({}).catch((error: unknown) => {
-          setRefreshError(error instanceof Error ? error.message : "Access check failed.");
+          setRefreshError(cleanRefreshError(error instanceof Error ? error.message : "Access check failed."));
         });
       }}
     >
@@ -118,22 +143,43 @@ export function AccessGate({ children }: { children: ReactNode }) {
           <AlertTitle>The last group refresh did not finish</AlertTitle>
           <AlertDescription className="flex flex-col gap-3">
             <span>{refreshError}</span>
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="w-fit"
-              onClick={() => {
-                setRefreshError(null);
-                void refresh({}).then((result) => {
-                  if (result.status === "error") {
-                    setRefreshError(result.message);
-                  }
-                });
-              }}
-            >
-              Check again
-            </Button>
+            <div className="flex flex-wrap gap-2">
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => {
+                  setRefreshError(null);
+                  void refresh({})
+                    .then((result) => {
+                      if (result.status === "error") {
+                        setRefreshError(result.message);
+                      }
+                    })
+                    .catch((error: unknown) => {
+                      setRefreshError(cleanRefreshError(error instanceof Error ? error.message : "Access check failed."));
+                    });
+                }}
+              >
+                Check again
+              </Button>
+              <Button
+                type="button"
+                variant="ghost"
+                size="sm"
+                onClick={() => {
+                  void authClient.signOut({
+                    fetchOptions: {
+                      onSuccess: () => {
+                        window.location.assign("/sign-in");
+                      },
+                    },
+                  });
+                }}
+              >
+                Sign out
+              </Button>
+            </div>
           </AlertDescription>
         </Alert>
       ) : null}

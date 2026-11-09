@@ -5,15 +5,27 @@
  *
  * Runs only when the local dev bypass is on (ITAM_LOCAL_DEV_BYPASS and a
  * localhost SITE_URL), and only once per company (it refuses when the company
- * already has assets). Run it after signing in as the local admin:
+ * already has assets).
  *
- *   pnpm exec convex run devSeed:run
+ * A normal password company for dev (no "Continue as local admin"):
+ *
+ *   pnpm exec convex run devSeed:createDevCompany '{"name":"Acme Demo","slug":"acme","ownerName":"…","ownerEmail":"…"}'
+ *   pnpm exec convex run devSeed:run '{"slug":"acme"}'
+ *
+ * createDevCompany prints the owner's temporary password once; the owner must
+ * change it at first sign-in. Without a slug, `run` seeds the local preview
+ * company after a local admin sign-in.
  */
 import { ASSIGNMENT_ACK_TEXT_VERSION, buildSearchText, LOCAL_DEV_ADMIN_EMAIL, LOCAL_PREVIEW_SLUG, normalizeSerial } from "@itam/shared";
 import { v } from "convex/values";
 import type { Id } from "./_generated/dataModel";
-import { internalMutation } from "./_generated/server";
+import { internalAction, internalMutation } from "./_generated/server";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
+import { hashPassword } from "./lib/password";
+import { provisionCompany } from "./lib/provisionCompany";
+import { generateTemporaryPassword } from "./lib/tempPassword";
+import { signupPolicy } from "./lib/tenets";
+import { purgeAuthUser } from "./lib/authCleanup";
 import { fakeDirectory } from "./lib/directoryFake";
 import { internal } from "./_generated/api";
 
@@ -214,18 +226,65 @@ function seedIdentities(count: number): FakeIdentity[] {
     }));
 }
 
+/**
+ * Dev only: a password company with an Admin owner, the same way the operator
+ * console provisions one (temporary password, must change at first sign-in).
+ * The plaintext is generated here, hashed before the mutation, and returned once.
+ */
+export const createDevCompany = internalAction({
+  args: { name: v.string(), slug: v.string(), ownerName: v.string(), ownerEmail: v.string() },
+  handler: async (ctx, args): Promise<{ slug: string; ownerEmail: string; temporaryPassword: string }> => {
+    if (!localDevBypassEnabled()) {
+      throw new Error("createDevCompany only runs on a dev deployment (ITAM_LOCAL_DEV_BYPASS and a localhost SITE_URL).");
+    }
+    const temporaryPassword = generateTemporaryPassword();
+    const created: { slug: string; ownerEmail: string } = await ctx.runMutation(internal.devSeed.createDevCompanyWithHash, {
+      ...args,
+      ownerPasswordHash: await hashPassword(temporaryPassword),
+    });
+    return { ...created, temporaryPassword };
+  },
+});
+
+export const createDevCompanyWithHash = internalMutation({
+  args: { name: v.string(), slug: v.string(), ownerName: v.string(), ownerEmail: v.string(), ownerPasswordHash: v.string() },
+  handler: async (ctx, args) => {
+    if (!localDevBypassEnabled()) throw new Error("createDevCompany only runs on a dev deployment.");
+    const policy = await signupPolicy(ctx);
+    const created = await provisionCompany(
+      ctx,
+      {
+        name: args.name,
+        slug: args.slug,
+        ssoAddonEnabled: false,
+        ownerPasswordHash: args.ownerPasswordHash,
+        mustChangePassword: true,
+        primaryContactName: args.ownerName,
+        primaryContactEmail: args.ownerEmail,
+        plan: "internal",
+      },
+      { apexDomain: policy.apexDomain },
+    );
+    if (!created.ownerUserId) throw new Error("The owner sign-in was not created.");
+    return { slug: created.slug, ownerEmail: args.ownerEmail.trim().toLowerCase() };
+  },
+});
+
 export const run = internalMutation({
-  args: { force: v.optional(v.boolean()) },
+  args: { force: v.optional(v.boolean()), slug: v.optional(v.string()) },
   handler: async (ctx, args) => {
     if (!localDevBypassEnabled()) {
       throw new Error("devSeed only runs with ITAM_LOCAL_DEV_BYPASS=true and a localhost SITE_URL.");
     }
+    const slug = args.slug?.trim().toLowerCase() || LOCAL_PREVIEW_SLUG;
     const company = await ctx.db
       .query("tenants")
-      .withIndex("by_slug", (q) => q.eq("slug", LOCAL_PREVIEW_SLUG))
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
       .unique();
     if (!company) {
-      throw new Error("No local preview company yet. Sign in once with 'Continue as local admin', then rerun.");
+      throw new Error(slug === LOCAL_PREVIEW_SLUG
+        ? "No local preview company yet. Sign in once with 'Continue as local admin', then rerun."
+        : `No company "${slug}". Run devSeed:createDevCompany first.`);
     }
     const tenantId = company._id;
     const existingAsset = await ctx.db
@@ -240,9 +299,9 @@ export const run = internalMutation({
         .query("users")
         .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
         .collect()
-    ).find((user) => user.email?.toLowerCase() === LOCAL_DEV_ADMIN_EMAIL);
+    ).find((user) => (company.ownerUserId ? user._id === company.ownerUserId : user.email?.toLowerCase() === LOCAL_DEV_ADMIN_EMAIL));
     if (!admin) {
-      throw new Error("Local admin user not found in the preview company.");
+      throw new Error("Admin user not found in the company.");
     }
 
     const rand = rng(20261105);
@@ -807,5 +866,55 @@ export const adoptFakeDirectory = internalMutation({
       }
     }
     return { moved, renamed, removed };
+  },
+});
+
+/**
+ * Dev only: permanently delete the `local-preview` company (and its users,
+ * Better Auth accounts and data) with the same scheduled batches as an
+ * operator delete. The operator console refuses this company, so it lives here.
+ */
+export const deleteLocalPreview = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (!localDevBypassEnabled()) throw new Error("deleteLocalPreview only runs on a dev deployment.");
+    const company = await ctx.db
+      .query("tenants")
+      .withIndex("by_slug", (q) => q.eq("slug", LOCAL_PREVIEW_SLUG))
+      .unique();
+    if (!company) return { started: false, reason: "No local preview company." };
+    const now = Date.now();
+    await ctx.db.patch(company._id, {
+      status: "archived",
+      deletionStartedAt: company.deletionStartedAt ?? now,
+      deletionDeletedRows: company.deletionDeletedRows ?? 0,
+      updatedAt: now,
+    });
+    await ctx.scheduler.runAfter(0, internal.tenantLifecycle.deleteBatch, { tenantId: company._id });
+    return { started: true, tenantId: company._id };
+  },
+});
+
+/**
+ * Dev only: remove the retired fixed local operator
+ * (`local-operator@nidus.localhost`), its passkeys and email tokens, and its
+ * Better Auth sign-in. Audit rows keep their operator id as history.
+ */
+export const deleteLocalOperator = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    if (!localDevBypassEnabled()) throw new Error("deleteLocalOperator only runs on a dev deployment.");
+    const email = "local-operator@nidus.localhost";
+    const operator = (await ctx.db.query("platformOperators").collect()).find((row) => row.email === email);
+    if (!operator) return { deleted: false, reason: "No local operator." };
+    for (const passkey of await ctx.db.query("platformPasskeys").withIndex("by_operator", (q) => q.eq("operatorId", operator._id)).collect()) {
+      await ctx.db.delete(passkey._id);
+    }
+    for (const token of await ctx.db.query("emailTokens").withIndex("by_operator_and_purpose", (q) => q.eq("operatorId", operator._id)).collect()) {
+      await ctx.db.delete(token._id);
+    }
+    const authPurged = operator.betterAuthUserId ? await purgeAuthUser(ctx, operator.betterAuthUserId) : true;
+    await ctx.db.delete(operator._id);
+    return { deleted: true, authPurged };
   },
 });
