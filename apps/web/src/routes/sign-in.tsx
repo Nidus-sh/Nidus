@@ -11,7 +11,7 @@ import { convexQuery } from "@convex-dev/react-query";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
-import { ChevronDown, KeyRound, ShieldCheck } from "lucide-react";
+import { ChevronDown, KeyRound } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -63,12 +63,27 @@ export const Route = createFileRoute("/sign-in")({
       { title: "Sign in · Nidus" },
       {
         name: "description",
-        content: "Sign in to your Nidus company with email and password, or continue with SSO if your company has single sign-on set up.",
+        content: "Sign in to your Nidus company with email and password, or with Microsoft if your company has single sign-on set up.",
       },
     ],
   }),
   component: SignInPage,
 });
+
+/** The SSO provider companies sign in with. Entra ID is the only one today. */
+const SSO_PROVIDER = { id: "microsoft", name: "Microsoft", fullName: "Microsoft Entra ID" } as const;
+
+/** Microsoft's four-square logo, in its brand colors. */
+function MicrosoftLogo() {
+  return (
+    <svg viewBox="0 0 21 21" aria-hidden className="size-4">
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
+  );
+}
 
 function slugQueryArgs(company: string) {
   const slug = company.trim();
@@ -259,7 +274,7 @@ function SignInPage() {
     setCompanySlug(slug);
     void authClient.signIn
       .social({
-        provider: "microsoft",
+        provider: SSO_PROVIDER.id,
         callbackURL: signInCallbackUrl({
           slug: company,
           apexDomain,
@@ -270,8 +285,8 @@ function SignInPage() {
       .then((result) => {
         if (result.error) {
           setError({
-            title: "SSO sign-in did not complete",
-            message: result.error.message ?? "SSO sign-in failed.",
+            title: `${SSO_PROVIDER.name} sign-in did not complete`,
+            message: result.error.message ?? `${SSO_PROVIDER.name} sign-in failed.`,
           });
           setPending(null);
         } else {
@@ -280,8 +295,8 @@ function SignInPage() {
       })
       .catch((caught: unknown) => {
         setError({
-          title: "SSO sign-in did not complete",
-          message: caught instanceof Error ? caught.message : "SSO sign-in failed.",
+          title: `${SSO_PROVIDER.name} sign-in did not complete`,
+          message: caught instanceof Error ? caught.message : `${SSO_PROVIDER.name} sign-in failed.`,
         });
         setPending(null);
       });
@@ -315,7 +330,8 @@ function SignInPage() {
   const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signInEmail.trim());
   // Still asking Convex what this slug supports: wait before choosing SSO or password.
   const optionsLoading = !placeholder && slug.length >= 2 && signInOptions === undefined;
-  const canContinue = slug.length >= 2 && emailLooksValid && !optionsLoading && pending === null;
+  // SSO companies sign in at Microsoft, so they only need the company slug.
+  const canContinue = slug.length >= 2 && (mode.showSso || emailLooksValid) && !optionsLoading && pending === null;
 
   /** Step 1 → decide: SSO companies go straight to their sign-in, everyone else gets the password step. */
   function continueFromIdentify() {
@@ -355,7 +371,9 @@ function SignInPage() {
     ? `Enter the 6-digit code from your authenticator app for ${signInEmail}.`
     : passwordStep
       ? "Passwords are per company. The same email in another company has a separate password."
-      : "Enter your company and work email to continue.";
+      : mode.showSso
+        ? `Your company signs in with ${SSO_PROVIDER.fullName}.`
+        : "Enter your company and work email to continue.";
 
   return (
     <main
@@ -443,26 +461,31 @@ function SignInPage() {
                     </span>
                   </div>
                 </Field>
-                <Field>
-                  <FieldLabel htmlFor="sign-in-email">Work email</FieldLabel>
-                  <Input
-                    id="sign-in-email"
-                    type="email"
-                    autoComplete="username webauthn"
-                    autoCapitalize="none"
-                    enterKeyHint="go"
-                    placeholder="you@company.com"
-                    value={signInEmail}
-                    onChange={(e) => setSignInEmail(e.target.value)}
-                    required
-                  />
-                </Field>
+                {mode.showSso ? null : (
+                  <Field>
+                    <FieldLabel htmlFor="sign-in-email">Work email</FieldLabel>
+                    <Input
+                      id="sign-in-email"
+                      type="email"
+                      autoComplete="username webauthn"
+                      autoCapitalize="none"
+                      enterKeyHint="go"
+                      placeholder="you@company.com"
+                      value={signInEmail}
+                      onChange={(e) => setSignInEmail(e.target.value)}
+                      required
+                    />
+                  </Field>
+                )}
                 <Button type="submit" size="lg" disabled={!canContinue}>
+                  {mode.showSso && pending !== "microsoft" ? <MicrosoftLogo /> : null}
                   {pending === "microsoft"
-                    ? "Redirecting to your sign-in…"
+                    ? `Redirecting to ${SSO_PROVIDER.name}…`
                     : optionsLoading
                       ? "Checking company…"
-                      : "Continue"}
+                      : mode.showSso
+                        ? `Continue with ${SSO_PROVIDER.name}`
+                        : "Continue"}
                 </Button>
                 {canUsePasskey && !mode.showSso ? (
                   <>
@@ -596,7 +619,7 @@ function SignInPage() {
               </CollapsibleTrigger>
               <CollapsibleContent className="mt-3 flex flex-col gap-3">
                 <p className="text-xs leading-5 text-muted-foreground">
-                  Company owners only, when SSO is unavailable. Works on this company only.
+                  Company owners only, when {SSO_PROVIDER.name} sign-in is unavailable. Works on this company only.
                 </p>
                 {recovery?.available ? (
                   <>
