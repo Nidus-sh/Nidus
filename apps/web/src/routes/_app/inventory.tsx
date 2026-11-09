@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import { readConvexError, stockLevel } from "@itam/shared";
 import { createFileRoute, Link, Outlet, redirect, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ArrowLeftRight, ChevronRight, FileDown, FileUp, PackagePlus } from "lucide-react";
@@ -8,7 +8,7 @@ import { toast } from "sonner";
 import { DiscrepancyReview } from "~/components/discrepancy-review";
 import { OfflineCountPanel } from "~/components/offline-count-panel";
 import { FilterSelect, PageHeader, SearchInput, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
-import { LevelBadge, LOW_STOCK_AT, stockLevel } from "~/components/stock-level";
+import { LevelBadge } from "~/components/stock-level";
 import { StockTransferForm } from "~/components/stock-transfer-form";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -39,6 +39,8 @@ type StockRow = {
   categoryName: string | null;
   onHand: number;
   locationCount: number;
+  reorderPoint: number | null;
+  effectiveReorderPoint: number;
 };
 
 function InventoryRoute() {
@@ -68,7 +70,7 @@ function InventoryPage() {
     let out = 0;
     for (const row of rows) {
       units += row.onHand;
-      const level = stockLevel(row.onHand);
+      const level = stockLevel(row.onHand, row.effectiveReorderPoint);
       if (level === "low") low += 1;
       if (level === "out") out += 1;
     }
@@ -126,7 +128,7 @@ function InventoryPage() {
         <StatTile label="Units on hand" value={items ? totals.units : null} />
         <StatTile
           label="Low stock"
-          hint={`${LOW_STOCK_AT} or fewer`}
+          hint={items ? `At or below reorder point (default ${items.defaultReorderPoint})` : undefined}
           value={items ? totals.low : null}
           tone={totals.low > 0 ? "warn" : undefined}
           onClick={() => showFilter("low")}
@@ -189,7 +191,7 @@ function InventoryPage() {
             <DialogTitle>New stock item</DialogTitle>
             <DialogDescription>Starts at zero. Record a receipt to add units.</DialogDescription>
           </DialogHeader>
-          <CreateStockForm onCreated={() => setCreating(false)} />
+          <CreateStockForm defaultReorderPoint={items?.defaultReorderPoint ?? null} onCreated={() => setCreating(false)} />
         </DialogContent>
       </Dialog>
 
@@ -232,7 +234,7 @@ function StockTable({
   );
   const term = query.trim().toLowerCase();
   const visible = rows
-    .filter((row) => (filter === "all" ? true : stockLevel(row.onHand) === filter))
+    .filter((row) => (filter === "all" ? true : stockLevel(row.onHand, row.effectiveReorderPoint) === filter))
     .filter((row) => (category === "all" ? true : row.categoryName === category))
     .filter((row) => !term || row.sku.toLowerCase().includes(term) || row.name.toLowerCase().includes(term))
     .sort((left, right) => left.sku.localeCompare(right.sku));
@@ -266,6 +268,7 @@ function StockTable({
               <TableHead>Item</TableHead>
               <TableHead className="hidden md:table-cell">Category</TableHead>
               <TableHead className="hidden sm:table-cell text-right">Locations</TableHead>
+              <TableHead className="hidden lg:table-cell text-right">Reorder at</TableHead>
               <TableHead className="text-right">On hand</TableHead>
               <TableHead className="w-8" />
             </TableRow>
@@ -273,13 +276,13 @@ function StockTable({
           <TableBody>
             {loading ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                   Loading stock…
                 </TableCell>
               </TableRow>
             ) : visible.length === 0 ? (
               <TableRow>
-                <TableCell colSpan={6} className="py-8 text-center text-muted-foreground">
+                <TableCell colSpan={7} className="py-8 text-center text-muted-foreground">
                   {rows.length === 0 ? "No stock items yet." : "Nothing matches these filters."}
                 </TableCell>
               </TableRow>
@@ -303,9 +306,16 @@ function StockTable({
                   <TableCell className="hidden text-right tabular-nums text-muted-foreground sm:table-cell">
                     {row.locationCount}
                   </TableCell>
+                  <TableCell
+                    className="hidden text-right tabular-nums text-muted-foreground lg:table-cell"
+                    title={row.reorderPoint === null ? "Company default" : "Set for this item"}
+                  >
+                    {row.effectiveReorderPoint}
+                    {row.reorderPoint === null ? <span className="ml-1 text-xs">(default)</span> : null}
+                  </TableCell>
                   <TableCell className="text-right">
                     <span className="inline-flex items-center justify-end gap-2">
-                      <LevelBadge onHand={row.onHand} />
+                      <LevelBadge onHand={row.onHand} reorderPoint={row.effectiveReorderPoint} />
                       <span className="tabular-nums font-medium">{row.onHand}</span>
                       <span className="hidden w-10 text-left text-xs text-muted-foreground lg:inline">{row.unit}</span>
                     </span>
@@ -449,19 +459,34 @@ function ActivityTable() {
   );
 }
 
-function CreateStockForm({ onCreated }: { onCreated: () => void }) {
+function CreateStockForm({
+  defaultReorderPoint,
+  onCreated,
+}: {
+  defaultReorderPoint: number | null;
+  onCreated: () => void;
+}) {
   const create = useMutation(api.stock.create);
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("each");
+  const [reorderPoint, setReorderPoint] = useState("");
   const [busy, setBusy] = useState(false);
+  const reorderTrimmed = reorderPoint.trim();
+  const reorderInvalid = reorderTrimmed !== "" && !/^\d+$/.test(reorderTrimmed);
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
+        if (reorderInvalid) return;
         setBusy(true);
-        void create({ sku, name, ...(unit.trim() ? { unit: unit.trim() } : {}) })
+        void create({
+          sku,
+          name,
+          ...(unit.trim() ? { unit: unit.trim() } : {}),
+          ...(reorderTrimmed ? { reorderPoint: Number(reorderTrimmed) } : {}),
+        })
           .then(() => {
             toast.success("Stock item created");
             onCreated();
@@ -480,12 +505,25 @@ function CreateStockForm({ onCreated }: { onCreated: () => void }) {
           <Input id="stock-name" value={name} onChange={(event) => setName(event.target.value)} required />
         </Field>
       </div>
-      <Field className="max-w-40">
-        <FieldLabel htmlFor="stock-unit">Unit</FieldLabel>
-        <Input id="stock-unit" value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="each" />
-      </Field>
+      <div className="grid gap-4 sm:grid-cols-[10rem_10rem]">
+        <Field>
+          <FieldLabel htmlFor="stock-unit">Unit</FieldLabel>
+          <Input id="stock-unit" value={unit} onChange={(event) => setUnit(event.target.value)} placeholder="each" />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="stock-reorder">Reorder at</FieldLabel>
+          <Input
+            id="stock-reorder"
+            inputMode="numeric"
+            value={reorderPoint}
+            aria-invalid={reorderInvalid || undefined}
+            onChange={(event) => setReorderPoint(event.target.value)}
+            placeholder={defaultReorderPoint === null ? "Default" : `Default (${defaultReorderPoint})`}
+          />
+        </Field>
+      </div>
       <div className="flex justify-end">
-        <Button type="submit" disabled={busy}>
+        <Button type="submit" disabled={busy || reorderInvalid}>
           Create item
         </Button>
       </div>

@@ -1,8 +1,15 @@
 import { api } from "@itam/convex/api";
-import { STOCK_MOVEMENT_LABELS, STOCK_MOVEMENT_TYPES, readConvexError, stockLabelPayload } from "@itam/shared";
+import {
+  MAX_REORDER_POINT,
+  STOCK_MOVEMENT_LABELS,
+  STOCK_MOVEMENT_TYPES,
+  readConvexError,
+  stockLabelPayload,
+  stockLevel,
+} from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, MoreHorizontal, Trash2 } from "lucide-react";
+import { ChevronRight, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { AssetInvoices } from "~/components/asset-invoices";
@@ -20,7 +27,7 @@ import {
 } from "~/components/page-kit";
 import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
-import { LevelBadge, LOW_STOCK_AT, stockLevel } from "~/components/stock-level";
+import { LevelBadge } from "~/components/stock-level";
 import { ToneBadge } from "~/components/status-badges";
 import {
   AlertDialog,
@@ -33,8 +40,9 @@ import {
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
+import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { DropdownMenu, DropdownMenuContent, DropdownMenuItem, DropdownMenuTrigger } from "~/components/ui/dropdown-menu";
-import { Field, FieldLabel } from "~/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
@@ -52,6 +60,7 @@ function StockItemPage() {
   const categories = useQuery(api.categories.list, {});
   const canWrite = access?.permissions.includes("inventory.write") ?? false;
   const [confirmRemove, setConfirmRemove] = useState(false);
+  const [editingReorder, setEditingReorder] = useState(false);
 
   if (detail === undefined) {
     return <p className="text-sm text-muted-foreground">Loading stock item…</p>;
@@ -64,7 +73,7 @@ function StockItemPage() {
   const balances = [...detail.balances].sort((left, right) => right.quantity - left.quantity);
   const stockedAt = balances.filter((row) => row.quantity > 0).length;
   const movements = [...detail.movements].sort((left, right) => right.createdAt - left.createdAt);
-  const level = stockLevel(onHand);
+  const level = stockLevel(onHand, detail.effectiveReorderPoint);
   const unitLabel = detail.unit === "each" ? "units" : detail.unit;
   const categoryName =
     categories?.categories.find((category: { id: string; name: string }) => category.id === detail.categoryId)?.name ?? null;
@@ -85,7 +94,7 @@ function StockItemPage() {
         description={
           <span className="mt-1 flex flex-wrap items-center gap-2">
             {detail.isArchived ? <ToneBadge tone="neutral">Removed</ToneBadge> : null}
-            <LevelBadge onHand={onHand} />
+            <LevelBadge onHand={onHand} reorderPoint={detail.effectiveReorderPoint} />
             <span className="text-muted-foreground">{detail.description ?? `Counted in ${unitLabel}.`}</span>
           </span>
         }
@@ -100,6 +109,10 @@ function StockItemPage() {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end">
+                  <DropdownMenuItem onSelect={() => setEditingReorder(true)}>
+                    <Pencil />
+                    Set reorder point
+                  </DropdownMenuItem>
                   <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
                     <Trash2 />
                     Remove item
@@ -119,7 +132,12 @@ function StockItemPage() {
           tone={level === "out" ? "bad" : level === "low" ? "warn" : undefined}
         />
         <StatTile label="Locations" value={stockedAt} hint={stockedAt === 1 ? "has stock" : "have stock"} />
-        <StatTile label="Low at" value={<span className="text-lg">{LOW_STOCK_AT} or fewer</span>} />
+        <StatTile
+          label="Reorder at"
+          value={<span className="text-lg">{detail.effectiveReorderPoint} or fewer</span>}
+          hint={detail.reorderPoint === null ? "Company default" : "Set for this item"}
+          {...(canWrite && !detail.isArchived ? { onClick: () => setEditingReorder(true) } : {})}
+        />
         <StatTile
           label="Last movement"
           value={<span className="truncate text-lg">{movements[0] ? formatWhen(movements[0].createdAt) : "—"}</span>}
@@ -235,6 +253,26 @@ function StockItemPage() {
         </TabsContent>
       </Tabs>
 
+      <Dialog open={editingReorder} onOpenChange={setEditingReorder}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Reorder point</DialogTitle>
+            <DialogDescription>
+              {detail.sku} shows as low, and joins the low-stock alert, at or below this many {unitLabel} across all
+              locations.
+            </DialogDescription>
+          </DialogHeader>
+          {editingReorder ? (
+            <ReorderPointForm
+              stockItemId={detail.id}
+              reorderPoint={detail.reorderPoint}
+              companyDefault={detail.defaultReorderPoint}
+              onSaved={() => setEditingReorder(false)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
       <RemoveStockItemDialog
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
@@ -248,6 +286,77 @@ function StockItemPage() {
         onRestored={(id) => void navigate({ to: "/inventory/$itemId", params: { itemId: id } })}
       />
     </Page>
+  );
+}
+
+function ReorderPointForm({
+  stockItemId,
+  reorderPoint,
+  companyDefault,
+  onSaved,
+}: {
+  stockItemId: string;
+  reorderPoint: number | null;
+  companyDefault: number;
+  onSaved: () => void;
+}) {
+  const save = useMutation(api.stock.setReorderPoint);
+  const [value, setValue] = useState(reorderPoint === null ? "" : String(reorderPoint));
+  const [busy, setBusy] = useState(false);
+
+  function submit(next: number | null) {
+    setBusy(true);
+    void save({ stockItemId: stockItemId as never, reorderPoint: next })
+      .then((result) => {
+        toast.success(
+          next === null
+            ? `Using the company default of ${result.effectiveReorderPoint}.`
+            : `Reorder point set to ${result.effectiveReorderPoint}.`,
+        );
+        onSaved();
+      })
+      .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the reorder point.")))
+      .finally(() => setBusy(false));
+  }
+
+  const trimmed = value.trim();
+  const parsed = /^\d+$/.test(trimmed) ? Number(trimmed) : null;
+  const invalid = trimmed !== "" && (parsed === null || parsed > MAX_REORDER_POINT);
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        if (invalid) return;
+        submit(trimmed === "" ? null : parsed);
+      }}
+    >
+      <Field className="max-w-48">
+        <FieldLabel htmlFor="reorder-point">Low at or below</FieldLabel>
+        <Input
+          id="reorder-point"
+          inputMode="numeric"
+          value={value}
+          placeholder={String(companyDefault)}
+          aria-invalid={invalid || undefined}
+          onChange={(event) => setValue(event.target.value)}
+        />
+        <FieldDescription>
+          Leave blank to use the company default ({companyDefault}). 0 flags the item only when it runs out.
+        </FieldDescription>
+      </Field>
+      <div className="flex flex-wrap justify-end gap-2">
+        {reorderPoint !== null ? (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => submit(null)}>
+            Use company default
+          </Button>
+        ) : null}
+        <Button type="submit" disabled={busy || invalid}>
+          Save
+        </Button>
+      </div>
+    </form>
   );
 }
 

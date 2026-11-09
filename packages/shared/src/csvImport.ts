@@ -67,6 +67,11 @@ export const STOCK_IMPORT_COLUMNS: readonly ImportColumn[] = [
   { key: "description", required: null, description: "Up to 400 characters." },
   { key: "category", required: null, description: "Stock category name or slug." },
   {
+    key: "reorder_point",
+    required: null,
+    description: "Whole number. The item shows as low at or below it. Write default to use the company default again.",
+  },
+  {
     key: "location",
     required: null,
     description: "Location code (HQ-1), path (/hq/room-101), or a unique name. Needed with quantity. One row per SKU and location.",

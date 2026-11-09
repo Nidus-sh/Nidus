@@ -387,6 +387,8 @@ const stockPage: PageBuilder = async (ctx, job, opts, lookup) => {
       item.unit,
       item.description ?? "",
       category,
+      // Blank means the item follows the company default, as on import.
+      item.reorderPoint === undefined ? "" : String(item.reorderPoint),
       location,
       quantity,
       yesNo(item.isArchived),

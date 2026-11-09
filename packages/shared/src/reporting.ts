@@ -49,6 +49,7 @@ export const ALERT_RULE_KEYS = [
   "discovery_backlog",
   "source_absent",
   "integration_failed",
+  "low_stock",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
 
@@ -115,6 +116,15 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     severity: "urgent",
     email: true,
     teams: true,
+    push: false,
+  },
+  {
+    key: "low_stock",
+    label: "Low stock",
+    description: "Daily summary when stock items are out or at or below their reorder point.",
+    severity: "info",
+    email: true,
+    teams: false,
     push: false,
   },
 ];

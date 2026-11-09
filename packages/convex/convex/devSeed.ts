@@ -105,20 +105,20 @@ const ASSET_CATEGORIES: Array<{ name: string; slug: string; description: string;
   },
 ];
 
-const STOCK: Array<{ sku: string; name: string; unit: string; category: string; description?: string }> = [
-  { sku: "CBL-USBC-1M", name: "USB-C to USB-C cable, 1 m", unit: "each", category: "cables" },
+const STOCK: Array<{ sku: string; name: string; unit: string; category: string; description?: string; reorderPoint?: number }> = [
+  { sku: "CBL-USBC-1M", name: "USB-C to USB-C cable, 1 m", unit: "each", category: "cables", reorderPoint: 10 },
   { sku: "CBL-USBC-2M", name: "USB-C to USB-C cable, 2 m", unit: "each", category: "cables" },
   { sku: "CBL-HDMI-2M", name: "HDMI 2.1 cable, 2 m", unit: "each", category: "cables" },
   { sku: "CBL-DP-2M", name: "DisplayPort cable, 2 m", unit: "each", category: "cables" },
   { sku: "CBL-CAT6-3FT", name: "Cat6 patch cable, 3 ft", unit: "each", category: "cables" },
-  { sku: "CBL-CAT6-7FT", name: "Cat6 patch cable, 7 ft", unit: "each", category: "cables" },
+  { sku: "CBL-CAT6-7FT", name: "Cat6 patch cable, 7 ft", unit: "each", category: "cables", reorderPoint: 12 },
   { sku: "CBL-CAT6-14FT", name: "Cat6 patch cable, 14 ft", unit: "each", category: "cables" },
   { sku: "CBL-LTG-1M", name: "Lightning to USB-C cable, 1 m", unit: "each", category: "cables" },
   { sku: "ADP-USBC-HDMI", name: "USB-C to HDMI adapter", unit: "each", category: "adapters" },
   { sku: "ADP-USBC-ETH", name: "USB-C to Ethernet adapter", unit: "each", category: "adapters" },
   { sku: "ADP-USBC-A", name: "USB-C to USB-A adapter", unit: "each", category: "adapters" },
   { sku: "ADP-USBC-MULTI", name: "USB-C multiport hub", unit: "each", category: "adapters" },
-  { sku: "PWR-65W-USBC", name: "65 W USB-C charger", unit: "each", category: "power" },
+  { sku: "PWR-65W-USBC", name: "65 W USB-C charger", unit: "each", category: "power", reorderPoint: 5 },
   { sku: "PWR-96W-USBC", name: "96 W USB-C charger (Mac)", unit: "each", category: "power" },
   { sku: "PWR-DELL-90W", name: "Dell 90 W barrel charger", unit: "each", category: "power" },
   { sku: "PWR-STRIP-6", name: "Surge protector, 6 outlet", unit: "each", category: "power" },
@@ -131,7 +131,7 @@ const STOCK: Array<{ sku: string; name: string; unit: string; category: string; 
   { sku: "PER-CAM-LOGI-C920", name: "Logitech C920 webcam", unit: "each", category: "peripherals" },
   { sku: "PER-STAND-LAPTOP", name: "Adjustable laptop stand", unit: "each", category: "peripherals" },
   { sku: "PER-ARM-MON-DUAL", name: "Dual monitor arm", unit: "each", category: "peripherals" },
-  { sku: "SUP-TONER-HP-58A", name: "HP 58A toner cartridge", unit: "each", category: "consumables" },
+  { sku: "SUP-TONER-HP-58A", name: "HP 58A toner cartridge", unit: "each", category: "consumables", reorderPoint: 1 },
   { sku: "SUP-LABEL-DK2205", name: "Brother DK-2205 label roll", unit: "roll", category: "consumables" },
   { sku: "SUP-ASSET-TAGS", name: "Asset tag labels, 500 pack", unit: "pack", category: "consumables" },
   { sku: "SUP-WIPES", name: "Screen cleaning wipes", unit: "box", category: "consumables" },
@@ -563,6 +563,7 @@ export const run = internalMutation({
         isArchived: false,
         createdAt: created,
         updatedAt: ago(int(0, 30)),
+        ...(item.reorderPoint !== undefined ? { reorderPoint: item.reorderPoint } : {}),
       });
       bump("stockItems");
       const homes = item.category === "cables" ? [chiBin1, ausIt, denIt] : item.category === "adapters" ? [chiBin2, ausIt] : [pick(stockLocations), ...(rand() < 0.5 ? [ausIt] : [])];

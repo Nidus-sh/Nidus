@@ -13,6 +13,7 @@ import {
   buildSearchText,
   canonicalAssetTag,
   canonicalSku,
+  MAX_REORDER_POINT,
   normalizeSerial,
   parseImportBoolean,
   parseImportCondition,
@@ -242,7 +243,8 @@ export const commitStock = mutation({
             entityTable: "stockItems",
             entityId: stockItemId,
             beforeJson: JSON.stringify(pick(item.existing, Object.keys(item.patch))),
-            afterJson: JSON.stringify(item.patch),
+            // A cleared reorder point is undefined in the patch; record it as null.
+            afterJson: JSON.stringify(pick(item.patch, Object.keys(item.patch))),
             metadataJson,
           });
         }
@@ -259,6 +261,7 @@ export const commitStock = mutation({
           updatedAt: now,
           ...(fields.description ? { description: fields.description } : {}),
           ...(fields.categoryId ? { categoryId: fields.categoryId } : {}),
+          ...(fields.reorderPoint !== undefined ? { reorderPoint: fields.reorderPoint } : {}),
         });
         await writeAudit(ctx, {
           tenantId,
@@ -882,8 +885,8 @@ type StockItemPlan = {
   sku: string;
   firstRow: number;
   existing: Doc<"stockItems"> | null;
-  create: { name: string; unit: string; description?: string; categoryId?: Id<"categories"> } | null;
-  patch: Partial<Pick<Doc<"stockItems">, "name" | "unit" | "description" | "categoryId">>;
+  create: { name: string; unit: string; description?: string; categoryId?: Id<"categories">; reorderPoint?: number } | null;
+  patch: Partial<Pick<Doc<"stockItems">, "name" | "unit" | "description" | "categoryId" | "reorderPoint">>;
   balances: Array<{ row: number; location: Doc<"locations">; from: number; to: number }>;
 };
 
@@ -899,7 +902,8 @@ async function planStock(ctx: Reader, tenantId: TenantId, csv: string) {
   const resolveLocation = locationResolver(await loadLocations(ctx, tenantId));
 
   // First pass: check each row, and group rows by SKU.
-  type Fields = { name?: string; unit?: string; description?: string; category?: Doc<"categories"> };
+  /** `reorderPoint: null` is the literal `default`: clear the item's own value. */
+  type Fields = { name?: string; unit?: string; description?: string; category?: Doc<"categories">; reorderPoint?: number | null };
   type Group = { sku: string; rows: number[]; fields: Fields; fieldRows: Partial<Record<keyof Fields, number>>; balances: Array<{ row: number; location: Doc<"locations">; quantity: number }> };
   const groups = new Map<string, Group>();
   const balanceRows = new Map<string, number>();
@@ -936,6 +940,16 @@ async function planStock(ctx: Reader, tenantId: TenantId, csv: string) {
       if (resolved.ok) fields.category = resolved.value;
       else flag("category", resolved.message);
     }
+    const rawReorder = cell(row, "reorder_point");
+    if (rawReorder) {
+      if (rawReorder.trim().toLowerCase() === "default") {
+        fields.reorderPoint = null;
+      } else {
+        const parsed = parseImportWhole(rawReorder, 0, MAX_REORDER_POINT);
+        if (parsed === null) flag("reorder_point", `${rawReorder} is not a whole number from 0 to ${MAX_REORDER_POINT}, or default.`);
+        else fields.reorderPoint = parsed;
+      }
+    }
     const rawLocation = cell(row, "location");
     const rawQuantity = cell(row, "quantity");
     let location: Doc<"locations"> | undefined;
@@ -961,13 +975,14 @@ async function planStock(ctx: Reader, tenantId: TenantId, csv: string) {
       const group = groups.get(sku) ?? { sku, rows: [], fields: {}, fieldRows: {}, balances: [] };
       groups.set(sku, group);
       group.rows.push(row.row);
-      for (const key of ["name", "unit", "description", "category"] as const) {
+      for (const key of ["name", "unit", "description", "category", "reorderPoint"] as const) {
         const value = fields[key];
         if (value === undefined) continue;
         const prior = group.fields[key];
         const same = key === "category" ? (prior as Doc<"categories"> | undefined)?._id === (value as Doc<"categories">)._id : prior === value;
         if (prior !== undefined && !same) {
-          flag(key, `SKU ${sku} has a different ${key} on row ${group.fieldRows[key]}.`);
+          const column = key === "reorderPoint" ? "reorder_point" : key;
+          flag(column, `SKU ${sku} has a different ${column.replace("_", " ")} on row ${group.fieldRows[key]}.`);
         } else if (prior === undefined) {
           (group.fields as Record<string, unknown>)[key] = value;
           group.fieldRows[key] = row.row;
@@ -1009,17 +1024,23 @@ async function planStock(ctx: Reader, tenantId: TenantId, csv: string) {
     const plan: StockItemPlan = { sku: group.sku, firstRow, existing, create: null, patch: {}, balances: [] };
     const itemChanges: string[] = [];
     if (existing) {
-      const { name, unit, description, category } = group.fields;
+      const { name, unit, description, category, reorderPoint } = group.fields;
       if (name !== undefined && name !== existing.name) (plan.patch.name = name), itemChanges.push("name");
       if (unit !== undefined && unit !== existing.unit) (plan.patch.unit = unit), itemChanges.push("unit");
       if (description !== undefined && description !== existing.description) (plan.patch.description = description), itemChanges.push("description");
       if (category && category._id !== existing.categoryId) (plan.patch.categoryId = category._id), itemChanges.push("category");
+      if (reorderPoint !== undefined && reorderPoint !== (existing.reorderPoint ?? null)) {
+        // undefined in a patch unsets the field: back to the company default.
+        plan.patch.reorderPoint = reorderPoint ?? undefined;
+        itemChanges.push(reorderPoint === null ? "reorder point → default" : `reorder point → ${reorderPoint}`);
+      }
     } else {
       plan.create = {
         name: group.fields.name!,
         unit: group.fields.unit ?? "each",
         ...(group.fields.description ? { description: group.fields.description } : {}),
         ...(group.fields.category ? { categoryId: group.fields.category._id } : {}),
+        ...(typeof group.fields.reorderPoint === "number" ? { reorderPoint: group.fields.reorderPoint } : {}),
       };
     }
     const balanceChanges = new Map<number, string>();

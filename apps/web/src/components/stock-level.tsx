@@ -1,16 +1,9 @@
+import { stockLevel } from "@itam/shared";
 import { Badge } from "~/components/ui/badge";
 
-/** At or below this many units (and above zero) an item shows as low. */
-export const LOW_STOCK_AT = 3;
-
-export function stockLevel(onHand: number) {
-  if (onHand <= 0) return "out" as const;
-  if (onHand <= LOW_STOCK_AT) return "low" as const;
-  return "ok" as const;
-}
-
-export function LevelBadge({ onHand }: { onHand: number }) {
-  const level = stockLevel(onHand);
+/** Out at zero; low at or below the item's reorder point (see `effectiveReorderPoint`). */
+export function LevelBadge({ onHand, reorderPoint }: { onHand: number; reorderPoint: number }) {
+  const level = stockLevel(onHand, reorderPoint);
   if (level === "out") return <Badge variant="destructive">Out</Badge>;
   if (level === "low") {
     return (

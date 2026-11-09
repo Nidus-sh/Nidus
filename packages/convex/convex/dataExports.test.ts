@@ -241,19 +241,20 @@ describe("export jobs", () => {
     const { t, admin } = await boot();
     await admin.mutation(api.imports.commitStock, {
       csv: csv(
-        "sku,name,unit,category,location,quantity",
-        "USB-C,USB-C cable,each,Cables,HQ-1,12",
-        "USB-C,,,,/hq/shelf-a,3",
-        "HDMI,HDMI cable,each,Cables,,",
+        "sku,name,unit,category,reorder_point,location,quantity",
+        "USB-C,USB-C cable,each,Cables,5,HQ-1,12",
+        "USB-C,,,,,/hq/shelf-a,3",
+        "HDMI,HDMI cable,each,Cables,,,",
       ),
     });
     const { jobId } = await admin.mutation(api.dataExports.start, { kind: "stock" });
     const { header, rows } = await finished(t, jobId);
     expect(header).toEqual([...EXPORT_COLUMNS.stock]);
-    expect(rows.map((row) => [row[0], row[5], row[6]])).toEqual([
-      ["HDMI", "", ""],
-      ["USB-C", "/hq/shelf-a", "3"],
-      ["USB-C", "HQ-1", "12"],
+    // reorder_point is the item's own value; blank follows the company default.
+    expect(rows.map((row) => [row[0], row[5], row[6], row[7]])).toEqual([
+      ["HDMI", "", "", ""],
+      ["USB-C", "5", "/hq/shelf-a", "3"],
+      ["USB-C", "5", "HQ-1", "12"],
     ]);
   });
 

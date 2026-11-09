@@ -5,6 +5,8 @@ import {
   PRODUCT_NAME,
   WARRANTY_ALERT_DAYS,
   channelsForRule,
+  effectiveReorderPoint,
+  stockLevel,
   summarizeLabels,
   utcDateKey,
   warrantyIsExpiring,
@@ -31,6 +33,7 @@ const AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
   discovery_backlog: "discovery.read",
   source_absent: "discovery.read",
   integration_failed: "admin.access",
+  low_stock: "inventory.read",
 };
 
 async function loadRules(ctx: MutationCtx, tenantId: Id<"tenants">): Promise<RuleState[]> {
@@ -235,7 +238,55 @@ async function summaryFor(ctx: MutationCtx, tenantId: Id<"tenants">, key: AlertR
       digestKey: `absent:${date}`,
     };
   }
+  if (key === "low_stock") {
+    const { low, out } = await lowStockItems(ctx, tenantId);
+    if (low.length + out.length === 0) {
+      return null;
+    }
+    const parts = [];
+    if (out.length > 0) parts.push(`${out.length} out of stock: ${summarizeLabels(out)}`);
+    if (low.length > 0) parts.push(`${low.length} at or below the reorder point: ${summarizeLabels(low)}`);
+    return {
+      title: "Low stock",
+      body: `${parts.join(". ")}.`,
+      href: "/inventory",
+      digestKey: `low-stock:${date}`,
+    };
+  }
   return null;
+}
+
+/**
+ * SKUs of active stock items that ran out, or are at or below their reorder
+ * point. Items that were never stocked are left out.
+ */
+async function lowStockItems(ctx: MutationCtx, tenantId: Id<"tenants">) {
+  const company = await ctx.db.get(tenantId);
+  const items = await ctx.db
+    .query("stockItems")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+    .take(201);
+  const low: string[] = [];
+  const out: string[] = [];
+  for (const item of items.slice(0, 200)) {
+    if (item.tenantId !== tenantId) {
+      continue;
+    }
+    const balances = await ctx.db
+      .query("stockBalances")
+      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
+      .take(40);
+    const own = balances.filter((balance) => balance.tenantId === tenantId);
+    // Never stocked anywhere: a new catalog entry, not a shortage.
+    if (own.length === 0) {
+      continue;
+    }
+    const onHand = own.reduce((sum, balance) => sum + balance.quantity, 0);
+    const level = stockLevel(onHand, effectiveReorderPoint(item.reorderPoint, company?.defaultReorderPoint));
+    if (level === "out") out.push(item.sku);
+    if (level === "low") low.push(item.sku);
+  }
+  return { low: low.sort(), out: out.sort() };
 }
 
 async function integrationFailures(

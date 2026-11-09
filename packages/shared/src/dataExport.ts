@@ -20,7 +20,7 @@ export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
 
 export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
   assets: "One row per asset with its category, location, serials, purchase details, assignee, and custom fields.",
-  stock: "One row per SKU and location with the on-hand quantity. Items with no stock get one row with no location.",
+  stock: "One row per SKU and location with the on-hand quantity and the item's own reorder point. Items with no stock get one row with no location.",
   tickets: "Freshdesk tickets Nidus has seen, newest first, with their classification and linked asset tags.",
   locations: "Every location with its code, kind, full path, and parent.",
   categories: "Asset and stock categories with their custom field keys.",
@@ -75,7 +75,7 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
     "created_at",
     "updated_at",
   ],
-  stock: ["sku", "name", "unit", "description", "category", "location", "quantity", "archived", "updated_at"],
+  stock: ["sku", "name", "unit", "description", "category", "reorder_point", "location", "quantity", "archived", "updated_at"],
   tickets: [
     "ticket_id",
     "subject",

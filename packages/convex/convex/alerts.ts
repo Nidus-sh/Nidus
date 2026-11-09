@@ -1,4 +1,4 @@
-import { ALERT_RULE_DEFAULTS, alertRuleDefault, isDigestDue } from "@itam/shared";
+import { ALERT_RULE_DEFAULTS, alertRuleDefault, isDigestDue, isValidReorderPoint } from "@itam/shared";
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
@@ -25,6 +25,8 @@ export const listRules = query({
     return {
       sampleAllowed: notifyDryRun() === "fixtures",
       teams,
+      /** Company reorder point for stock items without their own; null means the built-in 3. */
+      defaultReorderPoint: isValidReorderPoint(access.company.defaultReorderPoint) ? access.company.defaultReorderPoint : null,
       rules: ALERT_RULE_DEFAULTS.map((rule) => {
         const saved = stored.find((row) => row.tenantId === access.company._id && row.key === rule.key);
         return {

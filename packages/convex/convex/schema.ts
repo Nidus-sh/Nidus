@@ -97,6 +97,8 @@ export default defineSchema({
     plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
     /** Unset means no ceiling. Enforced only when a whole number is stored. */
     userLimit: v.optional(v.number()),
+    /** Stock reorder point for items without their own. Unset means 3. */
+    defaultReorderPoint: v.optional(v.number()),
     assetLimit: v.optional(v.number()),
     /** Lifecycle (all optional, so no migration). Set by tenantLifecycle.ts. */
     archivedAt: v.optional(v.number()),
@@ -425,6 +427,11 @@ export default defineSchema({
     categoryId: v.optional(v.id("categories")),
     unit: v.string(),
     description: v.optional(v.string()),
+    /**
+     * Low at or below this many units. Unset uses the company's
+     * `defaultReorderPoint`, then 3 (the fixed threshold before #64).
+     */
+    reorderPoint: v.optional(v.number()),
     searchText: v.string(),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),

@@ -1,5 +1,12 @@
 import { api } from "@itam/convex/api";
-import { NOTIFICATION_SEVERITIES, readConvexError, type NotificationSeverity } from "@itam/shared";
+import {
+  DEFAULT_REORDER_POINT,
+  MAX_REORDER_POINT,
+  NOTIFICATION_SEVERITIES,
+  readConvexError,
+  type AlertRuleKey,
+  type NotificationSeverity,
+} from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
@@ -8,7 +15,7 @@ import { OptionSelect } from "~/components/option-select";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Field, FieldLabel } from "~/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { PageHeader } from "~/components/page-kit";
 
@@ -65,6 +72,10 @@ function AlertsPage() {
       {settings.rules.map((rule) => (
         <RuleCard key={`${rule.key}:${rule.updatedAt ?? "default"}`} rule={rule} />
       ))}
+      <ReorderDefaultCard
+        key={`reorder:${settings.defaultReorderPoint ?? "builtin"}`}
+        defaultReorderPoint={settings.defaultReorderPoint}
+      />
       <TeamsCard
         key={`${settings.teams.updatedAt ?? "none"}:${settings.teams.last4 ?? "none"}`}
         teams={settings.teams}
@@ -77,7 +88,7 @@ function RuleCard({
   rule,
 }: {
   rule: {
-    key: "warranty_expiring" | "reliability_review" | "acknowledgment_reminder" | "discovery_backlog" | "source_absent" | "integration_failed";
+    key: AlertRuleKey;
     label: string;
     description: string;
     enabled: boolean;
@@ -131,6 +142,55 @@ function RuleCard({
           Save rule
         </Button>
       </div>
+    </section>
+  );
+}
+
+function ReorderDefaultCard({ defaultReorderPoint }: { defaultReorderPoint: number | null }) {
+  const save = useMutation(api.stock.setDefaultReorderPoint);
+  const [value, setValue] = useState(defaultReorderPoint === null ? "" : String(defaultReorderPoint));
+  const [pending, setPending] = useState(false);
+  const trimmed = value.trim();
+  const parsed = /^\d+$/.test(trimmed) ? Number(trimmed) : null;
+  const invalid = trimmed !== "" && (parsed === null || parsed > MAX_REORDER_POINT);
+
+  return (
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Default reorder point</h2>
+        <p className="text-sm text-muted-foreground">
+          Stock items without their own reorder point show as low, and join the low-stock alert, at or below this many
+          units. Set a single item&apos;s value from its page in Inventory.
+        </p>
+      </div>
+      <form
+        className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (invalid) return;
+          setPending(true);
+          void save({ reorderPoint: trimmed === "" ? null : parsed })
+            .then((result) => toast.success(`Default reorder point is ${result.defaultReorderPoint}.`))
+            .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the default.")))
+            .finally(() => setPending(false));
+        }}
+      >
+        <Field className="max-w-xs">
+          <FieldLabel htmlFor="default-reorder-point">Low at or below</FieldLabel>
+          <Input
+            id="default-reorder-point"
+            inputMode="numeric"
+            value={value}
+            placeholder={String(DEFAULT_REORDER_POINT)}
+            aria-invalid={invalid || undefined}
+            onChange={(event) => setValue(event.target.value)}
+          />
+          <FieldDescription>Leave blank for the built-in default of {DEFAULT_REORDER_POINT}.</FieldDescription>
+        </Field>
+        <Button type="submit" disabled={pending || invalid}>
+          Save default
+        </Button>
+      </form>
     </section>
   );
 }

@@ -1,4 +1,12 @@
-import { LIST_CAP, buildSearchText, canonicalSku, type StockMovementType } from "@itam/shared";
+import {
+  LIST_CAP,
+  MAX_REORDER_POINT,
+  buildSearchText,
+  canonicalSku,
+  effectiveReorderPoint,
+  isValidReorderPoint,
+  type StockMovementType,
+} from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
@@ -39,7 +47,7 @@ export const list = query({
         categoryName = categoryNames.get(row.categoryId) ?? null;
       }
       items.push({
-        ...summarizeItem(row),
+        ...summarizeItem(row, access.company),
         categoryName,
         onHand: own.reduce((sum, balance) => sum + balance.quantity, 0),
         locationCount: own.filter((balance) => balance.quantity > 0).length,
@@ -48,6 +56,7 @@ export const list = query({
     return {
       items,
       capped: rows.length > LIST_CAP,
+      defaultReorderPoint: companyReorderPoint(access.company),
     };
   },
 });
@@ -69,7 +78,7 @@ export const search = query({
         )
         .take(LIST_CAP + 1);
       return {
-        items: rows.slice(0, LIST_CAP).map(summarizeItem),
+        items: rows.slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
         capped: rows.length > LIST_CAP,
       };
     }
@@ -95,7 +104,7 @@ export const search = query({
       found.set(item._id, item);
     }
     return {
-      items: [...found.values()].slice(0, LIST_CAP).map(summarizeItem),
+      items: [...found.values()].slice(0, LIST_CAP).map((row) => summarizeItem(row, access.company)),
       capped: found.size > LIST_CAP,
     };
   },
@@ -163,7 +172,8 @@ export const get = query({
       });
     }
     return {
-      ...summarizeItem(item),
+      ...summarizeItem(item, access.company),
+      defaultReorderPoint: companyReorderPoint(access.company),
       balances: ownBalances,
       movements: movementRows,
     };
@@ -177,10 +187,12 @@ export const create = mutation({
     unit: v.optional(v.string()),
     description: v.optional(v.string()),
     categoryId: v.optional(v.id("categories")),
+    reorderPoint: v.optional(v.number()),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "inventory.write");
     const sku = requireSku(args.sku);
+    const reorderPoint = args.reorderPoint === undefined ? undefined : requireReorderPoint(args.reorderPoint);
     const name = requireName(args.name);
     const duplicate = await ctx.db
       .query("stockItems")
@@ -211,6 +223,7 @@ export const create = mutation({
       updatedAt: now,
       ...(args.description?.trim() ? { description: args.description.trim().slice(0, 400) } : {}),
       ...(args.categoryId ? { categoryId: args.categoryId } : {}),
+      ...(reorderPoint !== undefined ? { reorderPoint } : {}),
     });
     await writeAudit(ctx, {
       tenantId: access.company._id,
@@ -218,9 +231,66 @@ export const create = mutation({
       action: "stock.item_created",
       entityTable: "stockItems",
       entityId: stockItemId,
-      afterJson: JSON.stringify({ sku, name }),
+      afterJson: JSON.stringify({ sku, name, ...(reorderPoint !== undefined ? { reorderPoint } : {}) }),
     });
     return { stockItemId };
+  },
+});
+
+/**
+ * Sets one item's reorder point. Null clears it, so the item follows the
+ * company default again.
+ */
+export const setReorderPoint = mutation({
+  args: { stockItemId: v.id("stockItems"), reorderPoint: v.union(v.number(), v.null()) },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "inventory.write");
+    const item = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Stock item was not found.",
+    );
+    const next = args.reorderPoint === null ? null : requireReorderPoint(args.reorderPoint);
+    const before = item.reorderPoint ?? null;
+    if (before !== next) {
+      await ctx.db.patch(item._id, { reorderPoint: next ?? undefined, updatedAt: Date.now() });
+      await writeAudit(ctx, {
+        tenantId: item.tenantId,
+        actorUserId: access.user._id,
+        action: "stock.item_updated",
+        entityTable: "stockItems",
+        entityId: item._id,
+        beforeJson: JSON.stringify({ reorderPoint: before }),
+        afterJson: JSON.stringify({ reorderPoint: next }),
+      });
+    }
+    return {
+      reorderPoint: next,
+      effectiveReorderPoint: effectiveReorderPoint(next, access.company.defaultReorderPoint),
+    };
+  },
+});
+
+/** Sets the company-wide reorder point used by items without their own. Null goes back to 3. */
+export const setDefaultReorderPoint = mutation({
+  args: { reorderPoint: v.union(v.number(), v.null()) },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const next = args.reorderPoint === null ? null : requireReorderPoint(args.reorderPoint);
+    const before = access.company.defaultReorderPoint ?? null;
+    if (before !== next) {
+      await ctx.db.patch(access.company._id, { defaultReorderPoint: next ?? undefined });
+      await writeAudit(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        action: "admin.default_reorder_point_updated",
+        entityTable: "tenants",
+        entityId: access.company._id,
+        beforeJson: JSON.stringify({ defaultReorderPoint: before }),
+        afterJson: JSON.stringify({ defaultReorderPoint: next }),
+      });
+    }
+    return { defaultReorderPoint: effectiveReorderPoint(null, next) };
   },
 });
 
@@ -653,7 +723,7 @@ async function adjustBalance(
   return next;
 }
 
-function summarizeItem(item: Doc<"stockItems">) {
+function summarizeItem(item: Doc<"stockItems">, company: Pick<Doc<"tenants">, "defaultReorderPoint">) {
   return {
     id: item._id,
     sku: item.sku,
@@ -662,7 +732,22 @@ function summarizeItem(item: Doc<"stockItems">) {
     description: item.description ?? null,
     categoryId: item.categoryId ?? null,
     isArchived: item.isArchived,
+    /** The item's own reorder point, or null when it follows the company default. */
+    reorderPoint: isValidReorderPoint(item.reorderPoint) ? item.reorderPoint : null,
+    /** The reorder point in effect: the item's own, else the company default, else 3. */
+    effectiveReorderPoint: effectiveReorderPoint(item.reorderPoint, company.defaultReorderPoint),
   };
+}
+
+function companyReorderPoint(company: Pick<Doc<"tenants">, "defaultReorderPoint">) {
+  return effectiveReorderPoint(null, company.defaultReorderPoint);
+}
+
+function requireReorderPoint(value: number) {
+  if (!isValidReorderPoint(value)) {
+    throw itamError("BAD_REQUEST", `Reorder point must be a whole number from 0 to ${MAX_REORDER_POINT.toLocaleString("en-US")}.`);
+  }
+  return value;
 }
 
 function requireWhole(quantity: number, label: string) {

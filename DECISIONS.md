@@ -777,3 +777,13 @@ The "A new version of Nidus is ready" toast stays, with three rules (`updateDeci
 - **Filters:** include archived (all but tickets), and asset status for assets.
 - **Retention and audit.** Files and job rows are deleted 7 days after the request (`export file cleanup` cron, daily). Each request writes `export.requested` with the kind and filters.
 - Out of scope: native `.xlsx` and scheduled emailed exports (#71). Exported files cannot be imported back unchanged, because the import rejects the read-only columns (`assigned_to`, `archived`, timestamps). Delete those columns first.
+
+## Per-SKU reorder points (#64, 2026-11-08)
+
+- `stockItems.reorderPoint` (optional) and `tenants.defaultReorderPoint` (optional). An item is **low** when it has units and its total on hand across locations is at or below the reorder point. It is **out** at zero. The item's own value wins, then the company default, then `DEFAULT_REORDER_POINT` (3), the old fixed threshold. Both fields are optional and fall back to 3, so existing items and companies behave as before with no backfill. Helpers: `effectiveReorderPoint` and `stockLevel` in `packages/shared/src/stockLevel.ts`. The web badges and the alert both use them.
+- A reorder point is a whole number from 0 to 1,000,000. 0 means the item is never low, only out.
+- **Who sets it.** Per item: `stock.setReorderPoint` (`inventory.write`) from the item page (the **Reorder at** tile or the ⋯ menu), or on create. Null clears it back to the company default. Company default: `stock.setDefaultReorderPoint` (`admin.access`) on **Admin › Alerts** (`Default reorder point`). Null goes back to 3. Audits: `stock.item_updated` and `admin.default_reorder_point_updated`.
+- **Queries.** `stock.list`, `stock.search`, and `stock.get` return `reorderPoint` (the item's own value or null) and `effectiveReorderPoint`. `list` and `get` also return the company `defaultReorderPoint`.
+- **Low-stock alert.** New alert rule `low_stock` (info, email on, Teams and push off, enabled by default like the other rules). Audience: `inventory.read`. It sends one daily summary (`low-stock:<date>`) that lists out-of-stock SKUs and SKUs at or below their reorder point. Items with no balance row anywhere were never stocked, so they are skipped and new catalog entries do not trigger it. Each run scans at most 200 active items.
+- **CSV.** Stock import has a `reorder_point` column. A whole number sets it, `default` clears it, and a blank cell leaves it unchanged, as for other columns. The stock export writes the item's own value, blank when it follows the default, so the column round-trips.
+- Out of scope: purchase orders, per-location reorder points.
