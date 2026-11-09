@@ -726,3 +726,11 @@ The "A new version of Nidus is ready" toast stays, with three rules (`updateDeci
 - A waiting worker whose build `VERSION` this browser already ran is ignored. The page asks the worker with a `GET_VERSION` message and keeps the last 10 active versions in localStorage. This stops a stale `sw.js` from an edge that has not caught up with a deploy from being offered as new.
 - Found within 10 seconds of a page load with no click or key press yet: it switches quietly. This covers landing on the company subdomain after sign-in, which is a separate origin with its own service worker and would otherwise toast a second time.
 - On pre-auth pages (sign-in, reset, invite, verify) there is no toast. The update waits and applies quietly on the load after sign-in.
+
+## Open device in Datto RMM (#60, 2026-11-08)
+
+- The asset header shows **Open in Datto RMM** from `discovery.dattoDeviceLink` (`assets.read`), next to Open in Intune. Both use the shared `DeviceLinkButton` on the asset page.
+- URL: the API's `portalUrl` when it is an https Datto console URL (`*.rmm.datto.com`, or `*.centrastage.net` that is not an `-api.` host). Otherwise `https://{platform}.rmm.datto.com/device/{id}`, the device link in Datto's webhook templates. `{platform}` comes from the company's API URL (`https://{platform}-api.centrastage.net`), so no new setting is needed. `{id}` is Datto's numeric device `id`, not the `uid`. Nidus still keys Datto records by `uid` (`externalId`).
+- Sync now saves `consoleDeviceId` (numeric `id`) and `portalUrl` in the Datto source record `payloadJson`. Records synced before this change have neither. The button shows disabled with "Run a Datto sync" until the next sync.
+- Hidden when this company's Datto integration is off or has a problem, or when the asset has no Datto source record. Disabled with a reason when every Datto record is marked absent or no record can form a URL. Only the company's own source records are read.
+- Not yet checked against a live Datto tenant. Before release, confirm that `/device/{id}` opens the device and that the API's `portalUrl` points at the new UI. Web Remote is out of scope (#61).

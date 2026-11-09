@@ -18,6 +18,10 @@ export type SourceDevice = {
   model?: string;
   operatingSystem?: string;
   userPrincipalName?: string;
+  /** Datto RMM numeric device id (API `id`), used in the console URL. Not the uid. */
+  consoleDeviceId?: string;
+  /** Datto RMM API `portalUrl` for the device, when the API sends one. */
+  portalUrl?: string;
 };
 
 export type NormalizedDevice = {
@@ -30,6 +34,8 @@ export type NormalizedDevice = {
   model: string | null;
   operatingSystem: string | null;
   userPrincipalName: string | null;
+  consoleDeviceId?: string | null;
+  portalUrl?: string | null;
 };
 
 export type DiscoveryBucket = "new" | "proposed" | "conflict" | "ignored" | "approved" | "absent";
@@ -62,6 +68,8 @@ export function normalizeDevice(device: SourceDevice): NormalizedDevice | null {
     model: cleanText(device.model, 120),
     operatingSystem: cleanText(device.operatingSystem, 120),
     userPrincipalName: cleanText(device.userPrincipalName, 200),
+    consoleDeviceId: dattoConsoleDeviceId(device.consoleDeviceId),
+    portalUrl: dattoPortalUrl(device.portalUrl),
   };
 }
 
@@ -76,6 +84,8 @@ export function sourcePayload(source: DiscoveryProvider, device: NormalizedDevic
     model: device.model,
     operatingSystem: device.operatingSystem,
     userPrincipalName: device.userPrincipalName,
+    ...(device.consoleDeviceId ? { consoleDeviceId: device.consoleDeviceId } : {}),
+    ...(device.portalUrl ? { portalUrl: device.portalUrl } : {}),
   });
 }
 
@@ -213,4 +223,79 @@ export function intuneDeviceUrl(managedDeviceId: string): string | null {
     return null;
   }
   return `https://intune.microsoft.com/#view/Microsoft_Intune_Devices/DeviceSettingsMenuBlade/~/overview/mdmDeviceId/${id.toLowerCase()}`;
+}
+
+const DATTO_DEVICE_ID = /^[0-9]{1,18}$/;
+const DATTO_API_HOST = /^([a-z]{2,32})-api\.centrastage\.net$/;
+const DATTO_PORTAL_URL_MAX = 500;
+
+/** A Datto RMM numeric device id, or null when it is not one. */
+export function dattoConsoleDeviceId(value: string | undefined | null): string | null {
+  const id = value?.trim() ?? "";
+  return DATTO_DEVICE_ID.test(id) ? id : null;
+}
+
+function isDattoConsoleHost(host: string) {
+  return host.endsWith(".rmm.datto.com") || (host.endsWith(".centrastage.net") && !host.includes("-api."));
+}
+
+/**
+ * The API's portalUrl when it is an https Datto console URL (on
+ * *.rmm.datto.com or *.centrastage.net, not an API host). Anything else is
+ * dropped, so a tampered payload cannot put another site in the button.
+ */
+export function dattoPortalUrl(value: string | undefined | null): string | null {
+  const raw = value?.trim() ?? "";
+  if (!raw || raw.length > DATTO_PORTAL_URL_MAX) {
+    return null;
+  }
+  let url: URL;
+  try {
+    url = new URL(raw);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.username || url.password || url.port) {
+    return null;
+  }
+  return isDattoConsoleHost(url.hostname.toLowerCase()) ? url.toString() : null;
+}
+
+/**
+ * The Datto RMM platform (pinotage, merlot, concord, ...) from the company's
+ * API URL, e.g. https://merlot-api.centrastage.net. Null for any other host.
+ */
+export function dattoPlatform(apiUrl: string | null | undefined): string | null {
+  if (!apiUrl) {
+    return null;
+  }
+  try {
+    const match = DATTO_API_HOST.exec(new URL(apiUrl).hostname.toLowerCase());
+    return match?.[1] ?? null;
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * Datto RMM console URL for a device. Uses the API's portalUrl when it is a
+ * valid Datto console URL; otherwise https://{platform}.rmm.datto.com/device/{id}
+ * (the device link in Datto's webhook templates), with {id} the numeric
+ * device id. Returns null when neither can be formed.
+ */
+export function dattoDeviceUrl(args: {
+  apiUrl: string | null | undefined;
+  consoleDeviceId: string | null | undefined;
+  portalUrl: string | null | undefined;
+}): string | null {
+  const portal = dattoPortalUrl(args.portalUrl);
+  if (portal) {
+    return portal;
+  }
+  const id = dattoConsoleDeviceId(args.consoleDeviceId);
+  const platform = dattoPlatform(args.apiUrl);
+  if (!id || !platform) {
+    return null;
+  }
+  return `https://${platform}.rmm.datto.com/device/${id}`;
 }

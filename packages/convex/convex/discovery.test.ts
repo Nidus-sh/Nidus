@@ -3,7 +3,7 @@ import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import { fetchIntuneDevices, parseDattoPage, parseIntunePage } from "./lib/discoveryFetch";
-import { intuneDeviceUrl } from "./lib/discoveryModel";
+import { dattoDeviceUrl, intuneDeviceUrl, normalizeDevice, sourcePayload } from "./lib/discoveryModel";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -121,6 +121,33 @@ describe("discovery parsers", () => {
     );
     expect(datto.devices[0]?.externalId).toBe("d-1");
     expect(datto.nextUrl).toBeNull();
+  });
+
+  test("Datto parse keeps the numeric console id and portalUrl", () => {
+    const datto = parseDattoPage(
+      {
+        devices: [
+          {
+            id: 1234567,
+            uid: "d-1",
+            hostname: "Desk",
+            portalUrl: "https://merlot.centrastage.net/csm/search?qs=uid%3Ad-1",
+          },
+          { id: "not-a-number", uid: "d-2", hostname: "Desk 2" },
+        ],
+      },
+      "https://merlot-api.centrastage.net",
+    );
+    expect(datto.devices[0]?.consoleDeviceId).toBe("1234567");
+    expect(datto.devices[0]?.portalUrl).toBe("https://merlot.centrastage.net/csm/search?qs=uid%3Ad-1");
+    expect(datto.devices[1]?.consoleDeviceId).toBeUndefined();
+
+    const normalized = normalizeDevice({ ...datto.devices[0]!, portalUrl: "https://evil.example/device/1" });
+    expect(normalized?.consoleDeviceId).toBe("1234567");
+    expect(normalized?.portalUrl).toBeNull();
+    const payload = JSON.parse(sourcePayload("datto", normalized!)) as Record<string, unknown>;
+    expect(payload.consoleDeviceId).toBe("1234567");
+    expect(payload).not.toHaveProperty("portalUrl");
   });
 
   test("Intune token failures do not include the client secret", async () => {
@@ -545,5 +572,140 @@ describe("open device in Intune", () => {
       });
     });
     expect(await admin.query(api.discovery.intuneDeviceLink, { assetId })).toEqual({ state: "hidden" });
+  });
+});
+
+describe("open device in Datto RMM", () => {
+  const API_URL = "https://merlot-api.centrastage.net";
+
+  test("builds the console URL from portalUrl or platform + numeric id", () => {
+    expect(dattoDeviceUrl({ apiUrl: API_URL, consoleDeviceId: "1234567", portalUrl: null })).toBe(
+      "https://merlot.rmm.datto.com/device/1234567",
+    );
+    expect(
+      dattoDeviceUrl({
+        apiUrl: API_URL,
+        consoleDeviceId: "1234567",
+        portalUrl: "https://merlot.rmm.datto.com/device/1234567/summary",
+      }),
+    ).toBe("https://merlot.rmm.datto.com/device/1234567/summary");
+    // A non-Datto or API-host portalUrl falls back to the composed link.
+    for (const portalUrl of [
+      "https://evil.example/device/1",
+      "http://merlot.rmm.datto.com/device/1",
+      "https://merlot-api.centrastage.net/device/1",
+      "https://user:pw@merlot.rmm.datto.com/device/1",
+    ]) {
+      expect(dattoDeviceUrl({ apiUrl: API_URL, consoleDeviceId: "42", portalUrl })).toBe(
+        "https://merlot.rmm.datto.com/device/42",
+      );
+    }
+    expect(dattoDeviceUrl({ apiUrl: API_URL, consoleDeviceId: "d-uid", portalUrl: null })).toBeNull();
+    expect(dattoDeviceUrl({ apiUrl: API_URL, consoleDeviceId: "1/../2", portalUrl: null })).toBeNull();
+    expect(dattoDeviceUrl({ apiUrl: "https://example.datto.com", consoleDeviceId: "42", portalUrl: null })).toBeNull();
+    expect(dattoDeviceUrl({ apiUrl: null, consoleDeviceId: "42", portalUrl: null })).toBeNull();
+  });
+
+  test("shows the link only when Datto is on and the asset has a usable Datto record", async () => {
+    const { t, admin, other } = await boot();
+    const categoryId = await category(admin);
+    const { assetId } = await admin.mutation(api.assets.create, {
+      assetTag: "DESK-1",
+      categoryId,
+      name: "Desktop",
+      condition: "good",
+      status: "in_stock",
+      serials: [],
+      customFields: [],
+    });
+
+    expect(await admin.query(api.discovery.dattoDeviceLink, { assetId })).toEqual({ state: "hidden" });
+
+    await admin.mutation(api.discovery.updateDatto, {
+      enabled: true,
+      apiUrl: API_URL,
+      username: "datto-user",
+      apiKey: "datto-api-key-1",
+      apiSecret: "datto-api-secret-1",
+      password: "datto-password-1",
+    });
+    expect(await admin.query(api.discovery.dattoDeviceLink, { assetId })).toEqual({ state: "hidden" });
+
+    const recordId = await t.run(async (ctx) => {
+      const asset = await ctx.db.get(assetId);
+      if (!asset) {
+        throw new Error("missing asset");
+      }
+      // Synced before the console id was stored: only the uid.
+      return await ctx.db.insert("assetSourceRecords", {
+        tenantId: asset.tenantId,
+        assetId,
+        source: "datto",
+        externalId: "d-uid-1",
+        payloadJson: JSON.stringify({ externalId: "d-uid-1" }),
+        lastSeenAt: Date.now(),
+      });
+    });
+    const missing = await admin.query(api.discovery.dattoDeviceLink, { assetId });
+    expect(missing.state).toBe("unavailable");
+
+    await t.run(async (ctx) =>
+      ctx.db.patch(recordId, { payloadJson: JSON.stringify({ externalId: "d-uid-1", consoleDeviceId: "987" }) }),
+    );
+    expect(await admin.query(api.discovery.dattoDeviceLink, { assetId })).toEqual({
+      state: "ready",
+      url: "https://merlot.rmm.datto.com/device/987",
+    });
+
+    await t.run(async (ctx) => ctx.db.patch(recordId, { absentSince: Date.now() }));
+    expect(await admin.query(api.discovery.dattoDeviceLink, { assetId })).toEqual({
+      state: "unavailable",
+      reason: "Datto RMM no longer reports this device.",
+    });
+
+    await expect(other.query(api.discovery.dattoDeviceLink, { assetId })).rejects.toThrow();
+
+    await admin.mutation(api.discovery.updateDatto, { enabled: false, apiUrl: API_URL, username: "datto-user" });
+    expect(await admin.query(api.discovery.dattoDeviceLink, { assetId })).toEqual({ state: "hidden" });
+  });
+
+  test("ignores another company's Datto record on the asset", async () => {
+    const { t, admin } = await boot();
+    const categoryId = await category(admin);
+    const { assetId } = await admin.mutation(api.assets.create, {
+      assetTag: "DESK-2",
+      categoryId,
+      name: "Desktop",
+      condition: "good",
+      status: "in_stock",
+      serials: [],
+      customFields: [],
+    });
+    await admin.mutation(api.discovery.updateDatto, {
+      enabled: true,
+      apiUrl: API_URL,
+      username: "datto-user",
+      apiKey: "datto-api-key-1",
+      apiSecret: "datto-api-secret-1",
+      password: "datto-password-1",
+    });
+    await t.run(async (ctx) => {
+      const northwind = await ctx.db
+        .query("tenants")
+        .filter((q) => q.eq(q.field("slug"), "northwind"))
+        .unique();
+      if (!northwind) {
+        throw new Error("missing northwind");
+      }
+      await ctx.db.insert("assetSourceRecords", {
+        tenantId: northwind._id,
+        assetId,
+        source: "datto",
+        externalId: "d-uid-9",
+        payloadJson: JSON.stringify({ consoleDeviceId: "999" }),
+        lastSeenAt: Date.now(),
+      });
+    });
+    expect(await admin.query(api.discovery.dattoDeviceLink, { assetId })).toEqual({ state: "hidden" });
   });
 });

@@ -75,6 +75,37 @@ const EMAIL_LABELS: Record<EmailDeliveryStatus, string> = {
   skipped: "Email was not sent.",
 };
 
+type DeviceLink =
+  | { state: "hidden" }
+  | { state: "ready"; url: string }
+  | { state: "unavailable"; reason: string };
+
+/** Opens the asset's device in an MDM/RMM console, or explains why it cannot. */
+function DeviceLinkButton({ link, label }: { link: DeviceLink | undefined; label: string }) {
+  if (link?.state === "ready") {
+    return (
+      <Button type="button" variant="outline" asChild>
+        <a href={link.url} target="_blank" rel="noopener noreferrer">
+          <ExternalLink />
+          {label}
+        </a>
+      </Button>
+    );
+  }
+  if (link?.state === "unavailable") {
+    return (
+      // The button ignores pointer events while disabled, so the wrapper carries the reason.
+      <span title={link.reason} tabIndex={0} aria-label={`${label} unavailable: ${link.reason}`}>
+        <Button type="button" variant="outline" disabled tabIndex={-1}>
+          <ExternalLink />
+          {label}
+        </Button>
+      </span>
+    );
+  }
+  return null;
+}
+
 function AssetDetailPage() {
   const { assetId } = Route.useParams();
   const access = useQuery(api.authz.getMyAccess, {});
@@ -87,6 +118,7 @@ function AssetDetailPage() {
   const history = useQuery(api.custody.assignmentsForAsset, assetArgs);
   const suggestion = useQuery(api.custody.intuneSuggestion, assetArgs);
   const intuneLink = useQuery(api.discovery.intuneDeviceLink, assetArgs);
+  const dattoLink = useQuery(api.discovery.dattoDeviceLink, assetArgs);
   const pending = useQuery(
     api.custody.pendingAcknowledgments,
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
@@ -190,23 +222,8 @@ function AssetDetailPage() {
         actions={
           <>
             <PrintLabelButton labels={[{ payload: assetLabelPayload(asset.assetTag), name: asset.name }]} />
-            {intuneLink?.state === "ready" ? (
-              <Button type="button" variant="outline" asChild>
-                <a href={intuneLink.url} target="_blank" rel="noopener noreferrer">
-                  <ExternalLink />
-                  Open in Intune
-                </a>
-              </Button>
-            ) : null}
-            {intuneLink?.state === "unavailable" ? (
-              // The button ignores pointer events while disabled, so the wrapper carries the reason.
-              <span title={intuneLink.reason} tabIndex={0} aria-label={`Open in Intune unavailable: ${intuneLink.reason}`}>
-                <Button type="button" variant="outline" disabled tabIndex={-1}>
-                  <ExternalLink />
-                  Open in Intune
-                </Button>
-              </span>
-            ) : null}
+            <DeviceLinkButton link={intuneLink} label="Open in Intune" />
+            <DeviceLinkButton link={dattoLink} label="Open in Datto RMM" />
             {canDelete && !asset.isArchived ? (
               <Button
                 type="button"

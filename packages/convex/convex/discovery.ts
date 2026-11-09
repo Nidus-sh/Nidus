@@ -32,6 +32,7 @@ import {
   type IngestStats,
 } from "./lib/discoveryIngest";
 import {
+  dattoDeviceUrl,
   intuneDeviceUrl,
   sampleDevices,
   suggestAssetTag,
@@ -80,6 +81,8 @@ const deviceValidator = v.object({
   model: v.optional(v.string()),
   operatingSystem: v.optional(v.string()),
   userPrincipalName: v.optional(v.string()),
+  consoleDeviceId: v.optional(v.string()),
+  portalUrl: v.optional(v.string()),
 });
 
 const providerValidator = v.union(v.literal("intune"), v.literal("datto"));
@@ -248,6 +251,32 @@ export const updateDatto = mutation({
   },
 });
 
+const deviceLinkValidator = v.union(
+  v.object({ state: v.literal("hidden") }),
+  v.object({ state: v.literal("ready"), url: v.string() }),
+  v.object({ state: v.literal("unavailable"), reason: v.string() }),
+);
+
+/**
+ * This company's source records from one provider for an asset, newest first.
+ * The tenant filter keeps another company's device ids out of any link.
+ */
+async function linkedSourceRecords(
+  ctx: Reader,
+  company: Doc<"tenants">,
+  assetId: Id<"assets">,
+  source: DiscoveryProvider,
+) {
+  return (
+    await ctx.db
+      .query("assetSourceRecords")
+      .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+      .take(20)
+  )
+    .filter((record) => record.tenantId === company._id && record.source === source)
+    .sort((left, right) => right.lastSeenAt - left.lastSeenAt);
+}
+
 /**
  * "Open in Intune" for one asset. Hidden unless this company's Intune
  * integration is on and the asset is linked to an Intune device. Only this
@@ -256,11 +285,7 @@ export const updateDatto = mutation({
  */
 export const intuneDeviceLink = query({
   args: { assetId: v.id("assets") },
-  returns: v.union(
-    v.object({ state: v.literal("hidden") }),
-    v.object({ state: v.literal("ready"), url: v.string() }),
-    v.object({ state: v.literal("unavailable"), reason: v.string() }),
-  ),
+  returns: deviceLinkValidator,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.read");
     const company = access.company;
@@ -268,14 +293,7 @@ export const intuneDeviceLink = query({
     if (!(await providerIsEnabled(ctx, company, "intune"))) {
       return { state: "hidden" as const };
     }
-    const records = (
-      await ctx.db
-        .query("assetSourceRecords")
-        .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
-        .take(20)
-    )
-      .filter((record) => record.tenantId === company._id && record.source === "intune")
-      .sort((left, right) => right.lastSeenAt - left.lastSeenAt);
+    const records = await linkedSourceRecords(ctx, company, asset._id, "intune");
     if (records.length === 0) {
       return { state: "hidden" as const };
     }
@@ -290,6 +308,56 @@ export const intuneDeviceLink = query({
       }
     }
     return { state: "unavailable" as const, reason: "The linked Intune record has no valid managed device id." };
+  },
+});
+
+function dattoPayloadIds(payloadJson: string) {
+  try {
+    const value = JSON.parse(payloadJson) as Record<string, unknown>;
+    return {
+      consoleDeviceId: typeof value.consoleDeviceId === "string" ? value.consoleDeviceId : null,
+      portalUrl: typeof value.portalUrl === "string" ? value.portalUrl : null,
+    };
+  } catch {
+    return { consoleDeviceId: null, portalUrl: null };
+  }
+}
+
+/**
+ * "Open in Datto RMM" for one asset. Hidden unless this company's Datto
+ * integration is on and the asset is linked to a Datto device. The URL comes
+ * from the device's stored portalUrl, or from the company's Datto platform
+ * plus the numeric device id. Only this company's source records are read.
+ */
+export const dattoDeviceLink = query({
+  args: { assetId: v.id("assets") },
+  returns: deviceLinkValidator,
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "assets.read");
+    const company = access.company;
+    const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), company._id, "Asset was not found.");
+    const settings = await publicDatto(ctx, company);
+    if (!settings.enabled || settings.problem) {
+      return { state: "hidden" as const };
+    }
+    const records = await linkedSourceRecords(ctx, company, asset._id, "datto");
+    if (records.length === 0) {
+      return { state: "hidden" as const };
+    }
+    const present = records.filter((record) => record.absentSince === undefined);
+    if (present.length === 0) {
+      return { state: "unavailable" as const, reason: "Datto RMM no longer reports this device." };
+    }
+    for (const record of present) {
+      const url = dattoDeviceUrl({ apiUrl: settings.apiUrl, ...dattoPayloadIds(record.payloadJson) });
+      if (url) {
+        return { state: "ready" as const, url };
+      }
+    }
+    return {
+      state: "unavailable" as const,
+      reason: "The linked Datto record has no console device id yet. Run a Datto sync to pick it up.",
+    };
   },
 });
 

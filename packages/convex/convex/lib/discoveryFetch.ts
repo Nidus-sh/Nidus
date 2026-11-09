@@ -67,6 +67,14 @@ export function parseIntunePage(body: unknown): { devices: SourceDevice[]; nextU
   return { devices, nextUrl };
 }
 
+/** Datto's device `id` is a number in the API; keep it as a digit string. */
+function dattoNumericId(value: unknown) {
+  if (typeof value === "number" && Number.isSafeInteger(value) && value > 0) {
+    return String(value);
+  }
+  return typeof value === "string" && /^[0-9]+$/.test(value.trim()) ? value.trim() : undefined;
+}
+
 export function parseDattoPage(body: unknown, apiOrigin: string): { devices: SourceDevice[]; nextUrl: string | null } {
   const record = asRecord(body);
   const rows = Array.isArray(record?.devices) ? record.devices : Array.isArray(record?.value) ? record.value : [];
@@ -87,6 +95,8 @@ export function parseDattoPage(body: unknown, apiOrigin: string): { devices: Sou
       manufacturer: text(item.manufacturer),
       model: text(item.model),
       operatingSystem: text(item.operatingSystem),
+      consoleDeviceId: dattoNumericId(item.id),
+      portalUrl: text(item.portalUrl),
     });
   }
   const page = asRecord(record?.pageDetails);
