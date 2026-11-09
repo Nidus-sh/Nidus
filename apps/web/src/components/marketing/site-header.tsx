@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { ArrowRight, BarChart3, Boxes, ChevronDown, Menu, ScanLine, UserCheck } from "lucide-react";
+import { ArrowRight, BarChart3, Boxes, ChevronDown, Menu, ScanLine, UserCheck, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { BrandLockup } from "~/components/brand-mark";
 import { ThemeToggle } from "~/components/theme-toggle";
@@ -11,7 +11,15 @@ import {
   DropdownMenuSeparator,
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
-import { Sheet, SheetClose, SheetContent, SheetHeader, SheetTitle, SheetTrigger } from "~/components/ui/sheet";
+import {
+  Sheet,
+  SheetClose,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "~/components/ui/sheet";
 import { TAGLINE } from "~/lib/seo";
 
 type NavItem = { to: string; label: string };
@@ -110,48 +118,70 @@ function MobileMenu() {
           <Menu />
         </Button>
       </SheetTrigger>
-      <SheetContent side="right" className="w-[85vw] max-w-sm">
-        <SheetHeader>
+      {/* Bottom sheet, like the app's mobile navigation: links sit within thumb reach. */}
+      <SheetContent
+        side="bottom"
+        showCloseButton={false}
+        className="max-h-[85dvh] gap-0 rounded-t-2xl p-0 pr-[env(safe-area-inset-right)] pl-[env(safe-area-inset-left)] sm:mx-auto sm:max-w-lg sm:border-x"
+      >
+        <div aria-hidden className="mx-auto mt-2 h-1.5 w-10 shrink-0 rounded-full bg-foreground/20" />
+        <SheetHeader className="flex-row items-center justify-between gap-2 px-4 pt-2 pb-2">
           <SheetTitle>
             <BrandLockup />
           </SheetTitle>
+          <SheetDescription className="sr-only">Site navigation</SheetDescription>
+          <SheetClose asChild>
+            <Button type="button" variant="ghost" size="icon" aria-label="Close menu" className="-mr-2">
+              <X />
+            </Button>
+          </SheetClose>
         </SheetHeader>
-        <nav aria-label="Mobile" className="flex flex-col gap-1 overflow-y-auto px-4 pb-6 text-base">
+        <nav aria-label="Mobile" className="flex min-h-0 flex-1 flex-col overflow-y-auto overscroll-contain px-4 pb-4 text-base">
           <p className="px-2 pb-1 text-xs font-medium text-muted-foreground">Features</p>
           {featureNav.map((item) => (
             <SheetClose asChild key={item.to}>
-              <Link to={item.to} className="flex items-center gap-3 rounded-md px-2 py-2 text-sm hover:bg-accent">
-                <item.icon aria-hidden className="size-4 text-primary" />
-                {item.label}
+              <Link to={item.to} className="flex items-center gap-3 rounded-md px-2 py-2.5 text-sm hover:bg-accent">
+                <span className="inline-flex size-8 shrink-0 items-center justify-center rounded-md bg-primary/10 ring-1 ring-primary/15">
+                  <item.icon aria-hidden className="size-4 text-primary" />
+                </span>
+                <span className="grid gap-0.5">
+                  <span className="font-medium">{item.label}</span>
+                  <span className="text-xs text-muted-foreground">{item.hint}</span>
+                </span>
               </Link>
             </SheetClose>
           ))}
           <SheetClose asChild>
-            <Link to="/features" className="rounded-md px-2 py-2 text-sm text-muted-foreground hover:bg-accent hover:text-foreground">
-              All features
+            <Link
+              to="/features"
+              className="flex items-center gap-1 rounded-md px-2 py-2.5 text-sm text-muted-foreground hover:bg-accent hover:text-foreground"
+            >
+              All features <ArrowRight aria-hidden className="size-4" />
             </Link>
           </SheetClose>
-          <p className="mt-4 px-2 pb-1 text-xs font-medium text-muted-foreground">Company</p>
-          {primaryNav.map((item) => (
-            <SheetClose asChild key={item.to}>
-              <Link to={item.to} className="rounded-md px-2 py-2 hover:bg-accent">
-                {item.label}
-              </Link>
-            </SheetClose>
-          ))}
-          <div className="mt-6 flex flex-col gap-2">
-            <SheetClose asChild>
-              <Button asChild>
-                <Link to="/contact">Request access</Link>
-              </Button>
-            </SheetClose>
-            <SheetClose asChild>
-              <Button asChild variant="outline">
-                <Link to="/sign-in">Sign in to your company</Link>
-              </Button>
-            </SheetClose>
+          <p className="mt-3 px-2 pb-1 text-xs font-medium text-muted-foreground">Company</p>
+          <div className="grid grid-cols-2 gap-1">
+            {primaryNav.map((item) => (
+              <SheetClose asChild key={item.to}>
+                <Link to={item.to} className="rounded-md px-2 py-2.5 text-sm hover:bg-accent">
+                  {item.label}
+                </Link>
+              </SheetClose>
+            ))}
           </div>
         </nav>
+        <div className="grid grid-cols-2 gap-2 border-t px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+          <SheetClose asChild>
+            <Button asChild variant="outline">
+              <Link to="/sign-in">Sign in</Link>
+            </Button>
+          </SheetClose>
+          <SheetClose asChild>
+            <Button asChild>
+              <Link to="/contact">Request access</Link>
+            </Button>
+          </SheetClose>
+        </div>
       </SheetContent>
     </Sheet>
   );
