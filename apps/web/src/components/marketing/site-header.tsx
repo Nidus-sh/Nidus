@@ -33,9 +33,9 @@ const primaryNav: NavItem[] = [
 
 const featureNav = [
   { to: "/features/asset-inventory", label: "Asset & inventory tracking", hint: "Devices, stock, and one ledger", icon: Boxes },
-  { to: "/features/mobile-scanning", label: "Mobile scanning & labels", hint: "Camera scans and Dymo QR labels", icon: ScanLine },
+  { to: "/features/mobile-scanning", label: "Mobile scanning & labels", hint: "Camera scans and DYMO QR labels", icon: ScanLine },
   { to: "/features/custody-audit", label: "Custody & audit", hint: "Signed handoffs and a full trail", icon: UserCheck },
-  { to: "/features/reports-alerts", label: "Reports & alerts", hint: "Exports and alerts that reach people", icon: BarChart3 },
+  { to: "/features/reports-alerts", label: "Reports & alerts", hint: "Exports, dashboards, and an alert inbox", icon: BarChart3 },
 ] as const;
 
 const navLinkClass =

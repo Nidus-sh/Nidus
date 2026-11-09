@@ -236,7 +236,7 @@ export function DymoLabelMock({ className }: { className?: string }) {
         </div>
       </div>
       <div className="mt-4 flex flex-wrap justify-center gap-2 text-[11px] text-muted-foreground">
-        {["30334 · 2¼″ × 1¼″", "30336 · 1″ × 2⅛″", "30252 · 1⅛″ × 3½″", "30347 · 1″ × 1½″"].map((size) => (
+        {["30334 · 2¼″ × 1¼″", "30336 · 1″ × 2⅛″", "30252 · 1⅛″ × 3½″", "30347 · 1″ × 1½″", "30333 · ½″ × 1″ (2-up)"].map((size) => (
           <span key={size} className="rounded-full border bg-card px-2.5 py-1 font-mono">
             {size}
           </span>
@@ -405,7 +405,7 @@ export function PrintMock({ className }: { className?: string }) {
   return (
     <div aria-hidden className={cn("flex items-center gap-3 rounded-xl border bg-card px-4 py-3 text-sm shadow-sm", className)}>
       <Printer className="size-4 text-primary" />
-      <span className="flex-1">Print label · Dymo 30334</span>
+      <span className="flex-1">LabelWriter 550 · 30334 · DYMO Connect</span>
       <span className="rounded-md bg-primary px-2 py-0.5 text-xs text-primary-foreground">Print</span>
     </div>
   );
@@ -413,8 +413,8 @@ export function PrintMock({ className }: { className?: string }) {
 
 export function AlertsMock({ className }: { className?: string }) {
   const alerts = [
-    { title: "Reliability review opened", detail: "LAP-1042 · 5 tickets in 90 days", urgent: true, via: "Teams · Push" },
-    { title: "Acknowledgment reminder", detail: "PHN-018 · unsigned for 24 hours", urgent: true, via: "Email · Push" },
+    { title: "Reliability review opened", detail: "LAP-1042 · 5 tickets in 90 days", urgent: true, via: "Inbox · Teams" },
+    { title: "Acknowledgment reminder", detail: "PHN-018 · unsigned for 24 hours", urgent: true, via: "Inbox · Email" },
     { title: "Warranty expiring", detail: "19 assets in the next 30 days", urgent: false, via: "Daily digest" },
   ];
   return (

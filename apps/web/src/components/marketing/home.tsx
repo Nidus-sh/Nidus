@@ -6,15 +6,25 @@ import {
   Boxes,
   Camera,
   ClipboardCheck,
+  Download,
+  FileText,
   Fingerprint,
   History,
+  KeyRound,
   Layers,
   MapPin,
+  MessageSquare,
+  Network,
+  PackageMinus,
   Palette,
   QrCode,
+  Radar,
   ScanLine,
   ShieldCheck,
+  Smartphone,
   Tag,
+  TicketCheck,
+  Upload,
   UserCheck,
   Users,
 } from "lucide-react";
@@ -28,16 +38,25 @@ import { cn } from "~/lib/utils";
 const today = [
   { icon: Tag, label: "Asset tracking" },
   { icon: Boxes, label: "Inventory & stock" },
+  { icon: PackageMinus, label: "Reorder points" },
   { icon: MapPin, label: "Locations" },
   { icon: UserCheck, label: "Custody & acknowledgments" },
   { icon: ScanLine, label: "QR & barcode scanning" },
-  { icon: QrCode, label: "Dymo QR labels" },
+  { icon: QrCode, label: "DYMO QR labels" },
   { icon: Camera, label: "Photos" },
+  { icon: FileText, label: "Invoices" },
   { icon: ClipboardCheck, label: "Physical counts" },
-  { icon: Bell, label: "Alerts" },
+  { icon: Upload, label: "CSV import" },
+  { icon: Download, label: "Export center" },
+  { icon: Bell, label: "Alert inbox" },
   { icon: BarChart3, label: "Reports" },
+  { icon: Radar, label: "Intune & Datto discovery" },
+  { icon: TicketCheck, label: "Freshdesk tickets" },
+  { icon: Network, label: "Entra directory sync" },
   { icon: History, label: "Audit trail" },
-  { icon: Users, label: "Roles & permissions" },
+  { icon: Users, label: "Roles & location scopes" },
+  { icon: KeyRound, label: "Two-step & passkeys" },
+  { icon: Smartphone, label: "Installable phone app" },
 ];
 
 const principles = [
@@ -66,7 +85,8 @@ export function MarketingHome() {
           </h1>
           <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
             Nidus is a platform for IT teams. It starts with asset and inventory management: tracking, scanning, labels, custody, and
-            counts. Each company runs on its own branded subdomain, and more of the IT toolkit is on the way.
+            counts, connected to Intune, Datto, Freshdesk, and your Entra directory. Each company runs on its own branded subdomain, and
+            more of the IT toolkit is on the way.
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
@@ -122,7 +142,7 @@ export function MarketingHome() {
             visual={<LedgerVisual />}
           >
             Tagged devices and quantity stock across sites, rooms, and warehouses. Transfers, receipts, and approved adjustments run
-            through one ledger.
+            through one ledger, with a reorder point on every SKU.
           </BentoCard>
           <BentoCard
             className="lg:col-span-2"
@@ -131,7 +151,7 @@ export function MarketingHome() {
             to="/features/mobile-scanning"
             visual={<ScanVisual />}
           >
-            Scan QR and barcode labels with a phone camera, count stock offline, and print Dymo QR labels from the web or the field app.
+            Scan QR and barcode labels with a phone camera, run counts, and print DYMO QR labels straight from the browser.
           </BentoCard>
           <BentoCard
             className="lg:col-span-2"
@@ -140,7 +160,8 @@ export function MarketingHome() {
             to="/features/custody-audit"
             visual={<AuditVisual />}
           >
-            Assign devices to people, collect a signed acknowledgment, confirm returns, and keep an audit trail of every change.
+            Assign devices to anyone in your directory, collect a signed acknowledgment, confirm returns, and keep an audit trail of
+            every change.
           </BentoCard>
           <BentoCard
             className="lg:col-span-3"
@@ -149,7 +170,8 @@ export function MarketingHome() {
             to="/features/reports-alerts"
             visual={<ReportVisual />}
           >
-            Six report families with Excel and PDF export, dashboards that respect permissions, and alerts that reach the right people.
+            Six report families with Excel and PDF export, a CSV export center, dashboards that respect permissions, and an alert
+            inbox.
           </BentoCard>
         </div>
       </Section>
@@ -166,25 +188,26 @@ export function MarketingHome() {
             }
           >
             <p>
-              The Nidus field app reads asset tags, stock (SKU) labels, and location labels with the camera. A scan looks a code up. It
-              never creates an asset on its own, so a stray barcode cannot pollute the catalog.
+              Install Nidus on a phone&apos;s home screen and its Scan page reads asset tags, stock (SKU) labels, and location labels with
+              the camera. A scan looks a code up. It never creates an asset on its own, so a stray barcode cannot pollute the catalog.
             </p>
             <CheckList
               className="mt-6"
               items={[
                 <>QR, Code 128, Code 39, EAN, UPC, Data Matrix, and PDF417</>,
-                <>Counts keep working offline and sync in batches later</>,
-                <>Move stock and confirm locations by scanning each field</>,
+                <>USB and Bluetooth scanners work too, typing straight into the box</>,
+                <>A tab bar with a raised Scan button, built for one hand</>,
               ]}
             />
             <Link to="/features/mobile-scanning" className="mt-6 inline-flex items-center gap-1 font-medium text-primary">
               See mobile scanning <ArrowRight aria-hidden className="size-4" />
             </Link>
           </Split>
-          <Split reverse eyebrow="Label" title="Dymo QR labels without another app to manage" visual={<DymoLabelMock />}>
+          <Split reverse eyebrow="Label" title="DYMO QR labels without another app to manage" visual={<DymoLabelMock />}>
             <p>
-              Print a QR label for an asset, a SKU, or a location straight from Nidus, sized for common Dymo LabelWriter stock. On a
-              phone, print through the system print dialog or share a PDF to Dymo Connect.
+              Print a QR label for an asset, a SKU, or a location straight from Nidus, sized for five common DYMO LabelWriter stocks.
+              With DYMO Connect installed, Nidus prints straight to the LabelWriter and remembers the printer for each label size, with
+              no print dialog. The browser print dialog is always there as a fallback.
             </p>
           </Split>
         </div>
@@ -206,6 +229,9 @@ export function MarketingHome() {
                 <strong>Discrepancies</strong> are recorded instead of silently changing a balance
               </>,
               <>
+                <strong>Directory people</strong> can hold devices before they ever sign in to Nidus
+              </>,
+              <>
                 <strong>Audit trail</strong> for catalog, custody, stock, and admin changes
               </>,
             ]}
@@ -213,7 +239,38 @@ export function MarketingHome() {
         </Split>
       </Section>
 
-      <Section muted eyebrow="White label" title="Your company, your subdomain, your brand">
+      <Section
+        muted
+        eyebrow="Connected"
+        title="Works with the tools you already run"
+        lead="Integrations are set up per company by an admin. Secrets are write-only after you save them."
+      >
+        <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-3">
+          <IntegrationCard icon={Radar} title="Microsoft Intune">
+            Managed devices land in a discovery queue for a person to approve. Open any linked asset in the Intune admin center.
+          </IntegrationCard>
+          <IntegrationCard icon={Radar} title="Datto RMM">
+            The same discovery queue for Datto devices, plus Open in Datto RMM and Web Remote buttons on the asset page.
+          </IntegrationCard>
+          <IntegrationCard icon={TicketCheck} title="Freshdesk">
+            Start a ticket from an asset, link an existing one by number or link, and see its live status on the asset.
+          </IntegrationCard>
+          <IntegrationCard icon={Network} title="Microsoft Entra">
+            Single sign-on and an hourly people sync from your directory, with departments, managers, and departures.
+          </IntegrationCard>
+          <IntegrationCard icon={MessageSquare} title="Microsoft Teams">
+            Send urgent alerts to a channel through an incoming webhook, alongside the inbox and email.
+          </IntegrationCard>
+          <IntegrationCard icon={Upload} title="Your spreadsheets">
+            Import assets and stock from CSV with a dry run first, and export any list as CSV from the export center.
+          </IntegrationCard>
+        </div>
+        <Link to="/features" className="mt-8 inline-flex items-center gap-1 font-medium text-primary">
+          See every feature <ArrowRight aria-hidden className="size-4" />
+        </Link>
+      </Section>
+
+      <Section eyebrow="White label" title="Your company, your subdomain, your brand">
         <Split title="Multi-tenant from the first line of code" visual={<TenantMock />}>
           <p>
             Each company gets its own address, such as <span className="font-mono text-sm text-foreground">acme.nidus.sh</span>, with
@@ -225,10 +282,13 @@ export function MarketingHome() {
               Your logo and colors across the company app.
             </MiniPoint>
             <MiniPoint icon={Fingerprint} title="Email & password by default">
-              Microsoft Entra single sign-on is a paid add-on.
+              Two-step and passkeys built in. Entra SSO is a paid add-on.
             </MiniPoint>
             <MiniPoint icon={ShieldCheck} title="Deny by default">
               No role means no access. Admins assign five roles.
+            </MiniPoint>
+            <MiniPoint icon={MapPin} title="Location scopes">
+              Limit a person to a site and everything under it.
             </MiniPoint>
             <MiniPoint icon={Layers} title="Isolated tenants">
               Queries load the company from the signed-in user.
@@ -238,6 +298,7 @@ export function MarketingHome() {
       </Section>
 
       <Section
+        muted
         eyebrow="Built by IT, for IT"
         title="Rules that come from running IT"
         lead="Nidus is designed by people who have reconciled the stockroom at quarter end. The defaults favour a clean, trustworthy record over automation that guesses."
@@ -377,6 +438,20 @@ function ReportVisual() {
           <span key={index} className="flex-1 rounded-t-sm bg-primary/70" style={{ height: `${height}%` }} />
         ))}
       </div>
+    </div>
+  );
+}
+
+function IntegrationCard({ icon: Icon, title, children }: { icon: IconType; title: string; children: ReactNode }) {
+  return (
+    <div className="rounded-xl border bg-card p-5">
+      <div className="flex items-center gap-2.5">
+        <span className="inline-flex size-8 items-center justify-center rounded-lg bg-primary/10 text-primary ring-1 ring-primary/15">
+          <Icon aria-hidden className="size-4" />
+        </span>
+        <h3 className="font-semibold tracking-tight">{title}</h3>
+      </div>
+      <p className="mt-3 text-sm leading-6 text-muted-foreground">{children}</p>
     </div>
   );
 }

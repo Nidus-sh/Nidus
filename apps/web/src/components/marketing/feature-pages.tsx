@@ -1,22 +1,27 @@
 import { Link } from "@tanstack/react-router";
 import {
   ArrowRight,
-  ArrowRightLeft,
   BarChart3,
-  Bell,
   Boxes,
   Camera,
   ClipboardCheck,
+  Download,
+  ExternalLink,
   FileSpreadsheet,
+  FileText,
   FolderTree,
   History,
   LayoutDashboard,
   ListChecks,
   MapPin,
+  Mail,
   MessageSquare,
   Moon,
+  Network,
   PackageCheck,
   PenLine,
+  Inbox,
+  Keyboard,
   Printer,
   QrCode,
   Radar,
@@ -27,6 +32,7 @@ import {
   Tag,
   TicketCheck,
   Undo2,
+  Upload,
   UserCheck,
   WifiOff,
 } from "lucide-react";
@@ -47,10 +53,10 @@ import { CheckList, CtaBand, Faq, FeatureCard, PageHero, Section, Split } from "
 import { MARKETING_PAGES } from "~/lib/seo";
 
 const FEATURE_DETAILS = [
-  { path: "/features/asset-inventory", icon: Boxes, blurb: "Assets, stock, locations, and categories in one ledger." },
-  { path: "/features/mobile-scanning", icon: ScanLine, blurb: "Camera scanning, offline counts, and Dymo QR labels." },
-  { path: "/features/custody-audit", icon: UserCheck, blurb: "Assignments, signed acknowledgments, returns, and audit." },
-  { path: "/features/reports-alerts", icon: BarChart3, blurb: "Six report families, exports, dashboards, and alerts." },
+  { path: "/features/asset-inventory", icon: Boxes, blurb: "Assets, stock, reorder points, invoices, and CSV import." },
+  { path: "/features/mobile-scanning", icon: ScanLine, blurb: "Camera scanning, counts, and direct DYMO QR printing." },
+  { path: "/features/custody-audit", icon: UserCheck, blurb: "Assign to anyone in your directory, signed, with an audit trail." },
+  { path: "/features/reports-alerts", icon: BarChart3, blurb: "Six report families, an export center, and an alert inbox." },
 ] as const;
 
 function pageName(path: string) {
@@ -114,32 +120,49 @@ export function FeaturesPage() {
       </Section>
 
       <Section muted eyebrow="Connected" title="Works with the tools you already run" lead="Integrations are configured per company by an admin. Secrets are write-only after you save them.">
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <FeatureCard icon={Radar} title="Microsoft Intune">
-            Discover managed devices and suggest a match or a new asset. A person approves before anything enters the catalog.
+            Discover managed devices and suggest a match or a new asset. A person approves before anything enters the catalog. Open any
+            linked asset in the Intune admin center.
           </FeatureCard>
           <FeatureCard icon={Radar} title="Datto RMM">
-            The same discovery queue for Datto devices, with a flag when a device stops reporting.
+            The same discovery queue for Datto devices, a flag when one stops reporting, and Open in Datto RMM and Web Remote on the
+            asset page.
           </FeatureCard>
           <FeatureCard icon={TicketCheck} title="Freshdesk">
-            Link new tickets to assets by tag. Five qualifying tickets in 90 days opens a reliability review.
+            Start a ticket from an asset, link an existing ticket by number or link, and track five-in-90-day reliability reviews.
+          </FeatureCard>
+          <FeatureCard icon={Network} title="Microsoft Entra">
+            Single sign-on and an hourly people sync from your directory, including departments, managers, and departures.
           </FeatureCard>
           <FeatureCard icon={MessageSquare} title="Microsoft Teams">
-            Send alerts to a channel through an incoming webhook, alongside in-app, email, and push.
+            Send alerts to a channel through an incoming webhook, alongside the in-app inbox and email.
+          </FeatureCard>
+          <FeatureCard icon={Mail} title="Email">
+            Invites, password resets, acknowledgment requests, alerts, and security notices, sent with your company&apos;s logo.
           </FeatureCard>
         </div>
       </Section>
 
       <Section eyebrow="Platform" title="Built as a platform, not a single tool">
-        <div className="grid gap-5 sm:grid-cols-3">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <FeatureCard icon={ShieldCheck} title="Roles, deny by default" to="/security" linkLabel="Security">
             Admin, Manager, Tech, Inventory, and Viewer. No role means no access to company data.
           </FeatureCard>
-          <FeatureCard icon={SlidersHorizontal} title="White-label companies" to="/pricing" linkLabel="Plans">
-            Each company gets its own subdomain with its own name, logo, and colors.
+          <FeatureCard icon={MapPin} title="Location-scoped access" to="/security" linkLabel="Security">
+            Limit a person to a site and every location under it. Everything outside their scope stays hidden.
           </FeatureCard>
-          <FeatureCard icon={Smartphone} title="Web first, plus a field app">
-            The full product runs in the browser. A mobile field app covers scanning, counts, moves, photos, and alerts.
+          <FeatureCard icon={SlidersHorizontal} title="White-label companies" to="/pricing" linkLabel="Plans">
+            Each company gets its own subdomain with its own name, logo, colors, and favicon.
+          </FeatureCard>
+          <FeatureCard icon={Smartphone} title="Installs on your phone">
+            The full product runs in the browser and installs to the home screen, with a phone tab bar and a camera Scan page.
+          </FeatureCard>
+          <FeatureCard icon={Upload} title="Bring your spreadsheet" to="/features/asset-inventory" linkLabel="Asset & inventory">
+            Import assets and stock from CSV. A dry run shows every change first, and a file imports fully or not at all.
+          </FeatureCard>
+          <FeatureCard icon={Inbox} title="An inbox for alerts" to="/features/reports-alerts" linkLabel="Reports & alerts">
+            Every alert lands in a personal inbox with unread counts, and can also go to email and Teams.
           </FeatureCard>
         </div>
       </Section>
@@ -162,7 +185,15 @@ const assetFaq = [
   },
   {
     q: "What happens to an asset we retire?",
-    a: "Assets are archived, not deleted. The history, custody, and audit trail stay in place, and reports can include archived assets when you ask for them.",
+    a: "Assets are archived, not deleted, by default. The history, custody, and audit trail stay in place, and reports can include archived assets when you ask for them.",
+  },
+  {
+    q: "Can we bring in our existing spreadsheet?",
+    a: "Yes. Download a CSV template for assets or stock, fill it in, and upload it. Nidus runs a dry run that shows every row it would create, update, or reject, and the import only commits when every row is valid. Up to 500 rows per file.",
+  },
+  {
+    q: "How does Nidus decide when stock is low?",
+    a: "Each SKU can have its own reorder point. Items without one use your company default. A daily low-stock alert lists items that are out or at their reorder point.",
   },
 ];
 
@@ -174,7 +205,7 @@ export function AssetInventoryPage() {
         path={path}
         eyebrow="Asset & inventory tracking"
         title="One ledger for every device and every spare"
-        lead="Track tagged devices and quantity stock across offices, rooms, shelves, and bins. Every move, receipt, and adjustment is recorded, so on-hand numbers mean something."
+        lead="Track tagged devices and quantity stock across offices, rooms, shelves, and bins. Every move, receipt, and adjustment is recorded, so on-hand numbers mean something. Bring it all in from a spreadsheet and take it back out as CSV."
         aside={<AppWindowMock />}
       >
         <HeroActions secondary={{ to: "/features/mobile-scanning", label: "See scanning" }} />
@@ -183,7 +214,7 @@ export function AssetInventoryPage() {
       <Section eyebrow="Assets" title="Devices with an identity">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <FeatureCard icon={Tag} title="Asset tags">
-            A unique tag is the business key for every device and the payload on its QR label.
+            A unique tag is the business key for every device and the payload on its QR label. Rename a tag and old labels still resolve.
           </FeatureCard>
           <FeatureCard icon={ListChecks} title="Serials and custom fields">
             Store one or more serial numbers per device, and add typed fields per category.
@@ -199,6 +230,15 @@ export function AssetInventoryPage() {
           </FeatureCard>
           <FeatureCard icon={Radar} title="Discovery queue">
             Intune and Datto suggest devices. Someone approves, links, or ignores each one.
+          </FeatureCard>
+          <FeatureCard icon={ExternalLink} title="Open in Intune or Datto">
+            Jump from an asset to its Intune or Datto RMM record, or start a Datto Web Remote session.
+          </FeatureCard>
+          <FeatureCard icon={FileText} title="Invoices">
+            Upload an invoice once and attach it to every asset and stock item it covers.
+          </FeatureCard>
+          <FeatureCard icon={TicketCheck} title="Support tab">
+            Each asset shows its Freshdesk tickets, with buttons to open a new one or link an existing one.
           </FeatureCard>
         </div>
       </Section>
@@ -221,12 +261,30 @@ export function AssetInventoryPage() {
               <>
                 <strong>Adjustments</strong> change a balance only after someone approves them
               </>,
+              <>
+                <strong>Reorder points</strong> per SKU, with a company default and a daily low-stock alert
+              </>,
             ]}
           />
         </Split>
       </Section>
 
-      <Section eyebrow="Questions" title="Asset and inventory FAQ">
+      <Section eyebrow="Your data" title="In from a spreadsheet, out as CSV">
+        <div className="grid gap-5 sm:grid-cols-3">
+          <FeatureCard icon={Upload} title="CSV import">
+            Templates for assets and stock, including category custom fields. A dry run shows every create, update, and error before
+            anything is written.
+          </FeatureCard>
+          <FeatureCard icon={ShieldCheck} title="All or nothing">
+            A file imports only when every row is valid, so a half-finished import never leaves the catalog in between.
+          </FeatureCard>
+          <FeatureCard icon={Download} title="Export center">
+            Export assets, stock, tickets, locations, and categories as CSV in the background. Files are kept for seven days.
+          </FeatureCard>
+        </div>
+      </Section>
+
+      <Section muted eyebrow="Questions" title="Asset and inventory FAQ">
         <Faq items={assetFaq} />
       </Section>
 
@@ -246,12 +304,16 @@ const scanFaq = [
     a: "QR, Code 128, Code 39, EAN-13, EAN-8, UPC-A, UPC-E, Data Matrix, and PDF417.",
   },
   {
-    q: "Which Dymo label sizes are supported?",
-    a: "Layouts are sized for Dymo LabelWriter 30334, 30336, 30252, and 30347 labels. The web app prints through the browser print dialog. The field app prints or shares a PDF.",
+    q: "Which DYMO label sizes are supported?",
+    a: "Layouts are sized for DYMO LabelWriter 30334, 30336, 30252, 30347, and the 30333 two-up label. With DYMO Connect installed on the computer, Nidus prints straight to the LabelWriter. Otherwise labels print through the browser print dialog.",
   },
   {
-    q: "Do counts work without a connection?",
-    a: "Yes. A count is saved on the device and syncs in batches when a connection returns, and it can resume after the app is closed.",
+    q: "Is there an app to install?",
+    a: "Nidus runs in the browser and installs to a phone's home screen from the browser menu, or with Share, Add to Home Screen on iPhone. There is nothing to download from an app store.",
+  },
+  {
+    q: "Can we use a handheld barcode scanner?",
+    a: "Yes. USB and Bluetooth scanners that type into the page work in the Scan box, alongside the phone camera.",
   },
 ];
 
@@ -263,7 +325,7 @@ export function MobileScanningPage() {
         path={path}
         eyebrow="Mobile scanning & labels"
         title="Scan, count, and label from the stockroom floor"
-        lead="The Nidus field app turns a phone into a scanner for asset, stock, and location labels. Counts keep going when the Wi-Fi does not, and QR labels print on Dymo stock you already have."
+        lead="Install Nidus on a phone and it becomes a scanner for asset, stock, and location labels. Run counts from the stockroom, and print QR labels straight to the DYMO LabelWriter you already have."
         aside={
           <div className="flex justify-center">
             <PhoneScanMock className="w-64" />
@@ -284,29 +346,29 @@ export function MobileScanningPage() {
           <FeatureCard icon={ShieldCheck} title="Unknown stays unknown">
             An unrecognized code is shown as unresolved. It does not create an asset.
           </FeatureCard>
-          <FeatureCard icon={ArrowRightLeft} title="Scan-to-move">
-            Move stock or confirm a device location by scanning the item and the destination.
+          <FeatureCard icon={Keyboard} title="Handheld scanners">
+            USB and Bluetooth scanners type straight into the Scan box. No pairing with Nidus required.
           </FeatureCard>
-          <FeatureCard icon={Camera} title="Photos in the field">
-            Add asset photos and photos on count lines straight from the camera.
+          <FeatureCard icon={Smartphone} title="Installs like an app">
+            Add Nidus to the home screen. A phone tab bar puts a raised Scan button under your thumb.
           </FeatureCard>
-          <FeatureCard icon={Bell} title="Push alerts">
-            Alerts and new assignments arrive as push notifications on the field app.
+          <FeatureCard icon={Camera} title="Photos from the phone">
+            Take asset photos with the phone camera and choose which one represents the asset.
           </FeatureCard>
         </div>
       </Section>
 
       <Section muted eyebrow="Counts" title="Counting that survives a dead zone">
-        <Split title="Offline counts with resumable sync" visual={<CountMock />}>
+        <Split title="Counts that sync when you are ready" visual={<CountMock />}>
           <p>
-            Start a count at a location, scan or enter what you find, and keep going without a connection. The draft is stored on the device
-            and syncs in small batches when you are back online. A resent batch is never counted twice.
+            Start a count at a location and enter or scan what you find. The draft stays in the browser until you sync, so a dropped
+            connection does not lose your lines, and it syncs in small batches. A resent batch is never counted twice.
           </p>
           <CheckList
             className="mt-6"
             items={[
               <>
-                <WifiOff aria-hidden className="mr-1 inline size-4" /> Works offline on the phone and in the browser
+                <WifiOff aria-hidden className="mr-1 inline size-4" /> Lines are kept in the browser until you sync
               </>,
               <>Variances become discrepancies for review, discrepancies first</>,
               <>Unknown codes are kept for follow-up, not dropped</>,
@@ -315,18 +377,18 @@ export function MobileScanningPage() {
         </Split>
       </Section>
 
-      <Section eyebrow="Labels" title="Dymo QR labels, printed from Nidus">
+      <Section eyebrow="Labels" title="DYMO QR labels, printed from Nidus">
         <div className="grid gap-16">
-          <Split title="Common LabelWriter sizes" visual={<DymoLabelMock />}>
+          <Split title="Five LabelWriter sizes" visual={<DymoLabelMock />}>
             <p>
-              Print an asset tag, a SKU label, or a location label with a QR code sized for Dymo LabelWriter 30334, 30336, 30252, or 30347
-              labels. The QR payload is the same code the scanner reads.
+              Print an asset tag, a SKU label, or a location label with a QR code and the item&apos;s name, sized for DYMO LabelWriter
+              30334, 30336, 30252, 30347, or the 30333 two-up label. The QR payload is the same code the scanner reads.
             </p>
           </Split>
-          <Split reverse title="Print from the browser or the phone" visual={<PrintMock />}>
+          <Split reverse title="Straight to the LabelWriter" visual={<PrintMock />}>
             <p>
-              On the web, labels open in the browser print dialog. In the field app, print through the system dialog or share a PDF to Dymo
-              Connect.
+              With DYMO Connect installed, Nidus finds your LabelWriters and prints with no print dialog. It remembers the printer for
+              each label size, and the roll on a Twin Turbo. Without it, labels open in the browser print dialog.
             </p>
             <div className="mt-6 flex items-center gap-2 text-sm">
               <Printer aria-hidden className="size-4 text-primary" /> No separate label software to license or install.
@@ -359,6 +421,10 @@ const custodyFaq = [
     a: "Yes. Reminders go to the assignee at 24 hours and again at 72 hours, through the channels your company has configured.",
   },
   {
+    q: "Can we assign a device to someone who never signs in to Nidus?",
+    a: "Yes, with directory sync on. Anyone synced from your Entra directory can hold assets and stock without a Nidus login. If they sign in later, their devices move onto their account and an acknowledgment opens for them.",
+  },
+  {
     q: "What does the audit trail cover?",
     a: "Catalog changes, custody, stock movements, discovery decisions, role mapping, and admin settings. Each event records who did it, when, and the values before and after.",
   },
@@ -381,7 +447,7 @@ export function CustodyAuditPage() {
       <Section eyebrow="Handoffs" title="Assignment, acknowledgment, return">
         <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
           <FeatureCard icon={UserCheck} title="Assign">
-            Assign a device to a person. Intune can suggest the primary user; IT confirms it.
+            Assign to a teammate or anyone in your synced directory, from one searchable picker. Intune can suggest the primary user.
           </FeatureCard>
           <FeatureCard icon={PenLine} title="Acknowledge">
             The assignee signs with a typed name or a drawn signature.
@@ -435,7 +501,11 @@ const reportsFaq = [
   },
   {
     q: "Where do alerts go?",
-    a: "Every alert appears in the app. Depending on your setup it can also go to email, a Microsoft Teams channel, and push notifications on the field app.",
+    a: "Every alert lands in each person's Nidus inbox, with an unread count in the sidebar. Depending on your setup it can also go to email and a Microsoft Teams channel.",
+  },
+  {
+    q: "Can we export raw data, not just reports?",
+    a: "Yes. The export center builds CSV files of assets, stock, tickets, locations, and categories in the background, with the same permissions as the list pages. Each file is kept for seven days.",
   },
   {
     q: "Can alerts wait until morning?",
@@ -451,7 +521,7 @@ export function ReportsAlertsPage() {
         path={path}
         eyebrow="Reports & alerts"
         title="Answers for leadership, alerts for the team"
-        lead="Run six report families, export them to Excel or PDF, and give each person a dashboard that shows only what their role allows. Alert rules flag what needs attention before it becomes a ticket."
+        lead="Run six report families, export them to Excel or PDF, and give each person a dashboard that shows only what their role allows. Seven alert rules flag what needs attention, and every alert lands in an inbox."
         aside={<ReportMock />}
       >
         <HeroActions secondary={{ to: "/features/asset-inventory", label: "See inventory" }} />
@@ -488,10 +558,13 @@ export function ReportsAlertsPage() {
           <span className="inline-flex items-center gap-2">
             <LayoutDashboard aria-hidden className="size-4 text-primary" /> Permission-aware dashboards
           </span>
+          <span className="inline-flex items-center gap-2">
+            <Download aria-hidden className="size-4 text-primary" /> CSV export center
+          </span>
         </div>
       </Section>
 
-      <Section muted eyebrow="Alerts" title="Six rules that watch the fleet for you">
+      <Section muted eyebrow="Alerts" title="Seven rules that watch the fleet for you">
         <Split title="The right alert, to the right people" visual={<AlertsMock />}>
           <CheckList
             items={[
@@ -510,10 +583,16 @@ export function ReportsAlertsPage() {
               <>
                 <strong>Failed syncs</strong> from Intune, Datto, or Freshdesk
               </>,
+              <>
+                <strong>Low stock</strong> when SKUs are out or at their reorder point
+              </>,
             ]}
           />
-          <p className="mt-6 inline-flex items-center gap-2 text-sm">
-            <Moon aria-hidden className="size-4 text-primary" /> Quiet hours and a daily digest for informational alerts.
+          <p className="mt-6 flex items-center gap-2 text-sm">
+            <Inbox aria-hidden className="size-4 shrink-0 text-primary" /> An inbox for every person, with unread counts and dismiss.
+          </p>
+          <p className="mt-2 flex items-center gap-2 text-sm">
+            <Moon aria-hidden className="size-4 shrink-0 text-primary" /> Quiet hours and a daily digest for informational alerts.
           </p>
         </Split>
       </Section>

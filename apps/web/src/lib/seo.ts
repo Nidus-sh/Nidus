@@ -41,7 +41,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Home",
     title: "Nidus · IT asset and inventory management, built by IT, for IT",
     description:
-      "Nidus is a multi-tenant platform for IT teams. Track assets and stock, scan and label on mobile, record custody and audits, each company on its own branded subdomain.",
+      "Nidus is a platform for IT teams. Track assets and stock, scan and print DYMO labels, record custody, sync Intune, Datto, and Entra, each company on its own subdomain.",
     changefreq: "weekly",
     priority: 1,
   },
@@ -50,7 +50,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Features",
     title: "Features · Nidus IT asset and inventory platform",
     description:
-      "Everything in Nidus today: asset and stock tracking, locations, custody and acknowledgments, mobile scanning, Dymo QR labels, photos, counts, alerts, reports, and roles.",
+      "Everything in Nidus today: assets and stock, custody, scanning, DYMO labels, counts, CSV import and export, an alert inbox, reports, integrations, and scoped roles.",
     parent: "/",
     changefreq: "monthly",
     priority: 0.9,
@@ -60,7 +60,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Asset & inventory tracking",
     title: "Asset and inventory tracking · Nidus",
     description:
-      "Track tagged devices and quantity stock across locations in one ledger. Transfers, receipts, discrepancies, and approved adjustments, with photos on every asset.",
+      "Track tagged devices and quantity stock across locations in one ledger. Transfers, approved adjustments, reorder points, invoices, and CSV import and export.",
     parent: "/features",
     changefreq: "monthly",
     priority: 0.8,
@@ -68,9 +68,9 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
   {
     path: "/features/mobile-scanning",
     name: "Mobile scanning & labels",
-    title: "Mobile QR and barcode scanning with Dymo labels · Nidus",
+    title: "Mobile QR and barcode scanning with DYMO labels · Nidus",
     description:
-      "Scan asset, stock, and location labels with a phone camera, run counts that sync later when offline, and print Dymo QR labels from the web or the field app.",
+      "Scan asset, stock, and location labels with a phone camera or handheld scanner, run counts, and print DYMO QR labels straight to your LabelWriter.",
     parent: "/features",
     changefreq: "monthly",
     priority: 0.8,
@@ -80,7 +80,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Custody & audit",
     title: "Custody, acknowledgments, and audit trail · Nidus",
     description:
-      "Assign devices to people, collect signed acknowledgments, confirm returns, and keep an audit trail of every catalog, custody, and stock change in Nidus.",
+      "Assign devices to anyone in your directory, collect signed acknowledgments, confirm returns, and keep an audit trail of every catalog, custody, and stock change.",
     parent: "/features",
     changefreq: "monthly",
     priority: 0.8,
@@ -90,7 +90,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Reports & alerts",
     title: "IT asset reports, dashboards, and alerts · Nidus",
     description:
-      "Six report families with Excel and PDF export, permission-aware dashboards, and alerts for warranties, acknowledgments, discovery backlog, and failed syncs.",
+      "Six report families with Excel and PDF export, a CSV export center, permission-aware dashboards, and an alert inbox for warranties, low stock, and failed syncs.",
     parent: "/features",
     changefreq: "monthly",
     priority: 0.8,
@@ -110,7 +110,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Security",
     title: "Security, tenant isolation, and SSO · Nidus",
     description:
-      "How Nidus keeps each company isolated, enforces deny-by-default roles, protects secrets, and offers Microsoft Entra single sign-on as an add-on.",
+      "How Nidus isolates each company, enforces deny-by-default and location-scoped roles, offers two-step and passkeys, and adds Microsoft Entra SSO as an option.",
     parent: "/",
     changefreq: "monthly",
     priority: 0.7,

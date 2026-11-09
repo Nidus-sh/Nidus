@@ -10,7 +10,9 @@ import {
   LifeBuoy,
   Loader2,
   Lock,
+  LogOut,
   Mail,
+  MapPin,
   Palette,
   Send,
   ShieldCheck,
@@ -69,15 +71,16 @@ export function PricingPage() {
             <ul className="mt-8 grid gap-3 text-sm">
               {[
                 "Your company subdomain with white-label branding",
-                "Assets, stock, locations, and categories",
-                "Mobile field app for scanning, counts, and moves",
-                "Dymo QR labels for assets, SKUs, and locations",
+                "Assets, stock, locations, categories, and invoices",
+                "Per-SKU reorder points and low-stock alerts",
+                "Installable phone app for scanning and counts",
+                "DYMO QR labels, printed straight to the LabelWriter",
                 "Custody, signed acknowledgments, and audit trail",
-                "Six report families with Excel and PDF export",
-                "Alerts in-app, by email, in Teams, and by push",
-                "Intune, Datto, and Freshdesk integrations",
-                "Five roles, deny by default",
-                "Email and password sign-in",
+                "CSV import, export center, and six report families",
+                "Alert inbox, email, and Microsoft Teams",
+                "Intune, Datto RMM, and Freshdesk integrations",
+                "Five roles, deny by default, location scopes",
+                "Email and password with two-step and passkeys",
               ].map((item) => (
                 <li key={item} className="flex gap-3">
                   <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
@@ -103,7 +106,8 @@ export function PricingPage() {
             <ul className="mt-8 grid gap-3 text-sm">
               {[
                 "Sign in with Microsoft for everyone in the company",
-                "People come from your Entra directory",
+                "Hourly people sync from your Entra directory",
+                "Assign devices to directory people with no Nidus login",
                 "Roles follow Entra security group mappings",
                 "Owner break-glass recovery stays available",
               ].map((item) => (
@@ -139,6 +143,10 @@ export const securityFaq = [
   {
     q: "How are passwords stored?",
     a: "As salted PBKDF2 hashes, scoped to one company. Passwords must be 12 to 128 characters, and repeated failed sign-ins are slowed down.",
+  },
+  {
+    q: "Do you support two-step verification and passkeys?",
+    a: "Yes. Anyone can turn on two-step verification with an authenticator app and ten recovery codes, or add a passkey, from their profile. They can also see their signed-in sessions and end any of them.",
   },
   {
     q: "What if our single sign-on breaks?",
@@ -182,13 +190,22 @@ export function SecurityPage() {
                 <strong>Throttled failures:</strong> repeated wrong passwords add a growing wait
               </>,
               <>
+                <strong>Two-step verification</strong> with an authenticator app and recovery codes, or a <strong>passkey</strong>
+              </>,
+              <>
+                <strong>Session control:</strong> see every signed-in device and end any of them; a password change ends the rest
+              </>,
+              <>
+                <strong>Email links</strong> for invites and password resets, plus a notice when security settings change
+              </>,
+              <>
                 <strong>Microsoft Entra SSO</strong> as a paid add-on, with roles from security groups
               </>,
               <>
                 <strong>Owner recovery</strong> with a password and authenticator app as a break-glass path
               </>,
               <>
-                <strong>New owners</strong> receive a temporary password and must change it on first sign-in
+                <strong>New owners</strong> get an emailed invite link and choose their own password
               </>,
             ]}
           />
@@ -199,12 +216,18 @@ export function SecurityPage() {
       </Section>
 
       <Section eyebrow="Access" title="Least privilege, out of the box">
-        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-4">
+        <div className="grid gap-5 sm:grid-cols-2 lg:grid-cols-3">
           <FeatureCard icon={ShieldCheck} title="Deny by default">
             No role means no access. A blocked user sees why, and nothing else.
           </FeatureCard>
           <FeatureCard icon={UserCog} title="Five roles">
             Admin, Manager, Tech, Inventory, and Viewer, each with a fixed permission set.
+          </FeatureCard>
+          <FeatureCard icon={MapPin} title="Location scopes">
+            Limit a person to a site and everything under it. Out-of-scope records are hidden and out-of-scope changes are refused.
+          </FeatureCard>
+          <FeatureCard icon={LogOut} title="Session revocation">
+            A password change or an admin reset ends sessions right away, not when a token expires.
           </FeatureCard>
           <FeatureCard icon={History} title="Audit trail">
             Changes record the actor, the time, and the values before and after.
@@ -221,7 +244,7 @@ export function SecurityPage() {
             Discovery tools suggest. A person approves new assets and stock adjustments.
           </FeatureCard>
           <FeatureCard icon={Timer} title="Soft archive">
-            Assets are archived rather than deleted, so history and custody survive.
+            Assets are archived rather than deleted by default, so history and custody survive.
           </FeatureCard>
           <FeatureCard icon={LifeBuoy} title="Recovery checks">
             Admins can review a recovery posture snapshot for their company.
@@ -246,7 +269,8 @@ function SignInVisual() {
       <div className="mt-5 grid gap-3">
         <div className="h-9 rounded-md border bg-background px-3 text-xs leading-9 text-muted-foreground">you@acme.com</div>
         <div className="h-9 rounded-md border bg-background px-3 text-xs leading-9 text-muted-foreground">••••••••••••••</div>
-        <div className="h-9 rounded-md bg-primary text-center text-xs leading-9 font-medium text-primary-foreground">Sign in</div>
+        <div className="h-9 rounded-md bg-primary text-center text-xs leading-9 font-medium text-primary-foreground">Continue</div>
+        <p className="text-center text-[11px] text-muted-foreground">Then your password, two-step code, or a passkey</p>
         <div className="flex items-center gap-3 text-[11px] text-muted-foreground">
           <span className="h-px flex-1 bg-border" /> SSO add-on <span className="h-px flex-1 bg-border" />
         </div>
@@ -291,7 +315,7 @@ export function AboutPage() {
             Changes that matter leave an audit row with a before and after.
           </FeatureCard>
           <FeatureCard icon={Wrench} title="Field-ready">
-            Scanning, offline counts, and labels work where IT actually works.
+            Scanning, counts, and labels work where IT actually works.
           </FeatureCard>
           <FeatureCard icon={Palette} title="Your brand">
             Every company gets its own subdomain and its own look.
@@ -308,8 +332,8 @@ export function AboutPage() {
           <CheckList
             className="mt-6"
             items={[
-              <>Web first, with a mobile field app for scanning and counts</>,
-              <>Integrations with Intune, Datto, Freshdesk, and Teams</>,
+              <>Web first, and installable on phones for scanning and counts</>,
+              <>Integrations with Intune, Datto, Freshdesk, Entra, and Teams</>,
               <>More IT workflows on the same platform over time</>,
             ]}
           />
@@ -547,7 +571,7 @@ export function ContactPage() {
               <ol className="mt-3 grid list-decimal gap-2 pl-5">
                 <li>We reply to learn about your team and devices.</li>
                 <li>We create your company and its subdomain.</li>
-                <li>Your owner receives a temporary password and sets their own.</li>
+                <li>Your owner gets an emailed invite link and sets their own password.</li>
               </ol>
             </div>
           </aside>
