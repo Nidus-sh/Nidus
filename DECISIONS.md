@@ -720,3 +720,9 @@ Setup aids on Admin → Integrations: **Test connection** (`support.testConnecti
 
 ## 2026-11-08: Sign-in defaults to email and password
 The sign-in page shows email and password by default (blank slug, loading, unknown company, or no SSO). The SSO option replaces it only when the company has the SSO add-on on and a directory id saved (`ssoAddonEnabled && ssoConfigured`), which matches when the server stops accepting non-owner passwords. The page is two steps: company and email, then "Continue" shows the password field. For a company with SSO set up the email field is hidden and the button names the provider ("Continue with Microsoft", with the Microsoft logo), needing only the slug. Unknown companies also get the password step, so the page does not reveal which slugs exist. Owner recovery is shown only for SSO companies. Server rules in `lib/sso.ts` are unchanged.
+
+## 2026-11-08: When the PWA update toast shows
+The "A new version of Nidus is ready" toast stays, with three rules (`updateDecision` in `apps/web/src/lib/pwa-client.ts`):
+- A waiting worker whose build `VERSION` this browser already ran is ignored. The page asks the worker with a `GET_VERSION` message and keeps the last 10 active versions in localStorage. This stops a stale `sw.js` from an edge that has not caught up with a deploy from being offered as new.
+- Found within 10 seconds of a page load with no click or key press yet: it switches quietly. This covers landing on the company subdomain after sign-in, which is a separate origin with its own service worker and would otherwise toast a second time.
+- On pre-auth pages (sign-in, reset, invite, verify) there is no toast. The update waits and applies quietly on the load after sign-in.

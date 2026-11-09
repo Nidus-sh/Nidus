@@ -14,6 +14,7 @@
  *
  * Updates: a new worker installs in the background and waits. The page offers
  * "Reload" (posts SKIP_WAITING); otherwise it takes over on the next launch.
+ * GET_VERSION (with a MessagePort) answers this worker's build VERSION.
  * Old caches are deleted on activate.
  */
 const VERSION = "__NIDUS_SW_VERSION__";
@@ -181,6 +182,10 @@ if (typeof self.addEventListener === "function" && typeof caches !== "undefined"
 
   self.addEventListener("message", (event) => {
     if (event.data && event.data.type === "SKIP_WAITING") self.skipWaiting();
+    // The page asks which build this worker is, so it never offers a build it already ran.
+    if (event.data && event.data.type === "GET_VERSION" && event.ports && event.ports[0]) {
+      event.ports[0].postMessage({ version: VERSION });
+    }
   });
 
   self.addEventListener("fetch", (event) => {

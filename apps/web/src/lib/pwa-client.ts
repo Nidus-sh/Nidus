@@ -78,22 +78,102 @@ export function startPwa() {
   }
 }
 
+const SEEN_VERSIONS_KEY = "nidus-sw-seen-versions";
+const PAGE_LOADED_AT = typeof performance !== "undefined" ? performance.timeOrigin : 0;
+let interacted = false;
+
+/** Pages before sign-in. An update found here applies on the next page load instead of a toast. */
+export function isPreAuthPath(pathname: string): boolean {
+  return /^\/(sign-in|signup|start|forgot-password|reset-password|accept-invite|verify-email)(\/|$)/.test(pathname);
+}
+
+/**
+ * What to do with a waiting worker. A build this browser already ran (a stale
+ * edge answering with the previous sw.js) is ignored. A page that just loaded
+ * and has not been touched switches quietly. Otherwise the toast asks.
+ */
+export function updateDecision(input: {
+  version: string | null;
+  seenVersions: readonly string[];
+  pathname: string;
+  msSinceLoad: number;
+  interacted: boolean;
+}): "ignore" | "apply" | "defer" | "prompt" {
+  if (input.version && input.seenVersions.includes(input.version)) return "ignore";
+  if (!input.interacted && input.msSinceLoad < 10_000) return "apply";
+  if (isPreAuthPath(input.pathname)) return "defer";
+  return "prompt";
+}
+
+function readSeenVersions(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(localStorage.getItem(SEEN_VERSIONS_KEY) ?? "[]");
+    return Array.isArray(parsed) ? parsed.filter((value): value is string => typeof value === "string") : [];
+  } catch {
+    return [];
+  }
+}
+
+function rememberVersion(version: string | null) {
+  if (!version) return;
+  try {
+    const seen = readSeenVersions().filter((value) => value !== version);
+    localStorage.setItem(SEEN_VERSIONS_KEY, JSON.stringify([version, ...seen].slice(0, 10)));
+  } catch {
+    // Storage blocked: the guard just does not apply.
+  }
+}
+
+/** Ask a worker for its build version. Null when it does not answer (an older worker). */
+function workerVersion(worker: ServiceWorker | null): Promise<string | null> {
+  if (!worker) return Promise.resolve(null);
+  return new Promise((resolve) => {
+    const channel = new MessageChannel();
+    const timer = window.setTimeout(() => resolve(null), 2000);
+    channel.port1.onmessage = (event: MessageEvent<{ version?: unknown }>) => {
+      window.clearTimeout(timer);
+      resolve(typeof event.data?.version === "string" ? event.data.version : null);
+    };
+    worker.postMessage({ type: "GET_VERSION" }, [channel.port2]);
+  });
+}
+
+async function onUpdateWaiting(worker: ServiceWorker) {
+  if (waitingWorker === worker) return;
+  const decision = updateDecision({
+    version: await workerVersion(worker),
+    seenVersions: readSeenVersions(),
+    pathname: window.location.pathname,
+    msSinceLoad: Date.now() - PAGE_LOADED_AT,
+    interacted,
+  });
+  if (decision === "ignore") return;
+  waitingWorker = worker;
+  if (decision === "apply") applyUpdate();
+  else if (decision === "prompt") set({ updateReady: true });
+  // "defer": leave it waiting. The next page load (after sign-in) applies it quietly.
+}
+
 async function registerServiceWorker() {
+  const markInteracted = () => {
+    interacted = true;
+  };
+  window.addEventListener("pointerdown", markInteracted, { once: true, capture: true });
+  window.addEventListener("keydown", markInteracted, { once: true, capture: true });
   try {
     const registration = await navigator.serviceWorker.register("/sw.js", { scope: "/", updateViaCache: "none" });
+    void workerVersion(registration.active).then(rememberVersion);
     const track = (worker: ServiceWorker | null) => {
       if (!worker) return;
       worker.addEventListener("statechange", () => {
         // "installed" with an existing controller means an update is waiting.
         if (worker.state === "installed" && navigator.serviceWorker.controller) {
-          waitingWorker = worker;
-          set({ updateReady: true });
+          void onUpdateWaiting(worker);
         }
       });
     };
     if (registration.waiting && navigator.serviceWorker.controller) {
-      waitingWorker = registration.waiting;
-      set({ updateReady: true });
+      void onUpdateWaiting(registration.waiting);
     }
     track(registration.installing);
     registration.addEventListener("updatefound", () => track(registration.installing));
