@@ -9,10 +9,12 @@ import {
   labelsPerPage,
   isPairedLabelSize,
   labelSheetCounts,
+  type DymoPrinter,
+  type DymoTwinTurboRoll,
   type LabelContent,
   type LabelSizeId,
 } from "@itam/shared";
-import { PrinterIcon } from "lucide-react";
+import { PrinterIcon, RefreshCw } from "lucide-react";
 import { useEffect, useId, useMemo, useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
@@ -28,6 +30,7 @@ import {
 } from "~/components/ui/dialog";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { findDymoService, listDymoPrinters, printWithDymo, type DymoService } from "~/lib/dymo-connect";
 
 const SIZE_KEY = "itam.labelSize.v1";
 
@@ -151,6 +154,98 @@ export function LabelPreview({
   );
 }
 
+type PrinterChoice = { printer: string; roll: DymoTwinTurboRoll };
+type DirectState =
+  | { status: "off" }
+  | { status: "finding" }
+  | { status: "missing" }
+  | { status: "ready"; service: DymoService; printers: DymoPrinter[] };
+
+/** Set once someone turns on direct printing; later dialogs look for DYMO Connect on open. */
+const DIRECT_KEY = "itam.dymoDirect.v1";
+/** The printer (and Twin Turbo roll) last used for each label size, on this browser. */
+const PRINTERS_KEY = "itam.labelPrinter.v1";
+/** "" in the printer select: the browser's own print dialog. */
+const BROWSER_PRINT = "";
+const ROLL_OPTIONS = [
+  { value: "Auto", label: "Either roll" },
+  { value: "Left", label: "Left roll" },
+  { value: "Right", label: "Right roll" },
+] as const;
+
+function readFlag(key: string) {
+  try {
+    return window.localStorage.getItem(key) === "1";
+  } catch {
+    return false;
+  }
+}
+
+function writeFlag(key: string, on: boolean) {
+  try {
+    if (on) window.localStorage.setItem(key, "1");
+    else window.localStorage.removeItem(key);
+  } catch {
+    // Private mode: not remembered.
+  }
+}
+
+function readPrinterChoices(): Partial<Record<LabelSizeId, PrinterChoice>> {
+  try {
+    const value = JSON.parse(window.localStorage.getItem(PRINTERS_KEY) ?? "{}") as Record<string, unknown>;
+    const choices: Partial<Record<LabelSizeId, PrinterChoice>> = {};
+    for (const [sizeId, raw] of Object.entries(value)) {
+      const choice = raw as Partial<PrinterChoice> | null;
+      if (!isLabelSizeId(sizeId) || typeof choice?.printer !== "string") continue;
+      const roll = ROLL_OPTIONS.some((option) => option.value === choice.roll) ? (choice.roll as DymoTwinTurboRoll) : "Auto";
+      choices[sizeId] = { printer: choice.printer.slice(0, 200), roll };
+    }
+    return choices;
+  } catch {
+    return {};
+  }
+}
+
+function rememberPrinterChoice(sizeId: LabelSizeId, choice: PrinterChoice) {
+  try {
+    window.localStorage.setItem(PRINTERS_KEY, JSON.stringify({ ...readPrinterChoices(), [sizeId]: choice }));
+  } catch {
+    // Private mode: not remembered.
+  }
+}
+
+/** One lookup per page load, shared by every print dialog; Refresh starts a new one. */
+let directLookup: Promise<DirectState> | null = null;
+
+function lookUpDymo(refresh = false) {
+  if (!directLookup || refresh) {
+    directLookup = (async (): Promise<DirectState> => {
+      const service = await findDymoService();
+      if (!service) return { status: "missing" };
+      try {
+        return { status: "ready", service, printers: await listDymoPrinters(service) };
+      } catch {
+        return { status: "missing" };
+      }
+    })();
+  }
+  return directLookup;
+}
+
+/**
+ * The printer for a size: the one remembered for it if DYMO Connect still
+ * lists it (or the browser dialog if that was the choice), else the first
+ * connected LabelWriter.
+ */
+function choiceFor(sizeId: LabelSizeId, printers: DymoPrinter[]): PrinterChoice {
+  const remembered = readPrinterChoices()[sizeId];
+  if (remembered && (remembered.printer === BROWSER_PRINT || printers.some((p) => p.name === remembered.printer))) {
+    return remembered;
+  }
+  const first = printers.find((p) => p.isConnected) ?? printers[0];
+  return { printer: first?.name ?? BROWSER_PRINT, roll: "Auto" };
+}
+
 export function PrintLabelButton({
   labels,
   label = "Print label",
@@ -163,14 +258,81 @@ export function PrintLabelButton({
   const [open, setOpen] = useState(false);
   const [sizeId, setSizeId] = useState<LabelSizeId>(DEFAULT_LABEL_SIZE_ID);
   const [copies, setCopies] = useState("1");
+  const [direct, setDirect] = useState<DirectState>({ status: "off" });
+  const [choice, setChoice] = useState<PrinterChoice>({ printer: BROWSER_PRINT, roll: "Auto" });
+  const [printing, setPrinting] = useState(false);
   const sizeFieldId = useId();
   const copiesFieldId = useId();
+  const printerFieldId = useId();
+  const rollFieldId = useId();
 
   useEffect(() => {
     setSizeId(readStoredSize());
   }, []);
 
+  function findPrinters(refresh = false) {
+    setDirect({ status: "finding" });
+    void lookUpDymo(refresh).then((state) => {
+      setDirect(state);
+      if (state.status === "ready") writeFlag(DIRECT_KEY, true);
+    });
+  }
+
+  // Look for DYMO Connect when the dialog opens, once direct printing is on.
+  useEffect(() => {
+    if (open && direct.status === "off" && readFlag(DIRECT_KEY)) {
+      findPrinters();
+    }
+  }, [open]);
+
+  const printers = direct.status === "ready" ? direct.printers : null;
+  // Switch to the printer remembered for this size whenever the size or the printer list changes.
+  useEffect(() => {
+    if (printers) setChoice(choiceFor(sizeId, printers));
+  }, [sizeId, printers]);
+
+  const selectedPrinter =
+    printers && choice.printer !== BROWSER_PRINT ? printers.find((p) => p.name === choice.printer) ?? null : null;
+
+  function rememberSize() {
+    try {
+      window.localStorage.setItem(SIZE_KEY, sizeId);
+    } catch {
+      // Private mode: the size just is not remembered.
+    }
+  }
+
+  async function printDirect(service: DymoService, printer: DymoPrinter) {
+    setPrinting(true);
+    try {
+      const result = await printWithDymo(service, {
+        labels,
+        sizeId,
+        copies: Number(copies),
+        printerName: printer.name,
+        roll: printer.isTwinTurbo ? choice.roll : undefined,
+        title: labels.length === 1 ? labels[0].payload : `${labels.length} labels`,
+      });
+      rememberSize();
+      rememberPrinterChoice(sizeId, { printer: printer.name, roll: choice.roll });
+      if (result.rejected.length > 0) {
+        toast.warning(`Skipped ${result.rejected.length} label(s) with unsupported characters.`);
+      }
+      toast.success(`Sent ${result.labelCount} ${result.labelCount === 1 ? "label" : "labels"} to ${printer.name}.`);
+      setOpen(false);
+    } catch (error) {
+      const message = error instanceof Error && error.name !== "TimeoutError" ? error.message : "DYMO Connect did not answer.";
+      toast.error(`${message} Check that DYMO Connect is running and the printer is on, or choose Browser print dialog.`);
+    } finally {
+      setPrinting(false);
+    }
+  }
+
   function print() {
+    if (direct.status === "ready" && selectedPrinter) {
+      void printDirect(direct.service, selectedPrinter);
+      return;
+    }
     const sheet = buildLabelSheet({
       labels,
       sizeId,
@@ -184,11 +346,8 @@ export function PrintLabelButton({
     if (sheet.rejected.length > 0) {
       toast.warning(`Skipped ${sheet.rejected.length} label(s) with unsupported characters.`);
     }
-    try {
-      window.localStorage.setItem(SIZE_KEY, sizeId);
-    } catch {
-      // Private mode: the size just is not remembered.
-    }
+    rememberSize();
+    if (printers) rememberPrinterChoice(sizeId, { printer: BROWSER_PRINT, roll: choice.roll });
     printHtml(sheet.html);
     setOpen(false);
   }
@@ -198,10 +357,16 @@ export function PrintLabelButton({
   const paired = isPairedLabelSize(sizeId);
   const page = labelPageInches(sizeId);
   const counts = labelSheetCounts(sizeId, labels.length, Number(copies));
+  const printerOptions = printers
+    ? [
+        ...printers.map((p) => ({ value: p.name, label: p.isConnected ? p.name : `${p.name} (not connected)` })),
+        { value: BROWSER_PRINT, label: "Browser print dialog" },
+      ]
+    : [];
   return (
     <Dialog open={open} onOpenChange={setOpen}>
       <DialogTrigger asChild>
-        <Button type="button" variant="outline" size="sm" disabled={disabled || labels.length === 0}>
+        <Button type="button" variant="outline" disabled={disabled || labels.length === 0}>
           <PrinterIcon />
           {label}
         </Button>
@@ -210,8 +375,9 @@ export function PrintLabelButton({
         <DialogHeader>
           <DialogTitle>{labels.length === 1 ? "Print label" : `Print ${labels.length} labels`}</DialogTitle>
           <DialogDescription>
-            In the print dialog pick the Dymo printer, set the paper to {size.id} ({size.nominal}
-            {across > 1 ? `, ${across}-up` : ""}), margins none, scale 100%, and turn off fit to page.
+            {selectedPrinter
+              ? `Prints straight to ${selectedPrinter.name} on ${size.id} (${size.nominal}) paper, with no print dialog.`
+              : `In the print dialog pick the Dymo printer, set the paper to ${size.id} (${size.nominal}${across > 1 ? `, ${across}-up` : ""}), margins none, scale 100%, and turn off fit to page.`}
             {" Labels print only the QR code and the name."}
             {paired
               ? ` Each ${page.widthIn}" x ${page.heightIn}" page is one pair: a QR label and a name label.`
@@ -233,6 +399,61 @@ export function PrintLabelButton({
               options={SIZE_OPTIONS}
             />
           </Field>
+          <Field>
+            <FieldLabel htmlFor={printerFieldId}>Printer</FieldLabel>
+            {direct.status === "ready" ? (
+              <>
+                <div className="flex gap-2">
+                  <OptionSelect
+                    id={printerFieldId}
+                    value={choice.printer}
+                    onValueChange={(value) => setChoice((current) => ({ ...current, printer: value }))}
+                    options={printerOptions}
+                    className="min-w-0 flex-1"
+                  />
+                  <Button type="button" variant="outline" size="icon" aria-label="Refresh printers" onClick={() => findPrinters(true)}>
+                    <RefreshCw />
+                  </Button>
+                </div>
+                <FieldDescription>
+                  {direct.printers.length === 0
+                    ? "DYMO Connect is running but lists no LabelWriter. Connect one, then refresh."
+                    : `Remembered for ${size.id} labels on this computer.`}
+                </FieldDescription>
+              </>
+            ) : (
+              <>
+                <p id={printerFieldId} className="text-sm">
+                  {direct.status === "finding" ? "Looking for DYMO Connect…" : "Browser print dialog"}
+                </p>
+                <FieldDescription>
+                  {direct.status === "missing"
+                    ? "DYMO Connect was not found on this computer. Install it and keep it running to print without the dialog. Your browser may ask to allow access to apps on this device."
+                    : "With DYMO Connect installed, Nidus can pick the LabelWriter and paper for each label size and skip the print dialog."}
+                </FieldDescription>
+                {direct.status !== "finding" ? (
+                  <Button type="button" variant="outline" size="sm" className="self-start" onClick={() => findPrinters(true)}>
+                    {direct.status === "missing" ? "Try again" : "Use DYMO Connect"}
+                  </Button>
+                ) : null}
+              </>
+            )}
+          </Field>
+          {selectedPrinter?.isTwinTurbo ? (
+            <Field>
+              <FieldLabel htmlFor={rollFieldId}>Roll</FieldLabel>
+              <OptionSelect
+                id={rollFieldId}
+                value={choice.roll}
+                onValueChange={(value) => {
+                  const roll = ROLL_OPTIONS.find((option) => option.value === value)?.value;
+                  if (roll) setChoice((current) => ({ ...current, roll }));
+                }}
+                options={ROLL_OPTIONS}
+              />
+              <FieldDescription>The Twin Turbo roll loaded with {size.id} labels.</FieldDescription>
+            </Field>
+          ) : null}
           <Field>
             <FieldLabel htmlFor={copiesFieldId}>{paired ? "Copies of each pair" : "Copies of each label"}</FieldLabel>
             <Input
@@ -257,9 +478,9 @@ export function PrintLabelButton({
           </Field>
         </div>
         <DialogFooter>
-          <Button type="button" onClick={print}>
+          <Button type="button" onClick={print} disabled={printing || direct.status === "finding"}>
             <PrinterIcon />
-            Print
+            {printing ? "Printing…" : "Print"}
           </Button>
         </DialogFooter>
       </DialogContent>

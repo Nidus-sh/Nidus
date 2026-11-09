@@ -396,7 +396,7 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
   - The web dialog preview shows both halves, QR on top and name below, as peeled. It is not verified on a physical LabelWriter.
 
 - Web printing prints that document from a hidden iframe with `window.print()`. Browsers do not let a page choose the printer or paper, so the user picks the Dymo driver, the matching paper size, margins None, scale 100%, and turns off fit to page. Copies (up to 50 per label, 500 per sheet) print as separate pages, or as whole QR + name pairs on 30333.
-- No cloud print service and no Dymo SDK or Dymo web service. Nothing leaves the device except through the OS print or share sheet.
+- No cloud print service. Nothing leaves the device except through the OS print or share sheet, or to DYMO Connect on the same computer (see "Direct printing with DYMO Connect" below, which replaced the earlier "no Dymo web service" rule on 2026-11-08).
 
 ## Photos
 
@@ -457,6 +457,7 @@ Privacy rules, enforced by the single allow-list helper `track()` in `apps/web/s
 - 30333 (two labels per pair): label 1 is the QR, label 2 is the name. Other sizes put the name beside the QR.
 - The name size is fitted on our side (`fitLabelText`) from an estimated per-glyph width: whole words first, then breaks after hyphens (as browsers break), then mid-word, up to 3 lines, then cut with "…". `LT-KROFNRKAN` fits on one line on 30333, 30334, 30336 and 30252; on 30347 it breaks after `LT-`.
 - The `brand` print input is deprecated and ignored. Not yet tested on a real LabelWriter.
+- Name margins (2026-11-08): the name keeps `textEndPad` from the label's end, more than the general `pad`. That is 0.1in beside the QR on one-across stock, and 0.07in at both ends of the 30333 name label, where the name is also centred. Before, it came within 0.06in (0.035in on 30333) of the die cut, closer than the QR's ink. On 30333, `LT-KROFNRKAN` now fits at 6.75 pt instead of 7.
 
 ## Permanent asset delete
 
@@ -734,3 +735,13 @@ The "A new version of Nidus is ready" toast stays, with three rules (`updateDeci
 - Sync now saves `consoleDeviceId` (numeric `id`) and `portalUrl` in the Datto source record `payloadJson`. Records synced before this change have neither. The button shows disabled with "Run a Datto sync" until the next sync.
 - Hidden when this company's Datto integration is off or has a problem, or when the asset has no Datto source record. Disabled with a reason when every Datto record is marked absent or no record can form a URL. Only the company's own source records are read.
 - Not yet checked against a live Datto tenant. Before release, confirm that `/device/{id}` opens the device and that the API's `portalUrl` points at the new UI. Web Remote is out of scope (#61).
+
+## Direct printing with DYMO Connect (2026-11-08)
+
+- A browser cannot choose the printer or paper, so the print dialog can now print through **DYMO Connect's local web service** instead. Jonathen chose this over browser-only printing or iOS-only printing. The service runs on the user's computer at `https://127.0.0.1:41951-41960/DYMO/DLS/Printing/` (or `localhost` on older installs). We call it with plain `fetch` and do not load DYMO's SDK. Label data only goes to that local service.
+- **Opt-in per browser.** No probing until someone clicks **Use DYMO Connect** in the print dialog, because Chrome asks permission for local network access and most users have no DYMO installed. After the first success (`itam.dymoDirect.v1`), later dialogs look for it on open. The port found is cached in `itam.dymoService.v1`.
+- **Printer per label size.** `itam.labelPrinter.v1` stores `{ [sizeId]: { printer, roll } }`. Changing the size switches to that size's remembered printer, which can also be "Browser print dialog". With no saved choice it uses the first connected LabelWriter. On a Twin Turbo the roll (Left, Right or either) is remembered per size too.
+- **What is sent.** `dymoPagePlans` (`packages/shared/src/dymoLabel.ts`) lays out each printed page with the same layout and name fitting as the HTML sheet. The web app draws it on a canvas at 300 dpi, with QR modules in whole dots and pixels thresholded to black and white. It goes to DYMO as a DLS `DieCutLabel` (v8) holding one `ImageObject` that fills the page 1:1. Print params: `Copies`, `JobTitle`, `PrintQuality=BarcodeAndGraphics`, `TwinTurboRoll`. There is one `PrintLabel` request per distinct page, and DYMO prints the copies.
+- **Paper names** are the LabelWriter driver's (CUPS PPD `PageSize`): `30334 2-1/4 in x 1-1/4 in` (162x90 pt, so Portrait), `30336 1 in x 2-1/8 in`, `30252 Address`, `30347 1 in x 1-1/2 in`, and `30333 1/2 in x 1 in (2 up)` (72x72 pt, the pair page, Portrait). Address and Small30336 are known DLS ids. The `<Id>` values for 30334, 30347 and 30333 are best guesses; the paper is chosen by `PaperName`.
+- **Fallback.** If DYMO Connect is missing or a print fails, the toast says so and the dialog stays open, and "Browser print dialog" still works as before.
+- **Not yet tested against a real DYMO Connect install or LabelWriter.** Before relying on it, check each stock: paper chosen, orientation, no clipping at the feed edge, and the 30333 pair layout. Then check the `<Id>` guesses.

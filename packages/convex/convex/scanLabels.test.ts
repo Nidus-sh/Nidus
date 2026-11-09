@@ -217,7 +217,8 @@ describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
     expect(layout.pad).toBeGreaterThanOrEqual(0.03);
     expect(layout.qrBorder).toBe(2);
     expect(layout.textWidthIn).toBeGreaterThan(0.4);
-    expect(layout.qrIn + layout.gap + layout.textWidthIn + layout.pad * 2).toBeCloseTo(1);
+    expect(layout.textEndPad).toBeGreaterThanOrEqual(0.07);
+    expect(layout.qrIn + layout.gap + layout.textWidthIn + layout.pad + layout.textEndPad).toBeCloseTo(1);
   });
 
   test("QR modules stay printable at 300 dpi, up to the longest allowed payload", () => {
@@ -316,7 +317,8 @@ describe("Dymo 30333 (2-up, 1\" x 1/2\")", () => {
     // A typical Intune device name stays whole on one line.
     const device = fits("LT-KROFNRKAN");
     expect(device.lines).toEqual(["LT-KROFNRKAN"]);
-    expect(device.pt).toBeGreaterThanOrEqual(7);
+    // 0.07in end margins leave 0.86in of line, so this is 6.75 pt.
+    expect(device.pt).toBeGreaterThanOrEqual(6.5);
     const typical = fits("MacBook Pro 14");
     expect(typical.pt).toBeGreaterThanOrEqual(9);
     expect(typical.truncated).toBe(false);

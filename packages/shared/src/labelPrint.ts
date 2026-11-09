@@ -143,13 +143,18 @@ export function labelLayout(id: LabelSizeId) {
   // between the two columns does not clip the QR.
   const pad = compact ? 0.035 : 0.06;
   const gap = compact ? 0.04 : 0.07;
+  // The name keeps further from the label's end than `pad`: the QR's own
+  // white border already moves its ink in, and text right at the die cut
+  // looks cramped and clips when the roll drifts.
+  const textEndPad = compact ? 0.07 : 0.1;
   const qrIn = round(Math.min(size.heightIn - pad * 2, size.widthIn * 0.45));
-  const textWidthIn = round(size.widthIn - qrIn - gap - pad * 2);
+  const textWidthIn = round(size.widthIn - qrIn - gap - pad - textEndPad);
   return {
     pad,
     gap,
     qrIn,
     textWidthIn,
+    textEndPad,
     qrBorder: compact ? COMPACT_LABEL_QR_BORDER : LABEL_QR_BORDER,
     compact,
   };
@@ -501,9 +506,9 @@ function qrNameLabelHtml(label: LabelContent, id: LabelSizeId, layout: Layout) {
 /** Text box of one name label on paired stock, in points. */
 export function pairTextBoxPt(id: LabelSizeId) {
   const size = LABEL_SIZES[id];
-  const { pad } = labelLayout(id);
+  const { pad, textEndPad } = labelLayout(id);
   return {
-    widthPt: round((size.widthIn - pad * 2) * POINTS_PER_INCH),
+    widthPt: round((size.widthIn - textEndPad * 2) * POINTS_PER_INCH),
     heightPt: round((size.heightIn - pad * 2) * POINTS_PER_INCH),
   };
 }
@@ -545,13 +550,13 @@ body { font-family: -apple-system, "Helvetica Neue", Helvetica, Arial, sans-seri
 
 function standardCss(sizeId: LabelSizeId) {
   const size = LABEL_SIZES[sizeId];
-  const { pad, gap, qrIn } = labelLayout(sizeId);
+  const { pad, gap, qrIn, textEndPad } = labelLayout(sizeId);
   const w = `${size.widthIn}in`;
   const h = `${size.heightIn}in`;
   return `
 @page { size: ${w} ${h}; margin: 0; }
 ${BASE_CSS}
-.label { width: ${w}; height: ${h}; padding: ${pad}in; display: flex; align-items: center; gap: ${gap}in; overflow: hidden; break-after: page; page-break-after: always; }
+.label { width: ${w}; height: ${h}; padding: ${pad}in ${textEndPad}in ${pad}in ${pad}in; display: flex; align-items: center; gap: ${gap}in; overflow: hidden; break-after: page; page-break-after: always; }
 .label:last-child { break-after: auto; page-break-after: auto; }
 .qr { flex: 0 0 ${qrIn}in; width: ${qrIn}in; height: ${qrIn}in; }
 `.trim();
@@ -565,7 +570,7 @@ ${BASE_CSS}
 function multiAcrossCss(sizeId: LabelSizeId) {
   const size = LABEL_SIZES[sizeId];
   const page = labelPageInches(sizeId);
-  const { pad, gap, qrIn } = labelLayout(sizeId);
+  const { pad, gap, qrIn, textEndPad } = labelLayout(sizeId);
   const w = `${size.widthIn}in`;
   const h = `${size.heightIn}in`;
   return `
@@ -577,6 +582,7 @@ ${BASE_CSS}
 .label { position: absolute; left: 0; top: 0; width: ${w}; height: ${h}; padding: ${pad}in; display: flex; align-items: center; gap: ${gap}in; overflow: hidden; transform-origin: 0 0; transform: translateY(${size.widthIn}in) rotate(-90deg); }
 .qr { flex: 0 0 ${qrIn}in; width: ${qrIn}in; height: ${qrIn}in; }
 .pair-qr { justify-content: center; }
-.pair-name .text { width: 100%; }
+.pair-name { padding: ${pad}in ${textEndPad}in; }
+.pair-name .text { width: 100%; text-align: center; }
 `.trim();
 }
