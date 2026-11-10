@@ -126,9 +126,9 @@ final class ConvexClient {
     }
 }
 
-struct NoArgs: Encodable {}
+nonisolated struct NoArgs: Encodable {}
 
 /// Decodes and ignores any value (for calls whose result is not needed).
-struct Ignored: Decodable {
+nonisolated struct Ignored: Decodable {
     init(from decoder: Decoder) throws {}
 }

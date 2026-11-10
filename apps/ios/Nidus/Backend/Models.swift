@@ -1,7 +1,7 @@
 import Foundation
 
 /// `companyUsers:signInOptions`
-struct SignInOptions: Decodable {
+nonisolated struct SignInOptions: Decodable {
     let found: Bool
     let ssoAddonEnabled: Bool
     let ssoConfigured: Bool
@@ -14,7 +14,7 @@ struct SignInOptions: Decodable {
 }
 
 /// `tenants:previewBySlug` (subset).
-struct CompanyPreview: Decodable {
+nonisolated struct CompanyPreview: Decodable {
     let name: String
     let brandName: String
     let primaryColor: String
@@ -22,7 +22,7 @@ struct CompanyPreview: Decodable {
 }
 
 /// `authz:getMyAccess` (subset).
-struct MyAccess: Decodable {
+nonisolated struct MyAccess: Decodable {
     enum Status: String, Decodable {
         case signedOut = "signed_out"
         case pending
@@ -44,6 +44,14 @@ struct MyAccess: Decodable {
         let brandName: String
         let primaryColor: String
         let accentColor: String
+        let logoUrl: String?
+        let logoBackgroundColor: String?
+    }
+
+    /// The person's own color overrides; a null color follows the company.
+    struct Appearance: Decodable {
+        let primaryColor: String?
+        let accentColor: String?
     }
 
     struct Role: Decodable {
@@ -58,13 +66,21 @@ struct MyAccess: Decodable {
     let permissions: [String]
     let mustChangePassword: Bool
     let sessionRevoked: Bool?
+    let appearance: Appearance?
+    /// Null means every location; otherwise the locations this person is limited to.
+    let locationScope: LocationScope?
+
+    struct LocationScope: Decodable {
+        struct Place: Decodable { let name: String; let path: String }
+        let locations: [Place]
+    }
 }
 
 /// `entra:refreshMyAccess`
-struct RefreshResult: Decodable {
+nonisolated struct RefreshResult: Decodable {
     let status: String
     let roleCount: Double
     let message: String
 }
 
-struct SlugArgs: Encodable { let slug: String }
+nonisolated struct SlugArgs: Encodable { let slug: String }

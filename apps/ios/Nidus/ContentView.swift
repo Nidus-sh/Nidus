@@ -14,10 +14,12 @@ struct ContentView: View {
                 if store.access?.status == .passwordChangeRequired {
                     ChangePasswordView()
                 } else {
-                    HomeView()
+                    MainTabView()
                 }
             }
         }
+        .tint(store.theme.tint)
+        .environment(\.brand, store.theme)
         .animation(.default, value: store.phase)
         .task { await store.restore() }
     }

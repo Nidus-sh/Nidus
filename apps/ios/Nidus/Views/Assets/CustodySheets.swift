@@ -1,0 +1,273 @@
+import SwiftUI
+
+/// Hand an asset to an account holder or a directory person.
+struct AssignAssetSheet: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let asset: AssetDetail
+    var done: () -> Void
+
+    @State private var recipient: Recipient?
+    @State private var notes = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Asset", value: asset.name)
+                    LabeledContent("Tag", value: asset.assetTag)
+                }
+                Section("Give to") {
+                    NavigationLink {
+                        RecipientPicker(selection: $recipient)
+                    } label: {
+                        LabeledContent("Person", value: recipient?.displayName ?? "Choose…")
+                    }
+                }
+                Section {
+                    TextField("Notes", text: $notes, axis: .vertical)
+                } footer: {
+                    if recipient?.isDirectoryOnly == true {
+                        Text("This person has no Nidus sign-in, so no acknowledgment is collected.")
+                    } else {
+                        Text("Account holders are asked to sign for the equipment.")
+                    }
+                }
+                ErrorSection(message: error)
+            }
+            .disabled(busy)
+            .navigationTitle("Assign")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Assign", role: .confirm) { Task { await submit() } }
+                        .disabled(recipient == nil || busy)
+                }
+            }
+        }
+    }
+
+    private func submit() async {
+        guard let recipient else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await store.convex.assign(asset.id, to: recipient, notes: notes.nilIfBlank)
+            done()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Take an asset back into stock.
+struct ReturnAssetSheet: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let asset: AssetDetail
+    var done: () -> Void
+
+    @State private var condition: AssetCondition = .good
+    @State private var locationId: ConvexID?
+    @State private var locations: [Location] = []
+    @State private var notes = ""
+    @State private var busy = false
+    @State private var error: String?
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Asset", value: asset.name)
+                    if let holder = asset.assigneeName { LabeledContent("From", value: holder) }
+                }
+                Section {
+                    Picker("Condition", selection: $condition) {
+                        ForEach(AssetCondition.allCases) { Text($0.label).tag($0) }
+                    }
+                    LocationPicker(title: "Return to", locations: locations, selection: $locationId, noneLabel: "Keep current")
+                    TextField("Notes", text: $notes, axis: .vertical)
+                }
+                ErrorSection(message: error)
+            }
+            .disabled(busy)
+            .navigationTitle("Return")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Return", role: .confirm) { Task { await submit() } }.disabled(busy)
+                }
+            }
+            .task {
+                condition = asset.condition == .unknown ? .good : asset.condition
+                locations = (try? await store.convex.locations()) ?? []
+            }
+        }
+    }
+
+    private func submit() async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await store.convex.returnToStock(asset.id, condition: condition, locationId: locationId, notes: notes.nilIfBlank)
+            done()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Move an asset to another location (records a transfer).
+struct MoveAssetSheet: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let asset: AssetDetail
+    var done: () -> Void
+
+    @State private var locationId: ConvexID?
+    @State private var locations: [Location] = []
+    @State private var note = ""
+    @State private var busy = false
+    @State private var error: String?
+    @State private var scanning = false
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Asset", value: asset.name)
+                    LabeledContent("Now at", value: asset.locationName ?? "No location")
+                }
+                Section {
+                    LocationPicker(title: "Move to", locations: locations.filter { $0.id != asset.locationId }, selection: $locationId, noneLabel: "Choose…")
+                    Button("Scan location label", systemImage: "barcode.viewfinder") { scanning = true }
+                    TextField("Note", text: $note, axis: .vertical)
+                }
+                ErrorSection(message: error)
+            }
+            .disabled(busy)
+            .navigationTitle("Move")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Move", role: .confirm) { Task { await submit() } }
+                        .disabled(locationId == nil || busy)
+                }
+            }
+            .task { locations = (try? await store.convex.locations()) ?? [] }
+            .fullScreenCover(isPresented: $scanning) {
+                CodeCaptureView(title: "Scan location") { code in
+                    scanning = false
+                    Task { await resolveLocation(code) }
+                }
+            }
+        }
+    }
+
+    private func resolveLocation(_ code: String) async {
+        let hits = (try? await store.convex.identify(code)) ?? []
+        if case let .location(id, _, _) = hits.first(where: { if case .location = $0 { true } else { false } }) {
+            locationId = id
+            error = nil
+        } else {
+            error = "\(code) is not a location label."
+        }
+    }
+
+    private func submit() async {
+        guard let locationId else { return }
+        busy = true
+        defer { busy = false }
+        do {
+            try await store.convex.moveAsset(asset.id, to: locationId, from: asset.locationId, note: note.nilIfBlank)
+            done()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Searchable picker over account holders and directory people.
+struct RecipientPicker: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    @Binding var selection: Recipient?
+    @State private var search = ""
+    @State private var results: [Recipient] = []
+    @State private var more = false
+    @State private var error: String?
+
+    var body: some View {
+        List {
+            ErrorSection(message: error)
+            ForEach(results) { person in
+                Button {
+                    selection = person
+                    dismiss()
+                } label: {
+                    PersonRow(name: person.displayName, detail: person.email ?? person.detail, directoryOnly: person.isDirectoryOnly)
+                }
+                .tint(.primary)
+            }
+            if more {
+                Text("More people match. Type more of the name.")
+                    .font(.footnote)
+                    .foregroundStyle(.secondary)
+            }
+        }
+        .navigationTitle("Choose person")
+        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Name or email")
+        .task(id: search) {
+            try? await Task.sleep(for: .milliseconds(250))
+            guard !Task.isCancelled else { return }
+            do {
+                let result = try await store.convex.recipients(search, limit: 30)
+                results = result.recipients
+                more = result.more
+                error = nil
+            } catch is CancellationError {
+            } catch {
+                self.error = error.localizedDescription
+            }
+        }
+    }
+}
+
+struct PersonRow: View {
+    let name: String
+    let detail: String?
+    var directoryOnly = false
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Text(initials)
+                .font(.subheadline.weight(.semibold))
+                .frame(width: 36, height: 36)
+                .background(.tint.opacity(0.15), in: .circle)
+                .foregroundStyle(.tint)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(name)
+                if let detail {
+                    Text(detail).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                }
+            }
+            Spacer()
+            if directoryOnly {
+                Text("Directory").font(.caption2).foregroundStyle(.secondary)
+            }
+        }
+    }
+
+    private var initials: String {
+        let parts = name.split(separator: " ").prefix(2)
+        return parts.compactMap(\.first).map(String.init).joined().uppercased()
+    }
+}

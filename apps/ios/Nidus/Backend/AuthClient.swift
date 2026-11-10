@@ -109,6 +109,11 @@ struct AuthClient {
         _ = try? await send("sign-out", method: "POST", bearer: session, json: [String: String]())
     }
 
+    /// A signed-in POST to a Better Auth plugin endpoint (owner recovery).
+    func post(_ path: String, slug: String, session: String, json: [String: String]) async throws {
+        _ = try await send(path, method: "POST", slug: slug, bearer: session, json: json)
+    }
+
     // MARK: Transport
 
     private func send(

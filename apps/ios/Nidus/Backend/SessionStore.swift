@@ -20,6 +20,12 @@ final class SessionStore {
 
     private var sessionToken: String?
 
+    /// Unsaved colors from the "My colors" editor, painted live until saved or discarded.
+    var previewTheme: BrandTheme?
+
+    /// What the app paints with: a live preview, else the person's colors, else the company's.
+    var theme: BrandTheme { previewTheme ?? BrandTheme(access: access) }
+
     init() {
         let backend = Backend.saved
         self.backend = backend
@@ -140,6 +146,33 @@ final class SessionStore {
         await loadAccess()
     }
 
+    /// Saves the person's own colors. A color equal to the company's is stored
+    /// as "follow the company" (null), like the web, so later branding changes reach it.
+    func setAppearance(primary: RGB?, accent: RGB?) async throws {
+        struct Args: Encodable {
+            let primaryColor: String?
+            let accentColor: String?
+            func encode(to encoder: Encoder) throws {
+                var c = encoder.container(keyedBy: CodingKeys.self)
+                try c.encode(primaryColor, forKey: .primaryColor)
+                try c.encode(accentColor, forKey: .accentColor)
+            }
+            enum CodingKeys: String, CodingKey { case primaryColor, accentColor }
+        }
+        let company = access?.company
+        let primaryHex = primary.map(\.hex).flatMap { $0 == RGB(hex: company?.primaryColor)?.hex ? nil : $0 }
+        let accentHex = accent.map(\.hex).flatMap { $0 == RGB(hex: company?.accentColor)?.hex ? nil : $0 }
+        let _: Ignored = try await convex.mutation("profile:setMyAppearance", Args(primaryColor: primaryHex, accentColor: accentHex))
+        await loadAccess()
+        previewTheme = nil
+    }
+
+    /// Owner recovery password and verification-app confirm (`lib/ownerRecoveryPlugin.ts`).
+    func ownerRecoveryPost(_ path: String, _ body: [String: String]) async throws {
+        guard let sessionToken, let slug = access?.company?.slug else { throw NidusError.unauthorized }
+        try await auth.post("owner-recovery/\(path)", slug: slug, session: sessionToken, json: body)
+    }
+
     func signOut() async {
         await endSession(callServer: true)
     }
@@ -167,6 +200,7 @@ final class SessionStore {
         convex.resetToken()
         access = nil
         accessError = nil
+        previewTheme = nil
         phase = .signedOut
     }
 

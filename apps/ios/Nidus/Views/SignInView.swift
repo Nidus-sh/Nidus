@@ -1,8 +1,10 @@
 import AuthenticationServices
 import SwiftUI
 
-/// Two steps, like the web sign-in: company (and email), then password or
-/// Microsoft depending on the company's `signInOptions`.
+/// Two steps: the company first, then what its `signInOptions` call for.
+/// A company with Microsoft sign-in goes straight to Microsoft and never sees
+/// the email field; any other company (or an unknown one, so the app does not
+/// reveal which companies exist) gets email and password.
 struct SignInView: View {
     @Environment(SessionStore.self) private var store
     @Environment(\.webAuthenticationSession) private var webAuth
@@ -18,7 +20,7 @@ struct SignInView: View {
     @State private var error: String?
     @FocusState private var focus: Field?
 
-    private enum Step { case identify, password, code }
+    private enum Step { case identify, microsoft, password, code }
     private enum Field { case company, email, password, code }
 
     private var slug: String { company.trimmingCharacters(in: .whitespaces).lowercased() }
@@ -31,6 +33,7 @@ struct SignInView: View {
 
                 switch step {
                 case .identify: identifySection
+                case .microsoft: microsoftSection
                 case .password: passwordSection
                 case .code: codeSection
                 }
@@ -80,7 +83,8 @@ struct SignInView: View {
 
     private var subtitle: String {
         switch step {
-        case .identify: "Enter your company and work email to continue."
+        case .identify: "Enter your company to continue."
+        case .microsoft: "This company signs in with Microsoft."
         case .password: "Passwords are per company. The same email in another company has a separate password."
         case .code: "Enter the 6-digit code from your authenticator app, or a recovery code."
         }
@@ -93,18 +97,10 @@ struct SignInView: View {
                 .textInputAutocapitalization(.never)
                 .autocorrectionDisabled()
                 .focused($focus, equals: .company)
-                .submitLabel(.next)
-                .onSubmit { focus = .email }
-            TextField("Work email", text: $email, prompt: Text("you@company.com"))
-                .textContentType(.username)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focus, equals: .email)
                 .submitLabel(.continue)
                 .onSubmit { Task { await continueFromIdentify() } }
         } footer: {
-            Text("Your company is the first part of its Nidus address: **company**.nidus.sh. Microsoft sign-in companies don't need the email.")
+            Text("Your company is the first part of its Nidus address: **company**.nidus.sh.")
         }
         Section {
             Button {
@@ -116,9 +112,27 @@ struct SignInView: View {
         }
     }
 
+    /// Shown when the Microsoft sheet was closed or failed, to try again.
+    @ViewBuilder private var microsoftSection: some View {
+        Section {
+            Button {
+                Task { await startMicrosoft() }
+            } label: {
+                ProgressLabel("Continue with Microsoft", busy: busy)
+            }
+        }
+    }
+
     @ViewBuilder private var passwordSection: some View {
         Section {
-            LabeledContent("Email", value: email)
+            TextField("Work email", text: $email, prompt: Text("you@company.com"))
+                .textContentType(.username)
+                .keyboardType(.emailAddress)
+                .textInputAutocapitalization(.never)
+                .autocorrectionDisabled()
+                .focused($focus, equals: .email)
+                .submitLabel(.next)
+                .onSubmit { focus = .password }
             SecureField("Password", text: $password)
                 .textContentType(.password)
                 .focused($focus, equals: .password)
@@ -131,7 +145,7 @@ struct SignInView: View {
             } label: {
                 ProgressLabel("Sign in", busy: busy)
             }
-            .disabled(password.isEmpty)
+            .disabled(password.isEmpty || !emailLooksValid)
         }
     }
 
@@ -168,6 +182,7 @@ struct SignInView: View {
             self.options = options
             brandName = await store.companyPreview(slug: slug)?.brandName
             if options.usesMicrosoft {
+                step = .microsoft
                 try await store.signInWithMicrosoft(slug: slug, using: webAuth)
                 return
             }
@@ -177,22 +192,30 @@ struct SignInView: View {
             }
             // Unknown companies also get the password step, so the app does not
             // reveal which companies exist (same as the web).
-            guard emailLooksValid else {
-                error = "Enter your work email."
-                focus = .email
-                return
-            }
             step = .password
-            focus = .password
+            focus = emailLooksValid ? .password : .email
         } catch is CancellationError {
-            // The user closed the Microsoft sheet.
+            // The user closed the Microsoft sheet; the Microsoft step offers a retry.
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func startMicrosoft() async {
+        guard !busy else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            try await store.signInWithMicrosoft(slug: slug, using: webAuth)
+        } catch is CancellationError {
         } catch {
             self.error = error.localizedDescription
         }
     }
 
     private func submitPassword() async {
-        guard !busy, !password.isEmpty else { return }
+        guard !busy, !password.isEmpty, emailLooksValid else { return }
         busy = true
         error = nil
         defer { busy = false }

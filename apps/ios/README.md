@@ -17,6 +17,14 @@ xcodebuild -project apps/ios/Nidus.xcodeproj -scheme Nidus \
 
 Set your development team under Signing & Capabilities before you run on a device.
 
+## Screens
+
+Home, Assets, Inventory, People and Search tabs on the system (Liquid Glass) tab bar; every other module (discovery, support, invoices, categories, locations, counts, reports, exports, import, admin) is listed on Home. Account holds My colors and Security. See DECISIONS.md, "iOS app screens and tab bar" and "Person colors on iOS".
+
+- `Nidus/Backend/API.swift`, `API+Modules.swift`: typed Convex calls and models.
+- `Nidus/Views/AppShell.swift`: tabs, router, shared views. `Views/Brand.swift`: colors and contrast.
+- `Nidus/Scan/`: AVFoundation scanner and the `normalizeScanCode` port. `Views/LabelView.swift`: QR labels.
+
 ## Backend notes
 
 - Convex prod is `tangible-hummingbird-508` and dev is `flippant-puma-801`.
@@ -24,5 +32,5 @@ Set your development team under Signing & Capabilities before you run on a devic
 - Backend: **Debug** builds (`sh.nidus.app.dev`, "Nidus Dev") show a Production/Development picker on the sign-in screen and default to Development. **Release** builds contain only Production (`NIDUS_DEV_BACKENDS` is unset). Switching is only possible while signed out, and each backend keeps its own Keychain session.
 - Dev Microsoft sign-in needs the local web server (`pnpm dev:web`, port 43123) and the Simulator.
 - Push: the `push` alert channel records `not_configured` until APNs registration and send are added.
-- Scanning: read the types in `packages/shared/src/scan.ts` with AVFoundation, and run codes through the same rules as `normalizeScanCode` before lookup. An asset's QR content is exactly its asset tag.
-- App icon source: `apps/web/public/android-chrome-512.png`.
+- Scanning: AVFoundation reads the types in `packages/shared/src/scan.ts`; codes go through `ScanCode.normalize` (same rules as `normalizeScanCode`) before `scan:identify`. An asset's QR content is exactly its asset tag.
+- App icon: the web's nest mark (`apps/web/src/components/brand-mark.tsx`) drawn at 1024 px in brand colors, with dark and tinted variants. Regenerate with `swift apps/ios/scripts/render-app-icon.swift apps/ios/Nidus/Assets.xcassets/AppIcon.appiconset`.

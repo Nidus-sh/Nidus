@@ -1,110 +1,280 @@
 import SwiftUI
 
-/// Signed-in landing screen. For now it shows what Convex returned for this
-/// session, which proves auth and the connection end to end.
+/// Signed-in landing screen: what needs you, your equipment, and company numbers.
 struct HomeView: View {
     @Environment(SessionStore.self) private var store
-    @State private var signingOut = false
+    @Environment(Router.self) private var router
+    @Environment(\.brand) private var brand
+    @State private var dashboard: Dashboard?
+    @State private var acknowledgments: [PendingAcknowledgment] = []
+    @State private var mine: [MyAssignment] = []
+    @State private var loadError: String?
+    @State private var showingAccount = false
+    @State private var signing: PendingAcknowledgment?
+
+    var body: some View {
+        List {
+            if let error = store.accessError {
+                Section {
+                    Label(error, systemImage: "exclamationmark.triangle.fill")
+                        .foregroundStyle(.orange)
+                    Button("Try again") { Task { await store.loadAccess() } }
+                }
+            }
+
+            if let status = store.access?.status, status != .allowed {
+                Section {
+                    ContentUnavailableView(
+                        status == .pending ? "Checking your access" : "No access yet",
+                        systemImage: "lock",
+                        description: Text("Ask your Nidus administrator to give you a role, then pull to refresh.")
+                    )
+                }
+            }
+
+            ErrorSection(message: loadError)
+
+            if !acknowledgments.isEmpty {
+                Section("Waiting for your signature") {
+                    ForEach(acknowledgments) { ack in
+                        Button { signing = ack } label: {
+                            LabeledContent {
+                                Image(systemName: "signature").foregroundStyle(.tint)
+                            } label: {
+                                Text(ack.name)
+                                Text("\(ack.assetTag) · requested \(ack.requestedAt.date, format: .relative(presentation: .named))")
+                            }
+                        }
+                        .tint(.primary)
+                    }
+                }
+            }
+
+            if let kpis = dashboard?.assetKpis {
+                Section("Assets") {
+                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                        KpiTile(title: "Active", value: kpis.active, systemImage: "laptopcomputer", tint: brand.highlight) {
+                            router.showAssets(status: nil)
+                        }
+                        KpiTile(title: "Assigned", value: kpis.assigned, systemImage: "person.fill.checkmark", tint: brand.highlight) {
+                            router.showAssets(status: .assigned)
+                        }
+                        KpiTile(title: "In stock", value: kpis.inStock, systemImage: "shippingbox.fill", tint: brand.highlight) {
+                            router.showAssets(status: .inStock)
+                        }
+                        KpiTile(title: "Missing from source", value: kpis.sourceAbsent, systemImage: "questionmark.circle", tint: .orange) {
+                            // Discovery's "Missing" bucket lists the devices a source stopped reporting.
+                            if store.can("discovery.read") { router.open(.discovery(.absent)) } else { router.showAssets(status: nil) }
+                        }
+                    }
+                    .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                    .listRowBackground(Color.clear)
+                }
+            }
+
+            if let tasks = dashboard?.tasks.filter({ $0.count > 0 }), !tasks.isEmpty {
+                Section("To do") {
+                    ForEach(tasks) { task in
+                        LabeledContent(task.title, value: task.count.whole)
+                    }
+                }
+            }
+
+            if !mine.isEmpty {
+                Section("Assigned to you") {
+                    ForEach(mine) { item in
+                        NavigationLink(value: Route.asset(item.assetId)) {
+                            VStack(alignment: .leading) {
+                                Text(item.name)
+                                Text(item.assetTag).font(.caption).foregroundStyle(.secondary).monospaced()
+                            }
+                        }
+                    }
+                }
+            }
+
+            ModuleSections(unread: dashboard?.alertSummary?.unread ?? 0)
+        }
+        .navigationTitle(store.access?.company?.brandName ?? "Nidus")
+        .refreshable { await load() }
+        .task { await load() }
+        .toolbar {
+            ToolbarItem(placement: .topBarLeading) {
+                Button { showingAccount = true } label: {
+                    BrandMark(company: store.access?.company, theme: store.theme, size: 28)
+                }
+                .accessibilityLabel("Account")
+            }
+            if !store.backend.isProduction {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Text("DEV")
+                        .font(.caption.bold())
+                        .foregroundStyle(.orange)
+                }
+            }
+            ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() }
+        }
+        .sheet(isPresented: $showingAccount) { AccountView() }
+        .sheet(item: $signing) { ack in
+            AcknowledgmentSheet(acknowledgment: ack) { Task { await load() } }
+        }
+    }
+
+    private func load() async {
+        loadError = nil
+        let convex = store.convex
+        let canAck = store.can("acknowledgments.respond")
+        async let board = try? convex.dashboard()
+        async let acks = canAck ? (try? convex.pendingAcknowledgments()) ?? [] : []
+        async let assigned = (try? convex.myAssignments()) ?? []
+        let (b, a, m) = await (board, acks, assigned)
+        dashboard = b
+        acknowledgments = a
+        mine = m
+        if b == nil, store.access?.status == .allowed {
+            loadError = "Some of your dashboard did not load. Pull to refresh."
+        }
+    }
+}
+
+private struct KpiTile: View {
+    let title: String
+    let value: Double
+    let systemImage: String
+    let tint: Color
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            VStack(alignment: .leading, spacing: 6) {
+                HStack {
+                    Image(systemName: systemImage).foregroundStyle(tint)
+                    Spacer()
+                    Image(systemName: "chevron.right")
+                        .font(.caption.weight(.semibold))
+                        .foregroundStyle(.tertiary)
+                }
+                Text(value.whole).font(.title2.bold()).contentTransition(.numericText())
+                Text(title).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(12)
+            .contentShape(.rect(cornerRadius: 16))
+        }
+        .buttonStyle(.plain)
+        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+        .accessibilityLabel("\(title), \(value.whole)")
+        .accessibilityHint("Shows these assets")
+    }
+}
+
+/// Sign or decline an equipment handoff, with a typed name.
+struct AcknowledgmentSheet: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let acknowledgment: PendingAcknowledgment
+    var done: () -> Void
+    @State private var name = ""
+    @State private var busy = false
+    @State private var error: String?
 
     var body: some View {
         NavigationStack {
-            List {
-                if let error = store.accessError {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.orange)
-                        Button("Try again") { Task { await store.loadAccess() } }
-                    }
-                }
-
-                if let access = store.access {
-                    Section("You") {
-                        LabeledContent("Name", value: access.user?.displayName ?? "—")
-                        LabeledContent("Email", value: access.user?.email ?? "—")
-                        LabeledContent("Access", value: statusText(access.status))
-                    }
-                    if let company = access.company {
-                        Section("Company") {
-                            LabeledContent("Name", value: company.brandName)
-                            LabeledContent("Address", value: "\(company.slug).nidus.sh")
-                        }
-                    }
-                    Section("Roles") {
-                        if access.roles.isEmpty {
-                            Text("No roles yet").foregroundStyle(.secondary)
-                        }
-                        ForEach(access.roles, id: \.key) { role in
-                            Text(role.name ?? role.key)
-                        }
-                        LabeledContent("Permissions", value: "\(access.permissions.count)")
-                    }
-                }
-
+            Form {
                 Section {
-                    LabeledContent("Backend", value: store.backend.label)
-                    LabeledContent("Convex", value: store.backend.deployment)
+                    LabeledContent("Asset", value: acknowledgment.name)
+                    LabeledContent("Tag", value: acknowledgment.assetTag)
                 } footer: {
-                    if !store.backend.isProduction {
-                        Text("Development data. Nothing here is production.")
-                    }
+                    Text("By signing you confirm you received this equipment and will look after it under your company's policy.")
                 }
-
+                Section("Your name") {
+                    TextField("Full name", text: $name)
+                        .textContentType(.name)
+                }
+                ErrorSection(message: error)
                 Section {
-                    Button("Sign out", role: .destructive) { signOut() }
-                        .disabled(signingOut)
+                    Button("Decline", role: .destructive) { Task { await run { try await store.convex.declineAcknowledgment(acknowledgment.id) } } }
                 }
             }
-            .navigationTitle(store.access?.company?.brandName ?? "Nidus")
-            .refreshable { await store.loadAccess() }
+            .disabled(busy)
+            .navigationTitle("Acknowledge")
+            .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .topBarLeading) {
-                    Menu {
-                        if let user = store.access?.user {
-                            Section(user.email ?? user.displayName) {
-                                Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                                    signOut()
-                                }
-                            }
-                        } else {
-                            Button("Sign out", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) {
-                                signOut()
-                            }
-                        }
-                    } label: {
-                        Label("Account", systemImage: "person.crop.circle")
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Sign", role: .confirm) {
+                        Task { await run { try await store.convex.signAcknowledgment(acknowledgment.id, signerName: name) } }
                     }
-                    .disabled(signingOut)
+                    .disabled(name.nilIfBlank == nil)
                 }
-                if !store.backend.isProduction {
-                    ToolbarItem(placement: .topBarTrailing) {
-                        Text("DEV")
-                            .font(.caption.bold())
-                            .padding(.horizontal, 8)
-                            .padding(.vertical, 3)
-                            .background(.orange, in: .capsule)
-                            .foregroundStyle(.white)
+            }
+            .onAppear { name = store.access?.user?.displayName ?? "" }
+        }
+    }
+
+    private func run(_ action: () async throws -> Void) async {
+        busy = true
+        defer { busy = false }
+        do {
+            try await action()
+            done()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// Every module the person can open, grouped like the web sidebar.
+struct ModuleSections: View {
+    @Environment(SessionStore.self) private var store
+    var unread: Double = 0
+
+    var body: some View {
+        let can = store.can
+        Section("Work") {
+            if can("notifications.read") {
+                NavigationLink(value: Route.inbox) {
+                    LabeledContent {
+                        if unread > 0 { Text(unread.whole) }
+                    } label: {
+                        Label("Inbox", systemImage: "tray")
                     }
                 }
             }
+            if can("inventory.write") || can("assets.write") {
+                NavigationLink(value: Route.counts) { Label("Count stock", systemImage: "number.square") }
+            }
+            if can("discovery.read") {
+                NavigationLink { DiscoveryView() } label: { Label("Discovery", systemImage: "antenna.radiowaves.left.and.right") }
+            }
+            if can("support.read") {
+                NavigationLink { SupportView() } label: { Label("Support tickets", systemImage: "lifepreserver") }
+            }
         }
-    }
-
-    private func signOut() {
-        guard !signingOut else { return }
-        signingOut = true
-        Task {
-            await store.signOut()
-            signingOut = false
+        if can("assets.read") || can("inventory.read") {
+            Section("Catalog") {
+                NavigationLink(value: Route.locations) { Label("Locations", systemImage: "mappin.and.ellipse") }
+                NavigationLink { CategoryListView() } label: { Label("Categories", systemImage: "square.grid.2x2") }
+                NavigationLink { InvoiceListView() } label: { Label("Invoices", systemImage: "doc.text") }
+                NavigationLink { InventoryActivityView() } label: { Label("Counts and discrepancies", systemImage: "checklist") }
+            }
         }
-    }
-
-    private func statusText(_ status: MyAccess.Status) -> String {
-        switch status {
-        case .allowed: "Allowed"
-        case .pending: "Checking your company role"
-        case .denied: "No access"
-        case .passwordChangeRequired: "Password change required"
-        case .signedOut: "Signed out"
+        Section("Data") {
+            if can("reports.read") {
+                NavigationLink { ReportsView() } label: { Label("Reports", systemImage: "chart.bar.doc.horizontal") }
+            }
+            if can("assets.read") || can("inventory.read") || can("support.read") {
+                NavigationLink { ExportsView() } label: { Label("Exports", systemImage: "square.and.arrow.down.on.square") }
+            }
+            if can("assets.write") || can("inventory.write") {
+                NavigationLink { ImportView() } label: { Label("Import CSV", systemImage: "square.and.arrow.up.on.square") }
+            }
+        }
+        if can("admin.access") {
+            Section {
+                NavigationLink { AdminView() } label: { Label("Admin", systemImage: "gearshape.2") }
+            }
         }
     }
 }
