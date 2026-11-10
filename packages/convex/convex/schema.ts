@@ -75,7 +75,11 @@ export default defineSchema({
     ssoAddonEnabled: v.optional(v.boolean()),
     primaryColor: v.string(),
     accentColor: v.string(),
+    /** Legacy Convex storage file; new logos use `logoFileKey` (R2, see lib/files.ts). */
     logoStorageId: v.optional(v.id("_storage")),
+    logoFileKey: v.optional(v.string()),
+    /** Content type of the R2 logo (Convex storage kept it in file metadata). */
+    logoContentType: v.optional(v.string()),
     /**
      * Fill behind the logo tile (sidebar, sign-in), lowercase `#rrggbb`.
      * Unset means transparent, the original look.
@@ -83,6 +87,9 @@ export default defineSchema({
     logoBackgroundColor: v.optional(v.string()),
     /** Uploaded tab icon (PNG, SVG, or ICO, 256 KB max). Unset falls back to the logo, then the Nidus icon. */
     faviconStorageId: v.optional(v.id("_storage")),
+    /** R2 key for the favicon; replaces `faviconStorageId`. */
+    faviconFileKey: v.optional(v.string()),
+    faviconContentType: v.optional(v.string()),
     /** Fill (lowercase `#rrggbb`) behind the favicon, with padding. Unset means transparent. */
     faviconBackgroundColor: v.optional(v.string()),
     /** Whether the logo stands in for a missing favicon. Unset means yes. */
@@ -1129,7 +1136,9 @@ export default defineSchema({
     tenantId: v.id("tenants"),
     ownerTable: v.string(),
     ownerId: v.string(),
+    /** Legacy Convex storage file; new uploads use `fileKey` (R2, see lib/files.ts). */
     storageId: v.optional(v.id("_storage")),
+    fileKey: v.optional(v.string()),
     kind: attachmentKind,
     fileName: v.string(),
     contentType: v.string(),
@@ -1148,7 +1157,9 @@ export default defineSchema({
     invoiceNumber: v.optional(v.string()),
     fileName: v.string(),
     contentType: v.string(),
-    storageId: v.id("_storage"),
+    /** Legacy Convex storage file; new uploads use `fileKey` (R2, see lib/files.ts). Exactly one is set. */
+    storageId: v.optional(v.id("_storage")),
+    fileKey: v.optional(v.string()),
     contentSha256: v.string(),
     searchText: v.string(),
     uploadedByUserId: v.optional(v.id("users")),
@@ -1158,6 +1169,7 @@ export default defineSchema({
     .index("by_company_and_hash", ["tenantId", "contentSha256"])
     .index("by_company_and_number", ["tenantId", "invoiceNumber"])
     .index("by_storage", ["storageId"])
+    .index("by_file_key", ["fileKey"])
     .searchIndex("search_text", {
       searchField: "searchText",
       filterFields: ["tenantId"],

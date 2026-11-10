@@ -5,7 +5,7 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
+import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, prepareInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
 import { BlockSkeleton } from "~/components/loading";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
@@ -57,11 +57,12 @@ export function AssetInvoices({
     setBusy("upload");
     try {
       const { uploadUrl } = await generateUploadUrl({});
-      const storageId = await postInvoiceFile(file, uploadUrl);
+      const ready = await prepareInvoiceFile(file);
+      const storageId = await postInvoiceFile(ready, uploadUrl);
       const result = await save({
         storageId,
-        fileName: file.name,
-        contentType,
+        fileName: ready.name,
+        contentType: invoiceFileType(ready) ?? contentType,
         ...(assetId ? { assetId } : {}),
         ...(stockItemId ? { stockItemId } : {}),
         ...(invoiceNumber.trim() ? { invoiceNumber: invoiceNumber.trim() } : {}),

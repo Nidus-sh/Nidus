@@ -9,12 +9,13 @@ import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { ASSET_PHOTO_LIMIT, isAssetPhoto, resolveAssetPreview } from "./lib/photos";
 import { attachmentKind } from "./validators";
+import { discardUploaded, fileUploadUrl, resolveUpload, storedFileUrl, uploadFields } from "./lib/files";
 
 export const generateUploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
-    await requireAnyPermission(ctx, ["assets.write", "inventory.write", "assets.assign"]);
-    return { uploadUrl: await ctx.storage.generateUploadUrl() };
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write", "assets.assign"]);
+    return { uploadUrl: await fileUploadUrl(access.company._id, "photo") };
   },
 });
 
@@ -23,7 +24,8 @@ export const record = mutation({
     ownerTable: v.union(v.literal("assets"), v.literal("countLines")),
     assetId: v.optional(v.id("assets")),
     countLineId: v.optional(v.id("countLines")),
-    storageId: v.id("_storage"),
+    /** The `storageId` the upload returned: a signed R2 receipt (or a legacy Convex storage id). */
+    storageId: v.string(),
     kind: attachmentKind,
     fileName: v.string(),
     contentType: v.string(),
@@ -39,15 +41,19 @@ export const record = mutation({
       throw itamError("BAD_REQUEST", "Photos must be images.");
     }
     const ownerId = await ownerInCompany(ctx, access.company._id, args, access.scope);
-    const url = await ctx.storage.getUrl(args.storageId);
-    if (!url) {
+    const file = await resolveUpload(ctx, access.company._id, args.storageId, "photo");
+    if (!file) {
       throw itamError("BAD_REQUEST", "Upload the photo before recording it.");
+    }
+    if (args.kind === "photo" && file.kind === "r2" && !file.contentType.startsWith("image/")) {
+      await discardUploaded(ctx, file);
+      throw itamError("BAD_REQUEST", "Photos must be images.");
     }
     const attachmentId = await ctx.db.insert("attachments", {
       tenantId: access.company._id,
       ownerTable: args.ownerTable,
       ownerId,
-      storageId: args.storageId,
+      ...uploadFields(file),
       kind: args.kind,
       fileName,
       contentType,
@@ -99,7 +105,7 @@ export const listForOwner = query({
         kind: row.kind,
         fileName: row.fileName,
         contentType: row.contentType,
-        url: row.storageId ? await ctx.storage.getUrl(row.storageId) : null,
+        url: await storedFileUrl(ctx, row),
         createdAt: row.createdAt,
         isPreview: preview !== null && row._id === preview._id,
       });

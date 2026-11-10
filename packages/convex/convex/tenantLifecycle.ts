@@ -1,5 +1,6 @@
 import { LOCAL_PREVIEW_SLUG } from "@itam/shared";
 import { v } from "convex/values";
+import { deleteTenantFiles } from "./lib/files";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internal } from "./_generated/api";
 import { internalMutation, mutation, query, type MutationCtx } from "./_generated/server";
@@ -332,7 +333,10 @@ const STEPS: Step[] = [
     run: async (ctx, id) => {
       const rows = await ctx.db.query("invoices").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH);
       for (const row of rows) {
-        await deleteStorage(ctx, row.storageId);
+        // R2 files go with the company prefix at the end; only legacy Convex files are deleted here.
+        if (row.storageId) {
+          await deleteStorage(ctx, row.storageId);
+        }
         await ctx.db.delete(row._id);
       }
       return { deleted: rows.length, more: rows.length > 0 };
@@ -412,6 +416,8 @@ export const deleteBatch = internalMutation({
     if (company.faviconStorageId) {
       await deleteStorage(ctx, company.faviconStorageId);
     }
+    // Every R2 file (photos, invoices, logo, favicon) is under the company prefix.
+    await deleteTenantFiles(ctx, company._id);
     await ctx.db.delete(company._id);
     await writeAudit(ctx, {
       ...(company.deletionByOperatorId ? { actorOperatorId: company.deletionByOperatorId } : {}),

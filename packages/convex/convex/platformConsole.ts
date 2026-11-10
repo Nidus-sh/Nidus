@@ -12,6 +12,8 @@ import { issueEmailToken } from "./lib/email/tokens";
 import { cleanCompanyLimit } from "./lib/companyLimits";
 import { requireDisplayName, writeBetterAuthName } from "./lib/displayName";
 import { itamError } from "./lib/errors";
+import { logoFileRef } from "./lib/company";
+import { storedFileUrl } from "./lib/files";
 import { saveCompanyEntraSettings } from "./lib/entraSave";
 import { entraRowForCompany, parseEntraRow, redactClientSecret } from "./lib/entraSettings";
 import { hashPassword, isStoredPasswordHash } from "./lib/password";
@@ -350,7 +352,7 @@ export const companyDetail = query({
       }
     }
     const override = await loadCompanyOverride(ctx, company._id);
-    const logoUrl = company.logoStorageId ? await ctx.storage.getUrl(company.logoStorageId) : null;
+    const logoUrl = await storedFileUrl(ctx, logoFileRef(company));
     return {
       id: company._id,
       slug: company.slug,

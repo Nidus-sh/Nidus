@@ -152,6 +152,8 @@ jobs:
           d["preview_urls"] = True
           d.pop("triggers", None)
           d.pop("domains", None)
+          # Previews use dev Convex, so they must use the dev files bucket, never prod.
+          d["r2_buckets"] = [{"binding": "FILES", "bucket_name": "nidus-files-dev"}]
           vars_ = d.setdefault("vars", {})
           vars_["VITE_SITE_URL"] = base
           with open(path, "w") as f:
@@ -175,6 +177,10 @@ jobs:
               sys.exit(1)
           if domains:
               print(f"Refusing: custom domains still set: {domains!r}", file=sys.stderr)
+              sys.exit(1)
+          buckets = [b.get("bucket_name") for b in (check.get("r2_buckets") or [])]
+          if buckets != ["nidus-files-dev"]:
+              print(f"Refusing: preview must bind only nidus-files-dev, got {buckets!r}", file=sys.stderr)
               sys.exit(1)
           if not check.get("workers_dev"):
               print("Refusing: workers_dev is not true", file=sys.stderr)

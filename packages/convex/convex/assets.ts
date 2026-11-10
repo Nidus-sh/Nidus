@@ -15,6 +15,7 @@ import {
 } from "@itam/shared";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
+import { storedFileUrl } from "./lib/files";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, mutation, query } from "./_generated/server";
@@ -1037,7 +1038,7 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     customFields: asset.customFields,
     extraFields: asset.extraFields ?? [],
     sourceAbsentSince: asset.sourceAbsentSince ?? null,
-    previewPhotoUrl: preview?.storageId ? await ctx.storage.getUrl(preview.storageId) : null,
+    previewPhotoUrl: preview ? await storedFileUrl(ctx, preview) : null,
     serials: serials
       .filter((serial) => serial.tenantId === asset.tenantId)
       .map((serial) => ({
