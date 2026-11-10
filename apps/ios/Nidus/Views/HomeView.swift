@@ -75,7 +75,11 @@ struct HomeView: View {
             if let tasks = dashboard?.tasks.filter({ $0.count > 0 }), !tasks.isEmpty {
                 Section("To do") {
                     ForEach(tasks) { task in
-                        LabeledContent(task.title, value: task.count.whole)
+                        if let route = task.route {
+                            NavigationLink(value: route) { LabeledContent(task.title, value: task.count.whole) }
+                        } else {
+                            LabeledContent(task.title, value: task.count.whole)
+                        }
                     }
                 }
             }
@@ -209,6 +213,7 @@ struct AcknowledgmentSheet: View {
                 }
             }
             .onAppear { name = store.access?.user?.displayName ?? "" }
+            .avoidsDuoKeyboard()
         }
     }
 
@@ -246,35 +251,47 @@ struct ModuleSections: View {
                 NavigationLink(value: Route.counts) { Label("Count stock", systemImage: "number.square") }
             }
             if can("discovery.read") {
-                NavigationLink { DiscoveryView() } label: { Label("Discovery", systemImage: "antenna.radiowaves.left.and.right") }
+                NavigationLink(value: Route.discovery(.new)) { Label("Discovery", systemImage: "antenna.radiowaves.left.and.right") }
             }
             if can("support.read") {
-                NavigationLink { SupportView() } label: { Label("Support tickets", systemImage: "lifepreserver") }
+                NavigationLink(value: Route.screen(.support)) { Label("Support tickets", systemImage: "lifepreserver") }
             }
         }
         if can("assets.read") || can("inventory.read") {
             Section("Catalog") {
                 NavigationLink(value: Route.locations) { Label("Locations", systemImage: "mappin.and.ellipse") }
-                NavigationLink { CategoryListView() } label: { Label("Categories", systemImage: "square.grid.2x2") }
-                NavigationLink { InvoiceListView() } label: { Label("Invoices", systemImage: "doc.text") }
-                NavigationLink { InventoryActivityView() } label: { Label("Counts and discrepancies", systemImage: "checklist") }
+                NavigationLink(value: Route.screen(.categories)) { Label("Categories", systemImage: "square.grid.2x2") }
+                NavigationLink(value: Route.screen(.invoices)) { Label("Invoices", systemImage: "doc.text") }
+                NavigationLink(value: Route.screen(.inventoryActivity)) { Label("Counts and discrepancies", systemImage: "checklist") }
             }
         }
         Section("Data") {
             if can("reports.read") {
-                NavigationLink { ReportsView() } label: { Label("Reports", systemImage: "chart.bar.doc.horizontal") }
+                NavigationLink(value: Route.screen(.reports)) { Label("Reports", systemImage: "chart.bar.doc.horizontal") }
             }
             if can("assets.read") || can("inventory.read") || can("support.read") {
-                NavigationLink { ExportsView() } label: { Label("Exports", systemImage: "square.and.arrow.down.on.square") }
+                NavigationLink(value: Route.screen(.exports)) { Label("Exports", systemImage: "square.and.arrow.down.on.square") }
             }
             if can("assets.write") || can("inventory.write") {
-                NavigationLink { ImportView() } label: { Label("Import CSV", systemImage: "square.and.arrow.up.on.square") }
+                NavigationLink(value: Route.screen(.imports)) { Label("Import CSV", systemImage: "square.and.arrow.up.on.square") }
             }
         }
         if can("admin.access") {
             Section {
-                NavigationLink { AdminView() } label: { Label("Admin", systemImage: "gearshape.2") }
+                NavigationLink(value: Route.screen(.admin)) { Label("Admin", systemImage: "gearshape.2") }
             }
+        }
+    }
+}
+
+extension Dashboard.Task {
+    /// Where each to-do opens, matching the web's `href` for the same key.
+    var route: Route? {
+        switch key {
+        case "discovery": .discovery(.new)
+        case "discrepancies": .screen(.inventoryActivity)
+        case "reviews": .screen(.support)
+        default: nil
         }
     }
 }

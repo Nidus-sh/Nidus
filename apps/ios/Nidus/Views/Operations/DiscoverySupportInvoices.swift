@@ -14,6 +14,7 @@ struct DiscoveryView: View {
     @State private var queue: DiscoveryQueue?
     @State private var runner = FormRunner()
     @State private var approving: DiscoveryCandidate?
+    @State private var syncing = false
 
     var body: some View {
         List {
@@ -30,8 +31,15 @@ struct DiscoveryView: View {
                 .listRowBackground(Color.clear)
             }
             ErrorSection(message: runner.error)
-            if let notice = runner.notice { Section { Text(notice) } }
+            if let notice = runner.notice { Section { Label(notice, systemImage: "checkmark.circle") } }
+            if let health = queue?.health, store.can("admin.access") {
+                Section("Sources") {
+                    ProviderStatusRow(name: "Intune", health: health.intune)
+                    ProviderStatusRow(name: "Datto RMM", health: health.datto)
+                }
+            }
             ForEach(queue?.candidates ?? []) { device in
+                NavigationLink(value: Route.discoveryDevice(device)) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(device.displayName).font(.body.weight(.medium))
@@ -48,9 +56,11 @@ struct DiscoveryView: View {
                         Label(flags.map { $0.replacingOccurrences(of: "_", with: " ") }.joined(separator: ", "), systemImage: "exclamationmark.triangle")
                             .font(.caption).foregroundStyle(.orange)
                     }
-                    if let linked = device.linkedAssetId {
-                        NavigationLink("Open asset", value: Route.asset(linked)).font(.caption)
+                    if device.linkedAssetId != nil {
+                        Label("Linked to an asset", systemImage: "checkmark.circle")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
+                }
                 }
                 .swipeActions(edge: .trailing) {
                     if store.can("discovery.approve") {
@@ -74,12 +84,21 @@ struct DiscoveryView: View {
         }
         .refreshable { await load() }
         .toolbar {
-            if store.can("admin.access") {
+            if store.can("admin.access") || (queue?.sampleSyncAllowed == true && store.can("discovery.approve")) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Sync", systemImage: "arrow.triangle.2.circlepath") {
-                        Button("Sync Intune") { Task { await act({ try await store.convex.syncDiscovery("intune") }, notice: "Intune sync started.") } }
-                        Button("Sync Datto RMM") { Task { await act({ try await store.convex.syncDiscovery("datto") }, notice: "Datto sync started.") } }
+                        if store.can("admin.access") {
+                            syncButton("intune", name: "Intune", health: queue?.health?.intune)
+                            syncButton("datto", name: "Datto RMM", health: queue?.health?.datto)
+                        }
+                        if queue?.sampleSyncAllowed == true, store.can("discovery.approve") {
+                            Divider()
+                            Button("Load sample devices", systemImage: "wand.and.stars") {
+                                Task { await act({ try await store.convex.loadDiscoverySample() }, notice: "Sample devices loaded.") }
+                            }
+                        }
                     }
+                    .disabled(syncing)
                 }
             }
         }
@@ -104,12 +123,176 @@ struct DiscoveryView: View {
         await runner.run { queue = try await store.convex.discoveryQueue(bucket, search: "") }
     }
 
+    /// A provider that isn't set up is still listed, disabled, so it's clear why it can't sync.
+    @ViewBuilder
+    private func syncButton(_ provider: String, name: String, health: DiscoveryQueue.ProviderHealth?) -> some View {
+        let ready = health.map { $0.enabled && $0.configured } ?? true
+        Button {
+            Task { await sync(provider, name: name) }
+        } label: {
+            Label("Sync \(name)", systemImage: "arrow.triangle.2.circlepath")
+            if !ready { Text("Not set up. Connect it under Admin → Integrations.") }
+        }
+        .disabled(!ready)
+    }
+
+    /// The sync runs in the background on the server; refresh a few times so
+    /// new devices and the source status show up without a manual pull.
+    private func sync(_ provider: String, name: String) async {
+        syncing = true
+        defer { syncing = false }
+        runner.notice = nil
+        // Allow for clock skew between the phone and the server.
+        let requestedAt = Date().millis - 30_000
+        guard await runner.run({ try await store.convex.syncDiscovery(provider) }) else { return }
+        runner.notice = "\(name) sync started."
+        for delay in [2, 4, 8] {
+            try? await Task.sleep(for: .seconds(delay))
+            if Task.isCancelled { return }
+            await load()
+            let health = provider == "intune" ? queue?.health?.intune : queue?.health?.datto
+            if let health, (health.lastStartedAt ?? 0) >= requestedAt,
+               let status = health.lastStatus, status != "running" {
+                runner.notice = status == "failed" ? nil : "\(name) sync finished."
+                if status == "failed" { runner.error = health.lastError ?? "\(name) sync failed." }
+                return
+            }
+        }
+    }
+
     private func act(_ action: () async throws -> Void, notice: String? = nil) async {
         runner.notice = nil
         if await runner.run(action) {
             runner.notice = notice
             await load()
         }
+    }
+}
+
+/// One discovered device: what the source reported, its match, and the
+/// approve / ignore / reopen decisions the web's decision panel offers.
+struct DiscoveryDeviceView: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let device: DiscoveryCandidate
+    @State private var runner = FormRunner()
+    @State private var approving = false
+
+    var body: some View {
+        List {
+            ErrorSection(message: runner.error)
+            Section {
+                LabeledContent("Source", value: sourceName)
+                LabeledContent("Status", value: device.status.replacingOccurrences(of: "_", with: " ").capitalized)
+                if let manufacturer = device.manufacturer { LabeledContent("Manufacturer", value: manufacturer) }
+                if let model = device.model { LabeledContent("Model", value: model) }
+                if let serial = device.serialRaw {
+                    LabeledContent("Serial") { Text(serial).monospaced().textSelection(.enabled) }
+                }
+                LabeledContent("Last seen", value: device.lastSeenAt.date.formatted(.relative(presentation: .named)))
+                if let absent = device.absentSince {
+                    LabeledContent("Missing since", value: absent.date.formatted(date: .abbreviated, time: .omitted))
+                }
+            }
+            if let flags = device.conflictFlags, !flags.isEmpty {
+                Section("Conflicts") {
+                    ForEach(flags, id: \.self) { flag in
+                        Label(flag.replacingOccurrences(of: "_", with: " ").capitalized, systemImage: "exclamationmark.triangle")
+                            .foregroundStyle(.orange)
+                    }
+                }
+            }
+            if let linked = device.linkedAssetId {
+                Section("Linked asset") {
+                    NavigationLink(value: Route.asset(linked)) { Label("Open asset", systemImage: "laptopcomputer") }
+                }
+            } else if let proposed = device.proposedAssetId, let tag = device.proposedAssetTag {
+                Section("Suggested match") {
+                    NavigationLink(value: Route.asset(proposed)) {
+                        LabeledContent(tag, value: device.proposedAssetName ?? "")
+                    }
+                }
+            }
+            if store.can("discovery.approve") {
+                Section {
+                    if device.status == "ignored" {
+                        Button("Reopen for review", systemImage: "arrow.uturn.backward") {
+                            Task { await act { try await store.convex.reopenCandidate(device.id) } }
+                        }
+                    } else if device.status != "approved" {
+                        Button(device.proposedAssetId != nil ? "Approve or link…" : "Approve…", systemImage: "checkmark.circle") {
+                            approving = true
+                        }
+                        Button("Ignore", systemImage: "eye.slash", role: .destructive) {
+                            Task { await act { try await store.convex.decide(device.id, decision: "ignore") } }
+                        }
+                    }
+                }
+                .disabled(runner.busy)
+            }
+        }
+        .navigationTitle(device.displayName)
+        .navigationBarTitleDisplayMode(.inline)
+        .sheet(isPresented: $approving) {
+            ApproveDeviceSheet(device: device) { dismiss() }
+        }
+    }
+
+    private var sourceName: String {
+        switch device.source {
+        case "intune": "Intune"
+        case "datto": "Datto RMM"
+        default: device.source.capitalized
+        }
+    }
+
+    /// Decisions change the device's bucket, so go back to the refreshed list.
+    private func act(_ action: () async throws -> Void) async {
+        if await runner.run(action) { dismiss() }
+    }
+}
+
+private struct ProviderStatusRow: View {
+    let name: String
+    let health: DiscoveryQueue.ProviderHealth
+
+    var body: some View {
+        LabeledContent {
+            Text(status).foregroundStyle(color)
+        } label: {
+            Text(name)
+            if let detail { Text(detail).lineLimit(2) }
+        }
+    }
+
+    private var status: String {
+        if !health.enabled { return "Off" }
+        if !health.configured { return "Not set up" }
+        switch health.lastStatus {
+        case "running": return "Syncing…"
+        case "failed": return "Failed"
+        case "succeeded": return "OK"
+        default: return "Never synced"
+        }
+    }
+
+    private var color: Color {
+        if !health.enabled || !health.configured { return .secondary }
+        switch health.lastStatus {
+        case "failed": return .red
+        case "running": return .orange
+        case "succeeded": return .green
+        default: return .secondary
+        }
+    }
+
+    private var detail: String? {
+        if let problem = health.problem { return problem }
+        if health.lastStatus == "failed", let error = health.lastError { return error }
+        if let finished = health.lastFinishedAt ?? health.lastStartedAt {
+            return "Last sync \(finished.date.formatted(.relative(presentation: .named)))"
+        }
+        return nil
     }
 }
 
@@ -270,7 +453,7 @@ struct TicketRow: View {
                 }
             }
             if let href = ticket.href.flatMap(URL.init(string:)) {
-                Link("Open in Freshdesk", destination: href).font(.caption)
+                Link("Open in Freshdesk", destination: href).font(.caption).buttonStyle(.borderless)
             }
         }
     }
@@ -315,9 +498,7 @@ struct InvoiceListView: View {
         List {
             ErrorSection(message: runner.error)
             ForEach(invoices ?? []) { invoice in
-                NavigationLink {
-                    InvoiceDetailView(invoiceId: invoice.id)
-                } label: {
+                NavigationLink(value: Route.invoice(invoice.id)) {
                     InvoiceRow(invoice: invoice)
                 }
             }
@@ -408,6 +589,7 @@ struct InvoiceDetailView: View {
                     linkingStock = false
                     Task { await act { try await store.convex.linkInvoice(invoiceId, stockItemId: item.id) } }
                 }
+                .avoidsDuoKeyboard()
             }
         }
     }

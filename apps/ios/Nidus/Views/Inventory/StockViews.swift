@@ -170,7 +170,7 @@ struct StockDetailView: View {
                 if !invoices.isEmpty {
                     Section("Invoices") {
                         ForEach(invoices) { invoice in
-                            NavigationLink { InvoiceDetailView(invoiceId: invoice.id) } label: { InvoiceRow(invoice: invoice) }
+                            NavigationLink(value: Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
                         }
                     }
                 }
@@ -348,6 +348,7 @@ struct StockMoveSheet: View {
                 if type != .adjustment, quantity < 1 { quantity = 1 }
                 idempotencyKey = "ios-\(UUID().uuidString)"
             }
+            .avoidsDuoKeyboard()
         }
     }
 

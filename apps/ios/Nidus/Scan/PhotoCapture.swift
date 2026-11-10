@@ -80,6 +80,7 @@ struct PhotoCaptureView: View {
                             }
                         }
                     }
+                .avoidsDuoKeyboard()
             }
         }
         .sensoryFeedback(.impact(weight: .light), trigger: shots.count)

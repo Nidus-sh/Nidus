@@ -149,6 +149,8 @@ struct LocationDetailView: View {
 
 struct InboxView: View {
     @Environment(SessionStore.self) private var store
+    @Environment(Router.self) private var router
+    @Environment(\.openURL) private var openURL
     @Environment(\.brand) private var brand
     @State private var unreadOnly = false
     @State private var rows: [InboxNotification] = []
@@ -175,11 +177,17 @@ struct InboxView: View {
                         Text(row.createdAt.date, format: .relative(presentation: .named))
                             .font(.caption)
                             .foregroundStyle(.secondary)
+                        if LinkTarget(href: row.href) != nil {
+                            Image(systemName: "chevron.right")
+                                .font(.caption.weight(.semibold))
+                                .foregroundStyle(.tertiary)
+                        }
                     }
                     Text(row.body).font(.subheadline).foregroundStyle(.secondary)
                 }
                 .contentShape(.rect)
-                .onTapGesture { Task { await toggle(row, read: true) } }
+                .onTapGesture { Task { await openRow(row) } }
+                .accessibilityAddTraits(.isButton)
                 .swipeActions(edge: .leading) {
                     Button(row.isRead ? "Unread" : "Read", systemImage: row.isRead ? "envelope.badge" : "envelope.open") {
                         Task { await toggle(row, read: !row.isRead) }
@@ -275,6 +283,17 @@ struct InboxView: View {
         }
     }
 
+    /// Opens what the notification is about and marks it read. A notification
+    /// without a link just toggles to read, as before.
+    private func openRow(_ row: InboxNotification) async {
+        switch LinkTarget(href: row.href) {
+        case let .external(url)?: openURL(url)
+        case let target?: router.follow(target)
+        case nil: break
+        }
+        await toggle(row, read: true)
+    }
+
     private func dismiss(_ row: InboxNotification) async {
         rows.removeAll { $0.id == row.id }
         do {
@@ -360,7 +379,7 @@ struct SearchView: View {
                     if !invoices.isEmpty {
                         Section("Invoices") {
                             ForEach(invoices) { invoice in
-                                NavigationLink { InvoiceDetailView(invoiceId: invoice.id) } label: { InvoiceRow(invoice: invoice) }
+                                NavigationLink(value: Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
                             }
                         }
                     }

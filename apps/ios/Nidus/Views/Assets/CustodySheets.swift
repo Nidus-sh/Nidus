@@ -47,6 +47,7 @@ struct AssignAssetSheet: View {
                         .disabled(recipient == nil || busy)
                 }
             }
+            .avoidsDuoKeyboard()
         }
     }
 
@@ -107,6 +108,7 @@ struct ReturnAssetSheet: View {
                 condition = asset.condition == .unknown ? .good : asset.condition
                 locations = (try? await store.convex.locations()) ?? []
             }
+            .avoidsDuoKeyboard()
         }
     }
 
@@ -168,6 +170,7 @@ struct MoveAssetSheet: View {
                     Task { await resolveLocation(code) }
                 }
             }
+            .avoidsDuoKeyboard()
         }
     }
 

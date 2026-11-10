@@ -247,7 +247,7 @@ nonisolated struct InvoiceList: Decodable { let invoices: [Invoice] }
 
 // MARK: - Discovery
 
-nonisolated struct DiscoveryCandidate: Decodable, Identifiable {
+nonisolated struct DiscoveryCandidate: Decodable, Identifiable, Hashable {
     let id: ConvexID
     let source: String
     let externalId: String
@@ -269,9 +269,24 @@ nonisolated struct DiscoveryQueue: Decodable {
     struct Counts: Decodable {
         let new, proposed, conflict, ignored, approved, absent: Double
     }
+    struct ProviderHealth: Decodable {
+        let enabled: Bool
+        let configured: Bool
+        let problem: String?
+        let lastStatus: String?
+        let lastStartedAt: Double?
+        let lastFinishedAt: Double?
+        let lastError: String?
+    }
+    struct Health: Decodable {
+        let intune: ProviderHealth
+        let datto: ProviderHealth
+    }
     let candidates: [DiscoveryCandidate]
     let matching: Double
     let counts: Counts
+    let health: Health?
+    let sampleSyncAllowed: Bool?
 }
 
 nonisolated enum DiscoveryBucket: String, CaseIterable, Identifiable {
@@ -874,6 +889,10 @@ extension ConvexClient {
     func reopenCandidate(_ id: ConvexID) async throws {
         struct A: Encodable { let candidateId: ConvexID }
         let _: Ignored = try await mutation("discovery:reopen", A(candidateId: id))
+    }
+
+    func loadDiscoverySample() async throws {
+        let _: Ignored = try await mutation("discovery:loadSample")
     }
 
     func syncDiscovery(_ provider: String) async throws {

@@ -60,6 +60,7 @@ struct SignInView: View {
                 }
             }
             .onChange(of: store.backend) { reset() }
+            .avoidsDuoKeyboard()
         }
     }
 

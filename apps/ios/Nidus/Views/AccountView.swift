@@ -91,6 +91,7 @@ struct AccountView: View {
                 }
             }
             .onAppear { displayName = store.access?.user?.displayName ?? "" }
+            .avoidsDuoKeyboard()
         }
     }
 

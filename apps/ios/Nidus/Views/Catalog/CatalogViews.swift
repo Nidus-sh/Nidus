@@ -51,6 +51,7 @@ struct SheetForm<Content: View>: View {
                     .disabled(!canSave || runner.busy)
                 }
             }
+            .avoidsDuoKeyboard()
         }
     }
 }
@@ -67,9 +68,7 @@ struct CategoryListView: View {
         LoadableView(state: state, retry: load) { categories in
             let shown = categories.filter { showArchived || !$0.isArchived }
             List(shown) { category in
-                NavigationLink {
-                    CategoryDetailView(categoryId: category.id)
-                } label: {
+                NavigationLink(value: Route.category(category.id)) {
                     LabeledContent {
                         Text(CategoryKind(rawValue: category.kind)?.label ?? category.kind)
                     } label: {

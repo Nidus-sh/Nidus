@@ -39,6 +39,7 @@ struct LabelSheet: View {
             .navigationTitle("Label")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar { ToolbarItem(placement: .confirmationAction) { Button("Done", role: .close) { dismiss() } } }
+            .avoidsDuoKeyboard()
         }
         .presentationDetents([.medium, .large])
     }

@@ -6,22 +6,22 @@ struct AdminView: View {
     var body: some View {
         List {
             Section("People and access") {
-                NavigationLink { UsersView() } label: { Label("Users", systemImage: "person.2.badge.key") }
-                NavigationLink { GroupsView() } label: { Label("Entra groups", systemImage: "person.3.sequence") }
-                NavigationLink { DirectoryAdminView() } label: { Label("Directory sync", systemImage: "arrow.triangle.2.circlepath.circle") }
-                NavigationLink { OwnerRecoveryView() } label: { Label("Owner recovery", systemImage: "key") }
+                NavigationLink(value: Route.screen(.users)) { Label("Users", systemImage: "person.2.badge.key") }
+                NavigationLink(value: Route.screen(.groups)) { Label("Entra groups", systemImage: "person.3.sequence") }
+                NavigationLink(value: Route.screen(.directoryAdmin)) { Label("Directory sync", systemImage: "arrow.triangle.2.circlepath.circle") }
+                NavigationLink(value: Route.screen(.ownerRecovery)) { Label("Owner recovery", systemImage: "key") }
             }
             Section("Company") {
-                NavigationLink { BrandingView() } label: { Label("Branding", systemImage: "paintbrush") }
-                NavigationLink { AlertsAdminView() } label: { Label("Alerts", systemImage: "bell.badge") }
-                NavigationLink { AuditView() } label: { Label("Audit log", systemImage: "list.bullet.rectangle") }
+                NavigationLink(value: Route.screen(.branding)) { Label("Branding", systemImage: "paintbrush") }
+                NavigationLink(value: Route.screen(.alerts)) { Label("Alerts", systemImage: "bell.badge") }
+                NavigationLink(value: Route.screen(.audit)) { Label("Audit log", systemImage: "list.bullet.rectangle") }
             }
             Section("Connections") {
-                NavigationLink { EntraView() } label: { Label("Microsoft Entra", systemImage: "building.columns") }
-                NavigationLink { IntegrationsView() } label: { Label("Intune, Datto and Freshdesk", systemImage: "puzzlepiece.extension") }
+                NavigationLink(value: Route.screen(.entra)) { Label("Microsoft Entra", systemImage: "building.columns") }
+                NavigationLink(value: Route.screen(.integrations)) { Label("Intune, Datto and Freshdesk", systemImage: "puzzlepiece.extension") }
             }
             Section {
-                NavigationLink { FeatureRequestsView() } label: { Label("Feature requests", systemImage: "lightbulb") }
+                NavigationLink(value: Route.screen(.featureRequests)) { Label("Feature requests", systemImage: "lightbulb") }
             }
         }
         .navigationTitle("Admin")
@@ -41,7 +41,7 @@ struct UsersView: View {
         List {
             ErrorSection(message: runner.error)
             ForEach(users) { user in
-                NavigationLink { UserDetailView(userId: user.id) } label: {
+                NavigationLink(value: Route.user(user.id)) {
                     HStack {
                         PersonRow(name: user.displayName, detail: user.email)
                         VStack(alignment: .trailing, spacing: 2) {
@@ -230,6 +230,7 @@ struct UserDetailView: View {
                     Text(scope.isEmpty ? "None selected: every location." : "\(scope.count) selected")
                         .font(.footnote).padding(8).glassEffect(.regular, in: .capsule).padding(.bottom, 8)
                 }
+                .avoidsDuoKeyboard()
             }
         }
     }

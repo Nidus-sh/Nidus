@@ -45,14 +45,37 @@ final class ConvexClient {
     }
 
     private struct ErrorReply: Decodable {
+        /// `ConvexError` payloads; the server's `itamError` sends `{ code, message }`.
+        struct ErrorData: Decodable {
+            let code: String?
+            let message: String?
+        }
+
         let status: String
         let errorMessage: String?
+        let errorData: ErrorData?
+
+        private enum CodingKeys: String, CodingKey { case status, errorMessage, errorData }
+
+        init(from decoder: Decoder) throws {
+            let container = try decoder.container(keyedBy: CodingKeys.self)
+            status = try container.decode(String.self, forKey: .status)
+            errorMessage = try? container.decodeIfPresent(String.self, forKey: .errorMessage)
+            if let data = try? container.decodeIfPresent(ErrorData.self, forKey: .errorData) {
+                errorData = data
+            } else if let text = try? container.decodeIfPresent(String.self, forKey: .errorData) {
+                errorData = ErrorData(code: nil, message: text)
+            } else {
+                errorData = nil
+            }
+        }
     }
 
     private func call<Result: Decodable>(_ kind: String, _ path: String, _ args: some Encodable) async throws -> Result {
         do {
             return try await perform(kind, path, args, forceRefresh: false)
-        } catch let error as NidusError where error.status == 401 {
+        } catch let error as NidusError where error.status == 401 || error.code == "UNAUTHENTICATED" {
+            // An expired Convex JWT comes back as HTTP 200 with an UNAUTHENTICATED ConvexError.
             return try await perform(kind, path, args, forceRefresh: true)
         }
     }
@@ -81,6 +104,9 @@ final class ConvexClient {
             throw NidusError.unauthorized
         }
         if let failure = try? JSONDecoder().decode(ErrorReply.self, from: data), failure.status == "error" {
+            if let data = failure.errorData, let message = data.message?.nilIfBlank {
+                throw NidusError(message: message, code: data.code, status: status)
+            }
             throw NidusError(message: Self.clean(failure.errorMessage), status: status)
         }
         guard (200..<300).contains(status) else {
@@ -103,14 +129,18 @@ final class ConvexClient {
         return token
     }
 
-    /// Server errors look like "[Request ID: …] Server Error\nUncaught ConvexError: message".
-    private static func clean(_ message: String?) -> String {
+    /// Server errors look like "[Request ID: …] Server Error\nUncaught Error: message\n    at handler (…)".
+    /// Dev deployments append a stack trace, so take the "Uncaught …Error:" line, not the last one.
+    static func clean(_ message: String?) -> String {
         guard let message, !message.isEmpty else { return "Something went wrong." }
-        let lastLine = message.split(separator: "\n").last.map(String.init) ?? message
-        if let range = lastLine.range(of: "Error: ") {
-            return String(lastLine[range.upperBound...])
+        let lines = message.split(separator: "\n").map { $0.trimmingCharacters(in: .whitespaces) }
+        let line = lines.first { $0.hasPrefix("Uncaught ") }
+            ?? lines.first { !$0.hasPrefix("[Request ID") && !$0.hasPrefix("at ") && $0 != "Server Error" }
+        guard let line else { return "Something went wrong on the server. Try again." }
+        if let range = line.range(of: "Error: ") {
+            return String(line[range.upperBound...])
         }
-        return lastLine
+        return line
     }
 
     private static func expiry(of jwt: String) -> Date? {

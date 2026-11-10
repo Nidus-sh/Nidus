@@ -108,7 +108,7 @@ struct AssetDetailView: View {
                 if !invoices.isEmpty || store.can("assets.write") {
                     Section("Invoices") {
                         ForEach(invoices) { invoice in
-                            NavigationLink { InvoiceDetailView(invoiceId: invoice.id) } label: { InvoiceRow(invoice: invoice) }
+                            NavigationLink(value: Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
                         }
                         if store.can("assets.write") {
                             Button("Attach invoice", systemImage: "paperclip") { sheet = .invoice }
@@ -175,6 +175,30 @@ struct AssetDetailView: View {
 
     // MARK: Sections
 
+    /// The holder and location open their own pages. Borderless, so each tap
+    /// reaches its own button inside the shared header row.
+    @ViewBuilder
+    private func headerLink(_ title: String, systemImage: String, route: Route?) -> some View {
+        if let route {
+            Button { router.open(route) } label: {
+                Label(title, systemImage: systemImage)
+            }
+            .buttonStyle(.borderless)
+        } else {
+            Label(title, systemImage: systemImage).foregroundStyle(.secondary)
+        }
+    }
+
+    private func holderRoute(_ asset: AssetDetail, name: String) -> Route? {
+        if asset.assigneeKind == "directory", let personId = asset.assigneePersonId {
+            return .directoryPerson(personId: personId, name: name)
+        }
+        if let userId = asset.assigneeId {
+            return .account(userId: userId, name: name, personId: asset.assigneePersonId)
+        }
+        return nil
+    }
+
     @ViewBuilder
     private func header(_ asset: AssetDetail) -> some View {
         Section {
@@ -208,10 +232,10 @@ struct AssetDetailView: View {
                         }
                     }
                     if let holder = asset.assigneeName {
-                        Label(holder, systemImage: "person.fill").foregroundStyle(.secondary)
+                        headerLink(holder, systemImage: "person.fill", route: holderRoute(asset, name: holder))
                     }
                     if let location = asset.locationName {
-                        Label(location, systemImage: "mappin").foregroundStyle(.secondary)
+                        headerLink(location, systemImage: "mappin", route: asset.locationId.map(Route.location))
                     }
                 }
             }

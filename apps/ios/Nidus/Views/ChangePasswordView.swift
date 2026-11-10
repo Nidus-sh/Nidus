@@ -41,6 +41,7 @@ struct ChangePasswordView: View {
             .disabled(busy)
             .navigationTitle("Choose a new password")
             .navigationBarTitleDisplayMode(.inline)
+            .avoidsDuoKeyboard()
         }
     }
 

@@ -197,7 +197,7 @@ struct PersonDetailView: View {
                 }
             }
         }
-        .navigationTitle(name)
+        .navigationTitle(state.value?.person?.displayName ?? name)
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
@@ -217,6 +217,7 @@ struct PersonDetailView: View {
                     choosingManager = false
                     if let personId { Task { await saveField(personId, "managerEntraId", manager?.id ?? "") } }
                 }
+                .avoidsDuoKeyboard()
             }
         }
     }

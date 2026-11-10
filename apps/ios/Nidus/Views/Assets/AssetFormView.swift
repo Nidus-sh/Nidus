@@ -137,6 +137,7 @@ struct AssetFormView: View {
                     scanningField = nil
                 }
             }
+            .avoidsDuoKeyboard()
         }
     }
 
