@@ -42,6 +42,11 @@
   // No address restriction here, so deploys never depend on verification
   // state. The code only ever sends to CONTACT_TO_EMAIL.
   "send_email": [{ "name": "CONTACT_MAILER" }],
+  // Uploaded photos, invoices, logos and favicons (served at /files/*). Kept
+  // out of Convex storage so they never show in the Convex dashboard. Convex
+  // signs every upload/read/delete with ITAM_FILES_SECRET, which must be set
+  // here with `wrangler secret put ITAM_FILES_SECRET` and on Convex prod.
+  "r2_buckets": [{ "binding": "FILES", "bucket_name": "nidus-files" }],
   // Per-IP limit for /api/contact, per Cloudflare location.
   "ratelimits": [
     {
@@ -67,6 +72,8 @@
         "CONTACT_FROM_EMAIL": "hello@nidus.sh"
       },
       "send_email": [{ "name": "CONTACT_MAILER" }],
+      // Dev bucket: previews use dev Convex, never the prod bucket.
+      "r2_buckets": [{ "binding": "FILES", "bucket_name": "nidus-files-dev" }],
       "ratelimits": [
         {
           "name": "CONTACT_RATE_LIMITER",

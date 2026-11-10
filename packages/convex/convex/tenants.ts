@@ -14,8 +14,9 @@ import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
-import { brandingFor, companyBySlug, requireColor, requireLogoBackground } from "./lib/company";
+import { brandingFor, companyBySlug, faviconFileRef, logoFileRef, requireColor, requireLogoBackground } from "./lib/company";
 import { itamError } from "./lib/errors";
+import { deleteStoredFile, discardUploaded, fileUploadUrl, resolveUpload, storedFileUrl, type UploadedFile } from "./lib/files";
 import { provisionCompany } from "./lib/provisionCompany";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
 
@@ -84,23 +85,30 @@ export const updateBranding = mutation({
 export const generateLogoUploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
-    await requirePermission(ctx, "admin.access");
-    return await ctx.storage.generateUploadUrl();
+    const access = await requirePermission(ctx, "admin.access");
+    return await fileUploadUrl(access.company._id, "branding");
   },
 });
 
 export const setLogo = mutation({
-  args: { storageId: v.id("_storage") },
+  /** `storageId` is what the upload returned: a signed R2 receipt (or a legacy Convex storage id). */
+  args: { storageId: v.string() },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
-    const previous = access.company.logoStorageId;
+    const file = await resolveUpload(ctx, access.company._id, args.storageId, "branding");
+    if (!file) {
+      throw itamError("BAD_REQUEST", "Upload the logo before saving it.");
+    }
+    if (file.kind === "r2" && !file.contentType.startsWith("image/")) {
+      await discardUploaded(ctx, file);
+      throw itamError("BAD_REQUEST", "The logo must be an image.");
+    }
+    const previous = logoFileRef(access.company);
     await ctx.db.patch(access.company._id, {
-      logoStorageId: args.storageId,
+      ...brandingFileFields("logo", file),
       updatedAt: Date.now(),
     });
-    if (previous) {
-      await ctx.storage.delete(previous);
-    }
+    await deleteStoredFile(ctx, previous);
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
@@ -108,9 +116,23 @@ export const setLogo = mutation({
       entityTable: "tenants",
       entityId: access.company._id,
     });
-    return { logoUrl: await ctx.storage.getUrl(args.storageId) };
+    return { logoUrl: await storedFileUrl(ctx, uploadedRef(file)) };
   },
 });
+
+/** Row fields that point a logo or favicon at an upload and clear the other storage. */
+function brandingFileFields(slot: "logo" | "favicon", file: UploadedFile) {
+  const fileKey = file.kind === "r2" ? file.fileKey : undefined;
+  const storageId = file.kind === "convex" ? file.storageId : undefined;
+  const contentType = file.kind === "r2" ? file.contentType : undefined;
+  return slot === "logo"
+    ? { logoFileKey: fileKey, logoStorageId: storageId, logoContentType: contentType }
+    : { faviconFileKey: fileKey, faviconStorageId: storageId, faviconContentType: contentType };
+}
+
+function uploadedRef(file: UploadedFile) {
+  return file.kind === "r2" ? { fileKey: file.fileKey } : { storageId: file.storageId };
+}
 
 /** Fill behind the logo tile. `null` (or empty) restores the transparent default. */
 export const setLogoBackground = mutation({
@@ -145,15 +167,17 @@ export const removeLogo = mutation({
   returns: v.object({ logoUrl: v.null() }),
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "admin.access");
-    const previous = access.company.logoStorageId;
-    if (!previous) {
+    const previous = logoFileRef(access.company);
+    if (!previous.fileKey && !previous.storageId) {
       return { logoUrl: null };
     }
     await ctx.db.patch(access.company._id, {
       logoStorageId: undefined,
+      logoFileKey: undefined,
+      logoContentType: undefined,
       updatedAt: Date.now(),
     });
-    await ctx.storage.delete(previous);
+    await deleteStoredFile(ctx, previous);
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
@@ -170,34 +194,36 @@ export const removeLogo = mutation({
  * against the same rules as the Branding form; a rejected upload is deleted.
  */
 export const setFavicon = mutation({
-  args: { storageId: v.id("_storage") },
+  /** `storageId` is what the upload returned: a signed R2 receipt (or a legacy Convex storage id). */
+  args: { storageId: v.string() },
   returns: v.union(
     v.object({ ok: v.literal(true), faviconUrl: v.union(v.string(), v.null()) }),
     v.object({ ok: v.literal(false), message: v.string() }),
   ),
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
-    const file = await ctx.db.system.get(args.storageId);
+    const file = await resolveUpload(ctx, access.company._id, args.storageId, "branding");
     if (!file) {
       return { ok: false as const, message: "That upload was not found. Try again." };
     }
-    const check = checkFaviconFile({ contentType: file.contentType, size: file.size });
+    const check = checkFaviconFile({ contentType: file.contentType || undefined, size: file.size });
     if (!check.ok) {
       // Return instead of throwing so the rejected file is actually removed.
-      await ctx.storage.delete(args.storageId);
+      await discardUploaded(ctx, file);
       return { ok: false as const, message: check.message };
     }
-    const previous = access.company.faviconStorageId;
-    if (previous === args.storageId) {
-      return { ok: true as const, faviconUrl: await ctx.storage.getUrl(args.storageId) };
+    const previous = faviconFileRef(access.company);
+    const same =
+      file.kind === "r2" ? previous.fileKey === file.fileKey : previous.storageId === file.storageId;
+    if (same) {
+      return { ok: true as const, faviconUrl: await storedFileUrl(ctx, uploadedRef(file)) };
     }
     await ctx.db.patch(access.company._id, {
-      faviconStorageId: args.storageId,
+      ...brandingFileFields("favicon", file),
+      ...(file.kind === "r2" ? { faviconContentType: check.contentType } : {}),
       updatedAt: Date.now(),
     });
-    if (previous) {
-      await ctx.storage.delete(previous);
-    }
+    await deleteStoredFile(ctx, previous);
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
@@ -206,7 +232,7 @@ export const setFavicon = mutation({
       entityId: access.company._id,
       afterJson: JSON.stringify({ contentType: check.contentType, size: file.size }),
     });
-    return { ok: true as const, faviconUrl: await ctx.storage.getUrl(args.storageId) };
+    return { ok: true as const, faviconUrl: await storedFileUrl(ctx, uploadedRef(file)) };
   },
 });
 
@@ -215,15 +241,17 @@ export const removeFavicon = mutation({
   returns: v.object({ faviconUrl: v.null() }),
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "admin.access");
-    const previous = access.company.faviconStorageId;
-    if (!previous) {
+    const previous = faviconFileRef(access.company);
+    if (!previous.fileKey && !previous.storageId) {
       return { faviconUrl: null };
     }
     await ctx.db.patch(access.company._id, {
       faviconStorageId: undefined,
+      faviconFileKey: undefined,
+      faviconContentType: undefined,
       updatedAt: Date.now(),
     });
-    await ctx.storage.delete(previous);
+    await deleteStoredFile(ctx, previous);
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
@@ -292,19 +320,25 @@ export const iconBySlug = query({
       return null;
     }
     const useLogo = company.faviconUseLogo ?? true;
-    const storageId = company.faviconStorageId ?? (useLogo ? company.logoStorageId : undefined);
-    if (!storageId) {
+    const favicon = faviconFileRef(company);
+    const hasFavicon = Boolean(favicon.fileKey || favicon.storageId);
+    const ref = hasFavicon ? favicon : useLogo ? logoFileRef(company) : null;
+    if (!ref || (!ref.fileKey && !ref.storageId)) {
       return null;
     }
-    const url = await ctx.storage.getUrl(storageId);
+    const url = await storedFileUrl(ctx, ref);
     if (!url) {
       return null;
     }
-    const file = await ctx.db.system.get(storageId);
-    const source = company.faviconStorageId ? ("favicon" as const) : ("logo" as const);
+    const contentType = ref.fileKey
+      ? (ref.contentType ?? null)
+      : ref.storageId
+        ? ((await ctx.db.system.get(ref.storageId))?.contentType ?? null)
+        : null;
+    const source = hasFavicon ? ("favicon" as const) : ("logo" as const);
     return {
       url,
-      contentType: file?.contentType ?? null,
+      contentType,
       source,
       backgroundColor: company.faviconBackgroundColor ?? null,
       version: company.updatedAt,

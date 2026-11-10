@@ -24,6 +24,7 @@ import {
 import { Button } from "~/components/ui/button";
 import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { FilePicker } from "~/components/file-picker";
+import { compressImage } from "~/lib/image-compress";
 import { Input } from "~/components/ui/input";
 import { PageHeader } from "~/components/page-kit";
 
@@ -362,10 +363,11 @@ function BrandingForm({
                 onFile={(file) => {
                   void uploadUrl({})
                     .then(async (url) => {
+                      const logo = await compressImage(file, "logo");
                       const response = await fetch(url, {
                         method: "POST",
-                        headers: { "Content-Type": file.type || "application/octet-stream" },
-                        body: file,
+                        headers: { "Content-Type": logo.type || "application/octet-stream" },
+                        body: logo,
                       });
                       const body = (await response.json()) as { storageId: string };
                       await setLogo({ storageId: body.storageId as never });

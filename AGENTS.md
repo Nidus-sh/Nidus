@@ -42,7 +42,8 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 ## Rules
 - Never push, open a PR, merge or deploy without Jonathen's explicit approval. Merge with `gh pr merge N --squash --delete-branch`.
 - Deploy Convex before web.
-- Never print or commit secrets: `BETTER_AUTH_SECRET`, deploy keys, APNs keys, API tokens, Entra client secrets.
+- Never print or commit secrets: `BETTER_AUTH_SECRET`, `ITAM_FILES_SECRET`, `ITAM_FILES_ENCRYPTION_KEY`, deploy keys, APNs keys, API tokens, Entra client secrets.
+- Never store uploaded images or invoices in Convex file storage (`ctx.storage.generateUploadUrl`/`store`). Use `lib/files.ts` (R2).
 - Do not set `ITAM_SIGNUP_ENABLED` on prod. Company signup is closed.
 - Keep the operator session on the shared cookie, as it works today.
 - Branch `fix/role-check-hang` is never shipped.
@@ -61,6 +62,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `lib/locationScope.ts`: per-user location scope (#66); use `requireScoped` for asset/stock endpoints
   - `imports.ts` with shared `csvImport.ts`: asset and stock CSV import (dry-run query, all-or-nothing commit)
   - `dataExports.ts` with shared `dataExport.ts`: export center (background CSV jobs in file storage, 7-day retention)
+  - `lib/files.ts` + `files.ts`: uploaded photos/invoices/logos/favicons live in Cloudflare R2 (Worker `/files/*`, binding `FILES`), never Convex storage. See DECISIONS.md.
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices
 - `apps/web/src/routes/_app/`: app pages (assets, people, people.directory, discovery, inventory, admin/…). Workers config is in `apps/web/wrangler.jsonc`.
 - `DECISIONS.md`: decision log and deploy notes.

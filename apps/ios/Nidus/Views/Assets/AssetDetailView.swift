@@ -410,7 +410,7 @@ struct AssetDetailView: View {
         }
         await perform {
             for (index, image) in images.enumerated() {
-                guard let jpeg = image.resizedForUpload().jpegData(compressionQuality: 0.8) else {
+                guard let jpeg = image.resizedForUpload().jpegData(compressionQuality: 0.72) else {
                     throw NidusError(message: "Photo \(index + 1) could not be read.")
                 }
                 try await store.convex.uploadPhoto(jpeg, contentType: "image/jpeg", to: assetId)
@@ -438,8 +438,8 @@ struct ActionButton: View {
 }
 
 extension UIImage {
-    /// Longest side at most 2048 px, so uploads stay small.
-    func resizedForUpload(maxSide: CGFloat = 2048) -> UIImage {
+    /// Longest side at most 1600 px (matches web photo uploads), so uploads stay small.
+    func resizedForUpload(maxSide: CGFloat = 1600) -> UIImage {
         let longest = max(size.width, size.height)
         guard longest > maxSide else { return self }
         let scale = maxSide / longest

@@ -511,7 +511,7 @@ struct BrandingView: View {
             Task {
                 await act({
                     guard let data = try await item.loadTransferable(type: Data.self),
-                          let png = UIImage(data: data)?.resizedForUpload(maxSide: 1024).pngData()
+                          let png = UIImage(data: data)?.resizedForUpload(maxSide: 512).pngData()
                     else { throw NidusError(message: "That image could not be read.") }
                     try await store.convex.uploadLogo(png, contentType: "image/png")
                 }, notice: "Logo saved.")

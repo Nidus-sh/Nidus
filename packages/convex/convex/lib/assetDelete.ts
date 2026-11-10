@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { DISCOVERY_DEVICE_CAP } from "./discoveryModel";
+import { deleteStoredFile } from "./files";
 
 /**
  * Upper bound per dependent table. An asset with more history than this is
@@ -128,14 +129,8 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
     counts.serials += 1;
   }
   for (const attachment of mine(attachments)) {
-    if (attachment.storageId) {
-      // A storage file that is already gone must not block the delete.
-      try {
-        await ctx.storage.delete(attachment.storageId);
-      } catch {
-        // ignore
-      }
-    }
+    // A storage file that is already gone must not block the delete.
+    await deleteStoredFile(ctx, attachment);
     await ctx.db.delete(attachment._id);
     counts.photos += 1;
   }

@@ -9,6 +9,7 @@ import { findAssetByTag } from "./lib/assetTags";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
+import { deleteStoredFile, fileUploadUrl, resolveUpload, storedFileUrl, uploadFields, type UploadedFile } from "./lib/files";
 
 const INVOICE_MAX_BYTES = 25 * 1024 * 1024;
 const INVOICE_NUMBER_MAX = 64;
@@ -18,17 +19,11 @@ const LINKED_CAP = 20;
 
 const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
 
-type StoredFile = {
-  sha256?: string;
-  size: number;
-  contentType?: string | null;
-};
-
 export const generateUploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
-    await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
-    return { uploadUrl: await ctx.storage.generateUploadUrl() };
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    return { uploadUrl: await fileUploadUrl(access.company._id, "invoice") };
   },
 });
 
@@ -40,7 +35,8 @@ export const generateUploadUrl = mutation({
  */
 export const save = mutation({
   args: {
-    storageId: v.id("_storage"),
+    /** The `storageId` the upload returned: a signed R2 receipt (or a legacy Convex storage id). */
+    storageId: v.string(),
     fileName: v.string(),
     contentType: v.string(),
     invoiceNumber: v.optional(v.string()),
@@ -50,39 +46,39 @@ export const save = mutation({
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
     const tenantId = access.company._id;
-    const fileName = args.fileName.trim().slice(0, FILE_NAME_MAX);
-    if (!fileName) {
-      return reject(ctx, args.storageId, "A file name is required.");
-    }
-    const file = (await ctx.db.system.get("_storage", args.storageId)) as StoredFile | null;
+    const file = await resolveUpload(ctx, tenantId, args.storageId, "invoice");
     if (!file) {
       throw itamError("BAD_REQUEST", "Upload the invoice before saving it.");
     }
+    const fileName = args.fileName.trim().slice(0, FILE_NAME_MAX);
+    if (!fileName) {
+      return reject(ctx, file, "A file name is required.");
+    }
     if (file.size <= 0 || file.size > INVOICE_MAX_BYTES) {
-      return reject(ctx, args.storageId, "That invoice is empty or larger than 25 MB.");
+      return reject(ctx, file, "That invoice is empty or larger than 25 MB.");
     }
     const contentType = resolvedContentType(file.contentType, args.contentType);
     if (!contentType) {
-      return reject(ctx, args.storageId, "Invoices must be a PDF or an image (JPEG, PNG, or WebP).");
+      return reject(ctx, file, "Invoices must be a PDF or an image (JPEG, PNG, or WebP).");
     }
     const invoiceNumber = normalizeInvoiceNumber(args.invoiceNumber);
     if (args.invoiceNumber?.trim() && !invoiceNumber) {
-      return reject(ctx, args.storageId, `Invoice number must be ${INVOICE_NUMBER_MAX} characters or fewer.`);
+      return reject(ctx, file, `Invoice number must be ${INVOICE_NUMBER_MAX} characters or fewer.`);
     }
     if (args.assetId && args.stockItemId) {
-      return reject(ctx, args.storageId, "Choose an asset or a stock item, not both.");
+      return reject(ctx, file, "Choose an asset or a stock item, not both.");
     }
     if (args.assetId && !access.permissions.includes("assets.write")) {
-      return reject(ctx, args.storageId, "You cannot link invoices to assets.");
+      return reject(ctx, file, "You cannot link invoices to assets.");
     }
     if (args.stockItemId && !access.permissions.includes("inventory.write")) {
-      return reject(ctx, args.storageId, "You cannot link invoices to stock.");
+      return reject(ctx, file, "You cannot link invoices to stock.");
     }
     let asset: Doc<"assets"> | null = null;
     if (args.assetId) {
       const found = await ctx.db.get(args.assetId);
       if (!found || found.tenantId !== tenantId) {
-        return reject(ctx, args.storageId, "Asset was not found.");
+        return reject(ctx, file, "Asset was not found.");
       }
       asset = found;
     }
@@ -90,12 +86,12 @@ export const save = mutation({
     if (args.stockItemId) {
       const found = await ctx.db.get(args.stockItemId);
       if (!found || found.tenantId !== tenantId) {
-        return reject(ctx, args.storageId, "Stock item was not found.");
+        return reject(ctx, file, "Stock item was not found.");
       }
       stock = found;
     }
 
-    const sha256 = await fileSha256(ctx, args.storageId, file.sha256);
+    const sha256 = await uploadSha256(ctx, file);
     const byHash = await ctx.db
       .query("invoices")
       .withIndex("by_company_and_hash", (q) => q.eq("tenantId", tenantId).eq("contentSha256", sha256))
@@ -107,7 +103,7 @@ export const save = mutation({
           .unique()
       : null;
     if (byHash && byNumber && byHash._id !== byNumber._id) {
-      await discardUpload(ctx, args.storageId);
+      await discardUpload(ctx, file);
       return {
         ok: false as const,
         message: "That file and that invoice number are already on file as different invoices.",
@@ -130,7 +126,7 @@ export const save = mutation({
           afterJson: JSON.stringify({ invoiceNumber }),
         });
       }
-      await discardUpload(ctx, args.storageId);
+      await discardUpload(ctx, file);
       const link = await linkTarget(ctx, access, existing._id, asset, stock);
       const stored = (await ctx.db.get(existing._id)) ?? existing;
       return {
@@ -149,7 +145,7 @@ export const save = mutation({
       ...(invoiceNumber ? { invoiceNumber } : {}),
       fileName,
       contentType,
-      storageId: args.storageId,
+      ...uploadFields(file),
       contentSha256: sha256,
       searchText: invoiceSearchText(invoiceNumber, fileName),
       uploadedByUserId: access.user._id,
@@ -476,7 +472,7 @@ async function present(ctx: QueryCtx, invoice: Doc<"invoices">) {
     invoiceNumber: invoice.invoiceNumber ?? null,
     fileName: invoice.fileName,
     contentType: invoice.contentType,
-    url: await ctx.storage.getUrl(invoice.storageId),
+    url: await storedFileUrl(ctx, invoice),
     createdAt: invoice.createdAt,
     assets,
     stock,
@@ -648,12 +644,15 @@ function resolvedContentType(stored: string | null | undefined, claimed: string)
   return ALLOWED_TYPES.has(claim) ? claim : null;
 }
 
-async function fileSha256(ctx: MutationCtx, storageId: Id<"_storage">, declared: string | undefined) {
-  const digest = contentDigest(declared);
+async function uploadSha256(ctx: MutationCtx, file: UploadedFile) {
+  if (file.kind !== "convex") {
+    return file.sha256;
+  }
+  const digest = contentDigest(file.sha256 ?? undefined);
   if (digest) {
     return digest;
   }
-  const blob = await ctx.storage.get(storageId);
+  const blob = await ctx.storage.get(file.storageId);
   if (!blob) {
     throw itamError("BAD_REQUEST", "Upload the invoice before saving it.");
   }
@@ -661,22 +660,25 @@ async function fileSha256(ctx: MutationCtx, storageId: Id<"_storage">, declared:
   return [...new Uint8Array(hashed)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
 }
 
-async function discardUpload(ctx: MutationCtx, storageId: Id<"_storage">) {
-  const referenced = await ctx.db
-    .query("invoices")
-    .withIndex("by_storage", (q) => q.eq("storageId", storageId))
-    .first();
+/** Deletes an upload no invoice uses (rejected, or a duplicate of one on file). */
+async function discardUpload(ctx: MutationCtx, file: UploadedFile) {
+  const referenced =
+    file.kind === "r2"
+      ? await ctx.db
+          .query("invoices")
+          .withIndex("by_file_key", (q) => q.eq("fileKey", file.fileKey))
+          .first()
+      : await ctx.db
+          .query("invoices")
+          .withIndex("by_storage", (q) => q.eq("storageId", file.storageId))
+          .first();
   if (referenced) {
     return;
   }
-  try {
-    await ctx.storage.delete(storageId);
-  } catch {
-    // Already gone.
-  }
+  await deleteStoredFile(ctx, file.kind === "r2" ? { fileKey: file.fileKey } : { storageId: file.storageId });
 }
 
-async function reject(ctx: MutationCtx, storageId: Id<"_storage">, message: string) {
-  await discardUpload(ctx, storageId);
+async function reject(ctx: MutationCtx, file: UploadedFile, message: string) {
+  await discardUpload(ctx, file);
   return { ok: false as const, message };
 }

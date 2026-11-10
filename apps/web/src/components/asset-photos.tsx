@@ -9,9 +9,8 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Spinner } from "~/components/ui/spinner";
+import { compressImage } from "~/lib/image-compress";
 
-const PHOTO_MAX_EDGE = 1600;
-const PHOTO_JPEG_QUALITY = 0.8;
 const PHOTO_MAX_BYTES = 25 * 1024 * 1024;
 
 /**
@@ -47,7 +46,7 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
     }
     setBusy("upload");
     try {
-      const blob = await resizeImage(file);
+      const blob = await compressImage(file, "photo");
       const { uploadUrl } = await generateUploadUrl({});
       const response = await fetch(uploadUrl, {
         method: "POST",
@@ -57,7 +56,7 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
       if (!response.ok) {
         throw new Error(`Upload failed (${response.status}).`);
       }
-      const { storageId } = (await response.json()) as { storageId: Id<"_storage"> };
+      const { storageId } = (await response.json()) as { storageId: string };
       await record({
         ownerTable: "assets",
         assetId,
@@ -178,31 +177,4 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
 function photoFileName(original: string, type: string) {
   const base = original.replace(/\.[^.]+$/, "").replace(/[^A-Za-z0-9._-]+/g, "-").slice(0, 80) || "photo";
   return `${base}.${type === "image/jpeg" ? "jpg" : (type.split("/")[1] ?? "img")}`;
-}
-
-/** Scale to at most 1600px on the long edge as JPEG 0.8; fall back to the original file. */
-async function resizeImage(file: File): Promise<Blob> {
-  try {
-    const bitmap = await createImageBitmap(file);
-    const scale = Math.min(1, PHOTO_MAX_EDGE / Math.max(bitmap.width, bitmap.height));
-    const width = Math.max(1, Math.round(bitmap.width * scale));
-    const height = Math.max(1, Math.round(bitmap.height * scale));
-    const canvas = document.createElement("canvas");
-    canvas.width = width;
-    canvas.height = height;
-    const context = canvas.getContext("2d");
-    if (!context) {
-      bitmap.close();
-      return file;
-    }
-    context.drawImage(bitmap, 0, 0, width, height);
-    bitmap.close();
-    const blob = await new Promise<Blob | null>((resolve) =>
-      canvas.toBlob(resolve, "image/jpeg", PHOTO_JPEG_QUALITY),
-    );
-    return blob ?? file;
-  } catch {
-    // Formats the browser cannot decode (for example HEIC) upload as-is.
-    return file;
-  }
 }

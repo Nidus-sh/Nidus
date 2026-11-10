@@ -485,7 +485,7 @@ struct InvoiceUploadSheet: View {
             guard let item else { return }
             Task {
                 if let data = try? await item.loadTransferable(type: Data.self),
-                   let jpeg = UIImage(data: data)?.resizedForUpload(maxSide: 3000).jpegData(compressionQuality: 0.85) {
+                   let jpeg = UIImage(data: data)?.resizedForUpload(maxSide: 2400).jpegData(compressionQuality: 0.8) {
                     file = (jpeg, "invoice-\(Int(Date().timeIntervalSince1970)).jpg", "image/jpeg")
                 }
             }

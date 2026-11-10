@@ -346,7 +346,7 @@ export const recoveryCheck = mutation({
       .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
       .take(501);
     const ownAttachments = attachments.filter((row) => row.tenantId === tenantId);
-    const missing = ownAttachments.filter((row) => !row.storageId).length;
+    const missing = ownAttachments.filter((row) => !row.storageId && !row.fileKey).length;
     const audits = await ctx.db
       .query("auditEvents")
       .withIndex("by_company_and_created", (q) => q.eq("tenantId", tenantId))

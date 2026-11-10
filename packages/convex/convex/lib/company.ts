@@ -11,6 +11,7 @@ import {
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { itamError } from "./errors";
+import { storedFileUrl } from "./files";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -32,8 +33,18 @@ export async function companyByDirectory(ctx: Reader, directoryId: string) {
     .unique();
 }
 
+/** Where the company's logo is stored: R2 key (new) or Convex storage (legacy). */
+export function logoFileRef(company: Doc<"tenants">) {
+  return { fileKey: company.logoFileKey, storageId: company.logoStorageId, contentType: company.logoContentType };
+}
+
+/** Where the company's uploaded favicon is stored: R2 key (new) or Convex storage (legacy). */
+export function faviconFileRef(company: Doc<"tenants">) {
+  return { fileKey: company.faviconFileKey, storageId: company.faviconStorageId, contentType: company.faviconContentType };
+}
+
 export async function brandingFor(ctx: Reader, company: Doc<"tenants">) {
-  const logoUrl = company.logoStorageId ? await ctx.storage.getUrl(company.logoStorageId) : null;
+  const logoUrl = await storedFileUrl(ctx, logoFileRef(company));
   return {
     id: company._id,
     slug: company.slug,
@@ -53,7 +64,7 @@ export async function brandingFor(ctx: Reader, company: Doc<"tenants">) {
  * otherwise the default Nidus icon.
  */
 export async function faviconFor(ctx: Reader, company: Doc<"tenants">) {
-  const faviconUrl = company.faviconStorageId ? await ctx.storage.getUrl(company.faviconStorageId) : null;
+  const faviconUrl = await storedFileUrl(ctx, faviconFileRef(company));
   return {
     faviconUrl,
     faviconBackgroundColor: company.faviconBackgroundColor ?? null,

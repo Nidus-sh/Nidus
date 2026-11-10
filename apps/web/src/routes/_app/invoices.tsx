@@ -5,7 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, FileText, Upload } from "lucide-react";
 import { useState, type FormEvent } from "react";
 import { toast } from "sonner";
-import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
+import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, prepareInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
 import {
   Page,
   PageHeader,
@@ -175,11 +175,12 @@ function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
     setBusy(true);
     try {
       const { uploadUrl } = await generateUploadUrl({});
-      const storageId = await postInvoiceFile(file, uploadUrl);
+      const ready = await prepareInvoiceFile(file);
+      const storageId = await postInvoiceFile(ready, uploadUrl);
       const result = await save({
         storageId,
-        fileName: file.name,
-        contentType,
+        fileName: ready.name,
+        contentType: invoiceFileType(ready) ?? contentType,
         ...(invoiceNumber.trim() ? { invoiceNumber: invoiceNumber.trim() } : {}),
       });
       if (!result.ok) {

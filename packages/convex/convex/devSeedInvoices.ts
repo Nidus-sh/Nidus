@@ -10,6 +10,7 @@
  */
 import { LOCAL_PREVIEW_SLUG } from "@itam/shared";
 import { v } from "convex/values";
+import { deleteStoredFile } from "./lib/files";
 import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
@@ -478,7 +479,7 @@ export const clear = internalMutation({
         .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", company._id).eq("invoiceId", invoice._id))
         .collect();
       for (const link of stockLinks) await ctx.db.delete(link._id);
-      await ctx.storage.delete(invoice.storageId);
+      await deleteStoredFile(ctx, invoice);
       await ctx.db.delete(invoice._id);
       removed += 1;
     }

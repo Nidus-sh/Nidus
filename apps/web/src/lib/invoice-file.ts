@@ -1,4 +1,4 @@
-import type { Id } from "@itam/convex/dataModel";
+import { compressImage, renameForType } from "~/lib/image-compress";
 
 export const INVOICE_MAX_BYTES = 25 * 1024 * 1024;
 export const INVOICE_ACCEPT = "application/pdf,image/jpeg,image/png,image/webp,.pdf,.png,.jpg,.jpeg,.webp";
@@ -31,7 +31,24 @@ export function invoiceFileError(file: File): string | null {
   return null;
 }
 
-export async function postInvoiceFile(file: File, uploadUrl: string): Promise<Id<"_storage">> {
+/**
+ * Shrinks image invoices (long edge 2400px, JPEG) so they stay legible but small.
+ * PDFs and images the browser cannot shrink are returned unchanged.
+ */
+export async function prepareInvoiceFile(file: File): Promise<File> {
+  const type = invoiceFileType(file);
+  if (!type || type === "application/pdf") {
+    return file;
+  }
+  const blob = await compressImage(file, "document");
+  if (blob === file) {
+    return file;
+  }
+  return new File([blob], renameForType(file.name, blob.type), { type: blob.type });
+}
+
+/** POSTs the file to the upload URL; returns the signed receipt the save mutation takes as `storageId`. */
+export async function postInvoiceFile(file: File, uploadUrl: string): Promise<string> {
   const contentType = invoiceFileType(file);
   const problem = invoiceFileError(file);
   if (!contentType || problem) {
@@ -45,7 +62,7 @@ export async function postInvoiceFile(file: File, uploadUrl: string): Promise<Id
   if (!response.ok) {
     throw new Error(`Upload failed (${response.status}).`);
   }
-  const body = (await response.json()) as { storageId: Id<"_storage"> };
+  const body = (await response.json()) as { storageId?: string };
   if (!body.storageId) {
     throw new Error("Upload did not return a file id.");
   }

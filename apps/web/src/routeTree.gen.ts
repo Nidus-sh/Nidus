@@ -50,6 +50,7 @@ import { Route as FeaturesAssetInventoryRouteImport } from './routes/features.as
 import { Route as FeaturesCustodyAuditRouteImport } from './routes/features.custody-audit'
 import { Route as FeaturesMobileScanningRouteImport } from './routes/features.mobile-scanning'
 import { Route as FeaturesReportsAlertsRouteImport } from './routes/features.reports-alerts'
+import { Route as FilesSplatRouteImport } from './routes/files.$'
 import { Route as PlatformConsoleRouteImport } from './routes/platform/_console'
 import { Route as PlatformAcceptInviteRouteImport } from './routes/platform/accept-invite'
 import { Route as PlatformForgotPasswordRouteImport } from './routes/platform/forgot-password'
@@ -287,6 +288,11 @@ const FeaturesReportsAlertsRoute = FeaturesReportsAlertsRouteImport.update({
   path: '/features/reports-alerts',
   getParentRoute: () => rootRouteImport,
 } as any)
+const FilesSplatRoute = FilesSplatRouteImport.update({
+  id: '/files/$',
+  path: '/files/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformConsoleRoute = PlatformConsoleRouteImport.update({
   id: '/platform/_console',
   path: '/platform',
@@ -492,6 +498,7 @@ export interface FileRoutesByFullPath {
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
+  '/files/$': typeof FilesSplatRoute
   '/platform': typeof PlatformConsoleRouteWithChildren
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
@@ -566,6 +573,7 @@ export interface FileRoutesByTo {
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
+  '/files/$': typeof FilesSplatRoute
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
@@ -641,6 +649,7 @@ export interface FileRoutesById {
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
   '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
+  '/files/$': typeof FilesSplatRoute
   '/platform/_console': typeof PlatformConsoleRouteWithChildren
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
@@ -717,6 +726,7 @@ export interface FileRouteTypes {
     | '/features/custody-audit'
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
+    | '/files/$'
     | '/platform'
     | '/platform/accept-invite'
     | '/platform/forgot-password'
@@ -791,6 +801,7 @@ export interface FileRouteTypes {
     | '/features/custody-audit'
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
+    | '/files/$'
     | '/platform/accept-invite'
     | '/platform/forgot-password'
     | '/platform/reset-password'
@@ -865,6 +876,7 @@ export interface FileRouteTypes {
     | '/features/custody-audit'
     | '/features/mobile-scanning'
     | '/features/reports-alerts'
+    | '/files/$'
     | '/platform/_console'
     | '/platform/accept-invite'
     | '/platform/forgot-password'
@@ -925,6 +937,7 @@ export interface RootRouteChildren {
   FeaturesCustodyAuditRoute: typeof FeaturesCustodyAuditRoute
   FeaturesMobileScanningRoute: typeof FeaturesMobileScanningRoute
   FeaturesReportsAlertsRoute: typeof FeaturesReportsAlertsRoute
+  FilesSplatRoute: typeof FilesSplatRoute
   PlatformConsoleRoute: typeof PlatformConsoleRouteWithChildren
   PlatformAcceptInviteRoute: typeof PlatformAcceptInviteRoute
   PlatformForgotPasswordRoute: typeof PlatformForgotPasswordRoute
@@ -1221,6 +1234,13 @@ declare module '@tanstack/react-router' {
       path: '/features/reports-alerts'
       fullPath: '/features/reports-alerts'
       preLoaderRoute: typeof FeaturesReportsAlertsRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/files/$': {
+      id: '/files/$'
+      path: '/files/$'
+      fullPath: '/files/$'
+      preLoaderRoute: typeof FilesSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/platform/_console': {
@@ -1669,6 +1689,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeaturesCustodyAuditRoute: FeaturesCustodyAuditRoute,
   FeaturesMobileScanningRoute: FeaturesMobileScanningRoute,
   FeaturesReportsAlertsRoute: FeaturesReportsAlertsRoute,
+  FilesSplatRoute: FilesSplatRoute,
   PlatformConsoleRoute: PlatformConsoleRouteWithChildren,
   PlatformAcceptInviteRoute: PlatformAcceptInviteRoute,
   PlatformForgotPasswordRoute: PlatformForgotPasswordRoute,

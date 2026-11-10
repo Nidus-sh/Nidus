@@ -13,7 +13,7 @@ import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
-import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
+import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile, prepareInvoiceFile, INVOICE_ACCEPT } from "~/lib/invoice-file";
 import { BlockSkeleton } from "~/components/loading";
 import { buildCustomFields, CustomFieldControl, minorUnits, shownValue, utcDateMs } from "~/components/category-fields";
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
@@ -165,11 +165,12 @@ function NewAssetPage() {
             if (invoiceFile && contentType) {
               try {
                 const { uploadUrl } = await generateUploadUrl({});
-                const storageId = await postInvoiceFile(invoiceFile, uploadUrl);
+                const ready = await prepareInvoiceFile(invoiceFile);
+                const storageId = await postInvoiceFile(ready, uploadUrl);
                 const saved = await saveInvoice({
                   storageId,
-                  fileName: invoiceFile.name,
-                  contentType,
+                  fileName: ready.name,
+                  contentType: invoiceFileType(ready) ?? contentType,
                   assetId: result.assetId,
                   ...(invoiceNumber.trim() ? { invoiceNumber: invoiceNumber.trim() } : {}),
                 });

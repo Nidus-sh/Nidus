@@ -2,6 +2,7 @@ import { api } from "@itam/convex/api";
 import { normalizeCompanySlug } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { ConvexHttpClient } from "convex/browser";
+import { fetchStoredFile } from "~/lib/file-store-server";
 import { bytesToBase64, faviconTileSvg, iconPlan, defaultManifestIcon, iconTileSvg, manifestIconPlan, type CompanyIcon } from "~/lib/favicon";
 
 /** Largest image we inline into a background tile; bigger files are served as-is. */
@@ -28,7 +29,7 @@ async function loadIcon(slug: string): Promise<CompanyIcon | null> {
 
 async function fetchSmall(url: string): Promise<ArrayBuffer | null> {
   try {
-    const upstream = await fetch(url);
+    const upstream = await fetchStoredFile(url);
     const length = Number(upstream.headers.get("content-length") ?? "0");
     if (!upstream.ok || length > TILE_SOURCE_MAX_BYTES) return null;
     const bytes = await upstream.arrayBuffer();
@@ -81,7 +82,7 @@ export const Route = createFileRoute("/company-icon/$slug")({
           return redirectTo(plan.location, plan.kind === "default" ? 300 : maxAge);
         }
         try {
-          const upstream = await fetch(plan.url);
+          const upstream = await fetchStoredFile(plan.url);
           const length = Number(upstream.headers.get("content-length") ?? "0");
           if (!upstream.ok || length > TILE_SOURCE_MAX_BYTES) {
             return redirectTo(plan.url, 300);
