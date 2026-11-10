@@ -107,6 +107,10 @@ export default defineSchema({
     userLimit: v.optional(v.number()),
     /** Stock reorder point for items without their own. Unset means 3. */
     defaultReorderPoint: v.optional(v.number()),
+    /** Straight-line depreciation life in months (#70). Unset means 36. Categories can override. */
+    depreciationMonths: v.optional(v.number()),
+    /** First month (1-12) of the fiscal year for budgets (#70). Unset means January. */
+    fiscalYearStartMonth: v.optional(v.number()),
     assetLimit: v.optional(v.number()),
     /** Lifecycle (all optional, so no migration). Set by tenantLifecycle.ts. */
     archivedAt: v.optional(v.number()),
@@ -284,6 +288,8 @@ export default defineSchema({
     slug: v.string(),
     description: v.optional(v.string()),
     kind: categoryKind,
+    /** Depreciation life for assets in this category (#70). Unset follows the company. */
+    depreciationMonths: v.optional(v.number()),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
@@ -359,6 +365,11 @@ export default defineSchema({
     purchaseCostMinor: v.optional(v.number()),
     purchaseCurrency: v.optional(v.string()),
     vendor: v.optional(v.string()),
+    /**
+     * Cost center charged for the asset (#70). Unset means the holder's
+     * directory cost center, when there is one.
+     */
+    costCenter: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
     customFields: v.array(customFieldValue),
     /** Free-form fields a person added to this asset, beyond its category fields. */
@@ -471,6 +482,9 @@ export default defineSchema({
     reorderPoint: v.optional(v.number()),
     /** Condition of the stock on hand. Unset until someone records it. */
     condition: v.optional(assetCondition),
+    /** Cost of one unit in minor units (#70). Set together with `unitCurrency`. */
+    unitCostMinor: v.optional(v.number()),
+    unitCurrency: v.optional(v.string()),
     /** Free-form fields a person added to this item. */
     extraFields: v.optional(v.array(extraField)),
     searchText: v.string(),
@@ -1161,6 +1175,12 @@ export default defineSchema({
     storageId: v.optional(v.id("_storage")),
     fileKey: v.optional(v.string()),
     contentSha256: v.string(),
+    /** Invoice total in minor units (#70). Set together with `currency`. */
+    amountMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    /** Date printed on the invoice, UTC midnight. */
+    invoiceDate: v.optional(v.number()),
+    vendor: v.optional(v.string()),
     searchText: v.string(),
     uploadedByUserId: v.optional(v.id("users")),
     createdAt: v.number(),
@@ -1174,6 +1194,66 @@ export default defineSchema({
       searchField: "searchText",
       filterFields: ["tenantId"],
     }),
+
+  /**
+   * A cost center's budget for one fiscal year and currency (#70). Actual
+   * spend is the purchase cost of assets bought in that year and charged to
+   * the cost center (see fiscal.ts).
+   */
+  costCenterBudgets: defineTable({
+    tenantId: v.id("tenants"),
+    costCenter: v.string(),
+    /** Lowercased `costCenter`, so one name is one budget. */
+    costCenterKey: v.string(),
+    fiscalYear: v.number(),
+    currency: v.string(),
+    amountMinor: v.number(),
+    notes: v.optional(v.string()),
+    updatedByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_year", ["tenantId", "fiscalYear"])
+    .index("by_company_year_center", ["tenantId", "fiscalYear", "costCenterKey", "currency"]),
+
+  /**
+   * A company's own AI provider and key for reading invoices. Nidus supplies
+   * no AI: no row (or no key) means invoice reading is off.
+   * `apiKey` is write-only: queries return only its last four characters.
+   */
+  aiSettings: defineTable({
+    tenantId: v.id("tenants"),
+    invoiceReading: v.boolean(),
+    provider: v.union(v.literal("anthropic"), v.literal("openai")),
+    model: v.optional(v.string()),
+    apiKey: v.optional(v.string()),
+    /** Which provider `apiKey` belongs to, so a key is never sent to the other one. */
+    apiKeyProvider: v.optional(v.union(v.literal("anthropic"), v.literal("openai"))),
+    apiKeyLast4: v.optional(v.string()),
+    updatedByUserId: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  }).index("by_tenant", ["tenantId"]),
+
+  /**
+   * One AI read of an invoice file (#70 follow-up). Claude pulls the vendor,
+   * totals and line items; a person reviews them and confirms what to create.
+   * `resultJson` is the parsed extraction (see invoiceImport.ts).
+   */
+  invoiceExtractions: defineTable({
+    tenantId: v.id("tenants"),
+    invoiceId: v.id("invoices"),
+    status: v.union(v.literal("reading"), v.literal("ready"), v.literal("failed"), v.literal("applied")),
+    /** e.g. "anthropic:claude-opus-5-5" or "openai:gpt-5.5", recorded when the read starts. */
+    readBy: v.optional(v.string()),
+    error: v.optional(v.string()),
+    resultJson: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    appliedByUserId: v.optional(v.id("users")),
+    appliedSummaryJson: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_invoice", ["tenantId", "invoiceId"]),
 
   invoiceAssetLinks: defineTable({
     tenantId: v.id("tenants"),

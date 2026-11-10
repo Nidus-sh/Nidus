@@ -17,6 +17,8 @@ const ALWAYS_VISIBLE = [
   "/admin/users",
   "/admin/integrations",
   "/admin/alerts",
+  "/admin/finance",
+  "/admin/ai",
   "/admin/audit",
   "/admin/branding",
   "/admin/owner-recovery",
@@ -72,6 +74,8 @@ test("sidebar Administration children are filtered by SSO state", () => {
       "/admin/users",
       "/admin/integrations",
       "/admin/alerts",
+      "/admin/finance",
+      "/admin/ai",
       "/admin/audit",
       "/admin/branding",
       "/admin/owner-recovery",
@@ -187,4 +191,10 @@ test("phone back button goes from a detail page to its list, and nowhere else", 
   assert.equal(mobileBackTarget("/admin/users/abc123", items), "/admin/users");
   assert.equal(mobileBackTarget("/locations/abc123", items), "/locations");
   assert.equal(mobileBackTarget("/categories/abc123", items), "/categories");
+});
+
+test("budgets need reports.read and stay hidden from location-scoped people", () => {
+  assert.ok(visibleNavItems(["reports.read"], true).some((item) => item.to === "/budgets"));
+  assert.ok(!visibleNavItems(["assets.read"], true).some((item) => item.to === "/budgets"));
+  assert.ok(!visibleNavItems(["reports.read"], true, true).some((item) => item.to === "/budgets"));
 });

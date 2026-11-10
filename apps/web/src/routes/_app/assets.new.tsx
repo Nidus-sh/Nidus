@@ -56,6 +56,7 @@ function NewAssetPage() {
   const [purchaseCost, setPurchaseCost] = useState("");
   const [purchaseCurrency, setPurchaseCurrency] = useState("");
   const [vendor, setVendor] = useState("");
+  const [costCenter, setCostCenter] = useState("");
   const [warranty, setWarranty] = useState("");
   const [notes, setNotes] = useState("");
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -152,6 +153,7 @@ function NewAssetPage() {
           ...(make.trim() ? { make: make.trim() } : {}),
           ...(model.trim() ? { model: model.trim() } : {}),
           ...(vendor.trim() ? { vendor: vendor.trim() } : {}),
+          ...(costCenter.trim() ? { costCenter: costCenter.trim() } : {}),
           ...(notes.trim() ? { notes: notes.trim() } : {}),
           ...(purchased !== undefined ? { purchaseDate: purchased } : {}),
           ...(warrantyExpiresAt !== undefined ? { warrantyExpiresAt } : {}),
@@ -341,9 +343,20 @@ function NewAssetPage() {
                 spellCheck={false}
               />
             </Field>
-            <Field className="md:col-span-2">
+            <Field>
               <FieldLabel htmlFor="new-vendor">Vendor</FieldLabel>
               <Input id="new-vendor" value={vendor} onChange={(event) => setVendor(event.target.value)} autoComplete="organization" />
+            </Field>
+            <Field>
+              <FieldLabel htmlFor="new-cost-center">Cost center</FieldLabel>
+              <Input
+                id="new-cost-center"
+                value={costCenter}
+                maxLength={64}
+                autoComplete="off"
+                placeholder="Holder's cost center"
+                onChange={(event) => setCostCenter(event.target.value)}
+              />
             </Field>
           </FieldGroup>
         </div>

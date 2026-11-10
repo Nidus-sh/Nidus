@@ -17,6 +17,7 @@ import {
 import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { holderLabel } from "./assignees";
+import { depreciationLookup } from "./fiscal";
 import { requireCompanyDoc } from "./company";
 
 type Reader = QueryCtx;
@@ -246,10 +247,22 @@ async function stockReport(
     : [];
   const capped = active.length > EXPORT_CAP || archived.length > EXPORT_CAP;
   const rows: string[][] = [];
+  const values = new Map<string, number>();
   for (const item of [...active, ...archived].slice(0, EXPORT_CAP)) {
     if (item.tenantId !== tenantId) {
       continue;
     }
+    const unitCost = item.unitCostMinor !== undefined && item.unitCurrency ? item.unitCostMinor : null;
+    const currency = item.unitCurrency ?? "";
+    const costLabel = unitCost === null ? "—" : formatMinor(unitCost, currency);
+    const valueLabel = (quantity: number) => {
+      if (unitCost === null) {
+        return "—";
+      }
+      const value = unitCost * Math.max(0, quantity);
+      values.set(currency, (values.get(currency) ?? 0) + value);
+      return formatMinor(value, currency);
+    };
     const balances = await ctx.db
       .query("stockBalances")
       .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
@@ -260,7 +273,7 @@ async function stockReport(
       if (locationId) {
         continue;
       }
-      rows.push([item.sku, item.name, "—", "0", item.isArchived ? "Yes" : "No"]);
+      rows.push([item.sku, item.name, "—", "0", costLabel, valueLabel(0), item.isArchived ? "Yes" : "No"]);
       continue;
     }
     for (const balance of scoped) {
@@ -269,6 +282,8 @@ async function stockReport(
         item.name,
         await locationName(ctx, tenantId, balance.locationId),
         String(balance.quantity),
+        costLabel,
+        valueLabel(balance.quantity),
         item.isArchived ? "Yes" : "No",
       ]);
     }
@@ -276,9 +291,12 @@ async function stockReport(
   return {
     family: "stock",
     title: REPORT_FAMILY_LABELS.stock,
-    headers: ["SKU", "Name", "Location", "Quantity", "Archived"],
+    headers: ["SKU", "Name", "Location", "Quantity", "Unit cost", "Value", "Archived"],
     rows: rows.slice(0, EXPORT_CAP),
-    summary: [`${Math.min(rows.length, EXPORT_CAP)} stock rows`],
+    summary: [
+      `${Math.min(rows.length, EXPORT_CAP)} stock rows`,
+      ...[...values.entries()].map(([currency, value]) => `${currency} on hand: ${formatMinor(value, currency)}.`),
+    ],
     capped: capped || rows.length > EXPORT_CAP,
   };
 }
@@ -385,6 +403,8 @@ async function financialReport(
   now: number,
 ): Promise<BuiltReport> {
   const loaded = await loadAssets(ctx, tenantId, filters.includeArchived, EXPORT_CAP);
+  const lifeOf = await depreciationLookup(ctx, tenantId);
+  const lives = new Set<number>();
   const totals = new Map<string, { cost: number; book: number; count: number }>();
   let missing = 0;
   let expiring = 0;
@@ -407,8 +427,10 @@ async function financialReport(
     let bookLabel = "Missing purchase data";
     let forecastLabel = "Missing purchase data";
     if (cost !== undefined && purchased !== undefined && currency) {
-      const book = bookValueMinor(cost, purchased, now);
-      const forecast = bookValueMinor(cost, purchased, forecastAt);
+      const life = lifeOf(asset);
+      lives.add(life);
+      const book = bookValueMinor(cost, purchased, now, life);
+      const forecast = bookValueMinor(cost, purchased, forecastAt, life);
       if (book !== null && forecast !== null) {
         costLabel = formatMinor(cost, currency);
         bookLabel = formatMinor(book, currency);
@@ -436,7 +458,7 @@ async function financialReport(
     ]);
   }
   const summary = [
-    `Straight-line over ${DEPRECIATION_USEFUL_LIFE_MONTHS} months, residual value zero. No currency conversion.`,
+    `${depreciationSummary(lives)} Residual value zero. No currency conversion.`,
     `Missing purchase data: ${missing}.`,
     `Warranties ending within ${WARRANTY_ALERT_DAYS} days: ${expiring}.`,
   ];
@@ -534,7 +556,10 @@ export async function buildDashboard(
   const alertSummary = show("alerts") ? await alertSummaryFor(ctx, args.tenantId, args.userId) : null;
   const reliability = show("reliability") ? await reliabilitySummary(ctx, args.tenantId) : null;
   const integrations = show("integrations") ? await integrationHealth(ctx, args.tenantId) : null;
-  const financial = show("financial") && assetScan ? financialSnapshot(assetScan.assets, args.now, assetScan.capped) : null;
+  const financial =
+    show("financial") && assetScan
+      ? financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationLookup(ctx, args.tenantId))
+      : null;
 
   return { cards, tasks, assetKpis, alertSummary, reliability, integrations, financial };
 }
@@ -664,7 +689,23 @@ async function integrationHealth(ctx: Reader, tenantId: Id<"tenants">) {
   return health;
 }
 
-function financialSnapshot(assets: Doc<"assets">[], now: number, capped: boolean) {
+function depreciationSummary(lives: Set<number>) {
+  const sorted = [...lives].sort((left, right) => left - right);
+  if (sorted.length === 0) {
+    return "Straight-line depreciation.";
+  }
+  if (sorted.length === 1) {
+    return `Straight-line over ${sorted[0]} months.`;
+  }
+  return `Straight-line over ${sorted.join(", ")} months, by category (default ${DEPRECIATION_USEFUL_LIFE_MONTHS}).`;
+}
+
+function financialSnapshot(
+  assets: Doc<"assets">[],
+  now: number,
+  capped: boolean,
+  lifeOf: (asset: Doc<"assets">) => number,
+) {
   const totals = new Map<string, { book: number; cost: number; count: number }>();
   let missingPurchaseData = 0;
   let warrantyExpiring30 = 0;
@@ -686,7 +727,7 @@ function financialSnapshot(assets: Doc<"assets">[], now: number, capped: boolean
       missingPurchaseData += 1;
       continue;
     }
-    const book = bookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, now);
+    const book = bookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, now, lifeOf(asset));
     if (book === null) {
       missingPurchaseData += 1;
       continue;

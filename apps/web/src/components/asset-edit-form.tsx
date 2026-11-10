@@ -63,6 +63,7 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
   const [purchaseCost, setPurchaseCost] = useState(majorText(asset.purchaseCostMinor));
   const [purchaseCurrency, setPurchaseCurrency] = useState(asset.purchaseCurrency ?? "");
   const [vendor, setVendor] = useState(asset.vendor ?? "");
+  const [costCenter, setCostCenter] = useState(asset.costCenter ?? "");
   const [notes, setNotes] = useState(asset.notes ?? "");
   const [custom, setCustom] = useState<Record<string, string>>(() =>
     Object.fromEntries(asset.customFields.map((row) => [row.key, rawFromJson("text", row.valueJson)])),
@@ -130,6 +131,7 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
       ...(make.trim() ? { make: make.trim() } : {}),
       ...(model.trim() ? { model: model.trim() } : {}),
       ...(vendor.trim() ? { vendor: vendor.trim() } : {}),
+      costCenter: costCenter.trim() || null,
       ...(notes.trim() ? { notes: notes.trim() } : {}),
       ...(purchased !== undefined ? { purchaseDate: purchased } : {}),
       ...(warrantyExpiresAt !== undefined ? { warrantyExpiresAt } : {}),
@@ -246,9 +248,20 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
             spellCheck={false}
           />
         </Field>
-        <Field className="md:col-span-2">
+        <Field>
           <FieldLabel htmlFor="edit-vendor">Vendor</FieldLabel>
           <Input id="edit-vendor" value={vendor} onChange={(event) => setVendor(event.target.value)} autoComplete="organization" />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="edit-cost-center">Cost center</FieldLabel>
+          <Input
+            id="edit-cost-center"
+            value={costCenter}
+            maxLength={64}
+            autoComplete="off"
+            placeholder={!asset.costCenter && asset.chargedCostCenter ? `Holder's: ${asset.chargedCostCenter}` : "Holder's cost center"}
+            onChange={(event) => setCostCenter(event.target.value)}
+          />
         </Field>
       </FieldGroup>
 

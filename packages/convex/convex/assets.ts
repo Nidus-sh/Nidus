@@ -4,8 +4,11 @@ import {
   ASSET_STATUS_LABELS,
   LIST_CAP,
   assetSearchText,
+  COST_CENTER_MAX,
+  bookValueMinor,
   canonicalAssetTag,
   cleanExtraFields,
+  normalizeCostCenter,
   normalizeSerial,
   validateCustomFields,
   validateMoney,
@@ -25,6 +28,7 @@ import { assertUnderAssetLimit } from "./lib/companyLimits";
 import { loadTenets } from "./lib/tenets";
 import { writeAudit } from "./lib/audit";
 import { holderLabel } from "./lib/assignees";
+import { costCenterResolver, depreciationLookup } from "./lib/fiscal";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
@@ -363,6 +367,8 @@ export const create = mutation({
     purchaseCostMinor: v.optional(v.number()),
     purchaseCurrency: v.optional(v.string()),
     vendor: v.optional(v.string()),
+    /** Cost center charged for the asset (#70). Omit to follow the holder's. */
+    costCenter: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
     notes: v.optional(v.string()),
     serials: v.array(serialInput),
@@ -382,6 +388,7 @@ export const create = mutation({
     if (moneyError) {
       throw itamError("BAD_REQUEST", moneyError);
     }
+    const costCenter = optionalCostCenter(args.costCenter);
     const duplicate = await ctx.db
       .query("assets")
       .withIndex("by_company_and_tag", (q) =>
@@ -447,6 +454,7 @@ export const create = mutation({
           }
         : {}),
       ...(args.vendor?.trim() ? { vendor: args.vendor.trim() } : {}),
+      ...(costCenter ? { costCenter } : {}),
       ...(args.warrantyExpiresAt !== undefined ? { warrantyExpiresAt: args.warrantyExpiresAt } : {}),
       ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}),
       ...(extra.length > 0 ? { extraFields: extra } : {}),
@@ -487,6 +495,8 @@ export const update = mutation({
     purchaseCostMinor: v.optional(v.number()),
     purchaseCurrency: v.optional(v.string()),
     vendor: v.optional(v.string()),
+    /** Omit to keep the asset's cost center; null or blank clears it (#70). */
+    costCenter: v.optional(v.union(v.string(), v.null())),
     warrantyExpiresAt: v.optional(v.number()),
     notes: v.optional(v.string()),
     serials: v.array(serialInput),
@@ -529,6 +539,8 @@ export const update = mutation({
     if (moneyError) {
       throw itamError("BAD_REQUEST", moneyError);
     }
+    const costCenter =
+      args.costCenter === undefined ? asset.costCenter : (optionalCostCenter(args.costCenter ?? undefined) ?? undefined);
     if (assetTag !== asset.assetTag) {
       // Same rules as updateTag: conflict check, alias for the old tag,
       // `asset.tag_changed` audit.
@@ -577,6 +589,7 @@ export const update = mutation({
       purchaseCostMinor: args.purchaseCostMinor,
       purchaseCurrency: args.purchaseCurrency?.trim().toUpperCase(),
       vendor: args.vendor?.trim() || undefined,
+      costCenter,
       warrantyExpiresAt: args.warrantyExpiresAt,
       notes: args.notes?.trim() || undefined,
       updatedAt: now,
@@ -1034,6 +1047,11 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     purchaseCostMinor: asset.purchaseCostMinor ?? null,
     purchaseCurrency: asset.purchaseCurrency ?? null,
     vendor: asset.vendor ?? null,
+    /** The asset's own cost center (#70); null follows the holder. */
+    costCenter: asset.costCenter ?? null,
+    /** The cost center budgets charge: the asset's own, else its holder's directory cost center. */
+    chargedCostCenter: await (await costCenterResolver(ctx, asset.tenantId))(asset),
+    ...(await depreciation(ctx, asset)),
     warrantyExpiresAt: asset.warrantyExpiresAt ?? null,
     customFields: asset.customFields,
     extraFields: asset.extraFields ?? [],
@@ -1110,6 +1128,28 @@ async function serialsChanged(
       .sort()
       .join("\n");
   return key(existing) !== key(next);
+}
+
+/** Straight-line book value today with the asset's depreciation life (#70). */
+async function depreciation(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
+  const lifeOf = await depreciationLookup(ctx, asset.tenantId);
+  const months = lifeOf(asset);
+  const book =
+    asset.purchaseCostMinor !== undefined && asset.purchaseDate !== undefined && asset.purchaseCurrency
+      ? bookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, Date.now(), months)
+      : null;
+  return { depreciationMonths: months, bookValueMinor: book };
+}
+
+function optionalCostCenter(raw: string | undefined) {
+  if (!raw?.trim()) {
+    return undefined;
+  }
+  const costCenter = normalizeCostCenter(raw);
+  if (!costCenter) {
+    throw itamError("BAD_REQUEST", `Cost center must be ${COST_CENTER_MAX} characters or fewer.`);
+  }
+  return costCenter;
 }
 
 function requireName(name: string) {

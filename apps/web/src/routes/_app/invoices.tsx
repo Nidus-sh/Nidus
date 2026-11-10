@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, FileText, Upload } from "lucide-react";
@@ -22,6 +22,7 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { FilePicker } from "~/components/file-picker";
+import { SwitchField } from "~/components/switch-field";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -73,6 +74,7 @@ function InvoicesList() {
               <TableRow>
                 <TableHead>Invoice</TableHead>
                 <TableHead className="hidden md:table-cell">File</TableHead>
+                <TableHead className="hidden lg:table-cell text-right">Amount</TableHead>
                 <TableHead>Covers</TableHead>
                 <TableHead className="hidden sm:table-cell text-right">Added</TableHead>
                 <TableHead className="w-8" />
@@ -80,9 +82,9 @@ function InvoicesList() {
             </TableHeader>
             <TableBody>
               {listed === undefined ? (
-                <TableSkeleton colSpan={5} label="Loading invoices…" />
+                <TableSkeleton colSpan={6} label="Loading invoices…" />
               ) : rows.length === 0 ? (
-                <TableMessage colSpan={5}>
+                <TableMessage colSpan={6}>
                   {query.trim() ? "No invoice matches that search." : "No invoices yet. Upload one to start the library."}
                 </TableMessage>
               ) : (
@@ -100,7 +102,15 @@ function InvoicesList() {
                       </div>
                     </TableCell>
                     <TableCell className="hidden max-w-[16rem] truncate text-muted-foreground md:table-cell">
+                      {invoice.vendor ? <span className="text-foreground">{invoice.vendor} · </span> : null}
                       {invoice.fileName}
+                    </TableCell>
+                    <TableCell className="hidden text-right tabular-nums lg:table-cell">
+                      {invoice.amountMinor !== null && invoice.currency ? (
+                        formatMinor(invoice.amountMinor, invoice.currency)
+                      ) : (
+                        <span className="text-muted-foreground">—</span>
+                      )}
                     </TableCell>
                     <TableCell>
                       <span className="flex flex-wrap gap-1">
@@ -156,6 +166,10 @@ function InvoicesList() {
 function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
   const generateUploadUrl = useMutation(api.invoices.generateUploadUrl);
   const save = useMutation(api.invoices.save);
+  const startRead = useMutation(api.invoiceImport.start);
+  const readingEnabled = useQuery(api.invoiceImport.enabled, {}) ?? false;
+  const navigate = useNavigate();
+  const [readItems, setReadItems] = useState(true);
   const [invoiceNumber, setInvoiceNumber] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [busy, setBusy] = useState(false);
@@ -189,6 +203,10 @@ function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
       }
       toast.success(invoiceSaveMessage(result));
       onDone();
+      if (readingEnabled && readItems) {
+        await startRead({ invoiceId: result.invoiceId });
+        void navigate({ to: "/invoices/$invoiceId", params: { invoiceId: result.invoiceId } });
+      }
     } catch (error) {
       toast.error(readConvexError(error, "Invoice upload failed."));
     } finally {
@@ -219,6 +237,14 @@ function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
           autoComplete="off"
         />
       </Field>
+      {readingEnabled ? (
+        <SwitchField
+          id="invoice-read"
+          label="Read the invoice and suggest assets and stock (you confirm every line)"
+          checked={readItems}
+          onCheckedChange={setReadItems}
+        />
+      ) : null}
       <div className="flex justify-end">
         <Button type="submit" disabled={busy}>
           {busy ? <Spinner /> : null}

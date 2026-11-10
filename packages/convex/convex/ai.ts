@@ -1,0 +1,143 @@
+import { DEFAULT_AI_MODELS, isValidModelId, keyLast4 } from "@itam/shared";
+import { v } from "convex/values";
+import { internalQuery, mutation, query } from "./_generated/server";
+import { requirePermission } from "./lib/access";
+import { aiSettingsRow, resolveAi } from "./lib/aiConfig";
+import { writeAudit } from "./lib/audit";
+import { itamError } from "./lib/errors";
+
+const KEY_MAX = 400;
+const provider = v.union(v.literal("anthropic"), v.literal("openai"));
+
+/**
+ * The company's own AI setup for Administration → AI. Nidus supplies no AI,
+ * so reading stays off until an admin adds a key. The key is never returned.
+ */
+export const settings = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const row = await aiSettingsRow(ctx, access.company._id);
+    const resolved = resolveAi(row);
+    return {
+      invoiceReading: row?.invoiceReading ?? false,
+      provider: row?.provider ?? ("anthropic" as const),
+      model: row?.model ?? null,
+      keyProvider: row?.apiKeyProvider ?? null,
+      keyLast4: row?.apiKeyLast4 ?? null,
+      enabled: resolved.enabled,
+      readBy: resolved.enabled ? `${resolved.call.provider}:${resolved.call.model}` : null,
+      disabledReason: resolved.enabled ? null : resolved.reason,
+      updatedAt: row?.updatedAt ?? null,
+    };
+  },
+});
+
+/**
+ * Saves the provider, model, key and on/off switch. A blank `apiKey` keeps
+ * the stored key when it belongs to the chosen provider; a key saved for the
+ * other provider is dropped, so it is never sent to the wrong service.
+ * Turning reading on needs a key.
+ */
+export const save = mutation({
+  args: {
+    invoiceReading: v.boolean(),
+    provider,
+    model: v.union(v.string(), v.null()),
+    apiKey: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const tenantId = access.company._id;
+    const existing = await aiSettingsRow(ctx, tenantId);
+    const model = args.model?.trim() || undefined;
+    if (model && !isValidModelId(model)) {
+      throw itamError("BAD_REQUEST", "That is not a model id. Use the name the provider gives, e.g. gpt-5.5.");
+    }
+    const newKey = args.apiKey?.trim() || undefined;
+    if (newKey && (newKey.length < 16 || newKey.length > KEY_MAX || /\s/.test(newKey))) {
+      throw itamError("BAD_REQUEST", "That does not look like an API key.");
+    }
+    const kept = existing?.apiKey && existing.apiKeyProvider === args.provider ? existing : null;
+    const key = newKey
+      ? { apiKey: newKey, apiKeyProvider: args.provider, apiKeyLast4: keyLast4(newKey) }
+      : kept
+        ? { apiKey: kept.apiKey, apiKeyProvider: kept.apiKeyProvider, apiKeyLast4: kept.apiKeyLast4 }
+        : { apiKey: undefined, apiKeyProvider: undefined, apiKeyLast4: undefined };
+    if (args.invoiceReading && !key.apiKey) {
+      throw itamError("BAD_REQUEST", `Enter an ${args.provider === "openai" ? "OpenAI" : "Anthropic"} API key to turn invoice reading on.`);
+    }
+    const next = {
+      tenantId,
+      invoiceReading: args.invoiceReading,
+      provider: args.provider,
+      model,
+      ...key,
+      updatedByUserId: access.user._id,
+      updatedAt: Date.now(),
+    };
+    if (existing) {
+      await ctx.db.replace(existing._id, next);
+    } else {
+      await ctx.db.insert("aiSettings", next);
+    }
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "admin.ai_settings_updated",
+      entityTable: "tenants",
+      entityId: tenantId,
+      beforeJson: JSON.stringify({
+        invoiceReading: existing?.invoiceReading ?? false,
+        provider: existing?.provider ?? null,
+        model: existing?.model ?? null,
+        keyLast4: existing?.apiKeyLast4 ?? null,
+      }),
+      afterJson: JSON.stringify({
+        invoiceReading: next.invoiceReading,
+        provider: next.provider,
+        model: next.model ?? DEFAULT_AI_MODELS[next.provider],
+        keyLast4: next.apiKeyLast4 ?? null,
+        keyChanged: Boolean(newKey),
+      }),
+    });
+    return { ok: true };
+  },
+});
+
+/** Deletes the company's stored key and turns invoice reading off. */
+export const removeKey = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const existing = await aiSettingsRow(ctx, access.company._id);
+    if (!existing?.apiKey) return { ok: true };
+    await ctx.db.patch(existing._id, {
+      apiKey: undefined,
+      apiKeyProvider: undefined,
+      apiKeyLast4: undefined,
+      invoiceReading: false,
+      updatedByUserId: access.user._id,
+      updatedAt: Date.now(),
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.ai_key_removed",
+      entityTable: "tenants",
+      entityId: access.company._id,
+      beforeJson: JSON.stringify({ provider: existing.provider, keyLast4: existing.apiKeyLast4 ?? null }),
+    });
+    return { ok: true };
+  },
+});
+
+/** For the "Test" button: the admin's saved provider, model and key. Internal only. */
+export const testTarget = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const resolved = resolveAi(await aiSettingsRow(ctx, access.company._id));
+    return resolved.enabled ? { ok: true as const, call: resolved.call } : { ok: false as const, reason: resolved.reason };
+  },
+});

@@ -3,6 +3,7 @@ import {
   MAX_REORDER_POINT,
   STOCK_MOVEMENT_LABELS,
   STOCK_MOVEMENT_TYPES,
+  formatMinor,
   readConvexError,
   stockLabelPayload,
   stockLevel,
@@ -14,6 +15,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { AssetInvoices } from "~/components/asset-invoices";
+import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { extraFieldRows } from "~/components/extra-fields-editor";
 import { useScoped } from "~/components/scope-notice";
 import { StockEditForm } from "~/components/stock-edit-form";
@@ -66,6 +68,7 @@ function StockItemPage() {
   const canWrite = access?.permissions.includes("inventory.write") ?? false;
   const [confirmRemove, setConfirmRemove] = useState(false);
   const [editingReorder, setEditingReorder] = useState(false);
+  const [editingCost, setEditingCost] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
   const [tab, setTab] = useState("overview");
   // Item details are shared by every location, so a location-scoped person cannot edit them (#66).
@@ -139,6 +142,12 @@ function StockItemPage() {
                     <Pencil />
                     Set reorder point
                   </DropdownMenuItem>
+                  {canEditDetails ? (
+                    <DropdownMenuItem onSelect={() => setEditingCost(true)}>
+                      <Pencil />
+                      Set unit cost
+                    </DropdownMenuItem>
+                  ) : null}
                   <DropdownMenuItem variant="destructive" onSelect={() => setConfirmRemove(true)}>
                     <Trash2 />
                     Remove item
@@ -192,6 +201,24 @@ function StockItemPage() {
                         ["Category", categoryName],
                         ["Unit", detail.unit],
                         ["Condition", detail.conditionLabel ?? "Not set"],
+                        [
+                          "Unit cost",
+                          detail.unitCostMinor !== null && detail.unitCurrency ? (
+                            <span className="tabular-nums">
+                              {formatMinor(detail.unitCostMinor, detail.unitCurrency)}
+                              <span className="text-muted-foreground">
+                                {" "}
+                                · {formatMinor(detail.unitCostMinor * Math.max(0, onHand), detail.unitCurrency)} on hand
+                              </span>
+                            </span>
+                          ) : canEditDetails && !detail.isArchived ? (
+                            <button type="button" className="text-primary hover:underline" onClick={() => setEditingCost(true)}>
+                              Set unit cost
+                            </button>
+                          ) : (
+                            "Not set"
+                          ),
+                        ],
                         ["Description", detail.description],
                         ...extraFieldRows(detail.extraFields),
                       ]}
@@ -311,6 +338,26 @@ function StockItemPage() {
         </DialogContent>
       </Dialog>
 
+      <Dialog open={editingCost} onOpenChange={setEditingCost}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Unit cost</DialogTitle>
+            <DialogDescription>
+              What one {detail.unit === "each" ? "unit" : detail.unit} of {detail.sku} costs. Stock reports value what is on
+              hand with it.
+            </DialogDescription>
+          </DialogHeader>
+          {editingCost ? (
+            <UnitCostForm
+              stockItemId={detail.id}
+              unitCostMinor={detail.unitCostMinor}
+              unitCurrency={detail.unitCurrency}
+              onSaved={() => setEditingCost(false)}
+            />
+          ) : null}
+        </DialogContent>
+      </Dialog>
+
       <RemoveStockItemDialog
         open={confirmRemove}
         onOpenChange={setConfirmRemove}
@@ -324,6 +371,64 @@ function StockItemPage() {
         onRestored={(id) => void navigate({ to: "/inventory/$itemId", params: { itemId: id } })}
       />
     </Page>
+  );
+}
+
+function UnitCostForm({
+  stockItemId,
+  unitCostMinor,
+  unitCurrency,
+  onSaved,
+}: {
+  stockItemId: string;
+  unitCostMinor: number | null;
+  unitCurrency: string | null;
+  onSaved: () => void;
+}) {
+  const save = useMutation(api.stock.setUnitCost);
+  const [draft, setDraft] = useState(() => moneyDraft(unitCostMinor, unitCurrency));
+  const [busy, setBusy] = useState(false);
+
+  function submit(clear: boolean) {
+    const read = clear ? { ok: true as const, value: null } : readMoney(draft, "Unit cost");
+    if (!read.ok) {
+      toast.error(read.error);
+      return;
+    }
+    setBusy(true);
+    void save({
+      stockItemId: stockItemId as never,
+      unitCostMinor: read.value?.minor ?? null,
+      ...(read.value ? { unitCurrency: read.value.currency } : {}),
+    })
+      .then(() => {
+        toast.success(read.value ? `Unit cost set to ${formatMinor(read.value.minor, read.value.currency)}.` : "Unit cost cleared.");
+        onSaved();
+      })
+      .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the unit cost.")))
+      .finally(() => setBusy(false));
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        submit(false);
+      }}
+    >
+      <MoneyFields id="unit-cost" label="Cost per unit" value={draft} onChange={setDraft} placeholder="12.99" />
+      <div className="flex flex-wrap justify-end gap-2">
+        {unitCostMinor !== null ? (
+          <Button type="button" variant="outline" disabled={busy} onClick={() => submit(true)}>
+            Clear
+          </Button>
+        ) : null}
+        <Button type="submit" disabled={busy}>
+          Save
+        </Button>
+      </div>
+    </form>
   );
 }
 

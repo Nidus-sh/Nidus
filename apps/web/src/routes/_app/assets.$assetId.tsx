@@ -368,6 +368,24 @@ function AssetDetailPage() {
                           ? formatMinor(asset.purchaseCostMinor, asset.purchaseCurrency)
                           : null,
                       ],
+                      [
+                        "Book value",
+                        asset.bookValueMinor !== null && asset.purchaseCurrency ? (
+                          <span>
+                            {formatMinor(asset.bookValueMinor, asset.purchaseCurrency)}
+                            <span className="text-muted-foreground"> · {asset.depreciationMonths}-month straight line</span>
+                          </span>
+                        ) : null,
+                      ],
+                      [
+                        "Cost center",
+                        asset.chargedCostCenter ? (
+                          <span>
+                            {asset.chargedCostCenter}
+                            {asset.costCenter ? null : <span className="text-muted-foreground"> · from the holder</span>}
+                          </span>
+                        ) : null,
+                      ],
                       ["Warranty ends", asset.warrantyExpiresAt ? formatUtcDate(asset.warrantyExpiresAt) : null],
                       ...asset.customFields.map(
                         (field): [string, string] => [

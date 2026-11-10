@@ -1,11 +1,14 @@
 import type { Permission } from "@itam/shared";
 import {
   Bell,
+  Sparkles,
   Boxes,
   FileDown,
   Inbox,
   ChartColumn,
   KeyRound,
+  Landmark,
+  PiggyBank,
   Lightbulb,
   LockKeyhole,
   LayoutDashboard,
@@ -38,12 +41,15 @@ export type NavPath =
   | "/people"
   | "/support"
   | "/reports"
+  | "/budgets"
   | "/exports"
   | "/admin/groups"
   | "/admin/users"
   | "/admin/entra"
   | "/admin/integrations"
   | "/admin/alerts"
+  | "/admin/finance"
+  | "/admin/ai"
   | "/admin/audit"
   | "/admin/branding"
   | "/admin/owner-recovery"
@@ -94,6 +100,20 @@ export const ADMIN_SECTIONS = [
     sectionLabel: "Alerts",
     description: "Alert rules and Teams webhook",
     icon: Bell,
+  },
+  {
+    to: "/admin/finance",
+    label: "Finance",
+    sectionLabel: "Finance",
+    description: "Depreciation life and fiscal year",
+    icon: Landmark,
+  },
+  {
+    to: "/admin/ai",
+    label: "AI",
+    sectionLabel: "AI",
+    description: "Invoice reading provider and API key",
+    icon: Sparkles,
   },
   {
     to: "/admin/audit",
@@ -250,6 +270,13 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "reports.read",
   },
   {
+    to: "/budgets",
+    label: "Budgets",
+    description: "Cost center budgets against asset spend",
+    icon: PiggyBank,
+    permission: "reports.read",
+  },
+  {
     to: "/exports",
     label: "Exports",
     description: "CSV downloads of assets, stock, tickets, locations, and categories",
@@ -267,7 +294,7 @@ export const NAV_ITEMS: NavItem[] = [
 ];
 
 /** Company-wide pages a location-scoped person cannot use (#66). */
-const COMPANY_WIDE_PATHS: readonly string[] = ["/reports", "/exports"];
+const COMPANY_WIDE_PATHS: readonly string[] = ["/reports", "/budgets", "/exports"];
 
 /** Sidebar items visible for the given permissions and SSO add-on state. */
 export function visibleNavItems(
@@ -374,6 +401,7 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/people": "operations",
   "/support": "operations",
   "/reports": "operations",
+  "/budgets": "operations",
 };
 
 const NAV_SECTION_LABELS: Record<NavSectionKey, string> = {

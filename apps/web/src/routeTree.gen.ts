@@ -29,6 +29,7 @@ import { Route as StartRouteImport } from './routes/start'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
+import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
 import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
@@ -56,11 +57,13 @@ import { Route as PlatformAcceptInviteRouteImport } from './routes/platform/acce
 import { Route as PlatformForgotPasswordRouteImport } from './routes/platform/forgot-password'
 import { Route as PlatformResetPasswordRouteImport } from './routes/platform/reset-password'
 import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
+import { Route as AppAdminAiRouteImport } from './routes/_app/admin/ai'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
 import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
 import { Route as AppAdminFeatureRequestsRouteImport } from './routes/_app/admin/feature-requests'
+import { Route as AppAdminFinanceRouteImport } from './routes/_app/admin/finance'
 import { Route as AppAdminGroupsRouteImport } from './routes/_app/admin/groups'
 import { Route as AppAdminIntegrationsRouteImport } from './routes/_app/admin/integrations'
 import { Route as AppAdminOwnerRecoveryRouteImport } from './routes/_app/admin/owner-recovery'
@@ -181,6 +184,11 @@ const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
 const AppAssetsRoute = AppAssetsRouteImport.update({
   id: '/assets',
   path: '/assets',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppBudgetsRoute = AppBudgetsRouteImport.update({
+  id: '/budgets',
+  path: '/budgets',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCategoriesRoute = AppCategoriesRouteImport.update({
@@ -318,6 +326,11 @@ const PlatformSignInRoute = PlatformSignInRouteImport.update({
   path: '/platform/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const AppAdminAiRoute = AppAdminAiRouteImport.update({
+  id: '/ai',
+  path: '/ai',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminAlertsRoute = AppAdminAlertsRouteImport.update({
   id: '/alerts',
   path: '/alerts',
@@ -341,6 +354,11 @@ const AppAdminEntraRoute = AppAdminEntraRouteImport.update({
 const AppAdminFeatureRequestsRoute = AppAdminFeatureRequestsRouteImport.update({
   id: '/feature-requests',
   path: '/feature-requests',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
+const AppAdminFinanceRoute = AppAdminFinanceRouteImport.update({
+  id: '/finance',
+  path: '/finance',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
 const AppAdminGroupsRoute = AppAdminGroupsRouteImport.update({
@@ -478,6 +496,7 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
+  '/budgets': typeof AppBudgetsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
@@ -505,11 +524,13 @@ export interface FileRoutesByFullPath {
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/features/': typeof FeaturesIndexRoute
+  '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
+  '/admin/finance': typeof AppAdminFinanceRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
@@ -553,6 +574,7 @@ export interface FileRoutesByTo {
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/assets': typeof AppAssetsRouteWithChildren
+  '/budgets': typeof AppBudgetsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
@@ -579,11 +601,13 @@ export interface FileRoutesByTo {
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/features': typeof FeaturesIndexRoute
+  '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
+  '/admin/finance': typeof AppAdminFinanceRoute
   '/admin/groups': typeof AppAdminGroupsRoute
   '/admin/integrations': typeof AppAdminIntegrationsRoute
   '/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
@@ -629,6 +653,7 @@ export interface FileRoutesById {
   '/verify-email': typeof VerifyEmailRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/_app/assets': typeof AppAssetsRouteWithChildren
+  '/_app/budgets': typeof AppBudgetsRoute
   '/_app/categories': typeof AppCategoriesRouteWithChildren
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
@@ -656,11 +681,13 @@ export interface FileRoutesById {
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/features/': typeof FeaturesIndexRoute
+  '/_app/admin/ai': typeof AppAdminAiRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
   '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
   '/_app/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
+  '/_app/admin/finance': typeof AppAdminFinanceRoute
   '/_app/admin/groups': typeof AppAdminGroupsRoute
   '/_app/admin/integrations': typeof AppAdminIntegrationsRoute
   '/_app/admin/owner-recovery': typeof AppAdminOwnerRecoveryRoute
@@ -706,6 +733,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin'
     | '/assets'
+    | '/budgets'
     | '/categories'
     | '/dashboard'
     | '/discovery'
@@ -733,11 +761,13 @@ export interface FileRouteTypes {
     | '/platform/reset-password'
     | '/platform/sign-in'
     | '/features/'
+    | '/admin/ai'
     | '/admin/alerts'
     | '/admin/audit'
     | '/admin/branding'
     | '/admin/entra'
     | '/admin/feature-requests'
+    | '/admin/finance'
     | '/admin/groups'
     | '/admin/integrations'
     | '/admin/owner-recovery'
@@ -781,6 +811,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin'
     | '/assets'
+    | '/budgets'
     | '/categories'
     | '/dashboard'
     | '/discovery'
@@ -807,11 +838,13 @@ export interface FileRouteTypes {
     | '/platform/reset-password'
     | '/platform/sign-in'
     | '/features'
+    | '/admin/ai'
     | '/admin/alerts'
     | '/admin/audit'
     | '/admin/branding'
     | '/admin/entra'
     | '/admin/feature-requests'
+    | '/admin/finance'
     | '/admin/groups'
     | '/admin/integrations'
     | '/admin/owner-recovery'
@@ -856,6 +889,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/_app/admin'
     | '/_app/assets'
+    | '/_app/budgets'
     | '/_app/categories'
     | '/_app/dashboard'
     | '/_app/discovery'
@@ -883,11 +917,13 @@ export interface FileRouteTypes {
     | '/platform/reset-password'
     | '/platform/sign-in'
     | '/features/'
+    | '/_app/admin/ai'
     | '/_app/admin/alerts'
     | '/_app/admin/audit'
     | '/_app/admin/branding'
     | '/_app/admin/entra'
     | '/_app/admin/feature-requests'
+    | '/_app/admin/finance'
     | '/_app/admin/groups'
     | '/_app/admin/integrations'
     | '/_app/admin/owner-recovery'
@@ -1089,6 +1125,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAssetsRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/budgets': {
+      id: '/_app/budgets'
+      path: '/budgets'
+      fullPath: '/budgets'
+      preLoaderRoute: typeof AppBudgetsRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/categories': {
       id: '/_app/categories'
       path: '/categories'
@@ -1278,6 +1321,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformSignInRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/_app/admin/ai': {
+      id: '/_app/admin/ai'
+      path: '/ai'
+      fullPath: '/admin/ai'
+      preLoaderRoute: typeof AppAdminAiRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/alerts': {
       id: '/_app/admin/alerts'
       path: '/alerts'
@@ -1311,6 +1361,13 @@ declare module '@tanstack/react-router' {
       path: '/feature-requests'
       fullPath: '/admin/feature-requests'
       preLoaderRoute: typeof AppAdminFeatureRequestsRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
+    '/_app/admin/finance': {
+      id: '/_app/admin/finance'
+      path: '/finance'
+      fullPath: '/admin/finance'
+      preLoaderRoute: typeof AppAdminFinanceRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
     '/_app/admin/groups': {
@@ -1483,11 +1540,13 @@ const AppAdminUsersRouteWithChildren = AppAdminUsersRoute._addFileChildren(
 )
 
 interface AppAdminRouteRouteChildren {
+  AppAdminAiRoute: typeof AppAdminAiRoute
   AppAdminAlertsRoute: typeof AppAdminAlertsRoute
   AppAdminAuditRoute: typeof AppAdminAuditRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
   AppAdminEntraRoute: typeof AppAdminEntraRoute
   AppAdminFeatureRequestsRoute: typeof AppAdminFeatureRequestsRoute
+  AppAdminFinanceRoute: typeof AppAdminFinanceRoute
   AppAdminGroupsRoute: typeof AppAdminGroupsRoute
   AppAdminIntegrationsRoute: typeof AppAdminIntegrationsRoute
   AppAdminOwnerRecoveryRoute: typeof AppAdminOwnerRecoveryRoute
@@ -1495,11 +1554,13 @@ interface AppAdminRouteRouteChildren {
 }
 
 const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
+  AppAdminAiRoute: AppAdminAiRoute,
   AppAdminAlertsRoute: AppAdminAlertsRoute,
   AppAdminAuditRoute: AppAdminAuditRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
   AppAdminEntraRoute: AppAdminEntraRoute,
   AppAdminFeatureRequestsRoute: AppAdminFeatureRequestsRoute,
+  AppAdminFinanceRoute: AppAdminFinanceRoute,
   AppAdminGroupsRoute: AppAdminGroupsRoute,
   AppAdminIntegrationsRoute: AppAdminIntegrationsRoute,
   AppAdminOwnerRecoveryRoute: AppAdminOwnerRecoveryRoute,
@@ -1589,6 +1650,7 @@ const AppPeopleRouteWithChildren = AppPeopleRoute._addFileChildren(
 interface AppRouteChildren {
   AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
+  AppBudgetsRoute: typeof AppBudgetsRoute
   AppCategoriesRoute: typeof AppCategoriesRouteWithChildren
   AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
@@ -1608,6 +1670,7 @@ interface AppRouteChildren {
 const AppRouteChildren: AppRouteChildren = {
   AppAdminRouteRoute: AppAdminRouteRouteWithChildren,
   AppAssetsRoute: AppAssetsRouteWithChildren,
+  AppBudgetsRoute: AppBudgetsRoute,
   AppCategoriesRoute: AppCategoriesRouteWithChildren,
   AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,

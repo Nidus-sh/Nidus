@@ -438,3 +438,39 @@ export {
   type FileReceipt,
 } from "./fileTokens";
 export { decryptFile, encryptFile, handleFileRequest, type FileBucket, type FileObject, type FileStoreDeps } from "./fileStore";
+export {
+  BUDGET_SCAN_CAP,
+  COST_CENTER_MAX,
+  DEFAULT_DEPRECIATION_MONTHS,
+  MAX_DEPRECIATION_MONTHS,
+  MONTH_NAMES,
+  costCenterKey,
+  effectiveDepreciationMonths,
+  effectiveFiscalStartMonth,
+  fiscalYearOf,
+  fiscalYearRange,
+  isValidDepreciationMonths,
+  isValidFiscalStartMonth,
+  isValidFiscalYear,
+  normalizeCostCenter,
+} from "./fiscal";
+export {
+  INVOICE_READ_MAX_BYTES,
+  INVOICE_READ_MAX_LINES,
+  cleanQuantity,
+  isoDateToUtc,
+  majorToMinor,
+  type InvoiceExtraction,
+  type InvoiceExtractionLine,
+  type InvoiceLineKind,
+} from "./invoiceExtraction";
+export {
+  AI_MODEL_SUGGESTIONS,
+  AI_PROVIDERS,
+  AI_PROVIDER_LABELS,
+  DEFAULT_AI_MODELS,
+  isAiProvider,
+  isValidModelId,
+  keyLast4,
+  type AiProvider,
+} from "./ai";

@@ -9,6 +9,8 @@
  */
 
 import type * as account from "../account.js";
+import type * as ai from "../ai.js";
+import type * as aiTest from "../aiTest.js";
 import type * as alerts from "../alerts.js";
 import type * as alertsDispatch from "../alertsDispatch.js";
 import type * as assets from "../assets.js";
@@ -32,10 +34,14 @@ import type * as entra from "../entra.js";
 import type * as entraConfig from "../entraConfig.js";
 import type * as featureRequests from "../featureRequests.js";
 import type * as files from "../files.js";
+import type * as fiscal from "../fiscal.js";
 import type * as http from "../http.js";
 import type * as imports from "../imports.js";
+import type * as invoiceImport from "../invoiceImport.js";
+import type * as invoiceImportRead from "../invoiceImportRead.js";
 import type * as invoices from "../invoices.js";
 import type * as lib_access from "../lib/access.js";
+import type * as lib_aiConfig from "../lib/aiConfig.js";
 import type * as lib_alertEval from "../lib/alertEval.js";
 import type * as lib_appearance from "../lib/appearance.js";
 import type * as lib_assetDelete from "../lib/assetDelete.js";
@@ -70,6 +76,7 @@ import type * as lib_entraSettings from "../lib/entraSettings.js";
 import type * as lib_errors from "../lib/errors.js";
 import type * as lib_featureSimilarity from "../lib/featureSimilarity.js";
 import type * as lib_files from "../lib/files.js";
+import type * as lib_fiscal from "../lib/fiscal.js";
 import type * as lib_freshdeskAuth from "../lib/freshdeskAuth.js";
 import type * as lib_freshdeskFetch from "../lib/freshdeskFetch.js";
 import type * as lib_freshdeskIngest from "../lib/freshdeskIngest.js";
@@ -134,6 +141,8 @@ import type {
 
 declare const fullApi: ApiFromModules<{
   account: typeof account;
+  ai: typeof ai;
+  aiTest: typeof aiTest;
   alerts: typeof alerts;
   alertsDispatch: typeof alertsDispatch;
   assets: typeof assets;
@@ -157,10 +166,14 @@ declare const fullApi: ApiFromModules<{
   entraConfig: typeof entraConfig;
   featureRequests: typeof featureRequests;
   files: typeof files;
+  fiscal: typeof fiscal;
   http: typeof http;
   imports: typeof imports;
+  invoiceImport: typeof invoiceImport;
+  invoiceImportRead: typeof invoiceImportRead;
   invoices: typeof invoices;
   "lib/access": typeof lib_access;
+  "lib/aiConfig": typeof lib_aiConfig;
   "lib/alertEval": typeof lib_alertEval;
   "lib/appearance": typeof lib_appearance;
   "lib/assetDelete": typeof lib_assetDelete;
@@ -195,6 +208,7 @@ declare const fullApi: ApiFromModules<{
   "lib/errors": typeof lib_errors;
   "lib/featureSimilarity": typeof lib_featureSimilarity;
   "lib/files": typeof lib_files;
+  "lib/fiscal": typeof lib_fiscal;
   "lib/freshdeskAuth": typeof lib_freshdeskAuth;
   "lib/freshdeskFetch": typeof lib_freshdeskFetch;
   "lib/freshdeskIngest": typeof lib_freshdeskIngest;

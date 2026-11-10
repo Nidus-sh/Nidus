@@ -6,6 +6,7 @@ import {
   cleanExtraFields,
   stockSearchText,
   effectiveReorderPoint,
+  validateMoney,
   isValidReorderPoint,
   type ExtraField,
   type StockMovementType,
@@ -217,10 +218,14 @@ export const create = mutation({
     reorderPoint: v.optional(v.number()),
     condition: v.optional(assetCondition),
     extraFields: v.optional(v.array(extraField)),
+    /** Cost of one unit in minor units (#70), with `unitCurrency`. */
+    unitCostMinor: v.optional(v.number()),
+    unitCurrency: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "inventory.write");
     const sku = requireSku(args.sku);
+    const unitCost = requireUnitCost(args.unitCostMinor, args.unitCurrency);
     const reorderPoint = args.reorderPoint === undefined ? undefined : requireReorderPoint(args.reorderPoint);
     const name = requireName(args.name);
     const extra = requireExtraFields(args.extraFields ?? []);
@@ -249,6 +254,7 @@ export const create = mutation({
       ...(reorderPoint !== undefined ? { reorderPoint } : {}),
       ...(args.condition ? { condition: args.condition } : {}),
       ...(extra.length > 0 ? { extraFields: extra } : {}),
+      ...(unitCost ?? {}),
     });
     await writeAudit(ctx, {
       tenantId: access.company._id,
@@ -352,6 +358,47 @@ export const setReorderPoint = mutation({
       reorderPoint: next,
       effectiveReorderPoint: effectiveReorderPoint(next, access.company.defaultReorderPoint),
     };
+  },
+});
+
+/**
+ * Sets the cost of one unit (#70). Null clears it. The item is shared by every
+ * location, so this needs access to all locations, like the reorder point.
+ */
+export const setUnitCost = mutation({
+  args: {
+    stockItemId: v.id("stockItems"),
+    unitCostMinor: v.union(v.number(), v.null()),
+    unitCurrency: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireScoped(ctx, "inventory.write");
+    assertUnscoped(access.scope, denialFor(access, "stock.item_updated"), "A unit cost");
+    const item = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Stock item was not found.",
+    );
+    const next = args.unitCostMinor === null ? null : requireUnitCost(args.unitCostMinor, args.unitCurrency);
+    const before = { unitCostMinor: item.unitCostMinor ?? null, unitCurrency: item.unitCurrency ?? null };
+    const after = { unitCostMinor: next?.unitCostMinor ?? null, unitCurrency: next?.unitCurrency ?? null };
+    if (before.unitCostMinor !== after.unitCostMinor || before.unitCurrency !== after.unitCurrency) {
+      await ctx.db.patch(item._id, {
+        unitCostMinor: next?.unitCostMinor,
+        unitCurrency: next?.unitCurrency,
+        updatedAt: Date.now(),
+      });
+      await writeAudit(ctx, {
+        tenantId: item.tenantId,
+        actorUserId: access.user._id,
+        action: "stock.item_updated",
+        entityTable: "stockItems",
+        entityId: item._id,
+        beforeJson: JSON.stringify(before),
+        afterJson: JSON.stringify(after),
+      });
+    }
+    return after;
   },
 });
 
@@ -883,7 +930,22 @@ function summarizeItem(item: Doc<"stockItems">, company: Pick<Doc<"tenants">, "d
     reorderPoint: isValidReorderPoint(item.reorderPoint) ? item.reorderPoint : null,
     /** The reorder point in effect: the item's own, else the company default, else 3. */
     effectiveReorderPoint: effectiveReorderPoint(item.reorderPoint, company.defaultReorderPoint),
+    /** Cost of one unit in minor units (#70), or null when not recorded. */
+    unitCostMinor: item.unitCostMinor !== undefined && item.unitCurrency ? item.unitCostMinor : null,
+    unitCurrency: item.unitCostMinor !== undefined && item.unitCurrency ? item.unitCurrency : null,
   };
+}
+
+/** Unit cost fields to store, or undefined when neither is given. Throws on a bad pair. */
+function requireUnitCost(cost: number | undefined, currency: string | undefined) {
+  const error = validateMoney(cost, currency);
+  if (error) {
+    throw itamError("BAD_REQUEST", error.replace("Purchase cost", "Unit cost"));
+  }
+  if (cost === undefined) {
+    return undefined;
+  }
+  return { unitCostMinor: cost, unitCurrency: (currency ?? "").trim().toUpperCase() };
 }
 
 function companyReorderPoint(company: Pick<Doc<"tenants">, "defaultReorderPoint">) {

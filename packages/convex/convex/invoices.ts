@@ -1,4 +1,4 @@
-import { LIST_CAP, canonicalAssetTag, canonicalSku } from "@itam/shared";
+import { LIST_CAP, canonicalAssetTag, canonicalSku, validateMoney } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -16,6 +16,7 @@ const INVOICE_NUMBER_MAX = 64;
 const FILE_NAME_MAX = 120;
 const SCAN_CAP = 200;
 const LINKED_CAP = 20;
+const VENDOR_MAX = 120;
 
 const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
 
@@ -115,7 +116,7 @@ export const save = mutation({
       if (invoiceNumber && !existing.invoiceNumber && !byNumber) {
         await ctx.db.patch(existing._id, {
           invoiceNumber,
-          searchText: invoiceSearchText(invoiceNumber, existing.fileName),
+          searchText: invoiceSearchText(invoiceNumber, existing.fileName, existing.vendor),
         });
         await writeAudit(ctx, {
           tenantId,
@@ -238,6 +239,66 @@ export const unlink = mutation({
       ),
     });
     return { removed: true };
+  },
+});
+
+/**
+ * Records what the invoice says (#70): total and currency, invoice date, and
+ * vendor. Each argument replaces the stored value; null clears it.
+ */
+export const setDetails = mutation({
+  args: {
+    invoiceId: v.id("invoices"),
+    amountMinor: v.union(v.number(), v.null()),
+    currency: v.union(v.string(), v.null()),
+    invoiceDate: v.union(v.number(), v.null()),
+    vendor: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
+    const moneyError = validateMoney(args.amountMinor ?? undefined, args.currency ?? undefined);
+    if (moneyError) {
+      throw itamError("BAD_REQUEST", moneyError.replace("Purchase cost", "Amount"));
+    }
+    if (args.invoiceDate !== null && (!Number.isFinite(args.invoiceDate) || args.invoiceDate < 0)) {
+      throw itamError("BAD_REQUEST", "Invoice date is not a date.");
+    }
+    const vendor = args.vendor?.trim().replace(/\s+/g, " ") || undefined;
+    if (vendor && vendor.length > VENDOR_MAX) {
+      throw itamError("BAD_REQUEST", `Vendor must be ${VENDOR_MAX} characters or fewer.`);
+    }
+    const hasAmount = args.amountMinor !== null;
+    const next = {
+      amountMinor: hasAmount ? (args.amountMinor ?? undefined) : undefined,
+      currency: hasAmount ? args.currency?.trim().toUpperCase() : undefined,
+      invoiceDate: args.invoiceDate ?? undefined,
+      vendor,
+    };
+    await ctx.db.patch(invoice._id, {
+      ...next,
+      searchText: invoiceSearchText(invoice.invoiceNumber, invoice.fileName, vendor),
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.invoice_updated",
+      entityTable: "invoices",
+      entityId: invoice._id,
+      beforeJson: JSON.stringify({
+        amountMinor: invoice.amountMinor ?? null,
+        currency: invoice.currency ?? null,
+        invoiceDate: invoice.invoiceDate ?? null,
+        vendor: invoice.vendor ?? null,
+      }),
+      afterJson: JSON.stringify({
+        amountMinor: next.amountMinor ?? null,
+        currency: next.currency ?? null,
+        invoiceDate: next.invoiceDate ?? null,
+        vendor: next.vendor ?? null,
+      }),
+    });
+    return { invoiceId: invoice._id };
   },
 });
 
@@ -472,6 +533,10 @@ async function present(ctx: QueryCtx, invoice: Doc<"invoices">) {
     invoiceNumber: invoice.invoiceNumber ?? null,
     fileName: invoice.fileName,
     contentType: invoice.contentType,
+    amountMinor: invoice.amountMinor !== undefined && invoice.currency ? invoice.amountMinor : null,
+    currency: invoice.amountMinor !== undefined && invoice.currency ? invoice.currency : null,
+    invoiceDate: invoice.invoiceDate ?? null,
+    vendor: invoice.vendor ?? null,
     url: await storedFileUrl(ctx, invoice),
     createdAt: invoice.createdAt,
     assets,
@@ -616,11 +681,15 @@ function normalizeInvoiceNumber(raw: string | undefined) {
 }
 
 function invoiceMatchesText(invoice: Doc<"invoices">, needle: string) {
-  return (invoice.invoiceNumber ?? "").toLowerCase().includes(needle) || invoice.fileName.toLowerCase().includes(needle);
+  return (
+    (invoice.invoiceNumber ?? "").toLowerCase().includes(needle) ||
+    invoice.fileName.toLowerCase().includes(needle) ||
+    (invoice.vendor ?? "").toLowerCase().includes(needle)
+  );
 }
 
-function invoiceSearchText(invoiceNumber: string | undefined, fileName: string) {
-  return [invoiceNumber, fileName].filter(Boolean).join(" ").toLowerCase();
+function invoiceSearchText(invoiceNumber: string | undefined, fileName: string, vendor?: string) {
+  return [invoiceNumber, fileName, vendor].filter(Boolean).join(" ").toLowerCase();
 }
 
 /** Hex from Convex storage, or the base64 digest the test runtime stores. */

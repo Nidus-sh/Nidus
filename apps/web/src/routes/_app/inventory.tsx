@@ -11,6 +11,7 @@ import { DiscrepancyReview } from "~/components/discrepancy-review";
 import { OfflineCountPanel } from "~/components/offline-count-panel";
 import { FilterSelect, PageHeader, SearchInput, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
 import { LevelBadge } from "~/components/stock-level";
+import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { StockTransferForm } from "~/components/stock-transfer-form";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
@@ -472,6 +473,7 @@ function CreateStockForm({
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("each");
   const [reorderPoint, setReorderPoint] = useState("");
+  const [unitCost, setUnitCost] = useState(() => moneyDraft(null, null));
   const [busy, setBusy] = useState(false);
   const reorderTrimmed = reorderPoint.trim();
   const reorderInvalid = reorderTrimmed !== "" && !/^\d+$/.test(reorderTrimmed);
@@ -481,12 +483,18 @@ function CreateStockForm({
       onSubmit={(event) => {
         event.preventDefault();
         if (reorderInvalid) return;
+        const cost = readMoney(unitCost, "Unit cost");
+        if (!cost.ok) {
+          toast.error(cost.error);
+          return;
+        }
         setBusy(true);
         void create({
           sku,
           name,
           ...(unit.trim() ? { unit: unit.trim() } : {}),
           ...(reorderTrimmed ? { reorderPoint: Number(reorderTrimmed) } : {}),
+          ...(cost.value ? { unitCostMinor: cost.value.minor, unitCurrency: cost.value.currency } : {}),
         })
           .then(() => {
             toast.success("Stock item created");
@@ -522,6 +530,9 @@ function CreateStockForm({
             placeholder={defaultReorderPoint === null ? "Default" : `Default (${defaultReorderPoint})`}
           />
         </Field>
+      </div>
+      <div className="sm:max-w-[20.75rem]">
+        <MoneyFields id="stock-cost" label="Unit cost (optional)" value={unitCost} onChange={setUnitCost} placeholder="12.99" />
       </div>
       <div className="flex justify-end">
         <Button type="submit" disabled={busy || reorderInvalid}>

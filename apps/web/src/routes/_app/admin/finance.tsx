@@ -1,0 +1,233 @@
+import { api } from "@itam/convex/api";
+import type { Id } from "@itam/convex/dataModel";
+import { MONTH_NAMES, readConvexError } from "@itam/shared";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
+import { OptionSelect } from "~/components/option-select";
+import { PageHeader, TableFrame, TableMessage } from "~/components/page-kit";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+
+export const Route = createFileRoute("/_app/admin/finance")({
+  head: () => ({ meta: [{ title: "Finance · Nidus" }] }),
+  component: FinancePage,
+});
+
+const MONTH_OPTIONS = MONTH_NAMES.map((name, index) => ({ value: String(index + 1), label: name }));
+
+function readMonths(text: string, max: number) {
+  const trimmed = text.trim();
+  if (!trimmed) return { ok: true as const, value: null };
+  if (!/^\d+$/.test(trimmed) || Number(trimmed) < 1 || Number(trimmed) > max) return { ok: false as const };
+  return { ok: true as const, value: Number(trimmed) };
+}
+
+function FinancePage() {
+  const access = useQuery(api.authz.getMyAccess, {});
+  const allowed = access?.permissions.includes("admin.access") ?? false;
+  const policy = useQuery(api.fiscal.policy, allowed ? {} : "skip");
+
+  if (access === undefined || (allowed && policy === undefined)) {
+    return <PageSkeleton variant="settings" label="Loading finance settings…" />;
+  }
+  if (!allowed || !policy) {
+    return (
+      <Alert>
+        <AlertTitle>Administration is closed</AlertTitle>
+        <AlertDescription>Finance settings require the Admin role.</AlertDescription>
+      </Alert>
+    );
+  }
+
+  return (
+    <div className="flex flex-col gap-6">
+      <PageHeader
+        title="Finance"
+        description={
+          <>
+            How assets depreciate and when the fiscal year starts. Budgets per cost center are on the{" "}
+            <Link to="/budgets" className="text-primary hover:underline">
+              Budgets
+            </Link>{" "}
+            page.
+          </>
+        }
+      />
+      <PolicyCard
+        key={`${policy.companyMonths ?? "default"}:${policy.fiscalYearStartMonth}`}
+        companyMonths={policy.companyMonths}
+        defaultMonths={policy.defaultMonths}
+        maxMonths={policy.maxMonths}
+        fiscalYearStartMonth={policy.fiscalYearStartMonth}
+      />
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">By category</h2>
+          <p className="text-sm text-muted-foreground">
+            Give a category its own life, for example 60 months for servers. Blank follows the company ({policy.effectiveMonths}{" "}
+            months).
+          </p>
+        </div>
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Asset category</TableHead>
+                <TableHead className="w-40">Months</TableHead>
+                <TableHead className="w-24" />
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {policy.categories.length === 0 ? (
+                <TableMessage colSpan={3}>No asset categories yet.</TableMessage>
+              ) : (
+                policy.categories.map((category) => (
+                  <CategoryRow
+                    key={`${category.id}:${category.months ?? "follow"}`}
+                    categoryId={category.id}
+                    name={category.name}
+                    months={category.months}
+                    companyMonths={policy.effectiveMonths}
+                    maxMonths={policy.maxMonths}
+                  />
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+      </section>
+    </div>
+  );
+}
+
+function PolicyCard({
+  companyMonths,
+  defaultMonths,
+  maxMonths,
+  fiscalYearStartMonth,
+}: {
+  companyMonths: number | null;
+  defaultMonths: number;
+  maxMonths: number;
+  fiscalYearStartMonth: number;
+}) {
+  const save = useMutation(api.fiscal.setPolicy);
+  const [months, setMonths] = useState(companyMonths === null ? "" : String(companyMonths));
+  const [startMonth, setStartMonth] = useState(String(fiscalYearStartMonth));
+  const [pending, setPending] = useState(false);
+  const read = readMonths(months, maxMonths);
+
+  return (
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Depreciation and fiscal year</h2>
+        <p className="text-sm text-muted-foreground">
+          Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. The
+          fiscal year sets which purchases count against each year&apos;s budget.
+        </p>
+      </div>
+      <form
+        className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          if (!read.ok) return;
+          setPending(true);
+          void save({ depreciationMonths: read.value, fiscalYearStartMonth: Number(startMonth) })
+            .then((result) =>
+              toast.success(
+                `Assets depreciate over ${result.effectiveMonths} months. The fiscal year starts in ${MONTH_NAMES[result.fiscalYearStartMonth - 1]}.`,
+              ),
+            )
+            .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the finance settings.")))
+            .finally(() => setPending(false));
+        }}
+      >
+        <div className="grid gap-4 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor="depreciation-months">Depreciation life (months)</FieldLabel>
+            <Input
+              id="depreciation-months"
+              inputMode="numeric"
+              value={months}
+              placeholder={String(defaultMonths)}
+              aria-invalid={!read.ok || undefined}
+              onChange={(event) => setMonths(event.target.value)}
+            />
+            <FieldDescription>
+              Blank uses the default of {defaultMonths}. 1 to {maxMonths}.
+            </FieldDescription>
+          </Field>
+          <Field>
+            <FieldLabel htmlFor="fiscal-start">Fiscal year starts in</FieldLabel>
+            <OptionSelect id="fiscal-start" value={startMonth} onValueChange={setStartMonth} options={MONTH_OPTIONS} />
+            <FieldDescription>A fiscal year is named for the year it ends in.</FieldDescription>
+          </Field>
+        </div>
+        <Button type="submit" disabled={pending || !read.ok} className="self-start">
+          Save
+        </Button>
+      </form>
+    </section>
+  );
+}
+
+function CategoryRow({
+  categoryId,
+  name,
+  months,
+  companyMonths,
+  maxMonths,
+}: {
+  categoryId: Id<"categories">;
+  name: string;
+  months: number | null;
+  companyMonths: number;
+  maxMonths: number;
+}) {
+  const save = useMutation(api.fiscal.setCategoryDepreciation);
+  const [value, setValue] = useState(months === null ? "" : String(months));
+  const [pending, setPending] = useState(false);
+  const read = readMonths(value, maxMonths);
+  const dirty = read.ok && read.value !== months;
+
+  return (
+    <TableRow>
+      <TableCell className="font-medium">{name}</TableCell>
+      <TableCell>
+        <Input
+          aria-label={`Depreciation months for ${name}`}
+          inputMode="numeric"
+          className="h-8"
+          value={value}
+          placeholder={String(companyMonths)}
+          aria-invalid={!read.ok || undefined}
+          onChange={(event) => setValue(event.target.value)}
+        />
+      </TableCell>
+      <TableCell className="text-right">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          disabled={pending || !dirty}
+          onClick={() => {
+            if (!read.ok) return;
+            setPending(true);
+            void save({ categoryId, depreciationMonths: read.value })
+              .then((result) => toast.success(`${name} depreciates over ${result.effectiveMonths} months.`))
+              .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the category.")))
+              .finally(() => setPending(false));
+          }}
+        >
+          Save
+        </Button>
+      </TableCell>
+    </TableRow>
+  );
+}

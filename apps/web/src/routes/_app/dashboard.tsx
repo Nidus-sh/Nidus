@@ -212,7 +212,7 @@ function DashboardPage() {
                     <div key={row.currency}>
                       <p className="text-2xl font-semibold tabular-nums">{formatMinor(row.bookValueMinor, row.currency)}</p>
                       <p className="text-xs text-muted-foreground">
-                        {row.assetCount} assets · 36-month straight line
+                        {row.assetCount} assets · straight-line book value
                       </p>
                     </div>
                   ))

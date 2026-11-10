@@ -1,9 +1,9 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { readConvexError } from "@itam/shared";
+import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, ExternalLink, Link2, X } from "lucide-react";
+import { ChevronRight, ExternalLink, Link2, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -18,6 +18,11 @@ import {
   formatDate,
 } from "~/components/page-kit";
 import { PageSkeleton } from "~/components/loading";
+import { InvoiceReview } from "~/components/invoice-review";
+import { isoDate, utcDateMs } from "~/components/category-fields";
+import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
+import { Field, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -37,11 +42,13 @@ function InvoicePage() {
   const unlink = useMutation(api.invoices.unlink);
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState(false);
+  const [editing, setEditing] = useState(false);
   const canReadAssets = access?.permissions.includes("assets.read") ?? false;
   const canReadStock = access?.permissions.includes("inventory.read") ?? false;
   const canWriteAssets = access?.permissions.includes("assets.write") ?? false;
   const canWriteStock = access?.permissions.includes("inventory.write") ?? false;
   const canLink = (canReadAssets && canWriteAssets) || (canReadStock && canWriteStock);
+  const canEdit = canWriteAssets || canWriteStock;
 
   async function remove(target: { assetId: Id<"assets"> } | { stockItemId: Id<"stockItems"> }) {
     setBusy(true);
@@ -90,7 +97,14 @@ function InvoicePage() {
           </span>
         }
         title={invoice.invoiceNumber ?? "No number"}
-        description={`${invoice.fileName} · added ${formatDate(invoice.createdAt)}`}
+        description={[
+          invoice.vendor,
+          invoice.invoiceDate !== null ? `dated ${formatDate(invoice.invoiceDate)}` : null,
+          invoice.fileName,
+          `added ${formatDate(invoice.createdAt)}`,
+        ]
+          .filter(Boolean)
+          .join(" · ")}
         actions={
           <>
             {invoice.url ? (
@@ -99,6 +113,12 @@ function InvoicePage() {
                   <ExternalLink />
                   Open file
                 </a>
+              </Button>
+            ) : null}
+            {canEdit ? (
+              <Button type="button" variant="outline" onClick={() => setEditing(true)}>
+                <Pencil />
+                Edit details
               </Button>
             ) : null}
             {canLink ? (
@@ -111,7 +131,19 @@ function InvoicePage() {
         }
       />
 
-      <StatGrid className="lg:grid-cols-3">
+      <StatGrid>
+        <StatTile
+          label="Amount"
+          value={
+            invoice.amountMinor !== null && invoice.currency ? (
+              <span className="tabular-nums">{formatMinor(invoice.amountMinor, invoice.currency)}</span>
+            ) : (
+              <span className="text-lg">Not recorded</span>
+            )
+          }
+          hint={invoice.amountMinor === null && canEdit ? "Add it from Edit details" : undefined}
+          {...(canEdit ? { onClick: () => setEditing(true) } : {})}
+        />
         <StatTile
           label="Assets"
           value={`${invoice.assets.length}${invoice.moreAssets ? "+" : ""}`}
@@ -129,6 +161,8 @@ function InvoicePage() {
           hint={nothingLinked ? "Not linked to anything yet" : undefined}
         />
       </StatGrid>
+
+      <InvoiceReview invoice={invoice} canWriteAssets={canWriteAssets} canWriteStock={canWriteStock} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Section title="Covers">
@@ -230,6 +264,16 @@ function InvoicePage() {
         </Section>
       </div>
 
+      <Dialog open={editing} onOpenChange={setEditing}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Invoice details</DialogTitle>
+            <DialogDescription>What the invoice says. Leave a field blank to clear it.</DialogDescription>
+          </DialogHeader>
+          {editing ? <InvoiceDetailsForm invoice={invoice} onSaved={() => setEditing(false)} /> : null}
+        </DialogContent>
+      </Dialog>
+
       <Dialog open={linking} onOpenChange={setLinking}>
         <DialogContent className="sm:max-w-xl">
           <DialogHeader>
@@ -246,6 +290,82 @@ function InvoicePage() {
         </DialogContent>
       </Dialog>
     </Page>
+  );
+}
+
+function InvoiceDetailsForm({
+  invoice,
+  onSaved,
+}: {
+  invoice: {
+    id: Id<"invoices">;
+    amountMinor: number | null;
+    currency: string | null;
+    invoiceDate: number | null;
+    vendor: string | null;
+  };
+  onSaved: () => void;
+}) {
+  const save = useMutation(api.invoices.setDetails);
+  const [amount, setAmount] = useState(() => moneyDraft(invoice.amountMinor, invoice.currency));
+  const [date, setDate] = useState(() => isoDate(invoice.invoiceDate));
+  const [vendor, setVendor] = useState(invoice.vendor ?? "");
+  const [busy, setBusy] = useState(false);
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const money = readMoney(amount, "Amount");
+        if (!money.ok) {
+          toast.error(money.error);
+          return;
+        }
+        const invoiceDate = date ? utcDateMs(date) : null;
+        if (invoiceDate === undefined) {
+          toast.error("Invoice date is not a date.");
+          return;
+        }
+        setBusy(true);
+        void save({
+          invoiceId: invoice.id,
+          amountMinor: money.value?.minor ?? null,
+          currency: money.value?.currency ?? null,
+          invoiceDate,
+          vendor: vendor.trim() || null,
+        })
+          .then(() => {
+            toast.success("Invoice details saved.");
+            onSaved();
+          })
+          .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the invoice details.")))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <MoneyFields id="invoice-amount" label="Total" value={amount} onChange={setAmount} placeholder="2598.00" />
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="invoice-date">Invoice date</FieldLabel>
+          <Input id="invoice-date" type="date" value={date} onChange={(event) => setDate(event.target.value)} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="invoice-vendor">Vendor</FieldLabel>
+          <Input
+            id="invoice-vendor"
+            value={vendor}
+            maxLength={120}
+            autoComplete="off"
+            onChange={(event) => setVendor(event.target.value)}
+          />
+        </Field>
+      </div>
+      <div className="flex justify-end">
+        <Button type="submit" disabled={busy}>
+          Save
+        </Button>
+      </div>
+    </form>
   );
 }
 

@@ -129,7 +129,10 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
   },
 ];
 
-/** Straight-line life. Residual value is zero. Spec §14 left the policy open. */
+/**
+ * Default straight-line life. Residual value is zero. A company, and each
+ * category, can set its own (#70, `fiscal.ts`).
+ */
 export const DEPRECIATION_USEFUL_LIFE_MONTHS = 36;
 export const WARRANTY_ALERT_DAYS = 30;
 export const FORECAST_HORIZON_MONTHS = 12;
@@ -230,12 +233,18 @@ export function addUtcMonths(ms: number, months: number) {
 }
 
 /** Integer minor units. Null when the cost is not a non-negative integer. */
-export function bookValueMinor(costMinor: number, purchaseDate: number, asOf: number) {
+export function bookValueMinor(
+  costMinor: number,
+  purchaseDate: number,
+  asOf: number,
+  lifeMonths: number = DEPRECIATION_USEFUL_LIFE_MONTHS,
+) {
   if (!Number.isInteger(costMinor) || costMinor < 0) {
     return null;
   }
-  const elapsed = Math.min(DEPRECIATION_USEFUL_LIFE_MONTHS, elapsedMonths(purchaseDate, asOf));
-  const depreciated = Math.floor((costMinor * elapsed) / DEPRECIATION_USEFUL_LIFE_MONTHS);
+  const life = Number.isInteger(lifeMonths) && lifeMonths >= 1 ? lifeMonths : DEPRECIATION_USEFUL_LIFE_MONTHS;
+  const elapsed = Math.min(life, elapsedMonths(purchaseDate, asOf));
+  const depreciated = Math.floor((costMinor * elapsed) / life);
   return costMinor - depreciated;
 }
 
