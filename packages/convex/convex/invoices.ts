@@ -302,6 +302,176 @@ export const setDetails = mutation({
   },
 });
 
+/**
+ * Renames the invoice's file and sets or clears its invoice number. The
+ * file keeps its type's extension (a PDF stays `.pdf`). A number another
+ * invoice already uses is refused, since one number is one invoice.
+ */
+export const update = mutation({
+  args: {
+    invoiceId: v.id("invoices"),
+    fileName: v.string(),
+    invoiceNumber: v.union(v.string(), v.null()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const tenantId = access.company._id;
+    const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), tenantId, "Invoice was not found.");
+    const fileName = withExtension(cleanFileName(args.fileName), invoice.contentType);
+    if (!fileName) {
+      throw itamError("BAD_REQUEST", "A file name is required.");
+    }
+    const invoiceNumber = normalizeInvoiceNumber(args.invoiceNumber ?? undefined);
+    if (args.invoiceNumber?.trim() && !invoiceNumber) {
+      throw itamError("BAD_REQUEST", `Invoice number must be ${INVOICE_NUMBER_MAX} characters or fewer.`);
+    }
+    if (invoiceNumber && invoiceNumber !== invoice.invoiceNumber) {
+      const taken = await ctx.db
+        .query("invoices")
+        .withIndex("by_company_and_number", (q) => q.eq("tenantId", tenantId).eq("invoiceNumber", invoiceNumber))
+        .first();
+      if (taken && taken._id !== invoice._id) {
+        throw itamError("CONFLICT", `Invoice ${invoiceNumber} is already on file.`);
+      }
+    }
+    if (fileName === invoice.fileName && invoiceNumber === invoice.invoiceNumber) {
+      return { invoiceId: invoice._id, fileName, invoiceNumber: invoiceNumber ?? null };
+    }
+    await ctx.db.patch(invoice._id, {
+      fileName,
+      invoiceNumber,
+      searchText: invoiceSearchText(invoiceNumber, fileName, invoice.vendor),
+    });
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "catalog.invoice_renamed",
+      entityTable: "invoices",
+      entityId: invoice._id,
+      beforeJson: JSON.stringify({ fileName: invoice.fileName, invoiceNumber: invoice.invoiceNumber ?? null }),
+      afterJson: JSON.stringify({ fileName, invoiceNumber: invoiceNumber ?? null }),
+    });
+    return { invoiceId: invoice._id, fileName, invoiceNumber: invoiceNumber ?? null };
+  },
+});
+
+/**
+ * Swaps the invoice's file for a new upload (a corrected or clearer copy).
+ * Links, number, amount, date and vendor stay. The old file is deleted, and
+ * an unapplied AI read of it is dropped, since it described the old file.
+ * A file that is already on file as another invoice is refused.
+ */
+export const replaceFile = mutation({
+  args: {
+    invoiceId: v.id("invoices"),
+    /** The `storageId` the upload returned (a signed R2 receipt). */
+    storageId: v.string(),
+    fileName: v.string(),
+    contentType: v.string(),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    const tenantId = access.company._id;
+    const file = await resolveUpload(ctx, tenantId, args.storageId, "invoice");
+    if (!file) {
+      throw itamError("BAD_REQUEST", "Upload the invoice before saving it.");
+    }
+    const invoice = await ctx.db.get(args.invoiceId);
+    if (!invoice || invoice.tenantId !== tenantId) {
+      return reject(ctx, file, "Invoice was not found.");
+    }
+    if (file.size <= 0 || file.size > INVOICE_MAX_BYTES) {
+      return reject(ctx, file, "That invoice is empty or larger than 25 MB.");
+    }
+    const contentType = resolvedContentType(file.contentType, args.contentType);
+    if (!contentType) {
+      return reject(ctx, file, "Invoices must be a PDF or an image (JPEG, PNG, or WebP).");
+    }
+    const fileName = withExtension(cleanFileName(args.fileName), contentType);
+    if (!fileName) {
+      return reject(ctx, file, "A file name is required.");
+    }
+    const sha256 = await uploadSha256(ctx, file);
+    if (sha256 === invoice.contentSha256) {
+      await discardUpload(ctx, file);
+      return { ok: false as const, message: "That is the same file this invoice already has." };
+    }
+    const byHash = await ctx.db
+      .query("invoices")
+      .withIndex("by_company_and_hash", (q) => q.eq("tenantId", tenantId).eq("contentSha256", sha256))
+      .first();
+    if (byHash && byHash._id !== invoice._id) {
+      await discardUpload(ctx, file);
+      return {
+        ok: false as const,
+        message: `That file is already on file as ${byHash.invoiceNumber ? `invoice ${byHash.invoiceNumber}` : byHash.fileName}.`,
+      };
+    }
+    const old = invoice.fileKey
+      ? { fileKey: invoice.fileKey }
+      : invoice.storageId
+        ? { storageId: invoice.storageId }
+        : null;
+    await ctx.db.patch(invoice._id, {
+      fileName,
+      contentType,
+      fileKey: undefined,
+      storageId: undefined,
+      ...uploadFields(file),
+      contentSha256: sha256,
+      searchText: invoiceSearchText(invoice.invoiceNumber, fileName, invoice.vendor),
+    });
+    if (old) {
+      await deleteStoredFile(ctx, old);
+    }
+    const reads = await ctx.db
+      .query("invoiceExtractions")
+      .withIndex("by_company_invoice", (q) => q.eq("tenantId", tenantId).eq("invoiceId", invoice._id))
+      .take(50);
+    for (const read of reads) {
+      if (read.status !== "applied") {
+        await ctx.db.delete(read._id);
+      }
+    }
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "catalog.invoice_file_replaced",
+      entityTable: "invoices",
+      entityId: invoice._id,
+      beforeJson: JSON.stringify({ fileName: invoice.fileName, contentType: invoice.contentType, sha256: invoice.contentSha256 }),
+      afterJson: JSON.stringify({ fileName, contentType, sha256 }),
+    });
+    return { ok: true as const, invoiceId: invoice._id, fileName };
+  },
+});
+
+const EXTENSIONS: Record<string, string[]> = {
+  "application/pdf": [".pdf"],
+  "image/jpeg": [".jpg", ".jpeg"],
+  "image/png": [".png"],
+  "image/webp": [".webp"],
+};
+
+function cleanFileName(value: string) {
+  return value
+    .replace(/[\u0000-\u001f\u007f/\\]/g, " ")
+    .replace(/\s+/g, " ")
+    .trim();
+}
+
+/** Adds the type's extension when the name lacks it, keeping the whole name within FILE_NAME_MAX. */
+function withExtension(name: string, contentType: string) {
+  if (!name) return "";
+  const allowed = EXTENSIONS[contentType] ?? [];
+  const lower = name.toLowerCase();
+  if (allowed.length === 0 || allowed.some((ext) => lower.endsWith(ext))) {
+    return name.slice(0, FILE_NAME_MAX);
+  }
+  const ext = allowed[0]!;
+  return `${name.slice(0, FILE_NAME_MAX - ext.length).trimEnd()}${ext}`;
+}
+
 export const get = query({
   args: { invoiceId: v.id("invoices") },
   handler: async (ctx, args) => {

@@ -17,7 +17,9 @@ import {
   type DirectoryUser,
   fetchAppToken,
   fetchDeltaPage,
+  fetchManagers,
   fetchOrgData,
+  managerLookupIds,
   GraphError,
   initialDeltaUrl,
 } from "./lib/directoryGraph";
@@ -154,6 +156,8 @@ async function claimRun(
     mode: done?.deltaLink ? "delta" : "full",
     trigger,
     nextLink: done?.deltaLink ?? initialDeltaUrl(),
+    // A deltaLink from a run without manager data carries none either.
+    ...(done?.deltaLink && done.managerDropped ? { managerDropped: true } : {}),
     pagesDone: 0,
     upserted: 0,
     departed: 0,
@@ -193,13 +197,15 @@ export const loadPageRuntime = internalQuery({
     const settings = await loadDirectorySettings(ctx, company._id);
     if (localDevBypassEnabled()) {
       const fake = { tenantId: "00000000-0000-4000-8000-000000000000", clientId: "local-preview", clientSecret: "local-preview" };
-      return { ok: true as const, url: run.nextLink, syncCostCenter: settings.syncCostCenter, config: fake };
+      return { ok: true as const, url: run.nextLink, mode: run.mode, managerDropped: run.managerDropped === true, syncCostCenter: settings.syncCostCenter, config: fake };
     }
     const material = await loadEntraAuthMaterialForCompany(ctx, company.slug);
     if (material.status !== "ready") return { ok: false as const, blocker: "Entra credentials are not ready." };
     return {
       ok: true as const,
       url: run.nextLink,
+      mode: run.mode,
+      managerDropped: run.managerDropped === true,
       syncCostCenter: settings.syncCostCenter,
       config: {
         tenantId: material.config.tenantId,
@@ -226,6 +232,11 @@ export const processPage = internalAction({
       const token = await fetchAppToken(runtime.config, fetchImpl);
       const page = await fetchDeltaPage(runtime.url, token, fetchImpl);
       let users: DirectoryUser[] = page.users;
+      const managerDropped = runtime.managerDropped || page.managerDropped;
+      const missing = managerLookupIds(users, runtime.mode, managerDropped);
+      if (missing.length > 0) {
+        users = await withManagerFallback(users, missing, token, fetchImpl);
+      }
       if (runtime.syncCostCenter) {
         const ids = users.filter((user) => !user.removed).map((user) => user.entraObjectId);
         const org = ids.length > 0 ? await fetchOrgData(ids, token, fetchImpl) : new Map();
@@ -239,6 +250,7 @@ export const processPage = internalAction({
         users: users.map((user) => stripUndefined(user)),
         nextLink: page.nextLink,
         deltaLink: page.deltaLink,
+        ...(page.managerDropped ? { managerDropped: true } : {}),
       });
       if (applied.continue) {
         await ctx.scheduler.runAfter(0, internal.directory.processPage, args);
@@ -270,6 +282,25 @@ export const processPage = internalAction({
   },
 });
 
+/**
+ * Manager fallback (#71): asks Graph for each listed user's manager directly.
+ * A missing permission or a failed lookup never fails the sync; the people
+ * keep the manager they had. Throttling is passed up so the page retries.
+ */
+async function withManagerFallback(users: DirectoryUser[], ids: string[], token: string, fetchImpl: typeof fetch) {
+  let managers: Map<string, string | null>;
+  try {
+    managers = await fetchManagers(ids, token, fetchImpl);
+  } catch (error) {
+    if (error instanceof GraphError && error.kind === "throttled") throw error;
+    console.warn(`[directory] manager fallback skipped: ${error instanceof Error ? error.message : String(error)}`);
+    return users;
+  }
+  return users.map((user) =>
+    managers.has(user.entraObjectId) ? { ...user, managerEntraId: managers.get(user.entraObjectId) ?? null } : user,
+  );
+}
+
 function stripUndefined<T extends Record<string, unknown>>(value: T): T {
   return Object.fromEntries(Object.entries(value).filter(([, entry]) => entry !== undefined)) as T;
 }
@@ -287,6 +318,7 @@ export const applyPage = internalMutation({
     users: v.array(directoryUserValidator),
     nextLink: v.optional(v.string()),
     deltaLink: v.optional(v.string()),
+    managerDropped: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const run = await liveRun(ctx, args.runId, args.leaseId);
@@ -313,6 +345,7 @@ export const applyPage = internalMutation({
       departed: run.departed + departed,
       nextLink: args.nextLink,
       ...(args.deltaLink ? { deltaLink: args.deltaLink } : {}),
+      ...(args.managerDropped ? { managerDropped: true } : {}),
       error: undefined,
       errorKind: undefined,
       leaseUntil: now + LEASE_MS,
@@ -332,7 +365,7 @@ export const restartFull = internalMutation({
   handler: async (ctx, args) => {
     const run = await liveRun(ctx, args.runId, args.leaseId);
     if (!run) return;
-    await ctx.db.patch(run._id, { mode: "full", nextLink: initialDeltaUrl(), deltaLink: undefined, updatedAt: Date.now() });
+    await ctx.db.patch(run._id, { mode: "full", nextLink: initialDeltaUrl(), deltaLink: undefined, managerDropped: undefined, updatedAt: Date.now() });
   },
 });
 

@@ -5,8 +5,10 @@ import {
   emailDeliveryStatus,
   assetCondition,
   assetStatus,
+  exportFormat,
   exportJobStatus,
   exportKind,
+  reportFrequency,
   attachmentKind,
   categoryKind,
   countLineKind,
@@ -552,6 +554,10 @@ export default defineSchema({
     kind: exportKind,
     includeArchived: v.boolean(),
     assetStatus: v.optional(assetStatus),
+    /** Unset = CSV (jobs before #71). */
+    format: v.optional(exportFormat),
+    /** Set when a report schedule started the job (#71). */
+    scheduleId: v.optional(v.id("reportSchedules")),
     status: exportJobStatus,
     fileName: v.string(),
     storageId: v.optional(v.id("_storage")),
@@ -567,6 +573,40 @@ export default defineSchema({
   })
     .index("by_company_user_created", ["tenantId", "requestedByUserId", "createdAt"])
     .index("by_expires", ["expiresAt"]),
+
+  /**
+   * A scheduled report (#71): an export that runs as its owner on a weekly or
+   * monthly cadence. Each run is an ordinary `exportJobs` row in the owner's
+   * recent exports; the owner gets an inbox notice (and an email when chosen).
+   * A run is skipped, and the schedule paused, when the owner can no longer
+   * export the module.
+   */
+  reportSchedules: defineTable({
+    tenantId: v.id("tenants"),
+    ownerUserId: v.id("users"),
+    name: v.string(),
+    kind: exportKind,
+    format: exportFormat,
+    includeArchived: v.boolean(),
+    assetStatus: v.optional(assetStatus),
+    frequency: reportFrequency,
+    dayOfWeek: v.optional(v.number()),
+    dayOfMonth: v.optional(v.number()),
+    hourUtc: v.number(),
+    /** Email the owner a link when the file is ready, besides the inbox notice. */
+    emailOwner: v.boolean(),
+    enabled: v.boolean(),
+    nextRunAt: v.number(),
+    lastRunAt: v.optional(v.number()),
+    lastJobId: v.optional(v.id("exportJobs")),
+    lastStatus: v.optional(v.union(v.literal("ready"), v.literal("failed"), v.literal("skipped"))),
+    lastError: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_owner", ["tenantId", "ownerUserId"])
+    .index("by_company", ["tenantId"])
+    .index("by_enabled_next", ["enabled", "nextRunAt"]),
 
   importRuns: defineTable({
     tenantId: v.id("tenants"),
@@ -1417,6 +1457,11 @@ export default defineSchema({
     nextLink: v.optional(v.string()),
     /** Set when the last page arrives; later runs start from it. */
     deltaLink: v.optional(v.string()),
+    /**
+     * Graph refused `$select=manager`, so this run's links (and its deltaLink)
+     * carry no manager data; managers are looked up one by one instead (#71).
+     */
+    managerDropped: v.optional(v.boolean()),
     pagesDone: v.number(),
     upserted: v.number(),
     departed: v.number(),

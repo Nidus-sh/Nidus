@@ -140,6 +140,65 @@ export function parseDeltaPage(body: unknown): {
   };
 }
 
+/** Most manager lookups one page makes (a Graph page holds at most 100 users). */
+export const MANAGER_LOOKUP_CAP = 100;
+
+/**
+ * Who on a page needs a direct manager lookup (#71). In a full pass, a user
+ * reported without a manager may only be missing it, so each is looked up.
+ * A delta page leaves out managers that did not change, so its users are
+ * looked up only when the run carries no manager data at all (Graph refused
+ * `$select=manager`, see fetchDeltaPage).
+ */
+export function managerLookupIds(users: DirectoryUser[], mode: "full" | "delta", managerDropped: boolean) {
+  if (mode === "delta" && !managerDropped) return [];
+  return users
+    .filter((user) => !user.removed && user.managerEntraId === undefined)
+    .map((user) => user.entraObjectId)
+    .slice(0, MANAGER_LOOKUP_CAP);
+}
+
+/**
+ * Reads `/users/{id}/manager` for each id in $batch requests of 20.
+ * Result: the manager's object id, or null when Graph says there is none
+ * (404). Ids Graph would not answer for (403, throttling, other errors) are
+ * left out, so the stored manager stays as it was.
+ */
+export async function fetchManagers(ids: string[], token: string, fetchImpl: typeof fetch) {
+  const result = new Map<string, string | null>();
+  for (let start = 0; start < ids.length; start += 20) {
+    const chunk = ids.slice(start, start + 20);
+    const response = await fetchImpl(`${GRAPH_ORIGIN}/v1.0/$batch`, {
+      method: "POST",
+      headers: { Authorization: `Bearer ${token}`, "Content-Type": "application/json" },
+      body: JSON.stringify({
+        requests: chunk.map((id, index) => ({
+          id: String(index),
+          method: "GET",
+          url: `/users/${encodeURIComponent(id)}/manager?$select=id`,
+        })),
+      }),
+    });
+    if (!response.ok) await failure(response, "Directory manager lookup");
+    const body = asRecord(await response.json());
+    const responses = Array.isArray(body?.responses) ? body.responses : [];
+    for (const entry of responses) {
+      const item = asRecord(entry);
+      const index = Number(item?.id);
+      const userId = Number.isInteger(index) ? chunk[index] : undefined;
+      if (!userId) continue;
+      if (item?.status === 404) {
+        result.set(userId, null);
+        continue;
+      }
+      if (item?.status !== 200) continue;
+      const managerId = str(asRecord(item.body)?.id);
+      if (managerId) result.set(userId, managerId);
+    }
+  }
+  return result;
+}
+
 /** Microsoft's error code/message, trimmed; never echoes headers with tokens. */
 export async function graphErrorDetail(response: Response) {
   let code = "";
@@ -255,6 +314,7 @@ export async function fetchDeltaPage(url: string, token: string, fetchImpl: type
     throw new GraphError("config", "Refusing a directory link outside Microsoft Graph.");
   }
   let response = await getDelta(url, token, fetchImpl);
+  let managerDropped = false;
   if (!response.ok && (response.status === 400 || response.status === 401)) {
     const fallback = withoutManagerSelect(url);
     if (fallback) {
@@ -263,10 +323,11 @@ export async function fetchDeltaPage(url: string, token: string, fetchImpl: type
         `[directory] Graph /users/delta rejected $select with manager (${response.status}): ${detail.text || "(no body)"}; retrying once without manager.`,
       );
       response = await getDelta(fallback, token, fetchImpl);
+      managerDropped = true;
     }
   }
   if (!response.ok) await failure(response, "Directory page", "/users/delta");
-  return parseDeltaPage(await response.json());
+  return { ...parseDeltaPage(await response.json()), managerDropped };
 }
 
 /**

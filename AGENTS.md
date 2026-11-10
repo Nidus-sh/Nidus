@@ -64,7 +64,8 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `ai.ts` + `lib/aiConfig.ts`: each company's own Anthropic/OpenAI key (Nidus supplies no AI)
   - `invoiceImport.ts` + `invoiceImportRead.ts` (Node action, Anthropic and OpenAI SDKs): read an invoice, review in `components/invoice-review.tsx`
   - `fiscal.ts` with `lib/fiscal.ts` and shared `fiscal.ts`: depreciation policy, fiscal year, cost center budgets (#70)
-  - `dataExports.ts` with shared `dataExport.ts`: export center (background CSV jobs in file storage, 7-day retention)
+  - `dataExports.ts` with shared `dataExport.ts` and `xlsx.ts`: export center (background CSV or XLSX jobs in file storage, 7-day retention)
+  - `reportSchedules.ts` with `lib/reportSchedules.ts`: scheduled reports (#71), run by the 15-minute cron as the owner
   - `lib/files.ts` + `files.ts`: uploaded photos/invoices/logos/favicons live in Cloudflare R2 (Worker `/files/*`, binding `FILES`), never Convex storage. See DECISIONS.md.
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices
 - `apps/web/src/routes/_app/`: app pages (assets, people, people.directory, discovery, inventory, admin/…). Workers config is in `apps/web/wrangler.jsonc`.

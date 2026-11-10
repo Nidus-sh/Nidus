@@ -40,6 +40,18 @@ export async function loadAccess(ctx: AccessCtx): Promise<AccessSnapshot | null>
     return { user: null, roles: [], permissions: [] };
   }
 
+  return { user, ...(await grantsForUser(ctx, user)) };
+}
+
+/**
+ * A person's roles and permissions from their grants, without a session.
+ * Background work that runs as someone (scheduled reports) uses this to
+ * check they still hold what the work needs.
+ */
+export async function grantsForUser(ctx: AccessCtx, user: Doc<"users">) {
+  if (user.isArchived || !user.accountEnabled) {
+    return { roles: [] as Array<{ key: RoleKey; name: string }>, permissions: [] as Permission[] };
+  }
   const grants = await ctx.db
     .query("userRoleGrants")
     .withIndex("by_user", (q) => q.eq("userId", user._id))
@@ -65,7 +77,7 @@ export async function loadAccess(ctx: AccessCtx): Promise<AccessSnapshot | null>
     }
   }
 
-  return { user, roles, permissions: [...permissions] };
+  return { roles, permissions: [...permissions] };
 }
 
 /**

@@ -71,7 +71,9 @@ function json(body: unknown, status = 200, headers: Record<string, string> = {})
   });
 }
 
-export function createFakeGraphFetch(options: { mode?: string; count?: number } = {}): typeof fetch {
+export function createFakeGraphFetch(
+  options: { mode?: string; count?: number; /** Leave manager out of /users/delta, like a tenant that drops it. */ omitManager?: boolean } = {},
+): typeof fetch {
   const directory = fakeDirectory(options.count ?? 320);
   return (async (input: RequestInfo | URL, init?: RequestInit) => {
     const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
@@ -85,8 +87,16 @@ export function createFakeGraphFetch(options: { mode?: string; count?: number } 
       const body = JSON.parse(String(init?.body ?? "{}")) as { requests: Array<{ id: string; url: string }> };
       return json({
         responses: body.requests.map((request) => {
-          const id = decodeURIComponent(request.url.split("/users/")[1]?.split("?")[0] ?? "");
+          const path = request.url.split("/users/")[1]?.split("?")[0] ?? "";
+          const [rawId, sub] = path.split("/");
+          const id = decodeURIComponent(rawId ?? "");
           const person = directory.find((row) => row.id === id);
+          if (sub === "manager") {
+            const managerId = (person?.["manager@delta"] as Array<{ id: string }> | undefined)?.[0]?.id;
+            return managerId
+              ? { id: request.id, status: 200, body: { "@odata.type": "#microsoft.graph.user", id: managerId } }
+              : { id: request.id, status: 404, body: { error: { code: "Request_ResourceNotFound" } } };
+          }
           return person
             ? { id: request.id, status: 200, body: { id, employeeOrgData: person.employeeOrgData } }
             : { id: request.id, status: 404, body: {} };
@@ -101,7 +111,9 @@ export function createFakeGraphFetch(options: { mode?: string; count?: number } 
       const page = Number(parsed.searchParams.get("$skiptoken")?.replace("fake-", "") ?? "0");
       const rows = directory
         .slice(page * FAKE_PAGE_SIZE, (page + 1) * FAKE_PAGE_SIZE)
-        .map(({ employeeOrgData: _org, ...rest }) => rest);
+        .map(({ employeeOrgData: _org, "manager@delta": manager, ...rest }) =>
+          options.omitManager || manager === undefined ? rest : { ...rest, "manager@delta": manager },
+        );
       const more = (page + 1) * FAKE_PAGE_SIZE < directory.length;
       return json({
         value: rows,

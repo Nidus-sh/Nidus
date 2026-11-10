@@ -134,12 +134,108 @@ export function exportTimestamp(ms: number) {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-/** `nidus-northwind-assets-2026-11-08-1432-utc.csv` */
-export function exportFileName(companySlug: string, kind: ExportKind, ms: number) {
+/** `nidus-northwind-assets-2026-11-08-1432-utc.csv` (or `.xlsx`) */
+export function exportFileName(companySlug: string, kind: ExportKind, ms: number, format: ExportFormat = "csv") {
   const iso = new Date(ms).toISOString();
   const stamp = `${iso.slice(0, 10)}-${iso.slice(11, 13)}${iso.slice(14, 16)}`;
   const slug = companySlug.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "company";
-  return `nidus-${slug}-${kind}-${stamp}-utc.csv`;
+  return `nidus-${slug}-${kind}-${stamp}-utc.${format}`;
+}
+
+/* ---------------------------------- formats ---------------------------------- */
+
+/** CSV re-imports cleanly; XLSX opens in Excel with a header row, filters, and real numbers (#71). */
+export const EXPORT_FORMATS = ["csv", "xlsx"] as const;
+export type ExportFormat = (typeof EXPORT_FORMATS)[number];
+
+export const EXPORT_FORMAT_LABELS: Record<ExportFormat, string> = {
+  csv: "CSV",
+  xlsx: "Excel (.xlsx)",
+};
+
+export function isExportFormat(value: string): value is ExportFormat {
+  return (EXPORT_FORMATS as readonly string[]).includes(value);
+}
+
+/** Columns an XLSX file writes as numbers, so sums and sorting work. */
+export const EXPORT_NUMERIC_COLUMNS: Record<ExportKind, readonly string[]> = {
+  assets: ["purchase_cost"],
+  stock: ["reorder_point", "quantity"],
+  tickets: [],
+  locations: [],
+  categories: [],
+};
+
+/* --------------------------------- schedules --------------------------------- */
+
+/** Scheduled reports (#71): an export that runs by itself on a weekly or monthly cadence. */
+export const REPORT_FREQUENCIES = ["weekly", "monthly"] as const;
+export type ReportFrequency = (typeof REPORT_FREQUENCIES)[number];
+
+/** Schedules one person may keep. */
+export const REPORT_SCHEDULES_PER_USER = 10;
+/** Schedules one company may keep. */
+export const REPORT_SCHEDULES_PER_COMPANY = 50;
+/** Monthly reports run on day 1-28, so every month has the day. */
+export const REPORT_MAX_DAY_OF_MONTH = 28;
+export const REPORT_NAME_MAX = 80;
+
+export const WEEKDAY_NAMES = ["Sunday", "Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday"] as const;
+
+export type ReportCadence = {
+  frequency: ReportFrequency;
+  /** 0 = Sunday. Weekly only. */
+  dayOfWeek?: number;
+  /** 1-28. Monthly only. */
+  dayOfMonth?: number;
+  /** 0-23, UTC. */
+  hourUtc: number;
+};
+
+/** Why a cadence is invalid, or null when it is fine. */
+export function reportCadenceError(cadence: ReportCadence) {
+  if (!Number.isInteger(cadence.hourUtc) || cadence.hourUtc < 0 || cadence.hourUtc > 23) {
+    return "Choose an hour from 0 to 23.";
+  }
+  if (cadence.frequency === "weekly") {
+    const day = cadence.dayOfWeek;
+    if (day === undefined || !Number.isInteger(day) || day < 0 || day > 6) return "Choose a day of the week.";
+  } else {
+    const day = cadence.dayOfMonth;
+    if (day === undefined || !Number.isInteger(day) || day < 1 || day > REPORT_MAX_DAY_OF_MONTH) {
+      return `Choose a day of the month from 1 to ${REPORT_MAX_DAY_OF_MONTH}.`;
+    }
+  }
+  return null;
+}
+
+/** The first run strictly after `after` (UTC ms). The cadence must be valid. */
+export function nextReportRun(cadence: ReportCadence, after: number) {
+  const from = new Date(after);
+  if (cadence.frequency === "weekly") {
+    const base = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(), cadence.hourUtc);
+    const shift = ((cadence.dayOfWeek ?? 1) - from.getUTCDay() + 7) % 7;
+    let at = base + shift * 86_400_000;
+    if (at <= after) at += 7 * 86_400_000;
+    return at;
+  }
+  const day = cadence.dayOfMonth ?? 1;
+  let at = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), day, cadence.hourUtc);
+  if (at <= after) at = Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, day, cadence.hourUtc);
+  return at;
+}
+
+function ordinal(n: number) {
+  const tail = n % 100 >= 11 && n % 100 <= 13 ? "th" : ({ 1: "st", 2: "nd", 3: "rd" } as Record<number, string>)[n % 10] ?? "th";
+  return `${n}${tail}`;
+}
+
+/** "Every Monday at 13:00 UTC", "Monthly on the 1st at 06:00 UTC". */
+export function describeReportCadence(cadence: ReportCadence) {
+  const hour = `${String(cadence.hourUtc).padStart(2, "0")}:00 UTC`;
+  return cadence.frequency === "weekly"
+    ? `Every ${WEEKDAY_NAMES[cadence.dayOfWeek ?? 1]} at ${hour}`
+    : `Monthly on the ${ordinal(cadence.dayOfMonth ?? 1)} at ${hour}`;
 }
 
 /** A stored custom field value (`valueJson`) as one cell. */

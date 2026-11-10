@@ -3,7 +3,7 @@ import type { Id } from "@itam/convex/dataModel";
 import { formatMinor, readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, ExternalLink, Link2, Pencil, X } from "lucide-react";
+import { ChevronRight, ExternalLink, FileUp, Link2, Pencil, X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import {
@@ -21,7 +21,10 @@ import { PageSkeleton } from "~/components/loading";
 import { InvoiceReview } from "~/components/invoice-review";
 import { isoDate, utcDateMs } from "~/components/category-fields";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
-import { Field, FieldLabel } from "~/components/ui/field";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
+import { FilePicker } from "~/components/file-picker";
+import { Spinner } from "~/components/ui/spinner";
+import { INVOICE_ACCEPT, invoiceFileError, invoiceFileType, postInvoiceFile, prepareInvoiceFile } from "~/lib/invoice-file";
 import { Input } from "~/components/ui/input";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
@@ -43,6 +46,7 @@ function InvoicePage() {
   const [busy, setBusy] = useState(false);
   const [linking, setLinking] = useState(false);
   const [editing, setEditing] = useState(false);
+  const [replacing, setReplacing] = useState(false);
   const canReadAssets = access?.permissions.includes("assets.read") ?? false;
   const canReadStock = access?.permissions.includes("inventory.read") ?? false;
   const canWriteAssets = access?.permissions.includes("assets.write") ?? false;
@@ -116,10 +120,16 @@ function InvoicePage() {
               </Button>
             ) : null}
             {canEdit ? (
-              <Button type="button" variant="outline" onClick={() => setEditing(true)}>
-                <Pencil />
-                Edit details
-              </Button>
+              <>
+                <Button type="button" variant="outline" onClick={() => setReplacing(true)}>
+                  <FileUp />
+                  Replace file
+                </Button>
+                <Button type="button" variant="outline" onClick={() => setEditing(true)}>
+                  <Pencil />
+                  Edit invoice
+                </Button>
+              </>
             ) : null}
             {canLink ? (
               <Button type="button" onClick={() => setLinking(true)}>
@@ -141,7 +151,7 @@ function InvoicePage() {
               <span className="text-lg">Not recorded</span>
             )
           }
-          hint={invoice.amountMinor === null && canEdit ? "Add it from Edit details" : undefined}
+          hint={invoice.amountMinor === null && canEdit ? "Add it from Edit invoice" : undefined}
           {...(canEdit ? { onClick: () => setEditing(true) } : {})}
         />
         <StatTile
@@ -267,10 +277,22 @@ function InvoicePage() {
       <Dialog open={editing} onOpenChange={setEditing}>
         <DialogContent>
           <DialogHeader>
-            <DialogTitle>Invoice details</DialogTitle>
-            <DialogDescription>What the invoice says. Leave a field blank to clear it.</DialogDescription>
+            <DialogTitle>Edit invoice</DialogTitle>
+            <DialogDescription>The number, file name, and what the invoice says. Leave a field blank to clear it.</DialogDescription>
           </DialogHeader>
           {editing ? <InvoiceDetailsForm invoice={invoice} onSaved={() => setEditing(false)} /> : null}
+        </DialogContent>
+      </Dialog>
+
+      <Dialog open={replacing} onOpenChange={setReplacing}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Replace file</DialogTitle>
+            <DialogDescription>
+              Upload a corrected or clearer copy. Links, number, amount, date, and vendor stay; the current file is deleted.
+            </DialogDescription>
+          </DialogHeader>
+          {replacing ? <ReplaceFileForm invoice={invoice} onDone={() => setReplacing(false)} /> : null}
         </DialogContent>
       </Dialog>
 
@@ -299,6 +321,8 @@ function InvoiceDetailsForm({
 }: {
   invoice: {
     id: Id<"invoices">;
+    invoiceNumber: string | null;
+    fileName: string;
     amountMinor: number | null;
     currency: string | null;
     invoiceDate: number | null;
@@ -306,43 +330,82 @@ function InvoiceDetailsForm({
   };
   onSaved: () => void;
 }) {
+  const rename = useMutation(api.invoices.update);
   const save = useMutation(api.invoices.setDetails);
+  const [invoiceNumber, setInvoiceNumber] = useState(invoice.invoiceNumber ?? "");
+  const [fileName, setFileName] = useState(invoice.fileName);
   const [amount, setAmount] = useState(() => moneyDraft(invoice.amountMinor, invoice.currency));
   const [date, setDate] = useState(() => isoDate(invoice.invoiceDate));
   const [vendor, setVendor] = useState(invoice.vendor ?? "");
   const [busy, setBusy] = useState(false);
+
+  async function submit() {
+    const money = readMoney(amount, "Amount");
+    if (!money.ok) {
+      toast.error(money.error);
+      return;
+    }
+    const invoiceDate = date ? utcDateMs(date) : null;
+    if (invoiceDate === undefined) {
+      toast.error("Invoice date is not a date.");
+      return;
+    }
+    if (!fileName.trim()) {
+      toast.error("A file name is required.");
+      return;
+    }
+    setBusy(true);
+    try {
+      if (fileName.trim() !== invoice.fileName || (invoiceNumber.trim() || null) !== invoice.invoiceNumber) {
+        await rename({ invoiceId: invoice.id, fileName, invoiceNumber: invoiceNumber.trim() || null });
+      }
+      await save({
+        invoiceId: invoice.id,
+        amountMinor: money.value?.minor ?? null,
+        currency: money.value?.currency ?? null,
+        invoiceDate,
+        vendor: vendor.trim() || null,
+      });
+      toast.success("Invoice saved.");
+      onSaved();
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not save the invoice."));
+    } finally {
+      setBusy(false);
+    }
+  }
 
   return (
     <form
       className="flex flex-col gap-4"
       onSubmit={(event) => {
         event.preventDefault();
-        const money = readMoney(amount, "Amount");
-        if (!money.ok) {
-          toast.error(money.error);
-          return;
-        }
-        const invoiceDate = date ? utcDateMs(date) : null;
-        if (invoiceDate === undefined) {
-          toast.error("Invoice date is not a date.");
-          return;
-        }
-        setBusy(true);
-        void save({
-          invoiceId: invoice.id,
-          amountMinor: money.value?.minor ?? null,
-          currency: money.value?.currency ?? null,
-          invoiceDate,
-          vendor: vendor.trim() || null,
-        })
-          .then(() => {
-            toast.success("Invoice details saved.");
-            onSaved();
-          })
-          .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the invoice details.")))
-          .finally(() => setBusy(false));
+        void submit();
       }}
     >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="invoice-number">Invoice number</FieldLabel>
+          <Input
+            id="invoice-number"
+            value={invoiceNumber}
+            maxLength={64}
+            autoComplete="off"
+            onChange={(event) => setInvoiceNumber(event.target.value)}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="invoice-file-name">File name</FieldLabel>
+          <Input
+            id="invoice-file-name"
+            value={fileName}
+            maxLength={120}
+            autoComplete="off"
+            required
+            onChange={(event) => setFileName(event.target.value)}
+          />
+        </Field>
+      </div>
       <MoneyFields id="invoice-amount" label="Total" value={amount} onChange={setAmount} placeholder="2598.00" />
       <div className="grid gap-4 sm:grid-cols-2">
         <Field>
@@ -363,6 +426,104 @@ function InvoiceDetailsForm({
       <div className="flex justify-end">
         <Button type="submit" disabled={busy}>
           Save
+        </Button>
+      </div>
+    </form>
+  );
+}
+
+/** Name for the new file: the current name with the new file's extension. */
+function nameForReplacement(current: string, contentType: string) {
+  const ext = contentType === "application/pdf" ? ".pdf" : contentType === "image/png" ? ".png" : contentType === "image/webp" ? ".webp" : ".jpg";
+  return `${current.replace(/\.(pdf|png|jpe?g|webp)$/i, "")}${ext}`;
+}
+
+function ReplaceFileForm({
+  invoice,
+  onDone,
+}: {
+  invoice: { id: Id<"invoices">; fileName: string };
+  onDone: () => void;
+}) {
+  const generateUploadUrl = useMutation(api.invoices.generateUploadUrl);
+  const replace = useMutation(api.invoices.replaceFile);
+  const [file, setFile] = useState<File | null>(null);
+  const [fileName, setFileName] = useState(invoice.fileName);
+  const [busy, setBusy] = useState(false);
+
+  function pick(next: File) {
+    const problem = invoiceFileError(next);
+    if (problem) {
+      toast.error(problem);
+      return;
+    }
+    setFile(next);
+    const type = invoiceFileType(next);
+    if (type) setFileName((current) => nameForReplacement(current.trim() || invoice.fileName, type));
+  }
+
+  async function submit() {
+    if (!file) {
+      toast.error("Choose the new file.");
+      return;
+    }
+    setBusy(true);
+    try {
+      const { uploadUrl } = await generateUploadUrl({});
+      const ready = await prepareInvoiceFile(file);
+      const storageId = await postInvoiceFile(ready, uploadUrl);
+      const contentType = invoiceFileType(ready) ?? invoiceFileType(file) ?? "application/pdf";
+      const result = await replace({
+        invoiceId: invoice.id,
+        storageId,
+        fileName: nameForReplacement(fileName.trim() || invoice.fileName, contentType),
+        contentType,
+      });
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      toast.success("File replaced.");
+      onDone();
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not replace the file."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <form
+      className="flex flex-col gap-4"
+      onSubmit={(event) => {
+        event.preventDefault();
+        void submit();
+      }}
+    >
+      <FilePicker
+        id="invoice-replace-file"
+        accept={INVOICE_ACCEPT}
+        buttonLabel="Choose new file"
+        hint="PDF, JPEG, PNG, or WebP, up to 25 MB."
+        fileName={file?.name ?? null}
+        disabled={busy}
+        onFile={pick}
+      />
+      <Field>
+        <FieldLabel htmlFor="invoice-replace-name">File name</FieldLabel>
+        <Input
+          id="invoice-replace-name"
+          value={fileName}
+          maxLength={120}
+          autoComplete="off"
+          onChange={(event) => setFileName(event.target.value)}
+        />
+        <FieldDescription>Keeps the current name unless you change it. The extension follows the new file.</FieldDescription>
+      </Field>
+      <div className="flex justify-end">
+        <Button type="submit" disabled={busy || !file}>
+          {busy ? <Spinner /> : <FileUp />}
+          Replace file
         </Button>
       </div>
     </form>

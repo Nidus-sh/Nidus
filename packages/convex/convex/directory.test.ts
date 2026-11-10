@@ -45,7 +45,13 @@ function oid(n: number) {
 }
 
 /** A scripted Graph: pages keyed by URL, plus org data for $batch. */
-function scriptedGraph(pages: Record<string, Response | (() => Response)>, org: Record<string, Body> = {}) {
+function scriptedGraph(
+  pages: Record<string, Response | (() => Response)>,
+  org: Record<string, Body> = {},
+  /** Answers for /users/{id}/manager; anyone missing has no manager (404). */
+  managers: Record<string, string> = {},
+  managerLookups: string[] = [],
+) {
   const calls: string[] = [];
   const handler: Handler = (url, init) => {
     calls.push(url);
@@ -54,7 +60,12 @@ function scriptedGraph(pages: Record<string, Response | (() => Response)>, org: 
       const body = JSON.parse(String(init?.body)) as { requests: Array<{ id: string; url: string }> };
       return json({
         responses: body.requests.map((r) => {
-          const id = r.url.split("/users/")[1].split("?")[0];
+          const [id, sub] = r.url.split("/users/")[1].split("?")[0].split("/");
+          if (sub === "manager") {
+            managerLookups.push(id);
+            const manager = managers[id];
+            return manager ? { id: r.id, status: 200, body: { id: manager } } : { id: r.id, status: 404, body: {} };
+          }
           return { id: r.id, status: 200, body: { id, employeeOrgData: org[id] ?? null } };
         }),
       });
@@ -314,6 +325,100 @@ describe("directory sync", () => {
   });
 });
 
+describe("manager fallback (#71)", () => {
+  const NO_MANAGER = `${G}/users/delta?$select=${initialDeltaUrl().split("$select=")[1]!.split(",").filter((f) => f !== "manager").join(",")}`;
+
+  test("a full pass looks up managers the delta left out; Graph's 404 means none", async () => {
+    const b = await boot();
+    const lookups: string[] = [];
+    scriptedGraph(
+      { [initialDeltaUrl()]: json({ value: [user(oid(1)), user(oid(2)), user(oid(3), { "manager@delta": [{ id: oid(1) }] })], "@odata.deltaLink": DELTA }) },
+      {},
+      { [oid(2)]: oid(1) },
+      lookups,
+    );
+    await runSync(b);
+    expect(lookups.sort()).toEqual([oid(1), oid(2)]); // oid(3) came with its manager
+    const rows = await people(b);
+    const boss = rows.find((p) => p.entraObjectId === oid(1))!;
+    expect(boss.managerEntraId).toBeUndefined();
+    expect(rows.find((p) => p.entraObjectId === oid(2))).toMatchObject({ managerEntraId: oid(1), managerPersonId: boss._id });
+    expect(rows.find((p) => p.entraObjectId === oid(3))?.managerPersonId).toBe(boss._id);
+  });
+
+  test("when Graph refuses $select=manager, later delta runs still fill managers", async () => {
+    const b = await boot();
+    const lookups: string[] = [];
+    const managers: Record<string, string> = { [oid(2)]: oid(1) };
+    scriptedGraph(
+      {
+        [initialDeltaUrl()]: json({ error: { code: "BadRequest", message: "manager not supported" } }, 400),
+        [NO_MANAGER]: json({ value: [user(oid(1)), user(oid(2))], "@odata.deltaLink": DELTA }),
+        [DELTA]: json({ value: [user(oid(2), { department: "Ops" })], "@odata.deltaLink": DELTA }),
+      },
+      {},
+      managers,
+      lookups,
+    );
+    await runSync(b);
+    let [run] = await runs(b);
+    expect(run).toMatchObject({ status: "done", managerDropped: true });
+    expect((await people(b)).find((p) => p.entraObjectId === oid(2))?.managerEntraId).toBe(oid(1));
+
+    managers[oid(2)] = oid(3);
+    lookups.length = 0;
+    await runSync(b);
+    expect(lookups).toEqual([oid(2)]);
+    const all = await runs(b);
+    run = all.sort((l, r) => r._creationTime - l._creationTime)[0]!;
+    expect(run).toMatchObject({ mode: "delta", managerDropped: true });
+    expect((await people(b)).find((p) => p.entraObjectId === oid(2))).toMatchObject({ managerEntraId: oid(3), department: "Ops" });
+  });
+
+  test("a delta run with manager data makes no lookups, and a failed lookup never fails the sync", async () => {
+    const b = await boot();
+    const lookups: string[] = [];
+    let batchFails = false;
+    scriptedGraph(
+      {
+        [initialDeltaUrl()]: json({ value: [user(oid(1), { "manager@delta": [{ id: oid(2) }] })], "@odata.deltaLink": DELTA }),
+        [DELTA]: json({ value: [user(oid(1), { jobTitle: "Lead" })], "@odata.deltaLink": DELTA }),
+      },
+      {},
+      {},
+      lookups,
+    );
+    await runSync(b);
+    expect(lookups).toEqual([]);
+    await runSync(b);
+    expect(lookups).toEqual([]);
+    expect((await people(b))[0]).toMatchObject({ managerEntraId: oid(2), jobTitle: "Lead" });
+
+    // A full pass where the lookup itself is refused keeps going.
+    batchFails = true;
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (input: RequestInfo | URL, init?: RequestInit) => {
+        const url = String(input);
+        const isManagerBatch = String(init?.body ?? "").includes("/manager");
+        if (url.startsWith("https://login.microsoftonline.com/")) return json({ access_token: "t" });
+        if (url === `${G}/\$batch` && batchFails && isManagerBatch) return json({ error: { code: "Authorization_RequestDenied" } }, 403);
+        if (url === `${G}/\$batch`) return json({ responses: [] });
+        if (url === initialDeltaUrl()) return json({ value: [user(oid(5))], "@odata.deltaLink": DELTA });
+        return json({ error: { code: "NotFound" } }, 404);
+      }),
+    );
+    await b.t.run(async (ctx) => {
+      const settings = await ctx.db.query("directorySettings").withIndex("by_tenant", (q) => q.eq("tenantId", b.tenantId)).unique();
+      if (settings) await ctx.db.patch(settings._id, { fullResyncRequested: true });
+      else throw new Error("settings row expected");
+    });
+    const third = await runSync(b);
+    expect(third.results).toEqual(["finished"]);
+    expect((await people(b)).some((p) => p.entraObjectId === oid(5))).toBe(true);
+  });
+});
+
 describe("directory toggles", () => {
   test("guest toggle hides guests without deleting them and restores them", async () => {
     const b = await boot();
@@ -348,7 +453,7 @@ describe("directory toggles", () => {
     await b.owner.mutation(api.directory.updateSettings, { syncCostCenter: true });
     await runSync(b);
     const all = await runs(b);
-    expect(all.sort((l, r) => r.startedAt - l.startedAt)[0].mode).toBe("full");
+    expect(all.sort((l, r) => r._creationTime - l._creationTime)[0].mode).toBe("full");
     expect((await people(b))[0].costCenter).toBe("CC-9");
   });
 

@@ -353,4 +353,133 @@ describe("invoices", () => {
     expect(await invoiceCount(t)).toBe(0);
     expect(await t.run(async (ctx) => ctx.storage.getUrl(storageId))).toBeNull();
   });
+
+  test("renames the file and changes or clears the number, keeping the extension", async () => {
+    const { t, admin, other } = await boot();
+    const first = await admin.mutation(api.invoices.save, {
+      storageId: await storeFile(t, "rename-a"),
+      fileName: "scan001.pdf",
+      contentType: "application/pdf",
+      invoiceNumber: "A-1",
+    });
+    const second = await admin.mutation(api.invoices.save, {
+      storageId: await storeFile(t, "rename-b"),
+      fileName: "scan002.pdf",
+      contentType: "application/pdf",
+      invoiceNumber: "B-2",
+    });
+    if (!first.ok || !second.ok) throw new Error("saves expected");
+
+    const renamed = await admin.mutation(api.invoices.update, {
+      invoiceId: first.invoiceId,
+      fileName: "  Dell order  ",
+      invoiceNumber: "a-100",
+    });
+    expect(renamed).toMatchObject({ fileName: "Dell order.pdf", invoiceNumber: "A-100" });
+    const found = await admin.query(api.invoices.search, { query: "dell" });
+    expect(JSON.stringify(found)).toContain("Dell order.pdf");
+
+    await expect(
+      admin.mutation(api.invoices.update, { invoiceId: first.invoiceId, fileName: "x.pdf", invoiceNumber: "B-2" }),
+    ).rejects.toThrow(/already on file/);
+    await expect(
+      admin.mutation(api.invoices.update, { invoiceId: first.invoiceId, fileName: "   ", invoiceNumber: null }),
+    ).rejects.toThrow(/file name is required/);
+
+    const cleared = await admin.mutation(api.invoices.update, {
+      invoiceId: first.invoiceId,
+      fileName: "Dell order.PDF",
+      invoiceNumber: null,
+    });
+    expect(cleared).toMatchObject({ fileName: "Dell order.PDF", invoiceNumber: null });
+    // The cleared number is free again.
+    await admin.mutation(api.invoices.update, { invoiceId: second.invoiceId, fileName: "scan002.pdf", invoiceNumber: "A-100" });
+
+    await expect(
+      other.mutation(api.invoices.update, { invoiceId: first.invoiceId, fileName: "mine.pdf", invoiceNumber: null }),
+    ).rejects.toThrow();
+    const audit = await t.run(async (ctx) => (await ctx.db.query("auditEvents").collect()).filter((e) => e.action === "catalog.invoice_renamed"));
+    expect(audit.length).toBe(3);
+  });
+
+  test("replaces the file, keeps links and details, and drops the old file and unapplied reads", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "LAP-9");
+    const oldId = await storeFile(t, "old-file");
+    const saved = await admin.mutation(api.invoices.save, {
+      storageId: oldId,
+      fileName: "blurry.pdf",
+      contentType: "application/pdf",
+      invoiceNumber: "R-1",
+      assetId,
+    });
+    if (!saved.ok) throw new Error("save expected");
+    await admin.mutation(api.invoices.setDetails, {
+      invoiceId: saved.invoiceId,
+      amountMinor: 129900,
+      currency: "USD",
+      invoiceDate: Date.UTC(2026, 9, 1),
+      vendor: "Dell",
+    });
+    const other = await admin.mutation(api.invoices.save, {
+      storageId: await storeFile(t, "someone-else"),
+      fileName: "other.pdf",
+      contentType: "application/pdf",
+    });
+    if (!other.ok) throw new Error("save expected");
+    await t.run(async (ctx) => {
+      const invoice = (await ctx.db.get(saved.invoiceId))!;
+      const user = (await ctx.db.query("users").first())!;
+      for (const status of ["ready", "applied"] as const) {
+        await ctx.db.insert("invoiceExtractions", {
+          tenantId: invoice.tenantId,
+          invoiceId: invoice._id,
+          status,
+          requestedByUserId: user._id,
+          createdAt: Date.now(),
+          updatedAt: Date.now(),
+        });
+      }
+    });
+
+    // Same bytes as another invoice: refused, upload discarded.
+    const dupId = await storeFile(t, "someone-else");
+    const dup = await admin.mutation(api.invoices.replaceFile, {
+      invoiceId: saved.invoiceId,
+      storageId: dupId,
+      fileName: "x.pdf",
+      contentType: "application/pdf",
+    });
+    expect(dup).toMatchObject({ ok: false, message: expect.stringContaining("other.pdf") });
+
+    const newId = await storeFile(t, "sharp-file", "image/png");
+    const replaced = await admin.mutation(api.invoices.replaceFile, {
+      invoiceId: saved.invoiceId,
+      storageId: newId,
+      fileName: "sharp",
+      contentType: "image/png",
+    });
+    expect(replaced).toMatchObject({ ok: true, fileName: "sharp.png" });
+    const invoice = await admin.query(api.invoices.get, { invoiceId: saved.invoiceId });
+    expect(invoice).toMatchObject({
+      invoiceNumber: "R-1",
+      fileName: "sharp.png",
+      contentType: "image/png",
+      amountMinor: 129900,
+      vendor: "Dell",
+    });
+    expect(invoice?.assets.map((row) => row.id)).toEqual([assetId]);
+    expect(await t.run(async (ctx) => ctx.storage.getUrl(oldId))).toBeNull();
+    const reads = await t.run(async (ctx) => await ctx.db.query("invoiceExtractions").collect());
+    expect(reads.map((row) => row.status)).toEqual(["applied"]);
+    expect(await invoiceCount(t)).toBe(2);
+
+    const same = await admin.mutation(api.invoices.replaceFile, {
+      invoiceId: saved.invoiceId,
+      storageId: await storeFile(t, "sharp-file", "image/png"),
+      fileName: "again.png",
+      contentType: "image/png",
+    });
+    expect(same).toMatchObject({ ok: false, message: expect.stringContaining("same file") });
+  });
 });

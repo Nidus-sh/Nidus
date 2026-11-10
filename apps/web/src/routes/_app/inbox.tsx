@@ -27,7 +27,10 @@ export const Route = createFileRoute("/_app/inbox")({
 type InboxItem = FunctionReturnType<typeof api.notifications.inbox>["page"][number];
 
 const PAGE_SIZE = 25;
-const RULE_LABELS = new Map<string, string>(ALERT_RULE_DEFAULTS.map((rule) => [rule.key, rule.label]));
+const RULE_LABELS = new Map<string, string>([
+  ...ALERT_RULE_DEFAULTS.map((rule) => [rule.key, rule.label] as const),
+  ["scheduled_report", "Scheduled report"],
+]);
 
 function InboxPage() {
   const search = Route.useSearch();

@@ -14,6 +14,11 @@ import {
   canExport,
   customFieldCell,
   EXPORT_COLUMNS,
+  EXPORT_KIND_LABELS,
+  EXPORT_NUMERIC_COLUMNS,
+  toXlsx,
+  XLSX_CONTENT_TYPE,
+  type ExportFormat,
   EXPORT_MAX_ACTIVE,
   EXPORT_MAX_ROWS,
   EXPORT_PAGE_SIZE,
@@ -31,12 +36,21 @@ import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
+import {
+  internalAction,
+  internalMutation,
+  internalQuery,
+  mutation,
+  query,
+  type MutationCtx,
+  type QueryCtx,
+} from "./_generated/server";
 import { requireActor } from "./lib/access";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
-import { assetStatus, exportKind } from "./validators";
+import { scheduledJobDone } from "./lib/reportSchedules";
+import { assetStatus, exportFormat, exportKind } from "./validators";
 
 const CUSTOM_PREFIX = "field:";
 
@@ -48,6 +62,7 @@ export const start = mutation({
     kind: exportKind,
     includeArchived: v.optional(v.boolean()),
     assetStatus: v.optional(assetStatus),
+    format: v.optional(exportFormat),
   },
   handler: async (ctx, args) => {
     const access = await requireActor(ctx);
@@ -55,45 +70,82 @@ export const start = mutation({
       throw itamError("FORBIDDEN", "You cannot export this module.");
     }
     assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "export.requested"), "An export");
-    const now = Date.now();
-    const recent = await ctx.db
-      .query("exportJobs")
-      .withIndex("by_company_user_created", (q) =>
-        q.eq("tenantId", access.company._id).eq("requestedByUserId", access.user._id),
-      )
-      .order("desc")
-      .take(20);
-    const active = recent.filter(
-      (job) => (job.status === "queued" || job.status === "running") && now - job.createdAt < EXPORT_STALE_MS,
-    );
-    if (active.length >= EXPORT_MAX_ACTIVE) {
-      throw itamError("BAD_REQUEST", `You already have ${active.length} exports running. Wait for one to finish.`);
-    }
-    const includeArchived = exportHasArchived(args.kind) && args.includeArchived === true;
-    const status = args.kind === "assets" ? args.assetStatus : undefined;
-    const jobId = await ctx.db.insert("exportJobs", {
-      tenantId: access.company._id,
-      requestedByUserId: access.user._id,
+    const queued = await queueExport(ctx, {
+      company: access.company,
+      userId: access.user._id,
       kind: args.kind,
-      includeArchived,
-      ...(status ? { assetStatus: status } : {}),
-      status: "queued",
-      fileName: exportFileName(access.company.slug, args.kind, now),
-      createdAt: now,
-      expiresAt: now + EXPORT_RETENTION_MS,
+      format: args.format ?? "csv",
+      includeArchived: args.includeArchived === true,
+      assetStatus: args.assetStatus,
     });
-    await ctx.scheduler.runAfter(0, internal.dataExports.build, { jobId });
-    await writeAudit(ctx, {
-      tenantId: access.company._id,
-      actorUserId: access.user._id,
-      action: "export.requested",
-      entityTable: "exportJobs",
-      entityId: jobId,
-      metadataJson: JSON.stringify({ kind: args.kind, includeArchived, ...(status ? { assetStatus: status } : {}) }),
-    });
-    return { jobId };
+    if (!queued.ok) {
+      throw itamError("BAD_REQUEST", queued.message);
+    }
+    return { jobId: queued.jobId };
   },
 });
+
+/**
+ * Queues one export for a person and audits it. The caller has already
+ * checked that the person may export the module. Shared by the export page
+ * and scheduled reports (#71).
+ */
+export async function queueExport(
+  ctx: MutationCtx,
+  args: {
+    company: Doc<"tenants">;
+    userId: Id<"users">;
+    kind: ExportKind;
+    format: ExportFormat;
+    includeArchived: boolean;
+    assetStatus?: Doc<"exportJobs">["assetStatus"];
+    scheduleId?: Id<"reportSchedules">;
+  },
+): Promise<{ ok: true; jobId: Id<"exportJobs"> } | { ok: false; message: string }> {
+  const now = Date.now();
+  const recent = await ctx.db
+    .query("exportJobs")
+    .withIndex("by_company_user_created", (q) => q.eq("tenantId", args.company._id).eq("requestedByUserId", args.userId))
+    .order("desc")
+    .take(20);
+  const active = recent.filter(
+    (job) => (job.status === "queued" || job.status === "running") && now - job.createdAt < EXPORT_STALE_MS,
+  );
+  if (active.length >= EXPORT_MAX_ACTIVE) {
+    return { ok: false, message: `You already have ${active.length} exports running. Wait for one to finish.` };
+  }
+  const includeArchived = exportHasArchived(args.kind) && args.includeArchived;
+  const status = args.kind === "assets" ? args.assetStatus : undefined;
+  const jobId = await ctx.db.insert("exportJobs", {
+    tenantId: args.company._id,
+    requestedByUserId: args.userId,
+    kind: args.kind,
+    includeArchived,
+    ...(status ? { assetStatus: status } : {}),
+    format: args.format,
+    ...(args.scheduleId ? { scheduleId: args.scheduleId } : {}),
+    status: "queued",
+    fileName: exportFileName(args.company.slug, args.kind, now, args.format),
+    createdAt: now,
+    expiresAt: now + EXPORT_RETENTION_MS,
+  });
+  await ctx.scheduler.runAfter(0, internal.dataExports.build, { jobId });
+  await writeAudit(ctx, {
+    tenantId: args.company._id,
+    actorUserId: args.userId,
+    action: "export.requested",
+    entityTable: "exportJobs",
+    entityId: jobId,
+    metadataJson: JSON.stringify({
+      kind: args.kind,
+      format: args.format,
+      includeArchived,
+      ...(status ? { assetStatus: status } : {}),
+      ...(args.scheduleId ? { scheduleId: args.scheduleId } : {}),
+    }),
+  });
+  return { ok: true, jobId };
+}
 
 /** The signed-in person's recent exports, newest first. */
 export const listMine = query({
@@ -120,6 +172,8 @@ export const listMine = query({
         kind: job.kind,
         includeArchived: job.includeArchived,
         assetStatus: job.assetStatus ?? null,
+        format: job.format ?? ("csv" as const),
+        scheduled: job.scheduleId !== undefined,
         status: stale ? ("failed" as const) : job.status,
         error: stale ? "The export stopped before it finished. Start it again." : (job.error ?? null),
         fileName: job.fileName,
@@ -175,8 +229,7 @@ export const build = internalAction({
         const custom = new Map(row.custom.map((item) => [item.key, item.value]));
         return [...row.cells, ...customKeys.map((key) => custom.get(key) ?? "")];
       });
-      const csv = toCsv(headers, body);
-      const blob = new Blob([csv], { type: "text/csv;charset=utf-8" });
+      const blob = exportBlob(job, headers, body);
       const storageId = await ctx.storage.store(blob);
       await ctx.runMutation(internal.dataExports.finish, {
         jobId: args.jobId,
@@ -195,6 +248,23 @@ export const build = internalAction({
     return null;
   },
 });
+
+/** The finished file: CSV, or one XLSX sheet with number columns as numbers. */
+export function exportBlob(
+  job: Pick<Doc<"exportJobs">, "kind" | "format" | "createdAt">,
+  headers: readonly string[],
+  body: readonly (readonly string[])[],
+) {
+  if (job.format === "xlsx") {
+    const numeric = new Set(EXPORT_NUMERIC_COLUMNS[job.kind].map((column) => headers.indexOf(column)).filter((i) => i >= 0));
+    const bytes = toXlsx(
+      { name: EXPORT_KIND_LABELS[job.kind], headers, rows: body, numericColumns: numeric },
+      new Date(job.createdAt),
+    );
+    return new Blob([bytes as Uint8Array<ArrayBuffer>], { type: XLSX_CONTENT_TYPE });
+  }
+  return new Blob([toCsv(headers, body)], { type: "text/csv;charset=utf-8" });
+}
 
 export const markRunning = internalMutation({
   args: { jobId: v.id("exportJobs") },
@@ -230,6 +300,9 @@ export const finish = internalMutation({
       truncated: args.truncated,
       finishedAt: Date.now(),
     });
+    if (job.scheduleId) {
+      await scheduledJobDone(ctx, { ...job, rowCount: args.rowCount, truncated: args.truncated }, null);
+    }
   },
 });
 
@@ -239,6 +312,9 @@ export const fail = internalMutation({
     const job = await ctx.db.get(args.jobId);
     if (job) {
       await ctx.db.patch(job._id, { status: "failed", error: args.error, finishedAt: Date.now() });
+      if (job.scheduleId) {
+        await scheduledJobDone(ctx, job, args.error);
+      }
     }
   },
 });
