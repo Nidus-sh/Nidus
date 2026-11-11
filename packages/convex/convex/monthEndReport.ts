@@ -10,7 +10,20 @@
  * Each section is read in pages, one query per page, so a large company never
  * hits a single query's read limit. Formatting lives in shared monthEnd.ts.
  *
- * As-of rules (also in DECISIONS.md):
+ * Tracing (also in DECISIONS.md):
+ * - A stock receipt records the invoice it was bought on (`stockMovements.invoiceId`).
+ *   Each stock item's history is replayed first in, first out, company-wide:
+ *   receipts, returns and upward adjustments or counts add lots; issues,
+ *   write-offs and count losses use the oldest lot first. So every unit issued
+ *   in the month is traced to the receipt (date and invoice) it came from.
+ *   Transfers between locations do not change lots.
+ * - A unit from a receipt in the month goes under "Received and issued";
+ *   anything older under "Issued from older stock". An asset added in the
+ *   month counts as received then.
+ * - A receipt with no invoice recorded falls back to the one invoice linked to
+ *   the item and dated that same day; otherwise its invoice is left blank.
+ *
+ * As-of rules:
  * - Stock on hand at month end = today's balances with every later movement undone.
  * - An asset's holder at month end comes from custody history; its location
  *   from transfer history. When an asset has no history and has not changed
@@ -24,12 +37,15 @@ import {
   emptyMonthEndRows,
   minorToAmount,
   MONTH_END_SECTION_KEYS,
+  MONTH_END_SECTIONS,
   monthEndCsv,
+  monthEndInvoicePath,
   monthEndPdf,
+  monthEndRow,
   monthEndRowCount,
   monthEndXlsx,
   monthPeriodRange,
-  STOCK_MOVEMENT_TYPES,
+  normalizeCostCenter,
   XLSX_CONTENT_TYPE,
   zonedDate,
   type MonthEndRows,
@@ -41,23 +57,45 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalQuery, type ActionCtx, type QueryCtx } from "./_generated/server";
+import { personForUser } from "./lib/assignees";
+import { loadDirectorySettings } from "./lib/directoryPeople";
 import { stockMovementType } from "./validators";
 
 type Section = Partial<Record<MonthEndSectionKey, string[][]>>;
 type Page = { rows: Section; isDone: boolean; continueCursor: string };
 
 const INVOICE_PAGE = 100;
+/** Invoice files one download may hold. */
+export const MONTH_END_MAX_INVOICE_FILES = 1000;
 const MOVEMENT_PAGE = 200;
 const ASSET_PAGE = 40;
-const STOCK_PAGE = 40;
-/** Later movements one stock item may undo. Past this the item is marked approximate. */
-const STOCK_UNDO_LIMIT = 5000;
+const STOCK_PAGE = 25;
+/** Movements one stock item may replay. Past this the item is marked approximate. */
+const STOCK_HISTORY_LIMIT = 20000;
+
+/**
+ * Rows of Received, Issued from older stock, and Received and issued carry
+ * the invoices they point at in one extra, last cell until buildMonthEnd
+ * names each file's place in the download and fills `invoice` and `invoice_file`.
+ */
+const INVOICE_CELL = "\u0000invoices:";
+type InvoiceMeta = { id: Id<"invoices">; number: string; date: string; fileName: string };
+
+function withInvoices(row: string[], invoices: InvoiceMeta[]) {
+  return [...row, `${INVOICE_CELL}${JSON.stringify(invoices)}`];
+}
 
 /* ---------------------------------- lookups ---------------------------------- */
+
+/** A date column in the company's zone. Invoice and purchase dates are calendar dates stored at UTC midnight. */
+const calendarDay = (ms: number | undefined) => (ms === undefined ? "" : zonedDate(ms, "UTC"));
+const money = (minor: number | undefined) => (minor === undefined ? "" : minorToAmount(minor));
+const times = (minor: number | undefined, quantity: number) => (minor === undefined ? "" : minorToAmount(minor * quantity));
 
 /** Per-page cache of the names rows point at. Every hit is checked against the company. */
 class Names {
   private readonly cache = new Map<string, unknown>();
+  private costCenters: Promise<boolean> | null = null;
   constructor(
     private readonly ctx: QueryCtx,
     private readonly tenantId: Id<"tenants">,
@@ -93,6 +131,21 @@ class Names {
     return await this.get(id);
   }
 
+  /**
+   * The person's directory cost center, when the directory syncs cost
+   * centers (#70). An account holder is matched to their directory person.
+   */
+  async costCenter(userId: Id<"users"> | undefined, personId: Id<"directoryPeople"> | undefined) {
+    if (!this.costCenters) this.costCenters = loadDirectorySettings(this.ctx, this.tenantId).then((row) => row.syncCostCenter);
+    if (!(await this.costCenters)) return "";
+    const person = personId
+      ? await this.get(personId)
+      : userId
+        ? await personForUser(this.ctx, this.tenantId, userId)
+        : null;
+    return person && person.tenantId === this.tenantId ? (normalizeCostCenter(person.costCenter) ?? "") : "";
+  }
+
   /** Account holder first, else the directory-only person (#65). */
   async holder(userId: Id<"users"> | undefined, personId: Id<"directoryPeople"> | undefined) {
     const user = userId ? await this.get(userId) : null;
@@ -101,44 +154,65 @@ class Names {
     return person ? { name: person.displayName, email: person.mail ?? person.userPrincipalName ?? "" } : { name: "", email: "" };
   }
 
-  private invoiceRef(invoice: Doc<"invoices">) {
-    return invoice.invoiceNumber ?? invoice.fileName;
+  async invoice(id: Id<"invoices">): Promise<InvoiceMeta | null> {
+    const invoice = await this.get(id);
+    if (!invoice) return null;
+    return {
+      id: invoice._id,
+      number: invoice.invoiceNumber ?? invoice.fileName,
+      date: calendarDay(invoice.invoiceDate ?? invoice.createdAt),
+      fileName: invoice.fileName,
+    };
   }
 
+  private async invoices(ids: Id<"invoices">[]) {
+    const out: InvoiceMeta[] = [];
+    for (const id of ids) {
+      const meta = await this.invoice(id);
+      if (meta && !out.some((row) => row.id === meta.id)) out.push(meta);
+    }
+    return out;
+  }
+
+  /** Every invoice an asset is linked to (exact: assets link to their own invoices). */
   async assetInvoices(assetId: Id<"assets">) {
     const links = await this.ctx.db
       .query("invoiceAssetLinks")
       .withIndex("by_company_and_asset", (q) => q.eq("tenantId", this.tenantId).eq("assetId", assetId))
       .take(20);
-    return await this.invoiceRefs(links.map((link) => link.invoiceId));
+    return await this.invoices(links.map((link) => link.invoiceId));
   }
 
+  /** Every invoice a stock item is linked to (for the on-hand list). */
   async stockInvoices(stockItemId: Id<"stockItems">) {
     const key = `stock-invoices:${stockItemId}`;
     if (!this.cache.has(key)) {
       const links = await this.ctx.db
         .query("invoiceStockLinks")
         .withIndex("by_company_and_stock", (q) => q.eq("tenantId", this.tenantId).eq("stockItemId", stockItemId))
-        .take(20);
-      this.cache.set(key, await this.invoiceRefs(links.map((link) => link.invoiceId)));
+        .take(50);
+      this.cache.set(key, await this.invoices(links.map((link) => link.invoiceId)));
     }
-    return this.cache.get(key) as string;
+    return this.cache.get(key) as InvoiceMeta[];
   }
 
-  private async invoiceRefs(ids: Id<"invoices">[]) {
-    const refs: string[] = [];
-    for (const id of ids) {
-      const invoice = await this.get(id);
-      if (invoice && !refs.includes(this.invoiceRef(invoice))) refs.push(this.invoiceRef(invoice));
+  /**
+   * The invoice a receipt was bought on: the one it recorded, else the single
+   * invoice linked to the item and dated the receipt's day. Never a guess
+   * among several.
+   */
+  async receiptInvoice(move: Doc<"stockMovements">): Promise<InvoiceMeta[]> {
+    if (move.movementType !== "receipt") return [];
+    if (move.invoiceId) {
+      const meta = await this.invoice(move.invoiceId);
+      return meta ? [meta] : [];
     }
-    return refs.join("; ");
+    const sameDay = (await this.stockInvoices(move.stockItemId)).filter((row) => row.date === calendarDay(move.createdAt));
+    return sameDay.length === 1 ? sameDay : [];
   }
 }
 
-/** A date column in the company's zone. Invoice and purchase dates are calendar dates stored at UTC midnight. */
-const calendarDay = (ms: number | undefined) => (ms === undefined ? "" : zonedDate(ms, "UTC"));
-const money = (minor: number | undefined) => (minor === undefined ? "" : minorToAmount(minor));
-const times = (minor: number | undefined, quantity: number) => (minor === undefined ? "" : minorToAmount(minor * quantity));
+const numbers = (invoices: InvoiceMeta[]) => invoices.map((row) => row.number).join("; ");
 
 async function loadJob(ctx: QueryCtx, jobId: Id<"exportJobs">) {
   const job = await ctx.db.get(jobId);
@@ -186,32 +260,32 @@ export const invoicesPage = internalQuery({
         const item = await names.stockItem(link.stockItemId);
         if (item) skus.push(item.sku);
       }
-      rows.push([
-        invoice.invoiceNumber ?? "",
-        calendarDay(invoice.invoiceDate),
-        invoice.vendor ?? "",
-        money(invoice.amountMinor),
-        invoice.amountMinor === undefined ? "" : (invoice.currency ?? ""),
-        tags.sort().join("; "),
-        skus.sort().join("; "),
-        invoice.fileName,
-      ]);
+      const row = monthEndRow("invoices", {
+        invoice_number: invoice.invoiceNumber ?? "",
+        invoice_date: calendarDay(invoice.invoiceDate),
+        vendor: invoice.vendor ?? "",
+        amount: money(invoice.amountMinor),
+        currency: invoice.amountMinor === undefined ? "" : (invoice.currency ?? ""),
+        linked_assets: tags.sort().join("; "),
+        linked_stock: skus.sort().join("; "),
+        file_name: invoice.fileName,
+      });
+      rows.push(withInvoices(row, [(await names.invoice(invoice._id))!]));
     }
     return { rows: { invoices: rows }, isDone: result.isDone, continueCursor: result.continueCursor };
   },
 });
 
-/* ------------------------------- stock movements ------------------------------ */
+/* ------------------------------ stock received ------------------------------- */
 
-const MOVEMENT_LABELS: Record<StockMovementType, { in: string; out: string }> = {
-  receipt: { in: "Stock received", out: "Stock received" },
-  return: { in: "Stock returned", out: "Stock returned" },
-  issue: { in: "Stock issued", out: "Stock issued" },
-  transfer: { in: "Stock moved", out: "Stock moved" },
-  adjustment: { in: "Stock adjusted up", out: "Stock written off" },
-  count: { in: "Stock count gain", out: "Stock count loss" },
+const RECEIVED_LABELS: Partial<Record<StockMovementType, string>> = {
+  receipt: "Stock received",
+  return: "Stock returned",
+  adjustment: "Stock adjusted up",
+  count: "Stock count gain",
 };
 
+/** Stock that came in during the month. What went out is traced per item in stockPage. */
 export const movementsPage = internalQuery({
   args: { jobId: v.id("exportJobs"), movementType: stockMovementType, paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<Page> => {
@@ -226,56 +300,28 @@ export const movementsPage = internalQuery({
       .paginate(args.paginationOpts);
     const names = new Names(ctx, job.tenantId);
     const received: string[][] = [];
-    const out: string[][] = [];
     for (const move of result.page) {
-      if (move.quantity === 0) continue;
+      const label = RECEIVED_LABELS[move.movementType];
+      if (!label || move.quantity <= 0) continue;
       const item = await names.stockItem(move.stockItemId);
       if (!item) continue;
-      const quantity = Math.abs(move.quantity);
-      const cost = [
-        String(quantity),
-        money(item.unitCostMinor),
-        times(item.unitCostMinor, quantity),
-        item.unitCostMinor === undefined ? "" : (item.unitCurrency ?? ""),
-      ];
-      const by = await names.userName(move.actorUserId);
-      const coming =
-        move.movementType === "receipt" ||
-        move.movementType === "return" ||
-        ((move.movementType === "adjustment" || move.movementType === "count") && move.quantity > 0);
-      if (coming) {
-        received.push([
-          day(move.createdAt),
-          MOVEMENT_LABELS[move.movementType].in,
-          item.sku,
-          item.name,
-          ...cost,
-          await names.location(move.toLocationId),
-          "",
-          await names.stockInvoices(item._id),
-          by,
-          move.reason ?? "",
-        ]);
-        continue;
-      }
-      const recipient = await names.holder(move.recipientUserId, move.recipientPersonId);
-      // An adjustment or count records its location as the destination, even when it removes stock.
-      const from = move.movementType === "adjustment" || move.movementType === "count" ? move.toLocationId : move.fromLocationId;
-      out.push([
-        day(move.createdAt),
-        MOVEMENT_LABELS[move.movementType].out,
-        item.sku,
-        item.name,
-        ...cost,
-        await names.location(from),
-        move.movementType === "transfer" ? await names.location(move.toLocationId) : "",
-        recipient.name,
-        recipient.email,
-        by,
-        move.reason ?? "",
-      ]);
+      const invoices = await names.receiptInvoice(move);
+      const row = monthEndRow("received", {
+        date: day(move.createdAt),
+        type: label,
+        reference: item.sku,
+        name: item.name,
+        quantity: String(move.quantity),
+        unit_cost: money(item.unitCostMinor),
+        value: times(item.unitCostMinor, move.quantity),
+        currency: item.unitCostMinor === undefined ? "" : (item.unitCurrency ?? ""),
+        location: await names.location(move.toLocationId),
+        by: await names.userName(move.actorUserId),
+        note: move.reason ?? "",
+      });
+      received.push(withInvoices(row, invoices));
     }
-    return { rows: { received, out }, isDone: result.isDone, continueCursor: result.continueCursor };
+    return { rows: { received }, isDone: result.isDone, continueCursor: result.continueCursor };
   },
 });
 
@@ -323,6 +369,7 @@ export const assetsPage = internalQuery({
     const names = new Names(ctx, job.tenantId);
     const received: string[][] = [];
     const out: string[][] = [];
+    const receivedOut: string[][] = [];
     const held: string[][] = [];
     const inMonth = (ms: number | undefined) => ms !== undefined && ms >= start && ms < end;
 
@@ -336,7 +383,9 @@ export const assetsPage = internalQuery({
           .query("custodyAssignments")
           .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
           .take(200)
-      ).filter((row) => row.tenantId === job.tenantId);
+      )
+        .filter((row) => row.tenantId === job.tenantId)
+        .sort((a, b) => a.assignedAt - b.assignedAt);
       const transfers = (
         await ctx.db
           .query("assetTransfers")
@@ -345,86 +394,110 @@ export const assetsPage = internalQuery({
       ).filter((row) => row.tenantId === job.tenantId);
       const invoices = await names.assetInvoices(asset._id);
       const currency = asset.purchaseCostMinor === undefined ? "" : (asset.purchaseCurrency ?? "");
-      const cost = ["1", money(asset.purchaseCostMinor), money(asset.purchaseCostMinor), currency];
+      const unitCost = money(asset.purchaseCostMinor);
       const placeAt = async (at: number) => await names.location(locationAt(asset, transfers, at).id);
+      const addedThisMonth = inMonth(asset.createdAt);
+      const receivedHead = {
+        reference: asset.assetTag,
+        name: asset.name,
+        type: "Asset",
+        received_date: day(asset.createdAt),
+        received_quantity: "1",
+        unit_cost: unitCost,
+        currency,
+      };
 
-      if (inMonth(asset.createdAt)) {
-        received.push([
-          day(asset.createdAt),
-          "Asset added",
-          asset.assetTag,
-          asset.name,
-          ...cost,
-          await placeAt(asset.createdAt + 1),
-          asset.vendor ?? "",
-          invoices,
-          await names.userName(asset.createdByUserId),
-          "",
-        ]);
+      if (addedThisMonth) {
+        received.push(
+          withInvoices(
+            monthEndRow("received", {
+              date: day(asset.createdAt),
+              type: "Asset added",
+              reference: asset.assetTag,
+              name: asset.name,
+              quantity: "1",
+              unit_cost: unitCost,
+              value: unitCost,
+              currency,
+              location: await placeAt(asset.createdAt + 1),
+              from: asset.vendor ?? "",
+              by: await names.userName(asset.createdByUserId),
+            }),
+            invoices,
+          ),
+        );
       }
+      let assignedThisMonth = 0;
       for (const row of custody) {
         if (row.status === "cancelled") continue;
         const holder = await names.holder(row.assigneeId, row.assigneePersonId);
         if (inMonth(row.assignedAt)) {
-          out.push([
-            day(row.assignedAt),
-            "Asset assigned",
-            asset.assetTag,
-            asset.name,
-            ...cost,
-            (await names.location(row.locationId)) || (await placeAt(row.assignedAt)),
-            "",
-            holder.name,
-            holder.email,
-            await names.userName(row.assignedByUserId),
-            row.notes ?? "",
-          ]);
+          assignedThisMonth += 1;
+          const handout = {
+            given_to: holder.name,
+            given_to_email: holder.email,
+            // The asset's own cost center, else the person's (#70).
+            cost_center: normalizeCostCenter(asset.costCenter) ?? (await names.costCenter(row.assigneeId, row.assigneePersonId)),
+            by: await names.userName(row.assignedByUserId),
+            note: row.notes ?? "",
+          };
+          if (addedThisMonth) {
+            receivedOut.push(
+              withInvoices(
+                monthEndRow("received_out", {
+                  ...receivedHead,
+                  out_date: day(row.assignedAt),
+                  out_quantity: "1",
+                  out_value: unitCost,
+                  ...handout,
+                }),
+                invoices,
+              ),
+            );
+          } else {
+            out.push(
+              withInvoices(
+                monthEndRow("out", {
+                  date: day(row.assignedAt),
+                  type: "Asset assigned",
+                  reference: asset.assetTag,
+                  name: asset.name,
+                  quantity: "1",
+                  unit_cost: unitCost,
+                  value: unitCost,
+                  currency,
+                  received_date: day(asset.createdAt),
+                  from_location: (await names.location(row.locationId)) || (await placeAt(row.assignedAt)),
+                  ...handout,
+                }),
+                invoices,
+              ),
+            );
+          }
         }
         if (inMonth(row.returnedAt)) {
-          received.push([
-            day(row.returnedAt!),
-            "Asset returned",
-            asset.assetTag,
-            asset.name,
-            ...cost,
-            await placeAt(row.returnedAt! + 1),
-            holder.name,
-            invoices,
-            "",
-            row.returnCondition ? `condition: ${row.returnCondition}` : "",
-          ]);
+          received.push(
+            withInvoices(
+              monthEndRow("received", {
+                date: day(row.returnedAt!),
+                type: "Asset returned",
+                reference: asset.assetTag,
+                name: asset.name,
+                quantity: "1",
+                unit_cost: unitCost,
+                value: unitCost,
+                currency,
+                location: await placeAt(row.returnedAt! + 1),
+                from: holder.name,
+                note: row.returnCondition ? `condition: ${row.returnCondition}` : "",
+              }),
+              invoices,
+            ),
+          );
         }
       }
-      for (const transfer of transfers) {
-        if (!inMonth(transfer.createdAt)) continue;
-        out.push([
-          day(transfer.createdAt),
-          "Asset moved",
-          asset.assetTag,
-          asset.name,
-          ...cost,
-          await names.location(transfer.fromLocationId),
-          await names.location(transfer.toLocationId),
-          "",
-          "",
-          await names.userName(transfer.actorUserId),
-          transfer.note ?? "",
-        ]);
-      }
-      if (archivedAt !== undefined && inMonth(archivedAt)) {
-        out.push([
-          day(archivedAt),
-          "Asset archived",
-          asset.assetTag,
-          asset.name,
-          ...cost,
-          await placeAt(archivedAt),
-          "",
-          "",
-          "",
-          "",
-          asset.status === "in_stock" || asset.status === "assigned" ? "" : `status: ${asset.status}`,
-        ]);
+      if (addedThisMonth && assignedThisMonth === 0) {
+        receivedOut.push(withInvoices(monthEndRow("received_out", receivedHead), invoices));
       }
 
       // Held at month end: created before it and not archived by then.
@@ -444,21 +517,27 @@ export const assetsPage = internalQuery({
       if (unchangedSince && (asset.status === "retired" || asset.status === "lost" || asset.status === "in_repair")) {
         notes.push(`status: ${asset.status}`);
       }
-      held.push([
-        asset.assetTag,
-        asset.name,
-        await names.category(asset.categoryId),
-        calendarDay(asset.purchaseDate),
-        money(asset.purchaseCostMinor),
-        currency,
-        holder.name,
-        holder.email,
-        location,
-        invoices,
-        notes.join("; "),
-      ]);
+      held.push(
+        monthEndRow("assets", {
+          asset_tag: asset.assetTag,
+          name: asset.name,
+          category: await names.category(asset.categoryId),
+          purchase_date: calendarDay(asset.purchaseDate),
+          cost: unitCost,
+          currency,
+          held_by: holder.name,
+          held_by_email: holder.email,
+          location,
+          invoices: numbers(invoices),
+          note: notes.join("; "),
+        }),
+      );
     }
-    return { rows: { received, out, assets: held }, isDone: result.isDone, continueCursor: result.continueCursor };
+    return {
+      rows: { received, out, received_out: receivedOut, assets: held },
+      isDone: result.isDone,
+      continueCursor: result.continueCursor,
+    };
   },
 });
 
@@ -471,20 +550,179 @@ function movementDeltas(move: Doc<"stockMovements">) {
   return { from: 0, to: move.quantity };
 }
 
+type Lot = { move: Doc<"stockMovements">; quantity: number; left: number };
+type Draw = { lot: Lot | null; quantity: number };
+
+/** Stock a movement adds to the company's lots (receipts, returns, upward adjustments and counts). */
+function addsLot(move: Doc<"stockMovements">) {
+  return (
+    move.movementType === "receipt" ||
+    move.movementType === "return" ||
+    ((move.movementType === "adjustment" || move.movementType === "count") && move.quantity > 0)
+  );
+}
+
+/** Units a movement takes out (issues, write-offs, count losses). Transfers take none. */
+function takes(move: Doc<"stockMovements">) {
+  if (move.movementType === "issue") return -move.quantity;
+  if ((move.movementType === "adjustment" || move.movementType === "count") && move.quantity < 0) return -move.quantity;
+  return 0;
+}
+
+/** Why a unit came from where it did, when it was not a receipt. */
+function lotNote(lot: Lot | null) {
+  if (!lot) return "received before Nidus recorded it";
+  if (lot.move.movementType === "return") return "returned stock";
+  if (lot.move.movementType === "adjustment") return lot.move.reason === "CSV import" ? "imported stock" : "added by adjustment";
+  if (lot.move.movementType === "count") return "found in a count";
+  return "";
+}
+
+/**
+ * Per stock item: what went out to staff in the month, traced first in, first
+ * out to the receipt each unit came from, and what was on hand at month end.
+ */
 export const stockPage = internalQuery({
   args: { jobId: v.id("exportJobs"), paginationOpts: paginationOptsValidator },
   handler: async (ctx, args): Promise<Page> => {
     const loaded = await loadJob(ctx, args.jobId);
     if (!loaded) return empty;
-    const { job, end } = loaded;
+    const { job, day, start, end } = loaded;
     const result = await ctx.db
       .query("stockItems")
       .withIndex("by_company_and_sku", (q) => q.eq("tenantId", job.tenantId))
       .paginate(args.paginationOpts);
     const names = new Names(ctx, job.tenantId);
-    const rows: string[][] = [];
+    const onHand: string[][] = [];
+    const out: string[][] = [];
+    const receivedOut: string[][] = [];
     for (const item of result.page) {
       if (item.createdAt >= end) continue;
+      const history: Doc<"stockMovements">[] = [];
+      let approximate = false;
+      for await (const move of ctx.db
+        .query("stockMovements")
+        .withIndex("by_company_and_item", (q) => q.eq("tenantId", job.tenantId).eq("stockItemId", item._id))) {
+        if (history.length >= STOCK_HISTORY_LIMIT) {
+          approximate = true;
+          break;
+        }
+        history.push(move);
+      }
+      history.sort((a, b) => a.createdAt - b.createdAt || a._creationTime - b._creationTime);
+      const name = approximate ? `${item.name} (approximate)` : item.name;
+      const currency = item.unitCostMinor === undefined ? "" : (item.unitCurrency ?? "");
+      const unitCost = money(item.unitCostMinor);
+
+      // Replay the item's history first in, first out, up to the end of the month.
+      const lots: Lot[] = [];
+      const issues: Array<{ move: Doc<"stockMovements">; draws: Draw[] }> = [];
+      for (const move of history) {
+        if (move.createdAt >= end) break;
+        if (addsLot(move)) {
+          lots.push({ move, quantity: move.quantity, left: move.quantity });
+          continue;
+        }
+        let need = takes(move);
+        const draws: Draw[] = [];
+        for (const lot of lots) {
+          if (need <= 0) break;
+          if (lot.left <= 0) continue;
+          const take = Math.min(lot.left, need);
+          lot.left -= take;
+          need -= take;
+          draws.push({ lot, quantity: take });
+        }
+        // More went out than Nidus saw come in: those units predate the records.
+        if (need > 0) draws.push({ lot: null, quantity: need });
+        if (move.movementType === "issue" && move.createdAt >= start) issues.push({ move, draws });
+      }
+
+      // Every unit issued in the month, on the sheet its receipt belongs to.
+      const drawnFrom = new Map<Lot, string[][]>();
+      for (const { move, draws } of issues) {
+        const recipient = await names.holder(move.recipientUserId, move.recipientPersonId);
+        const handout = {
+          given_to: recipient.name,
+          given_to_email: recipient.email,
+          cost_center: await names.costCenter(move.recipientUserId, move.recipientPersonId),
+          by: await names.userName(move.actorUserId),
+        };
+        for (const draw of draws) {
+          const invoices = draw.lot ? await names.receiptInvoice(draw.lot.move) : [];
+          const note = [move.reason ?? "", lotNote(draw.lot)].filter(Boolean).join("; ");
+          const fresh = draw.lot && draw.lot.move.movementType === "receipt" && draw.lot.move.createdAt >= start;
+          if (fresh) {
+            const rows = drawnFrom.get(draw.lot!) ?? [];
+            rows.push(
+              withInvoices(
+                monthEndRow("received_out", {
+                  reference: item.sku,
+                  name,
+                  type: "Stock",
+                  received_date: day(draw.lot!.move.createdAt),
+                  received_quantity: String(draw.lot!.quantity),
+                  unit_cost: unitCost,
+                  currency,
+                  out_date: day(move.createdAt),
+                  out_quantity: String(draw.quantity),
+                  out_value: times(item.unitCostMinor, draw.quantity),
+                  ...handout,
+                  note: move.reason ?? "",
+                }),
+                invoices,
+              ),
+            );
+            drawnFrom.set(draw.lot!, rows);
+          } else {
+            out.push(
+              withInvoices(
+                monthEndRow("out", {
+                  date: day(move.createdAt),
+                  type: "Stock issued",
+                  reference: item.sku,
+                  name,
+                  quantity: String(draw.quantity),
+                  unit_cost: unitCost,
+                  value: times(item.unitCostMinor, draw.quantity),
+                  currency,
+                  received_date: draw.lot ? day(draw.lot.move.createdAt) : "",
+                  from_location: await names.location(move.fromLocationId),
+                  ...handout,
+                  note,
+                }),
+                invoices,
+              ),
+            );
+          }
+        }
+      }
+      // Every receipt in the month, with what of it went out (or one row when nothing did).
+      for (const lot of lots) {
+        if (lot.move.movementType !== "receipt" || lot.move.createdAt < start) continue;
+        const rows = drawnFrom.get(lot);
+        if (rows) {
+          receivedOut.push(...rows);
+          continue;
+        }
+        receivedOut.push(
+          withInvoices(
+            monthEndRow("received_out", {
+              reference: item.sku,
+              name,
+              type: "Stock",
+              received_date: day(lot.move.createdAt),
+              received_quantity: String(lot.quantity),
+              unit_cost: unitCost,
+              currency,
+              note: lot.move.reason ?? "",
+            }),
+            await names.receiptInvoice(lot.move),
+          ),
+        );
+      }
+
+      // On hand at month end: today's balances with every later movement undone.
       const quantities = new Map<Id<"locations">, number>();
       const balances = await ctx.db
         .query("stockBalances")
@@ -493,23 +731,8 @@ export const stockPage = internalQuery({
       for (const balance of balances) {
         if (balance.tenantId === job.tenantId) quantities.set(balance.locationId, balance.quantity);
       }
-      // Undo every movement after the month ended, newest first.
-      let undone = 0;
-      let approximate = false;
-      for await (const move of ctx.db
-        .query("stockMovements")
-        .withIndex("by_company_and_item", (q) => q.eq("tenantId", job.tenantId).eq("stockItemId", item._id))
-        .order("desc")) {
-        // Rows come newest-inserted first; createdAt is the movement's own time and decides.
-        if (move.createdAt < end) {
-          if (move._creationTime < end) break;
-          continue;
-        }
-        if (undone >= STOCK_UNDO_LIMIT) {
-          approximate = true;
-          break;
-        }
-        undone += 1;
+      for (const move of history) {
+        if (move.createdAt < end) continue;
         const delta = movementDeltas(move);
         if (move.fromLocationId && delta.from !== 0) {
           quantities.set(move.fromLocationId, (quantities.get(move.fromLocationId) ?? 0) - delta.from);
@@ -523,21 +746,27 @@ export const stockPage = internalQuery({
         if (quantity !== 0) lines.push({ location: await names.location(locationId), quantity });
       }
       lines.sort((a, b) => a.location.localeCompare(b.location));
-      const invoices = lines.length > 0 ? await names.stockInvoices(item._id) : "";
+      const invoices = lines.length > 0 ? numbers(await names.stockInvoices(item._id)) : "";
       for (const line of lines) {
-        rows.push([
-          item.sku,
-          approximate ? `${item.name} (approximate)` : item.name,
-          line.location,
-          String(line.quantity),
-          money(item.unitCostMinor),
-          times(item.unitCostMinor, line.quantity),
-          item.unitCostMinor === undefined ? "" : (item.unitCurrency ?? ""),
-          invoices,
-        ]);
+        onHand.push(
+          monthEndRow("stock", {
+            sku: item.sku,
+            name,
+            location: line.location,
+            quantity: String(line.quantity),
+            unit_cost: unitCost,
+            value: times(item.unitCostMinor, line.quantity),
+            currency,
+            invoices,
+          }),
+        );
       }
     }
-    return { rows: { stock: rows }, isDone: result.isDone, continueCursor: result.continueCursor };
+    return {
+      rows: { stock: onHand, out, received_out: receivedOut },
+      isDone: result.isDone,
+      continueCursor: result.continueCursor,
+    };
   },
 });
 
@@ -545,12 +774,44 @@ export const stockPage = internalQuery({
 
 type Reader = (cursor: string | null) => Promise<Page>;
 
+/** Pulls the invoice cell off each row and fills `invoice` / `invoice_file` (or `file`) with names in the download. */
+function nameInvoiceFiles(rows: MonthEndRows) {
+  const used = new Set<string>();
+  const paths = new Map<string, string>();
+  const files: Array<{ invoiceId: Id<"invoices">; path: string }> = [];
+  const pathFor = (meta: InvoiceMeta) => {
+    let path = paths.get(meta.id);
+    if (!path) {
+      path = monthEndInvoicePath({ invoiceNumber: meta.number, date: meta.date, fileName: meta.fileName }, used);
+      paths.set(meta.id, path);
+      files.push({ invoiceId: meta.id, path });
+    }
+    return path;
+  };
+  // The month's own invoices first, so their names do not depend on the other sheets.
+  const order: MonthEndSectionKey[] = ["invoices", "received", "received_out", "out"];
+  for (const key of order) {
+    const columns = MONTH_END_SECTIONS[key].columns;
+    const numberAt = columns.indexOf("invoice");
+    const fileAt = key === "invoices" ? columns.indexOf("file") : columns.indexOf("invoice_file");
+    for (const row of rows[key]) {
+      const last = row[row.length - 1] ?? "";
+      if (!last.startsWith(INVOICE_CELL)) continue;
+      row.pop();
+      const metas = JSON.parse(last.slice(INVOICE_CELL.length)) as InvoiceMeta[];
+      if (numberAt >= 0) row[numberAt] = numbers(metas);
+      row[fileAt] = metas.map(pathFor).join("; ");
+    }
+  }
+  return files;
+}
+
 /** Reads every section, then writes the file in the job's format. */
 export async function buildMonthEnd(ctx: ActionCtx, job: Doc<"exportJobs">, companyName: string) {
   const jobId = job._id;
   const readers: Reader[] = [
     (cursor) => ctx.runQuery(internal.monthEndReport.invoicesPage, { jobId, paginationOpts: { numItems: INVOICE_PAGE, cursor } }),
-    ...STOCK_MOVEMENT_TYPES.map(
+    ...(["receipt", "return", "adjustment", "count"] as const).map(
       (movementType): Reader =>
         (cursor) =>
           ctx.runQuery(internal.monthEndReport.movementsPage, {
@@ -579,11 +840,23 @@ export async function buildMonthEnd(ctx: ActionCtx, job: Doc<"exportJobs">, comp
       cursor = page.continueCursor;
     }
   }
-  // Events read oldest first per source; merge sources by date.
-  const byDate = (left: string[], right: string[]) => (left[0] ?? "").localeCompare(right[0] ?? "");
-  rows.received.sort(byDate);
-  rows.out.sort(byDate);
-  rows.invoices.sort((left, right) => (left[1] ?? "").localeCompare(right[1] ?? ""));
+  // Sources are read one after another; order each sheet by date.
+  const by = (key: MonthEndSectionKey, ...columns: string[]) => {
+    const at = columns.map((column) => MONTH_END_SECTIONS[key].columns.indexOf(column));
+    rows[key].sort((left, right) => {
+      for (const index of at) {
+        const order = (left[index] ?? "").localeCompare(right[index] ?? "");
+        if (order !== 0) return order;
+      }
+      return 0;
+    });
+  };
+  by("invoices", "invoice_date", "invoice_number");
+  by("received", "date", "reference");
+  by("out", "date", "reference", "received_date");
+  by("received_out", "received_date", "reference", "out_date");
+  // Name each invoice's place in the download, and keep the list for it (dataExports.invoiceFiles).
+  const invoiceFiles = nameInvoiceFiles(rows);
 
   const report = {
     companyName,
@@ -599,5 +872,5 @@ export async function buildMonthEnd(ctx: ActionCtx, job: Doc<"exportJobs">, comp
       : job.format === "xlsx"
         ? new Blob([monthEndXlsx(report) as Uint8Array<ArrayBuffer>], { type: XLSX_CONTENT_TYPE })
         : new Blob([monthEndCsv(report)], { type: "text/csv;charset=utf-8" });
-  return { blob, rowCount: monthEndRowCount(rows), truncated };
+  return { blob, rowCount: monthEndRowCount(rows), truncated, invoiceFiles: invoiceFiles.slice(0, MONTH_END_MAX_INVOICE_FILES) };
 }

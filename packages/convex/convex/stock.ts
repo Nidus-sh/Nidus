@@ -658,6 +658,8 @@ export const move = mutation({
     /** Issue only (#65): the account holder or directory person who received it. */
     recipientUserId: v.optional(v.id("users")),
     recipientPersonId: v.optional(v.id("directoryPeople")),
+    /** Receipt only (#72): the invoice this stock was bought on. */
+    invoiceId: v.optional(v.id("invoices")),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "inventory.write");
@@ -684,6 +686,8 @@ export async function applyStockMovement(
     idempotencyKey?: string;
     recipientUserId?: Id<"users">;
     recipientPersonId?: Id<"directoryPeople">;
+    /** Receipt only (#72): the invoice the stock was bought on. Also links the item to the invoice. */
+    invoiceId?: Id<"invoices">;
     /** The caller's location scope (#66). Internal callers (import, write-off) pass none. */
     scope?: LocationScope;
   },
@@ -730,6 +734,12 @@ export async function applyStockMovement(
   if (plan.from && args.toLocationId && args.movementType === "issue") {
     throw itamError("BAD_REQUEST", "An issue records only the source location.");
   }
+  if (args.invoiceId && args.movementType !== "receipt") {
+    throw itamError("BAD_REQUEST", "Only a receipt records an invoice.");
+  }
+  if (args.invoiceId) {
+    await requireCompanyDoc(await ctx.db.get(args.invoiceId), args.tenantId, "Invoice was not found.");
+  }
   const wantsRecipient = Boolean(args.recipientUserId || args.recipientPersonId);
   if (wantsRecipient && args.movementType !== "issue") {
     throw itamError("BAD_REQUEST", "Only an issue records who received the stock.");
@@ -753,7 +763,24 @@ export async function applyStockMovement(
     ...(key ? { idempotencyKey: key } : {}),
     ...(recipient?.userId ? { recipientUserId: recipient.userId } : {}),
     ...(recipient?.personId ? { recipientPersonId: recipient.personId } : {}),
+    ...(args.invoiceId ? { invoiceId: args.invoiceId } : {}),
   });
+  if (args.invoiceId) {
+    const invoiceId = args.invoiceId;
+    const linked = await ctx.db
+      .query("invoiceStockLinks")
+      .withIndex("by_company_invoice_stock", (q) => q.eq("tenantId", args.tenantId).eq("invoiceId", invoiceId).eq("stockItemId", item._id))
+      .first();
+    if (!linked) {
+      await ctx.db.insert("invoiceStockLinks", {
+        tenantId: args.tenantId,
+        invoiceId,
+        stockItemId: item._id,
+        linkedByUserId: args.actorUserId,
+        createdAt: now,
+      });
+    }
+  }
 
   const balances: { from?: number; to?: number } = {};
   if (from && plan.fromDelta !== 0) {

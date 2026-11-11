@@ -530,6 +530,8 @@ export default defineSchema({
     actorUserId: v.id("users"),
     /** Who received an issue (#65): an account holder, a directory person, or both. */
     recipientUserId: v.optional(v.id("users")),
+    /** Receipts only: the invoice this stock was bought on, so issued units trace back to it (#72). */
+    invoiceId: v.optional(v.id("invoices")),
     recipientPersonId: v.optional(v.id("directoryPeople")),
     reason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
@@ -542,6 +544,7 @@ export default defineSchema({
     .index("by_company_type_created", ["tenantId", "movementType", "createdAt"])
     .index("by_actor", ["actorUserId"])
     .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
+    .index("by_company_and_invoice", ["tenantId", "invoiceId"])
     .index("by_created", ["createdAt"]),
 
   /**
@@ -567,6 +570,12 @@ export default defineSchema({
     period: v.optional(v.string()),
     /** The company's time zone when a month-end report was queued; its month and dates follow it. */
     timeZone: v.optional(v.string()),
+    /**
+     * Month-end report: the month's invoices and where each goes in the
+     * download. The files stay in R2; the browser fetches them by signed link
+     * and packs them with the report (dataExports.invoiceFiles).
+     */
+    invoiceFiles: v.optional(v.array(v.object({ invoiceId: v.id("invoices"), path: v.string() }))),
     status: exportJobStatus,
     fileName: v.string(),
     storageId: v.optional(v.id("_storage")),

@@ -1,8 +1,10 @@
 /// <reference types="vite/client" />
 import {
   amountToMinor,
+  emptyMonthEndRows,
   MONTH_END_SECTIONS,
   monthEndCsvColumns,
+  monthEndInvoicePath,
   monthEndPdf,
   monthEndSummary,
   monthPeriodError,
@@ -114,6 +116,35 @@ async function story() {
     csv: csv("sku,name,unit,category,location,quantity", "USB-C,USB-C cable,each,Cables,HQ-1,10"),
   });
   let refs = await ids(t);
+  // Ada's directory record carries a cost center, and the directory syncs cost centers.
+  await t.run(async (ctx) => {
+    const now = Date.now();
+    await ctx.db.insert("directorySettings", {
+      tenantId: refs.tenantId,
+      syncEnabled: true,
+      includeGuests: false,
+      syncCostCenter: true,
+      allowEditing: false,
+      updatedAt: now,
+    });
+    await ctx.db.insert("directoryPeople", {
+      tenantId: refs.tenantId,
+      entraObjectId: "ada-oid",
+      displayName: "Ada Admin",
+      accountEnabled: true,
+      userType: "Member",
+      status: "active",
+      excluded: false,
+      costCenter: "IT-100",
+      lastSyncedAt: now,
+      userId: refs.userId,
+      directoryValues: { displayName: "Ada Admin", costCenter: "IT-100" },
+      overrides: {},
+      searchText: "ada admin",
+      createdAt: now,
+      updatedAt: now,
+    });
+  });
   await admin.mutation(api.custody.assign, { assetId: refs.tag("LT-1")!, assigneeId: refs.userId });
   await admin.mutation(api.stock.setUnitCost, { stockItemId: refs.itemId, unitCostMinor: 250, unitCurrency: "USD" });
 
@@ -122,7 +153,7 @@ async function story() {
     csv: csv("asset_tag,name,category,location,purchase_cost,currency", "LT-2,Laptop two,Laptops,HQ-1,500.00,USD"),
   });
   refs = await ids(t);
-  await t.run(async (ctx) => {
+  const invoiceId = await t.run(async (ctx) => {
     const invoiceId = await ctx.db.insert("invoices", {
       tenantId: refs.tenantId,
       invoiceNumber: "INV-1",
@@ -151,10 +182,18 @@ async function story() {
       searchText: "inv-0",
       createdAt: Date.now(),
     });
+    return invoiceId;
   });
 
   at("2026-10-05T12:00:00Z");
-  await admin.mutation(api.stock.move, { stockItemId: refs.itemId, movementType: "receipt", quantity: 5, toLocationId: refs.hq._id });
+  // The receipt records the invoice it was bought on.
+  await admin.mutation(api.stock.move, {
+    stockItemId: refs.itemId,
+    movementType: "receipt",
+    quantity: 5,
+    toLocationId: refs.hq._id,
+    invoiceId,
+  });
   await admin.mutation(api.stock.move, {
     stockItemId: refs.itemId,
     movementType: "issue",
@@ -173,7 +212,7 @@ async function story() {
   await admin.mutation(api.imports.commitAssets, { csv: csv("asset_tag,name,category", "LT-3,Laptop three,Laptops") });
 
   at("2026-11-10T12:00:00Z");
-  return { ...booted, refs };
+  return { ...booted, refs: { ...refs, invoiceId } };
 }
 
 beforeEach(() => {
@@ -208,7 +247,7 @@ describe("month periods", () => {
       period: "2026-10",
       timeZone: "UTC",
       generatedAt: Date.UTC(2026, 10, 1),
-      sections: { invoices: [], received: [], out: [], assets: [], stock: [] },
+      sections: emptyMonthEndRows(),
       truncated: false,
     };
     const pdf = monthEndPdf(report);
@@ -302,8 +341,18 @@ describe("month-end report", () => {
     expect(header).toEqual(monthEndCsvColumns());
 
     expect(out.invoices).toEqual([
-      expect.objectContaining({ invoice_number: "INV-1", vendor: "Contoso", amount: "525.00", currency: "USD", linked_assets: "LT-2", linked_stock: "USB-C" }),
+      expect.objectContaining({
+        invoice_number: "INV-1",
+        vendor: "Contoso",
+        amount: "525.00",
+        currency: "USD",
+        linked_assets: "LT-2",
+        linked_stock: "USB-C",
+        file: "invoices/2026-10-02_INV-1.pdf",
+      }),
     ]);
+    expect(job.invoiceFiles).toEqual([{ invoiceId: expect.any(String), path: "invoices/2026-10-02_INV-1.pdf" }]);
+    expect((await admin.query(api.dataExports.listMine, {})).jobs[0]).toMatchObject({ id: jobId, invoiceCount: 1 });
 
     const received = out.received!.map((row) => [row.type, row.reference, row.quantity, row.value]);
     expect(received).toEqual([
@@ -311,22 +360,34 @@ describe("month-end report", () => {
       ["Stock received", "USB-C", "5", "12.50"],
       ["Asset returned", "LT-1", "1", "1000.00"],
     ]);
-    expect(out.received!.find((row) => row.reference === "LT-2")).toMatchObject({ invoices: "INV-1", location: refs.hq.path });
+    const file = "invoices/2026-10-02_INV-1.pdf";
+    expect(out.received!.find((row) => row.reference === "LT-2")).toMatchObject({ invoice: "INV-1", invoice_file: file, location: refs.hq.path });
+    expect(out.received!.find((row) => row.reference === "USB-C")).toMatchObject({ invoice: "INV-1", invoice_file: file });
     expect(out.received!.find((row) => row.reference === "LT-1")).toMatchObject({ from: "Ada Admin" });
 
-    // Only October's issue; November's issue and assignment are after the month.
+    // First in, first out: the 3 cables issued on October 5 came from September's imported stock,
+    // not from that day's receipt, so they are older stock, with Ada's cost center.
     expect(out.out).toEqual([
       expect.objectContaining({
+        date: "2026-10-05",
         type: "Stock issued",
         reference: "USB-C",
         quantity: "3",
-        unit_cost: "2.50",
         value: "7.50",
-        currency: "USD",
+        received_date: "2026-09-15",
+        invoice: "",
+        invoice_file: "",
         from_location: refs.hq.path,
         given_to: "Ada Admin",
-        note: "New starter",
+        cost_center: "IT-100",
+        by: "Ada Admin",
+        note: "New starter; imported stock",
       }),
+    ]);
+    // Received and issued: what came in this month, with its invoice. Nothing of it went out yet.
+    expect(out.received_out!.map((row) => [row.reference, row.type, row.received_date, row.received_quantity, row.invoice, row.invoice_file, row.out_date])).toEqual([
+      ["LT-2", "Asset", "2026-10-03", "1", "INV-1", file, ""],
+      ["USB-C", "Stock", "2026-10-05", "5", "INV-1", file, ""],
     ]);
 
     // LT-1 was returned in October and LT-2 assigned only in November: neither was held at month end.
@@ -358,12 +419,142 @@ describe("month-end report", () => {
     expect(JSON.parse(audits[0]!.metadataJson!)).toMatchObject({ kind: "month_end", period: "2026-10" });
   });
 
+  test("Out lists handouts of older stock to staff, with cost centers", async () => {
+    const { t, admin, refs } = await story();
+    at("2026-12-02T12:00:00Z");
+    const { jobId } = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv", period: "2026-11" });
+    const { out } = sections((await fileText(t, jobId)).text);
+    // November: 4 cables from September's stock went out with no person recorded,
+    // and LT-2 (added in October) went to Ada. Both are older stock.
+    expect(
+      out.out!.map((row) => [row.type, row.reference, row.quantity, row.value, row.received_date, row.invoice, row.given_to, row.cost_center]),
+    ).toEqual([
+      ["Asset assigned", "LT-2", "1", "500.00", "2026-10-03", "INV-1", "Ada Admin", "IT-100"],
+      ["Stock issued", "USB-C", "4", "10.00", "2026-09-15", "", "", ""],
+    ]);
+    // LT-2's invoice is from October, but the November download still carries it.
+    expect(out.out![0]).toMatchObject({ invoice_file: "invoices/2026-10-02_INV-1.pdf" });
+    expect(out.out![1]).toMatchObject({ from_location: refs.hq.path });
+    // LT-3 came in during November and nothing of it went out.
+    expect(out.received_out!.map((row) => [row.reference, row.type, row.out_date])).toEqual([["LT-3", "Asset", ""]]);
+    // An asset's own cost center wins over the person's.
+    await t.run(async (ctx) => ctx.db.patch(refs.tag("LT-2")!, { costCenter: "OPS-7" }));
+    const again = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv", period: "2026-11" });
+    const rows = sections((await fileText(t, again.jobId)).text).out.out!;
+    expect(rows.find((row) => row.reference === "LT-2")).toMatchObject({ cost_center: "OPS-7" });
+  });
+
+  test("an issue is traced to each receipt it drew from, and older invoices come with the download", async () => {
+    const { t, admin, refs } = await story();
+    // December: 8 cables to Ada use the last 3 imported ones, then the 5 from October's receipt (INV-1).
+    at("2026-12-02T12:00:00Z");
+    await admin.mutation(api.stock.move, {
+      stockItemId: refs.itemId,
+      movementType: "issue",
+      quantity: 8,
+      fromLocationId: refs.hq._id,
+      recipientUserId: refs.userId,
+    });
+    at("2026-12-03T12:00:00Z");
+    const december = await t.run(async (ctx) =>
+      ctx.db.insert("invoices", {
+        tenantId: refs.tenantId,
+        invoiceNumber: "INV-2",
+        fileName: "inv-2.pdf",
+        contentType: "application/pdf",
+        fileKey: "test/inv-2",
+        contentSha256: "ghi",
+        invoiceDate: Date.UTC(2026, 11, 3),
+        searchText: "inv-2",
+        createdAt: Date.now(),
+      }),
+    );
+    await admin.mutation(api.stock.move, {
+      stockItemId: refs.itemId,
+      movementType: "receipt",
+      quantity: 2,
+      toLocationId: refs.hq._id,
+      invoiceId: december,
+    });
+    at("2026-12-04T12:00:00Z");
+    await admin.mutation(api.stock.move, {
+      stockItemId: refs.itemId,
+      movementType: "issue",
+      quantity: 1,
+      fromLocationId: refs.hq._id,
+      recipientUserId: refs.userId,
+      reason: "Spare",
+    });
+    // Receiving against an invoice also links the item to it.
+    const linked = await t.run(async (ctx) =>
+      (await ctx.db.query("invoiceStockLinks").collect()).some((row) => row.invoiceId === december && row.stockItemId === refs.itemId),
+    );
+    expect(linked).toBe(true);
+
+    at("2027-01-02T12:00:00Z");
+    const { jobId } = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv", period: "2026-12" });
+    const { job, text } = await fileText(t, jobId);
+    const { out } = sections(text);
+    expect(out.out!.map((row) => [row.quantity, row.received_date, row.invoice, row.invoice_file, row.given_to])).toEqual([
+      ["3", "2026-09-15", "", "", "Ada Admin"],
+      ["5", "2026-10-05", "INV-1", "invoices/2026-10-02_INV-1.pdf", "Ada Admin"],
+    ]);
+    expect(out.received_out!.map((row) => [row.received_date, row.received_quantity, row.invoice, row.out_date, row.out_quantity, row.by, row.note])).toEqual([
+      ["2026-12-03", "2", "INV-2", "2026-12-04", "1", "Ada Admin", "Spare"],
+    ]);
+    // The download carries December's invoice and October's one that the older stock came from.
+    expect(job.invoiceFiles!.map((row) => row.path)).toEqual(["invoices/2026-12-03_INV-2.pdf", "invoices/2026-10-02_INV-1.pdf"]);
+    // Only a receipt records an invoice.
+    await expect(
+      admin.mutation(api.stock.move, { stockItemId: refs.itemId, movementType: "issue", quantity: 1, fromLocationId: refs.hq._id, invoiceId: december }),
+    ).rejects.toThrow(/Only a receipt/);
+  });
+
+  test("the download links each invoice file, for the person who ran it only", async () => {
+    process.env.ITAM_FILES_ORIGIN = "https://files.example.test";
+    process.env.ITAM_FILES_SECRET = "s".repeat(40);
+    try {
+      const { t, admin } = await story();
+      const { jobId } = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "xlsx", period: "2026-10" });
+      await fileText(t, jobId);
+      const links = await admin.query(api.dataExports.invoiceFiles, { jobId });
+      expect(links.missing).toEqual([]);
+      expect(links.files).toEqual([
+        { path: "invoices/2026-10-02_INV-1.pdf", invoiceNumber: "INV-1", url: expect.stringMatching(/^https:\/\/files\.example\.test\/files\/test\/inv-1\?sig=/) },
+      ]);
+      // A deleted invoice is reported missing rather than failing the download.
+      await t.run(async (ctx) => {
+        const invoice = (await ctx.db.query("invoices").collect()).find((row) => row.invoiceNumber === "INV-1")!;
+        await ctx.db.delete(invoice._id);
+      });
+      expect(await admin.query(api.dataExports.invoiceFiles, { jobId })).toEqual({ files: [], missing: ["invoices/2026-10-02_INV-1.pdf"] });
+      // Not for anyone else.
+      await expect(t.withIdentity({ subject: "ba-nobody" }).query(api.dataExports.invoiceFiles, { jobId })).rejects.toThrow();
+    } finally {
+      delete process.env.ITAM_FILES_ORIGIN;
+      delete process.env.ITAM_FILES_SECRET;
+    }
+  });
+
+  test("invoice paths in the download are readable and unique", () => {
+    const used = new Set<string>();
+    expect(monthEndInvoicePath({ invoiceNumber: "INV/1001", date: "2026-10-02", fileName: "Scan.PDF" }, used)).toBe(
+      "invoices/2026-10-02_INV-1001.pdf",
+    );
+    expect(monthEndInvoicePath({ invoiceNumber: "INV/1001", date: "2026-10-02", fileName: "other.pdf" }, used)).toBe(
+      "invoices/2026-10-02_INV-1001-2.pdf",
+    );
+    expect(monthEndInvoicePath({ date: "2026-10-05", fileName: "Dell order (copy).png" }, used)).toBe("invoices/2026-10-05_Dell-order-copy.png");
+  });
+
   test("Excel has a summary and one sheet per section; PDF is printable", async () => {
     const { t, admin } = await story();
     const xlsx = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "xlsx", period: "2026-10" });
     const book = await fileText(t, xlsx.jobId);
     expect([...book.bytes.slice(0, 2)]).toEqual([0x50, 0x4b]);
-    for (let n = 1; n <= 6; n += 1) expect(book.text).toContain(`xl/worksheets/sheet${n}.xml`);
+    for (let n = 1; n <= 7; n += 1) expect(book.text).toContain(`xl/worksheets/sheet${n}.xml`);
+    expect(book.text).not.toContain("xl/worksheets/sheet8.xml");
+    expect(book.text).toContain(`name="${MONTH_END_SECTIONS.received_out.title}"`);
     expect(book.text).toContain(`name="${MONTH_END_SECTIONS.assets.title}"`);
 
     const pdf = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "pdf", period: "2026-10" });

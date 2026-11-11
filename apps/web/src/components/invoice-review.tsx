@@ -262,6 +262,8 @@ function ReviewForm({
             toLocationId: locationId as Id<"locations">,
             reason: `Invoice ${result.invoiceNumber ?? invoice.invoiceNumber ?? ""}`.trim(),
             idempotencyKey: `invoice-read:${extractionId}:${index}`,
+            // The receipt records its invoice, so the month-end report can trace issued stock back to it.
+            invoiceId: invoice.id,
           });
           await link({ invoiceId: invoice.id, stockItemId });
           counts.stockLines += 1;

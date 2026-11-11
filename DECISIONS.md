@@ -951,3 +951,33 @@ The "A new version of Nidus is ready" toast stays, with three rules (`updateDeci
 - **Operator console → Errors** (`/platform/errors`): newest first, with search by code (`NX-6C3B0F2A`, with or without `NX-`, by index), or by request ID, function, message, page, host, or company slug over the most recent 2,000. Each code has its own page (`/platform/errors/$code`) with function, request ID, message, company, person, page and browser.
 - In production the browser receives only "Server Error", so the stored message is usually blank. The request ID is what links a code to the full server error in the backend logs.
 - Not covered: the iOS app still shows its own error text.
+
+## Demo invoices that match the data (dev only, 2026-11-10)
+
+- `devSeedInvoices:run '{"slug":"acme"}'` builds invoices from a dev company's own records. Every asset with a vendor, cost and purchase date is on exactly one invoice from that vendor, dated its purchase day, at its recorded cost, listing its serial. Assets from one vendor within a week share an invoice, up to 8 per invoice. Every stock receipt day becomes a purchase order for the quantities received, one per vendor (vendor by SKU family). Stock items with no unit cost get one first, so the stock page, the invoices and the month-end report agree.
+- Invoices carry number, date, vendor, total (with 6.25% tax and shipping) and USD. PDFs go to R2 through the Worker like real uploads (never Convex storage). Numbers come from what each invoice covers, so reruns skip existing ones and only invoice new purchases or receipts. Batches of 25 per action run, each scheduling the next.
+- Guarded by `localDevBypassEnabled()` (dev and local only; prod has no bypass). `devSeedInvoices:clear '{"slug":"acme"}'` removes them.
+- Seeded on dev `acme` 2026-11-10: 338 invoices, 287/287 assets, 38 stock items (the 39th has no receipts), $584,466.03 total.
+
+## Month-end download includes the invoice files (#72 follow-up, 2026-11-10)
+
+- A finished month-end report with invoices downloads as one `.zip`: the report (Excel, PDF or CSV) plus `invoices/` with every invoice dated in the month, named `invoices/<date>_<invoice number>.<ext>` (`monthEndInvoicePath`). The report's Invoices section has a `file` column with that path. "Report only" still saves just the report.
+- Invoice files never go into Convex storage. The job records which invoices it covers and their paths (`exportJobs.invoiceFiles`, max 1000). `dataExports:invoiceFiles` hands the person who ran it, while they can still run the report, short signed R2 links. The browser fetches them (the file Worker allows CORS) and packs the ZIP with `zipStored`. An invoice deleted or unreadable since the run is listed in `invoices/MISSING.txt` instead of failing the download.
+- Scheduled runs work the same: the inbox notice or email links to Exports, where the download packs the invoices.
+
+## Month-end: Received then out, Out for older stock, cost centers (#72 follow-up, 2026-11-10)
+
+- Handouts to staff in the month (stock issued, assets assigned) are split in two, matched on SKU or asset tag (`monthEndReceivedOut`):
+  - **Received then out**: each item received in the month (stock received, summed per SKU; assets added) and what of it went out on or after its first receipt that month. An item with nothing out shows one row.
+  - **Out**: handouts of stock held before the month (in stock longer than the month). A stock issue before that SKU's first receipt in the month counts as older stock.
+- Out no longer lists moves between locations, write-offs, count losses, asset moves or archived assets. Received still lists receipts, returns and upward adjustments.
+- Both carry `cost_center`: an asset's own cost center, else the person's directory cost center when the directory syncs cost centers (#70); blank when neither. A stock issue with no recorded person has no cost center.
+- Summary splits handouts into "from older stock" and "from this month's receipts".
+
+## Invoice tracing for every unit, renamed sheets (#72 follow-up, 2026-11-10)
+
+- **Receipts record their invoice**: `stockMovements.invoiceId` (receipts only; index `by_company_and_invoice`). `stock.move` takes `invoiceId` on a receipt, checks it belongs to the company, and links the item to the invoice. The invoice review flow passes it. Dev seed backfills it (`devSeedInvoices:run` links existing seed invoices' receipts; Acme on dev: 163/163).
+- **First in, first out tracing** (`monthEndReport.ts` stockPage): each stock item's history up to month end is replayed company-wide. Receipts, returns and upward adjustments or counts add lots; issues, write-offs and count losses use the oldest lot first; transfers don't change lots. Every unit issued in the month is traced to the lot it came from, so one issue drawn from two receipts is two rows. Units with no lot are noted "received before Nidus recorded it".
+- A receipt with no `invoiceId` (older data) uses the single invoice linked to the item and dated that same day; otherwise its invoice stays blank. Never a guess between several.
+- Sheets renamed: Out → **Issued from older stock** (now with `received_date`, `invoice`, `invoice_file`; returned or imported stock is noted); Received then out → **Received and issued** (each receipt or asset added this month, its `invoice`/`invoice_file`, and what went out with `by` and `note`). Received has `invoice` and `invoice_file` too.
+- The download includes every invoice those rows point to, not just invoices dated in the month, so older stock's invoices come along. Paths: the month's own invoices are named first.

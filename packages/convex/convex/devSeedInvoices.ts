@@ -1,22 +1,38 @@
 /**
- * Local preview demo invoices. Builds simple PDF invoices that match the
- * seeded catalog (same vendor, purchase date, and price as the assets they
- * cover; stock purchase orders for consumables) and links each one.
+ * Demo invoices for a dev company, built from its own data so they match:
+ * - every asset with a vendor, cost and purchase date is on one invoice from
+ *   that vendor, dated on its purchase day, at its recorded cost, with its
+ *   serial (assets bought from one vendor within a week share an invoice);
+ * - every stock receipt day becomes one purchase order for the quantities
+ *   received that day, at the item's unit cost;
+ * - stock items with no unit cost get a realistic one first, so the invoice,
+ *   the stock page and the month-end report agree.
  *
- * Same guard as devSeed: only with the local dev bypass on. Safe to rerun;
- * invoice numbers that already exist are skipped.
+ * Invoices carry their number, date, vendor and total, and their PDF is
+ * stored in R2 (lib/files.ts) like a real upload. Numbers come from what an
+ * invoice covers, so a rerun skips invoices that already exist. Each run
+ * uploads a batch and schedules the next until everything is covered.
  *
- *   pnpm exec convex run devSeedInvoices:run
+ * Only with the local dev bypass on (dev deployment or local backend).
+ *
+ *   pnpm exec convex run devSeedInvoices:run '{"slug":"acme"}'
+ *   pnpm exec convex run devSeedInvoices:clear '{"slug":"acme"}'
  */
-import { LOCAL_PREVIEW_SLUG } from "@itam/shared";
+import { LOCAL_PREVIEW_SLUG, readFileReceipt, tenantFilePrefix } from "@itam/shared";
 import { v } from "convex/values";
-import { deleteStoredFile } from "./lib/files";
 import { internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery } from "./_generated/server";
+import type { Doc, Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, internalQuery, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { deleteStoredFile, fileUploadUrl, requireFilesConfig } from "./lib/files";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 
 const DAY = 24 * 60 * 60 * 1000;
+/** Invoices uploaded per action run; the next run is scheduled. */
+const BATCH = 25;
+/** Assets from one vendor bought within this window share an invoice. */
+const ASSET_WINDOW = 7 * DAY;
+const ASSETS_PER_INVOICE = 8;
+const SEED_FILE = /^[A-Za-z]+_Invoice_[A-Z0-9-]+\.pdf$/;
 
 const VENDORS: Record<string, { legal: string; address: string[]; prefix: string; terms: string }> = {
   CDW: { legal: "CDW Direct, LLC", address: ["200 N Milwaukee Ave", "Vernon Hills, IL 60061"], prefix: "CDW-", terms: "Net 30" },
@@ -27,6 +43,19 @@ const VENDORS: Record<string, { legal: string; address: string[]; prefix: string
   "T-Mobile": { legal: "T-Mobile USA, Inc.", address: ["12920 SE 38th St", "Bellevue, WA 98006"], prefix: "TMO-", terms: "Due on receipt" },
   "Ubiquiti Store": { legal: "Ubiquiti Inc.", address: ["685 Third Ave, 27th Fl", "New York, NY 10017"], prefix: "UI-", terms: "Paid by card" },
 };
+
+/** Where consumables are bought, by SKU family. */
+const STOCK_VENDOR_BY_PREFIX: Array<[string, string]> = [
+  ["CBL-", "Amazon Business"],
+  ["ADP-", "Amazon Business"],
+  ["PWR-", "CDW"],
+  ["PER-", "CDW"],
+  ["SUP-", "Amazon Business"],
+  ["MEM-", "CDW"],
+  ["SEC-", "SHI"],
+  ["BAG-", "CDW"],
+  ["CASE-", "Amazon Business"],
+];
 
 const STOCK_PRICES: Record<string, number> = {
   "CBL-USBC-1M": 1299, "CBL-USBC-2M": 1699, "CBL-HDMI-2M": 1499, "CBL-DP-2M": 1399, "CBL-CAT6-3FT": 299,
@@ -40,127 +69,279 @@ const STOCK_PRICES: Record<string, number> = {
   "BAG-SLEEVE-14": 2499, "CASE-IPHONE-15": 3999,
 };
 
-type AssetRow = {
-  id: Id<"assets">;
-  tag: string;
-  name: string;
-  make: string;
-  model: string;
-  vendor: string;
-  purchaseDate: number;
-  costMinor: number;
-  serial: string | null;
-};
-type StockRow = { id: Id<"stockItems">; sku: string; name: string; unit: string };
+/** FNV-1a, for stable numbers and fallback prices. */
+function hash(value: string) {
+  let h = 0x811c9dc5;
+  for (let i = 0; i < value.length; i += 1) {
+    h ^= value.charCodeAt(i);
+    h = Math.imul(h, 0x01000193) >>> 0;
+  }
+  return h;
+}
 
-export const catalog = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const company = await ctx.db
-      .query("tenants")
-      .withIndex("by_slug", (q) => q.eq("slug", LOCAL_PREVIEW_SLUG))
-      .unique();
-    if (!company) throw new Error("No local preview company.");
-    const assets = await ctx.db
-      .query("assets")
-      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", company._id).eq("isArchived", false))
-      .take(600);
-    const assetRows: AssetRow[] = [];
-    for (const asset of assets) {
-      if (!asset.vendor || !asset.purchaseDate || !asset.purchaseCostMinor) continue;
-      const serial = await ctx.db
-        .query("assetSerials")
-        .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
-        .first();
-      assetRows.push({
-        id: asset._id,
-        tag: asset.assetTag,
-        name: asset.name,
-        make: asset.make ?? "",
-        model: asset.model ?? "",
-        vendor: asset.vendor,
-        purchaseDate: asset.purchaseDate,
-        costMinor: asset.purchaseCostMinor,
-        serial: serial?.serialRaw ?? null,
-      });
-    }
-    const stock = await ctx.db
+function stockVendor(sku: string) {
+  return STOCK_VENDOR_BY_PREFIX.find(([prefix]) => sku.startsWith(prefix))?.[1] ?? "Amazon Business";
+}
+
+/** A known price, else a stable $9.99-$59.99 from the SKU. */
+function stockPrice(sku: string) {
+  return STOCK_PRICES[sku] ?? 999 + (hash(sku) % 51) * 100;
+}
+
+/** UTC midnight of the day holding `ms`: how invoice dates are stored. */
+function calendarDay(ms: number) {
+  const date = new Date(ms);
+  return Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate());
+}
+
+async function companyBySlug(ctx: QueryCtx | MutationCtx, slug: string) {
+  const company = await ctx.db
+    .query("tenants")
+    .withIndex("by_slug", (q) => q.eq("slug", slug))
+    .unique();
+  if (!company) throw new Error(`No company with slug ${slug}.`);
+  return company;
+}
+
+function assertDev() {
+  if (!localDevBypassEnabled()) throw new Error("devSeedInvoices only runs on a dev deployment (local dev bypass).");
+}
+
+/* ----------------------------------- plan ------------------------------------ */
+
+type Line = { description: string; detail?: string; qty: number; unitMinor: number };
+type Plan = {
+  vendor: string;
+  number: string;
+  date: number;
+  uploadedAt: number;
+  po: string;
+  lines: Line[];
+  assetIds: Id<"assets">[];
+  stockItemIds: Id<"stockItems">[];
+  /** Stock receipts this invoice paid for; each records it (`stockMovements.invoiceId`). */
+  receiptIds: Id<"stockMovements">[];
+};
+
+/** Unit costs for stock items that have none, so receipts have a price. */
+export const priceStock = internalMutation({
+  args: { slug: v.string() },
+  handler: async (ctx, args) => {
+    assertDev();
+    const company = await companyBySlug(ctx, args.slug);
+    const items = await ctx.db
       .query("stockItems")
-      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", company._id).eq("isArchived", false))
-      .take(200);
-    const existing = await ctx.db
-      .query("invoices")
-      .withIndex("by_company", (q) => q.eq("tenantId", company._id))
+      .withIndex("by_company_and_sku", (q) => q.eq("tenantId", company._id))
       .take(1000);
-    return {
-      assets: assetRows,
-      stock: stock.map((item): StockRow => ({ id: item._id, sku: item.sku, name: item.name, unit: item.unit })),
-      existingNumbers: existing.map((row) => row.invoiceNumber).filter((n): n is string => Boolean(n)),
-    };
+    let priced = 0;
+    for (const item of items) {
+      if (item.unitCostMinor !== undefined) continue;
+      await ctx.db.patch(item._id, { unitCostMinor: stockPrice(item.sku), unitCurrency: "USD", updatedAt: Date.now() });
+      priced += 1;
+    }
+    return { priced };
   },
 });
 
+/** Every invoice the company's data calls for, in date order. */
+export const plan = internalQuery({
+  args: { slug: v.string() },
+  handler: async (ctx, args): Promise<{ companyId: Id<"tenants">; companyName: string; plans: Plan[] }> => {
+    assertDev();
+    const company = await companyBySlug(ctx, args.slug);
+    const tenantId = company._id;
+    const plans: Plan[] = [];
+    const po = (key: string) => `PO ${4100 + (hash(`po:${key}`) % 5899)}`;
+    const numberFor = (vendor: string, key: string) => {
+      const prefix = VENDORS[vendor]?.prefix ?? "INV-";
+      const digits = hash(key) % 1_000_000;
+      return prefix === "MA" ? `MA${7_000_000_000 + digits * 997}` : `${prefix}${String(digits).padStart(6, "0")}`;
+    };
+
+    // Assets: one vendor, bought within a week, up to 8 per invoice. Assets already on an invoice are left alone.
+    const assets: Doc<"assets">[] = [];
+    for await (const asset of ctx.db.query("assets").withIndex("by_company_and_tag", (q) => q.eq("tenantId", tenantId))) {
+      if (!asset.vendor || !asset.purchaseDate || !asset.purchaseCostMinor) continue;
+      const linked = await ctx.db
+        .query("invoiceAssetLinks")
+        .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", asset._id))
+        .first();
+      if (!linked) assets.push(asset);
+    }
+    assets.sort((a, b) => a.vendor!.localeCompare(b.vendor!) || a.purchaseDate! - b.purchaseDate! || a.assetTag.localeCompare(b.assetTag));
+    const batches: Doc<"assets">[][] = [];
+    for (const asset of assets) {
+      const current = batches[batches.length - 1];
+      const head = current?.[0];
+      if (
+        current &&
+        head &&
+        head.vendor === asset.vendor &&
+        asset.purchaseDate! - head.purchaseDate! < ASSET_WINDOW &&
+        current.length < ASSETS_PER_INVOICE
+      ) {
+        current.push(asset);
+      } else {
+        batches.push([asset]);
+      }
+    }
+    for (const batch of batches) {
+      const vendor = batch[0]!.vendor!;
+      const grouped = new Map<string, Array<{ asset: Doc<"assets">; serial: string }>>();
+      for (const asset of batch) {
+        const serial = await ctx.db
+          .query("assetSerials")
+          .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+          .first();
+        const key = `${asset.make ?? ""} ${asset.model ?? asset.name}|${asset.purchaseCostMinor}`;
+        grouped.set(key, [...(grouped.get(key) ?? []), { asset, serial: serial?.serialRaw ?? asset.assetTag }]);
+      }
+      const key = batch.map((asset) => asset._id).sort().join(",");
+      const date = calendarDay(Math.min(...batch.map((asset) => asset.purchaseDate!)));
+      plans.push({
+        vendor,
+        number: numberFor(vendor, `assets:${key}`),
+        date,
+        uploadedAt: date + DAY + (hash(key) % (5 * DAY)),
+        po: po(key),
+        lines: [...grouped.values()].map((rows) => {
+          const first = rows[0]!.asset;
+          return {
+            description: [first.make, first.model].filter(Boolean).join(" ") || first.name,
+            detail: `Serials: ${rows.map((row) => row.serial).join(", ")}`,
+            qty: rows.length,
+            unitMinor: first.purchaseCostMinor!,
+          };
+        }),
+        assetIds: batch.map((asset) => asset._id),
+        stockItemIds: [],
+        receiptIds: [],
+      });
+    }
+
+    // Stock: one invoice per vendor per receipt day, for what was received that day.
+    const items = new Map<Id<"stockItems">, Doc<"stockItems">>();
+    const days = new Map<string, { vendor: string; day: number; at: number; moves: Doc<"stockMovements">[] }>();
+    for await (const move of ctx.db
+      .query("stockMovements")
+      .withIndex("by_company_type_created", (q) => q.eq("tenantId", tenantId).eq("movementType", "receipt"))) {
+      if (move.quantity <= 0) continue;
+      let item = items.get(move.stockItemId);
+      if (!item) {
+        const found = await ctx.db.get(move.stockItemId);
+        if (!found || found.tenantId !== tenantId) continue;
+        item = found;
+        items.set(item._id, item);
+      }
+      const vendor = stockVendor(item.sku);
+      const day = calendarDay(move.createdAt);
+      const key = `${vendor}|${day}`;
+      const group = days.get(key) ?? { vendor, day, at: move.createdAt, moves: [] };
+      group.moves.push(move);
+      days.set(key, group);
+    }
+    for (const group of days.values()) {
+      const key = group.moves.map((move) => move._id).sort().join(",");
+      const number = numberFor(group.vendor, `stock:${key}`);
+      const byItem = new Map<Id<"stockItems">, number>();
+      for (const move of group.moves) byItem.set(move.stockItemId, (byItem.get(move.stockItemId) ?? 0) + move.quantity);
+      const lines: Line[] = [];
+      for (const [itemId, qty] of byItem) {
+        const item = items.get(itemId)!;
+        lines.push({
+          description: item.name,
+          detail: `SKU ${item.sku}`,
+          qty,
+          unitMinor: item.unitCostMinor ?? stockPrice(item.sku),
+        });
+      }
+      plans.push({
+        vendor: group.vendor,
+        number,
+        date: group.day,
+        // Uploaded the day the stock came in, a few hours after it was received.
+        uploadedAt: group.at + (1 + (hash(key) % 6)) * 60 * 60 * 1000,
+        po: po(key),
+        lines,
+        assetIds: [],
+        stockItemIds: [...byItem.keys()],
+        receiptIds: group.moves.map((move) => move._id),
+      });
+    }
+
+    const now = Date.now();
+    for (const row of plans) row.uploadedAt = Math.min(row.uploadedAt, now - 60_000);
+    plans.sort((a, b) => a.date - b.date || a.number.localeCompare(b.number));
+    return { companyId: tenantId, companyName: company.name, plans };
+  },
+});
+
+/* ----------------------------------- write ----------------------------------- */
+
 export const insert = internalMutation({
   args: {
+    companyId: v.id("tenants"),
     invoiceNumber: v.string(),
     fileName: v.string(),
-    storageId: v.id("_storage"),
+    fileKey: v.string(),
     sha256: v.string(),
+    vendor: v.string(),
+    invoiceDate: v.number(),
+    amountMinor: v.number(),
     createdAt: v.number(),
     assetIds: v.array(v.id("assets")),
     stockItemIds: v.array(v.id("stockItems")),
+    receiptIds: v.array(v.id("stockMovements")),
   },
   handler: async (ctx, args) => {
-    if (!localDevBypassEnabled()) throw new Error("devSeedInvoices only runs with the local dev bypass.");
-    const company = await ctx.db
-      .query("tenants")
-      .withIndex("by_slug", (q) => q.eq("slug", LOCAL_PREVIEW_SLUG))
-      .unique();
-    if (!company) throw new Error("No local preview company.");
-    const tenantId = company._id;
-    const taken = await ctx.db
-      .query("invoices")
-      .withIndex("by_company_and_number", (q) => q.eq("tenantId", tenantId).eq("invoiceNumber", args.invoiceNumber))
-      .first();
+    assertDev();
+    const tenantId = args.companyId;
+    if (!args.fileKey.startsWith(tenantFilePrefix(tenantId))) throw new Error("File belongs to another company.");
+    const taken =
+      (await ctx.db
+        .query("invoices")
+        .withIndex("by_company_and_number", (q) => q.eq("tenantId", tenantId).eq("invoiceNumber", args.invoiceNumber))
+        .first()) ??
+      (await ctx.db
+        .query("invoices")
+        .withIndex("by_company_and_hash", (q) => q.eq("tenantId", tenantId).eq("contentSha256", args.sha256))
+        .first());
     if (taken) {
-      await ctx.storage.delete(args.storageId);
+      await deleteStoredFile(ctx, { fileKey: args.fileKey });
       return { skipped: true };
     }
     const users = await ctx.db
       .query("users")
       .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
       .take(200);
-    const uploader =
-      users.find((user) => user.department === "IT" && user.lifecycle === "active") ?? users[0];
+    const uploader = users.find((user) => user.department === "IT" && !user.isArchived) ?? users.find((user) => !user.isArchived);
     const invoiceId = await ctx.db.insert("invoices", {
       tenantId,
       invoiceNumber: args.invoiceNumber,
       fileName: args.fileName,
       contentType: "application/pdf",
-      storageId: args.storageId,
+      fileKey: args.fileKey,
       contentSha256: args.sha256,
-      searchText: [args.invoiceNumber, args.fileName].join(" ").toLowerCase(),
+      amountMinor: args.amountMinor,
+      currency: "USD",
+      invoiceDate: args.invoiceDate,
+      vendor: args.vendor,
+      searchText: [args.invoiceNumber, args.fileName, args.vendor].join(" ").toLowerCase(),
       createdAt: args.createdAt,
       ...(uploader ? { uploadedByUserId: uploader._id } : {}),
     });
+    const linkedBy = uploader ? { linkedByUserId: uploader._id } : {};
     for (const assetId of args.assetIds) {
-      await ctx.db.insert("invoiceAssetLinks", {
-        tenantId,
-        invoiceId,
-        assetId,
-        createdAt: args.createdAt,
-        ...(uploader ? { linkedByUserId: uploader._id } : {}),
-      });
+      await ctx.db.insert("invoiceAssetLinks", { tenantId, invoiceId, assetId, createdAt: args.createdAt, ...linkedBy });
     }
     for (const stockItemId of args.stockItemIds) {
-      await ctx.db.insert("invoiceStockLinks", {
-        tenantId,
-        invoiceId,
-        stockItemId,
-        createdAt: args.createdAt,
-        ...(uploader ? { linkedByUserId: uploader._id } : {}),
-      });
+      const exists = await ctx.db
+        .query("invoiceStockLinks")
+        .withIndex("by_company_invoice_stock", (q) => q.eq("tenantId", tenantId).eq("invoiceId", invoiceId).eq("stockItemId", stockItemId))
+        .first();
+      if (!exists) await ctx.db.insert("invoiceStockLinks", { tenantId, invoiceId, stockItemId, createdAt: args.createdAt, ...linkedBy });
     }
+    await recordReceipts(ctx, tenantId, invoiceId, args.receiptIds);
     await ctx.db.insert("auditEvents", {
       tenantId,
       action: "catalog.invoice_uploaded",
@@ -174,150 +355,115 @@ export const insert = internalMutation({
   },
 });
 
-type Line = { description: string; detail?: string; qty: number; unitMinor: number };
-type PlannedInvoice = {
-  vendor: string;
-  number: string;
-  date: number;
-  po: string;
-  lines: Line[];
-  assetIds: Id<"assets">[];
-  stockItemIds: Id<"stockItems">[];
-};
+/** Each receipt records the invoice it was bought on, unless it already records one. */
+async function recordReceipts(ctx: MutationCtx, tenantId: Id<"tenants">, invoiceId: Id<"invoices">, receiptIds: Id<"stockMovements">[]) {
+  let recorded = 0;
+  for (const id of receiptIds) {
+    const move = await ctx.db.get(id);
+    if (!move || move.tenantId !== tenantId || move.movementType !== "receipt" || move.invoiceId) continue;
+    await ctx.db.patch(move._id, { invoiceId });
+    recorded += 1;
+  }
+  return recorded;
+}
 
-export const run = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ created: number; skipped: number; assetLinks: number; stockLinks: number }> => {
-    if (!localDevBypassEnabled()) throw new Error("devSeedInvoices only runs with the local dev bypass.");
-    const data = await ctx.runQuery(internal.devSeedInvoices.catalog, {});
-    const existing = new Set(data.existingNumbers);
-    let seed = 4242;
-    const rand = () => {
-      seed = (seed * 1103515245 + 12345) % 2147483648;
-      return seed / 2147483648;
-    };
-    const plans: PlannedInvoice[] = [];
-    let counter = 0;
-    const numberFor = (vendor: string) => {
-      counter += 1;
-      const prefix = VENDORS[vendor]?.prefix ?? "INV-";
-      return `${prefix}${prefix === "MA" ? 7000000000 + counter * 7919 : 880000 + counter * 37}`;
-    };
-
-    // Asset purchases: same vendor, bought within a few weeks, up to 8 per invoice.
-    const sorted = [...data.assets].sort((a, b) => a.vendor.localeCompare(b.vendor) || a.purchaseDate - b.purchaseDate);
-    const batches: AssetRow[][] = [];
-    for (const asset of sorted) {
-      const current = batches[batches.length - 1];
-      const head = current?.[0];
-      if (current && head && head.vendor === asset.vendor && asset.purchaseDate - head.purchaseDate < 40 * DAY && current.length < 8) {
-        current.push(asset);
-      } else {
-        batches.push([asset]);
-      }
-    }
-    // Most purchases have their invoice on file; a few are still missing, like a real shop.
-    const chosen = batches.filter((batch) => batch.length >= 2 || rand() < 0.35).filter(() => rand() < 0.8);
-    const stockBySku = new Map(data.stock.map((item) => [item.sku, item]));
-    const accessoriesFor = (vendor: string): string[] =>
-      vendor === "Apple Business" ? ["PWR-96W-USBC", "BAG-SLEEVE-14"] : vendor === "CDW" ? ["ADP-USBC-ETH", "BAG-BACKPACK"] : [];
-    for (const batch of chosen) {
-      const vendor = batch[0]!.vendor;
-      const date = Math.min(...batch.map((asset) => asset.purchaseDate));
-      const grouped = new Map<string, AssetRow[]>();
-      for (const asset of batch) {
-        const key = `${asset.make} ${asset.model}|${asset.costMinor}`;
-        grouped.set(key, [...(grouped.get(key) ?? []), asset]);
-      }
-      const lines: Line[] = [...grouped.values()].map((rows) => ({
-        description: `${rows[0]!.make} ${rows[0]!.model}`,
-        detail: `Serials: ${rows.map((row) => row.serial ?? row.tag).join(", ")}`,
-        qty: rows.length,
-        unitMinor: rows[0]!.costMinor,
-      }));
-      const stockItemIds: Id<"stockItems">[] = [];
-      if (batch.length >= 4 && rand() < 0.5) {
-        for (const sku of accessoriesFor(vendor)) {
-          const item = stockBySku.get(sku);
-          if (!item) continue;
-          stockItemIds.push(item.id);
-          lines.push({ description: item.name, detail: `SKU ${item.sku}`, qty: batch.length, unitMinor: STOCK_PRICES[sku] ?? 2500 });
-        }
-      }
-      plans.push({
-        vendor,
-        number: numberFor(vendor),
-        date,
-        po: `PO ${4100 + Math.floor(rand() * 899)}`,
-        lines,
-        assetIds: batch.map((asset) => asset.id),
-        stockItemIds,
-      });
-    }
-
-    // Stock purchase orders: consumables restocks spread over the last year and a half.
-    const stockVendors = ["CDW", "Amazon Business", "Amazon Business", "SHI"];
-    for (let i = 0; i < 14; i += 1) {
-      const vendor = stockVendors[i % stockVendors.length]!;
-      const count = 3 + Math.floor(rand() * 4);
-      const picked = new Map<string, StockRow>();
-      while (picked.size < Math.min(count, data.stock.length)) {
-        const item = data.stock[Math.floor(rand() * data.stock.length)]!;
-        if (STOCK_PRICES[item.sku] !== undefined) picked.set(item.sku, item);
-        if (picked.size === 0 && data.stock.every((row) => STOCK_PRICES[row.sku] === undefined)) break;
-      }
-      if (picked.size === 0) continue;
-      const items = [...picked.values()];
-      plans.push({
-        vendor,
-        number: numberFor(vendor),
-        date: Date.now() - Math.floor((20 + rand() * 520) * DAY),
-        po: `PO ${4100 + Math.floor(rand() * 899)}`,
-        lines: items.map((item) => ({
-          description: item.name,
-          detail: `SKU ${item.sku}`,
-          qty: (item.sku.startsWith("CBL") ? 10 : 2) + Math.floor(rand() * 20),
-          unitMinor: STOCK_PRICES[item.sku]!,
-        })),
-        assetIds: [],
-        stockItemIds: items.map((item) => item.id),
-      });
-    }
-
-    let created = 0;
-    let skipped = 0;
-    let assetLinks = 0;
-    let stockLinks = 0;
-    for (const plan of plans) {
-      if (existing.has(plan.number)) {
-        skipped += 1;
-        continue;
-      }
-      const bytes = invoicePdf(plan);
-      const hashed = await crypto.subtle.digest("SHA-256", bytes);
-      const sha256 = [...new Uint8Array(hashed)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
-      const storageId = await ctx.storage.store(new Blob([bytes], { type: "application/pdf" }));
-      const vendorSlug = plan.vendor.replace(/[^A-Za-z]/g, "");
-      const result = await ctx.runMutation(internal.devSeedInvoices.insert, {
-        invoiceNumber: plan.number,
-        fileName: `${vendorSlug}_Invoice_${plan.number.replace(/^[A-Z]+-?/, "")}.pdf`,
-        storageId,
-        sha256,
-        createdAt: Math.min(Date.now() - DAY, plan.date + Math.floor(2 + rand() * 10) * DAY),
-        assetIds: plan.assetIds,
-        stockItemIds: plan.stockItemIds,
-      });
-      if (result.skipped) {
-        skipped += 1;
-      } else {
-        created += 1;
-        assetLinks += plan.assetIds.length;
-        stockLinks += plan.stockItemIds.length;
-      }
-    }
-    return { created, skipped, assetLinks, stockLinks };
+/** For invoices made before receipts recorded their invoice: point each covered receipt at it. */
+export const linkReceipts = internalMutation({
+  args: { companyId: v.id("tenants"), invoiceNumber: v.string(), receiptIds: v.array(v.id("stockMovements")) },
+  handler: async (ctx, args) => {
+    assertDev();
+    const invoice = await ctx.db
+      .query("invoices")
+      .withIndex("by_company_and_number", (q) => q.eq("tenantId", args.companyId).eq("invoiceNumber", args.invoiceNumber))
+      .first();
+    if (!invoice) return { recorded: 0 };
+    return { recorded: await recordReceipts(ctx, args.companyId, invoice._id, args.receiptIds) };
   },
 });
+
+export const existingNumbers = internalQuery({
+  args: { companyId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const numbers: string[] = [];
+    for await (const invoice of ctx.db.query("invoices").withIndex("by_company", (q) => q.eq("tenantId", args.companyId))) {
+      if (invoice.invoiceNumber) numbers.push(invoice.invoiceNumber);
+    }
+    return numbers;
+  },
+});
+
+function totals(plan: Plan) {
+  const subtotal = plan.lines.reduce((sum, line) => sum + line.qty * line.unitMinor, 0);
+  const tax = Math.round(subtotal * 0.0625);
+  const shipping = subtotal > 50000 ? 0 : 1499;
+  return { subtotal, tax, shipping, total: subtotal + tax + shipping };
+}
+
+/** Uploads up to BATCH missing invoices, then schedules itself for the rest. */
+export const run = internalAction({
+  args: { slug: v.optional(v.string()), created: v.optional(v.number()) },
+  handler: async (ctx, args): Promise<{ created: number; remaining: number; done: boolean; receiptsLinked: number }> => {
+    assertDev();
+    const slug = args.slug ?? LOCAL_PREVIEW_SLUG;
+    const config = requireFilesConfig();
+    if (!args.created) await ctx.runMutation(internal.devSeedInvoices.priceStock, { slug });
+    const { companyId, companyName, plans } = await ctx.runQuery(internal.devSeedInvoices.plan, { slug });
+    const existing = new Set(await ctx.runQuery(internal.devSeedInvoices.existingNumbers, { companyId }));
+    const todo = plans.filter((plan) => !existing.has(plan.number));
+    // Invoices already on file: make sure their receipts record them (first batch only).
+    let receiptsLinked = 0;
+    if (!args.created) {
+      for (const plan of plans) {
+        if (plan.receiptIds.length === 0 || !existing.has(plan.number)) continue;
+        const linked = await ctx.runMutation(internal.devSeedInvoices.linkReceipts, {
+          companyId,
+          invoiceNumber: plan.number,
+          receiptIds: plan.receiptIds,
+        });
+        receiptsLinked += linked.recorded;
+      }
+    }
+    let created = args.created ?? 0;
+    for (const plan of todo.slice(0, BATCH)) {
+      const bytes = invoicePdf(plan, companyName);
+      const uploadUrl = await fileUploadUrl(companyId, "invoice");
+      const response = await fetch(uploadUrl, {
+        method: "POST",
+        headers: { "content-type": "application/pdf" },
+        body: new Blob([bytes], { type: "application/pdf" }),
+      });
+      if (!response.ok) throw new Error(`Invoice upload failed (${response.status}): ${await response.text()}`);
+      const { storageId: token } = (await response.json()) as { storageId: string };
+      const receipt = await readFileReceipt(config.secret, token);
+      if (!receipt) throw new Error("The file Worker returned an invalid receipt.");
+      const vendorSlug = plan.vendor.replace(/[^A-Za-z]/g, "");
+      const result = await ctx.runMutation(internal.devSeedInvoices.insert, {
+        companyId,
+        invoiceNumber: plan.number,
+        fileName: `${vendorSlug}_Invoice_${plan.number}.pdf`,
+        fileKey: receipt.key,
+        sha256: receipt.sha256,
+        vendor: plan.vendor,
+        invoiceDate: plan.date,
+        amountMinor: totals(plan).total,
+        createdAt: plan.uploadedAt,
+        assetIds: plan.assetIds,
+        stockItemIds: plan.stockItemIds,
+        receiptIds: plan.receiptIds,
+      });
+      if (!result.skipped) created += 1;
+    }
+    const remaining = Math.max(0, todo.length - BATCH);
+    if (remaining > 0) {
+      await ctx.scheduler.runAfter(0, internal.devSeedInvoices.run, { slug, created });
+    } else {
+      console.log(`devSeedInvoices: ${created} invoices created for ${slug}`);
+    }
+    return { created, remaining, done: remaining === 0, receiptsLinked };
+  },
+});
+
+/* ------------------------------------ PDF ------------------------------------ */
 
 function money(minor: number) {
   return `$${(minor / 100).toLocaleString("en-US", { minimumFractionDigits: 2, maximumFractionDigits: 2 })}`;
@@ -328,13 +474,12 @@ function pdfText(value: string) {
 }
 
 /** A one-page (or more) Letter PDF built by hand: Helvetica text and a few rules. */
-function invoicePdf(plan: PlannedInvoice): Uint8Array<ArrayBuffer> {
+function invoicePdf(plan: Plan, companyName: string): Uint8Array<ArrayBuffer> {
   const vendor = VENDORS[plan.vendor] ?? { legal: plan.vendor, address: [], prefix: "", terms: "Net 30" };
-  const subtotal = plan.lines.reduce((sum, line) => sum + line.qty * line.unitMinor, 0);
-  const tax = Math.round(subtotal * 0.0625);
-  const shipping = subtotal > 50000 ? 0 : 1499;
-  const date = new Date(plan.date).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
-  const due = new Date(plan.date + 30 * DAY).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric" });
+  const { subtotal, tax, shipping, total } = totals(plan);
+  const format = (ms: number) => new Date(ms).toLocaleDateString("en-US", { year: "numeric", month: "long", day: "numeric", timeZone: "UTC" });
+  const date = format(plan.date);
+  const due = format(plan.date + 30 * DAY);
 
   const pages: string[][] = [[]];
   let y = 0;
@@ -353,13 +498,10 @@ function invoicePdf(plan: PlannedInvoice): Uint8Array<ArrayBuffer> {
     right(562, 707, 10, `Date: ${date}`);
     right(562, 694, 10, `Customer PO: ${plan.po}`);
     text(50, 660, 9, "BILL TO", true);
-    text(50, 646, 10, "Northwind Labs, Inc. - Accounts Payable");
-    text(50, 633, 10, "233 S Wacker Dr, Suite 4400");
-    text(50, 620, 10, "Chicago, IL 60606");
+    text(50, 646, 10, `${companyName} - Accounts Payable`);
     text(330, 660, 9, "SHIP TO", true);
-    text(330, 646, 10, "Northwind Labs - IT Department");
+    text(330, 646, 10, `${companyName} - IT Department`);
     text(330, 633, 10, "Attn: IT Stockroom");
-    text(330, 620, 10, "233 S Wacker Dr, Chicago, IL 60606");
     op("0.93 g 50 584 512 18 re f 0 g");
     text(56, 589, 9, "DESCRIPTION", true);
     right(420, 589, 9, "QTY", true);
@@ -390,20 +532,20 @@ function invoicePdf(plan: PlannedInvoice): Uint8Array<ArrayBuffer> {
     y -= 10;
   }
   y -= 10;
-  const totals: Array<[string, string, boolean]> = [
+  const rows: Array<[string, string, boolean]> = [
     ["Subtotal", money(subtotal), false],
     ["Shipping", shipping === 0 ? "Free" : money(shipping), false],
     ["Sales tax (6.25%)", money(tax), false],
-    ["Total due", money(subtotal + tax + shipping), true],
+    ["Total due", money(total), true],
   ];
-  for (const [label, value, bold] of totals) {
+  for (const [label, value, bold] of rows) {
     right(470, y, bold ? 11 : 10, label, bold);
     right(556, y, bold ? 11 : 10, value, bold);
     y -= bold ? 18 : 14;
   }
   text(50, 96, 9, vendor.terms.startsWith("Paid") ? `Terms: ${vendor.terms}. Paid in full on ${date}.` : `Terms: ${vendor.terms}. Payment due ${due}.`);
   text(50, 83, 9, "Questions about this invoice? Contact your account team and reference the invoice number.");
-  text(50, 60, 8, "Sample document generated for the Nidus local preview. Not a real invoice.");
+  text(50, 60, 8, "Sample document generated for Nidus demo data. Not a real invoice.");
 
   const enc = new TextEncoder();
   const objects: string[] = [];
@@ -452,23 +594,21 @@ function wrap(value: string, width: number) {
   return out;
 }
 
-/** Removes invoices this seed created (file names like Vendor_Invoice_123.pdf), their links, and files. */
+/* ------------------------------------ clear ---------------------------------- */
+
+/** Removes invoices this seed created (file names like Vendor_Invoice_CDW-123456.pdf), their links, files, and audit rows. */
 export const clear = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    if (!localDevBypassEnabled()) throw new Error("devSeedInvoices only runs with the local dev bypass.");
-    const company = await ctx.db
-      .query("tenants")
-      .withIndex("by_slug", (q) => q.eq("slug", LOCAL_PREVIEW_SLUG))
-      .unique();
-    if (!company) throw new Error("No local preview company.");
+  args: { slug: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    assertDev();
+    const company = await companyBySlug(ctx, args.slug ?? LOCAL_PREVIEW_SLUG);
     const invoices = await ctx.db
       .query("invoices")
       .withIndex("by_company", (q) => q.eq("tenantId", company._id))
       .take(1000);
     let removed = 0;
     for (const invoice of invoices) {
-      if (!/^[A-Za-z]+_Invoice_\d+\.pdf$/.test(invoice.fileName)) continue;
+      if (!SEED_FILE.test(invoice.fileName)) continue;
       const assetLinks = await ctx.db
         .query("invoiceAssetLinks")
         .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", company._id).eq("invoiceId", invoice._id))
@@ -479,11 +619,15 @@ export const clear = internalMutation({
         .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", company._id).eq("invoiceId", invoice._id))
         .collect();
       for (const link of stockLinks) await ctx.db.delete(link._id);
+      const receipts = await ctx.db
+        .query("stockMovements")
+        .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", company._id).eq("invoiceId", invoice._id))
+        .collect();
+      for (const move of receipts) await ctx.db.patch(move._id, { invoiceId: undefined });
       await deleteStoredFile(ctx, invoice);
       await ctx.db.delete(invoice._id);
       removed += 1;
     }
-    // Activity entries for seed invoices that no longer exist.
     const uploads = await ctx.db
       .query("auditEvents")
       .withIndex("by_action", (q) => q.eq("action", "catalog.invoice_uploaded"))

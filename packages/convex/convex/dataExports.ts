@@ -55,6 +55,7 @@ import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScop
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { scheduledJobDone } from "./lib/reportSchedules";
+import { storedFileUrl } from "./lib/files";
 import { buildMonthEnd } from "./monthEndReport";
 import { assetStatus, exportFormat, exportKind } from "./validators";
 
@@ -196,6 +197,7 @@ export const listMine = query({
         assetStatus: job.assetStatus ?? null,
         format: job.format ?? ("csv" as const),
         period: job.period ?? null,
+        invoiceCount: job.invoiceFiles?.length ?? 0,
         periodLabel: job.period ? monthPeriodLabel(job.period) : null,
         scheduled: job.scheduleId !== undefined,
         status: stale ? ("failed" as const) : job.status,
@@ -217,6 +219,45 @@ export const listMine = query({
   },
 });
 
+/**
+ * Signed links to the invoice files of one of the person's finished month-end
+ * reports, and where each goes in the download. Only while they can still run
+ * the report. The browser fetches each file and packs it with the report, so
+ * invoice files are never copied into Convex storage.
+ */
+export const invoiceFiles = query({
+  args: { jobId: v.id("exportJobs") },
+  handler: async (ctx, args) => {
+    const access = await requireActor(ctx);
+    const job = await ctx.db.get(args.jobId);
+    if (
+      !job ||
+      job.tenantId !== access.company._id ||
+      job.requestedByUserId !== access.user._id ||
+      job.kind !== "month_end" ||
+      job.status !== "ready" ||
+      job.expiresAt <= Date.now()
+    ) {
+      throw itamError("NOT_FOUND", "That report was not found.");
+    }
+    if (!canExport(job.kind, access.permissions)) {
+      throw itamError("FORBIDDEN", "You cannot export this module.");
+    }
+    const files: Array<{ path: string; url: string; invoiceNumber: string | null }> = [];
+    const missing: string[] = [];
+    for (const entry of job.invoiceFiles ?? []) {
+      const invoice = await ctx.db.get(entry.invoiceId);
+      const url = invoice && invoice.tenantId === job.tenantId ? await storedFileUrl(ctx, invoice) : null;
+      if (invoice && url) {
+        files.push({ path: entry.path, url, invoiceNumber: invoice.invoiceNumber ?? null });
+      } else {
+        missing.push(entry.path);
+      }
+    }
+    return { files, missing };
+  },
+});
+
 export const build = internalAction({
   args: { jobId: v.id("exportJobs") },
   handler: async (ctx, args): Promise<null> => {
@@ -235,6 +276,7 @@ export const build = internalAction({
           rowCount: built.rowCount,
           byteSize: built.blob.size,
           truncated: built.truncated,
+          invoiceFiles: built.invoiceFiles,
         });
         return null;
       }
@@ -330,6 +372,7 @@ export const finish = internalMutation({
     rowCount: v.number(),
     byteSize: v.number(),
     truncated: v.boolean(),
+    invoiceFiles: v.optional(v.array(v.object({ invoiceId: v.id("invoices"), path: v.string() }))),
   },
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
@@ -338,6 +381,7 @@ export const finish = internalMutation({
       return;
     }
     await ctx.db.patch(job._id, {
+      ...(args.invoiceFiles ? { invoiceFiles: args.invoiceFiles } : {}),
       status: "ready",
       storageId: args.storageId,
       rowCount: args.rowCount,

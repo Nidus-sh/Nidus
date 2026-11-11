@@ -20,9 +20,10 @@ import {
   type AssetStatus,
   type ExportFormat,
   type ExportKind,
+  zipStored,
 } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { CalendarClock, Download, FileDown } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -260,7 +261,11 @@ function JobRow({ job }: { job: Job }) {
       </TableCell>
       <TableCell className="text-right">
         {job.downloadUrl ? (
-          <DownloadButton id={job.id} url={job.downloadUrl} fileName={job.fileName} />
+          job.invoiceCount > 0 ? (
+            <MonthEndDownload id={job.id} url={job.downloadUrl} fileName={job.fileName} invoiceCount={job.invoiceCount} />
+          ) : (
+            <DownloadButton id={job.id} url={job.downloadUrl} fileName={job.fileName} />
+          )
         ) : job.status === "ready" && !job.allowed ? (
           <span className="text-xs text-muted-foreground">No longer allowed</span>
         ) : null}
@@ -298,11 +303,117 @@ function JobStatus({ job }: { job: Job }) {
   );
 }
 
+function saveBlob(blob: Blob, fileName: string) {
+  const href = URL.createObjectURL(blob);
+  const anchor = document.createElement("a");
+  anchor.href = href;
+  anchor.download = fileName;
+  anchor.click();
+  setTimeout(() => URL.revokeObjectURL(href), 1000);
+}
+
+/**
+ * A month-end report with its invoices (#72): one .zip holding the report and
+ * an `invoices/` folder with every invoice from the month, named as the
+ * report's `file` column says. Invoice files stay in R2; they are fetched here
+ * by signed link and packed in the browser. "Report only" saves just the report.
+ */
+function MonthEndDownload({
+  id,
+  url,
+  fileName,
+  invoiceCount,
+}: {
+  id: Id<"exportJobs">;
+  url: string;
+  fileName: string;
+  invoiceCount: number;
+}) {
+  const convex = useConvex();
+  const [progress, setProgress] = useState<string | null>(null);
+  const zipName = fileName.replace(/\.[a-z]+$/, ".zip");
+
+  async function download() {
+    setProgress("Preparing…");
+    try {
+      const [report, links] = await Promise.all([
+        fetch(url).then(async (response) => {
+          if (!response.ok) throw new Error(`Download failed (${response.status}).`);
+          return new Uint8Array(await response.arrayBuffer());
+        }),
+        convex.query(api.dataExports.invoiceFiles, { jobId: id }),
+      ]);
+      const entries: Array<{ path: string; data: Uint8Array }> = [{ path: fileName, data: report }];
+      const missing = [...links.missing];
+      let done = 0;
+      const queue = [...links.files];
+      const worker = async () => {
+        for (let file = queue.shift(); file; file = queue.shift()) {
+          try {
+            const response = await fetch(file.url);
+            if (!response.ok) throw new Error(String(response.status));
+            entries.push({ path: file.path, data: new Uint8Array(await response.arrayBuffer()) });
+          } catch {
+            missing.push(file.path);
+          }
+          done += 1;
+          setProgress(`Invoices ${done}/${links.files.length}`);
+        }
+      };
+      await Promise.all(Array.from({ length: Math.min(4, queue.length) }, worker));
+      if (missing.length > 0) {
+        const note = `These invoices could not be included. Open them from the Invoices page in Nidus:\r\n\r\n${missing.join("\r\n")}\r\n`;
+        entries.push({ path: "invoices/MISSING.txt", data: new TextEncoder().encode(note) });
+      }
+      entries.sort((left, right) => (left.path === fileName ? -1 : right.path === fileName ? 1 : left.path.localeCompare(right.path)));
+      const zip = zipStored(entries);
+      saveBlob(new Blob([zip as Uint8Array<ArrayBuffer>], { type: "application/zip" }), zipName);
+      if (missing.length > 0) {
+        toast.warning(`${missing.length} invoice${missing.length === 1 ? "" : "s"} could not be included. See invoices/MISSING.txt.`);
+      }
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not download the report with its invoices."));
+    } finally {
+      setProgress(null);
+    }
+  }
+
+  return (
+    <div className="flex flex-col items-end gap-1">
+      <Button
+        type="button"
+        size="sm"
+        variant="outline"
+        onClick={() => void download()}
+        disabled={progress !== null}
+        title={zipName}
+        data-export-id={id}
+      >
+        {progress ? <Spinner /> : <Download />}
+        {progress ?? `Download with ${invoiceCount} invoice${invoiceCount === 1 ? "" : "s"}`}
+      </Button>
+      <DownloadButton id={id} url={url} fileName={fileName} label="Report only" variant="ghost" />
+    </div>
+  );
+}
+
 /**
  * Fetch the file and save it under its export name (a cross-origin link
  * would save it under the storage id). If the fetch fails, open the link.
  */
-function DownloadButton({ id, url, fileName }: { id: Id<"exportJobs">; url: string; fileName: string }) {
+function DownloadButton({
+  id,
+  url,
+  fileName,
+  label = "Download",
+  variant = "outline",
+}: {
+  id: Id<"exportJobs">;
+  url: string;
+  fileName: string;
+  label?: string;
+  variant?: "outline" | "ghost";
+}) {
   const [busy, setBusy] = useState(false);
   async function download() {
     setBusy(true);
@@ -311,13 +422,7 @@ function DownloadButton({ id, url, fileName }: { id: Id<"exportJobs">; url: stri
       if (!response.ok) {
         throw new Error(`Download failed (${response.status}).`);
       }
-      const blob = await response.blob();
-      const href = URL.createObjectURL(blob);
-      const anchor = document.createElement("a");
-      anchor.href = href;
-      anchor.download = fileName;
-      anchor.click();
-      setTimeout(() => URL.revokeObjectURL(href), 1000);
+      saveBlob(await response.blob(), fileName);
     } catch {
       window.open(url, "_blank", "noopener");
     } finally {
@@ -328,14 +433,14 @@ function DownloadButton({ id, url, fileName }: { id: Id<"exportJobs">; url: stri
     <Button
       type="button"
       size="sm"
-      variant="outline"
+      variant={variant}
       onClick={() => void download()}
       disabled={busy}
       title={fileName}
       data-export-id={id}
     >
       {busy ? <Spinner /> : <Download />}
-      Download
+      {label}
     </Button>
   );
 }

@@ -95,7 +95,7 @@ export function recentMonthPeriods(now: number, count = 24, timeZone = DEFAULT_T
 
 /* --------------------------------- sections --------------------------------- */
 
-export const MONTH_END_SECTION_KEYS = ["invoices", "received", "out", "assets", "stock"] as const;
+export const MONTH_END_SECTION_KEYS = ["invoices", "received", "out", "received_out", "assets", "stock"] as const;
 export type MonthEndSectionKey = (typeof MONTH_END_SECTION_KEYS)[number];
 
 type SectionSpec = {
@@ -109,19 +109,15 @@ type SectionSpec = {
 export const MONTH_END_SECTIONS: Record<MonthEndSectionKey, SectionSpec> = {
   invoices: {
     title: "Invoices",
-    description: "Invoices dated in the month (or uploaded in it, when the invoice has no date).",
-    columns: ["invoice_number", "invoice_date", "vendor", "amount", "currency", "linked_assets", "linked_stock", "file_name"],
+    description:
+      "Invoices dated in the month (or uploaded in it, when the invoice has no date). `file` is where the invoice is in the download.",
+    columns: ["invoice_number", "invoice_date", "vendor", "amount", "currency", "linked_assets", "linked_stock", "file_name", "file"],
     numeric: ["amount"],
   },
   received: {
     title: "Received",
-    description: "Stock received or returned, and assets added or returned, during the month.",
-    columns: ["date", "type", "reference", "name", "quantity", "unit_cost", "value", "currency", "location", "from", "invoices", "by", "note"],
-    numeric: ["quantity", "unit_cost", "value"],
-  },
-  out: {
-    title: "Out",
-    description: "Where things went: stock issued, moved or written off, and assets assigned, moved or archived.",
+    description:
+      "Stock received or returned, and assets added or returned, during the month. `invoice` is the invoice the receipt was recorded against; `invoice_file` is where it is in the download.",
     columns: [
       "date",
       "type",
@@ -131,14 +127,64 @@ export const MONTH_END_SECTIONS: Record<MonthEndSectionKey, SectionSpec> = {
       "unit_cost",
       "value",
       "currency",
-      "from_location",
-      "to_location",
-      "given_to",
-      "given_to_email",
+      "location",
+      "from",
+      "invoice",
+      "invoice_file",
       "by",
       "note",
     ],
     numeric: ["quantity", "unit_cost", "value"],
+  },
+  out: {
+    title: "Issued from older stock",
+    description:
+      "What went out to staff this month from stock received before the month: stock issued and assets assigned. Each issue is traced to the receipt it came from (first in, first out), with that receipt's date and invoice; an issue drawn from two receipts is two rows. Items received this month are under Received and issued.",
+    columns: [
+      "date",
+      "type",
+      "reference",
+      "name",
+      "quantity",
+      "unit_cost",
+      "value",
+      "currency",
+      "received_date",
+      "invoice",
+      "invoice_file",
+      "from_location",
+      "given_to",
+      "given_to_email",
+      "cost_center",
+      "by",
+      "note",
+    ],
+    numeric: ["quantity", "unit_cost", "value"],
+  },
+  received_out: {
+    title: "Received and issued",
+    description:
+      "Each stock receipt and asset added this month, with its invoice, and what of it went out to staff this month (first in, first out). A receipt with nothing out shows one row.",
+    columns: [
+      "reference",
+      "name",
+      "type",
+      "received_date",
+      "received_quantity",
+      "unit_cost",
+      "currency",
+      "invoice",
+      "invoice_file",
+      "out_date",
+      "out_quantity",
+      "out_value",
+      "given_to",
+      "given_to_email",
+      "cost_center",
+      "by",
+      "note",
+    ],
+    numeric: ["received_quantity", "unit_cost", "out_quantity", "out_value"],
   },
   assets: {
     title: "Assets at month end",
@@ -168,6 +214,37 @@ export const MONTH_END_SECTIONS: Record<MonthEndSectionKey, SectionSpec> = {
 
 export type MonthEndRows = Record<MonthEndSectionKey, string[][]>;
 
+/** Folder in the month-end download that holds the invoice files. */
+export const MONTH_END_INVOICE_FOLDER = "invoices";
+
+function safePart(value: string) {
+  return value
+    .normalize("NFKD")
+    .replace(/[\u0300-\u036f]/g, "")
+    .replace(/[^A-Za-z0-9._-]+/g, "-")
+    .replace(/^[-.]+|[-.]+$/g, "")
+    .slice(0, 60);
+}
+
+/**
+ * Where one invoice goes in the month-end download:
+ * `invoices/2026-10-02_INV-1001.pdf`. Date, then the invoice number (or the
+ * file's own name), keeping the file's extension. `used` makes names unique.
+ */
+export function monthEndInvoicePath(
+  invoice: { invoiceNumber?: string; date?: string; fileName: string },
+  used: Set<string>,
+) {
+  const dot = invoice.fileName.lastIndexOf(".");
+  const ext = dot > 0 ? safePart(invoice.fileName.slice(dot + 1)).toLowerCase() : "";
+  const stem = safePart(invoice.invoiceNumber || (dot > 0 ? invoice.fileName.slice(0, dot) : invoice.fileName)) || "invoice";
+  const base = `${MONTH_END_INVOICE_FOLDER}/${invoice.date || "undated"}_${stem}`;
+  let path = ext ? `${base}.${ext}` : base;
+  for (let n = 2; used.has(path.toLowerCase()); n += 1) path = ext ? `${base}-${n}.${ext}` : `${base}-${n}`;
+  used.add(path.toLowerCase());
+  return path;
+}
+
 export type MonthEndReport = {
   companyName: string;
   period: string;
@@ -179,7 +256,12 @@ export type MonthEndReport = {
 };
 
 export function emptyMonthEndRows(): MonthEndRows {
-  return { invoices: [], received: [], out: [], assets: [], stock: [] };
+  return { invoices: [], received: [], out: [], received_out: [], assets: [], stock: [] };
+}
+
+/** One row for a section from named values; unknown names are ignored, missing ones are blank. */
+export function monthEndRow(key: MonthEndSectionKey, values: Partial<Record<string, string>>) {
+  return MONTH_END_SECTIONS[key].columns.map((column) => values[column] ?? "");
 }
 
 export function monthEndRowCount(rows: MonthEndRows) {
@@ -258,9 +340,16 @@ export function monthEndSummary(report: MonthEndReport): string[][] {
   const added = s.received.filter(typeIs("received", "Asset added"));
   add("Assets added", added.length, totals(added, "received", "value"));
   const issued = s.out.filter(typeIs("out", "Stock issued"));
-  add("Stock issued", issued.length, totals(issued, "out", "value"));
+  add("Stock issued from older stock", issued.length, totals(issued, "out", "value"));
   const assigned = s.out.filter(typeIs("out", "Asset assigned"));
-  add("Assets assigned", assigned.length, totals(assigned, "out", "value"));
+  add("Assets assigned from older stock", assigned.length, totals(assigned, "out", "value"));
+  const kind = MONTH_END_SECTIONS.received_out.columns.indexOf("type");
+  const outQty = MONTH_END_SECTIONS.received_out.columns.indexOf("out_quantity");
+  const wentOut = (label: string) => s.received_out.filter((row) => row[kind] === label && row[outQty] !== "");
+  const freshStock = wentOut("Stock");
+  add("Stock issued from this month's receipts", freshStock.length, totals(freshStock, "received_out", "out_value"));
+  const freshAssets = wentOut("Asset");
+  add("Assets assigned from this month's receipts", freshAssets.length, totals(freshAssets, "received_out", "out_value"));
   add("Assets at month end", s.assets.length, totals(s.assets, "assets", "cost"));
   const units = s.stock.reduce((sum, row) => sum + (Number(row[column("stock", "quantity")]) || 0), 0);
   add(`Stock at month end (${units} units)`, s.stock.length, totals(s.stock, "stock", "value"));
