@@ -103,6 +103,12 @@ nonisolated struct AssetHistoryEvent: Decodable, Hashable {
     let createdAt: Double
 }
 
+/// A tag the asset used before; its printed labels still scan to the asset.
+nonisolated struct PreviousTag: Decodable, Hashable {
+    let tag: String
+    let retiredAt: Double
+}
+
 /// `assets:get` / `assets:getByTag`.
 nonisolated struct AssetDetail: Decodable, Identifiable {
     let id: ConvexID
@@ -136,7 +142,8 @@ nonisolated struct AssetDetail: Decodable, Identifiable {
     let sourceAbsentSince: Double?
     let previewPhotoUrl: String?
     let serials: [AssetSerial]
-    let previousTags: [String]
+    /// Retired tags, newest first. The server sends `{ tag, retiredAt }`.
+    let previousTags: [PreviousTag]
     let history: [AssetHistoryEvent]
 
     var primarySerial: String? {
@@ -690,6 +697,12 @@ extension ConvexClient {
             assetId: assetId, storageId: stored.storageId,
             fileName: "photo-\(Int(Date().timeIntervalSince1970)).\(ext)", contentType: contentType
         ))
+    }
+
+    /// Deletes one of an asset's photos and its stored file.
+    func removePhoto(_ attachmentId: ConvexID, from assetId: ConvexID) async throws {
+        struct Args: Encodable { let assetId: ConvexID; let attachmentId: ConvexID }
+        let _: Ignored = try await mutation("attachments:remove", Args(assetId: assetId, attachmentId: attachmentId))
     }
 
     // Custody for the signed-in person

@@ -231,6 +231,162 @@ describe("asset photo preview", () => {
   });
 });
 
+describe("removing asset photos", () => {
+  test("removes a photo and its file; the preview falls back to the newest left", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "DEL-1");
+    const first = await addAttachment(t, admin, assetId, "first.jpg");
+    const second = await addAttachment(t, admin, assetId, "second.jpg");
+    await admin.mutation(api.attachments.setPreview, { assetId, attachmentId: second });
+    const storageId = await t.run(async (ctx) => (await ctx.db.get(second))?.storageId);
+
+    await admin.mutation(api.attachments.remove, { assetId, attachmentId: second });
+
+    const listed = await admin.query(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+    expect(listed.attachments.map((row) => row.id)).toEqual([first]);
+    expect(listed.previewAttachmentId).toBe(first);
+    await t.run(async (ctx) => {
+      expect((await ctx.db.get(assetId))?.previewAttachmentId).toBeUndefined();
+      expect(await ctx.db.system.get(storageId!)).toBeNull();
+      const audits = (await ctx.db.query("auditEvents").collect()).filter(
+        (event) => event.action === "catalog.attachment_removed",
+      );
+      expect(audits).toHaveLength(1);
+      expect(JSON.parse(audits[0].beforeJson ?? "{}")).toMatchObject({ fileName: "second.jpg", wasPreview: true });
+    });
+
+    await admin.mutation(api.attachments.remove, { assetId, attachmentId: first });
+    const empty = await admin.query(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+    expect(empty.attachments).toEqual([]);
+    expect((await admin.query(api.assets.get, { assetId })).previewPhotoUrl).toBeNull();
+  });
+
+  test("a viewer cannot remove a photo", async () => {
+    const { t, admin } = await boot();
+    await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: VIEWER_GROUP, roleKey: "viewer" });
+    const viewer = await syncRole(t, {
+      betterAuthUserId: "ba-viewer",
+      entraObjectId: VIEWER_OID,
+      displayName: "Vera",
+      groupIds: [VIEWER_GROUP],
+    });
+    const assetId = await makeAsset(admin, "DEL-2");
+    const photo = await addAttachment(t, admin, assetId, "a.jpg");
+    await expect(viewer.mutation(api.attachments.remove, { assetId, attachmentId: photo })).rejects.toThrow(
+      /Missing permission/,
+    );
+    expect((await admin.query(api.attachments.listForOwner, { ownerTable: "assets", assetId })).attachments).toHaveLength(1);
+  });
+
+  test("cannot remove another company's photo or a photo through a different asset", async () => {
+    const { t, admin, other } = await boot();
+    const assetId = await makeAsset(admin, "DEL-3");
+    const otherAssetId = await makeAsset(admin, "DEL-4");
+    const photo = await addAttachment(t, admin, assetId, "a.jpg");
+    const foreignAsset = await makeAsset(other, "DEL-3");
+
+    await expect(other.mutation(api.attachments.remove, { assetId, attachmentId: photo })).rejects.toThrow(/not found/i);
+    await expect(
+      other.mutation(api.attachments.remove, { assetId: foreignAsset, attachmentId: photo }),
+    ).rejects.toThrow(/not found/i);
+    await expect(
+      admin.mutation(api.attachments.remove, { assetId: otherAssetId, attachmentId: photo }),
+    ).rejects.toThrow(/different record/);
+    expect((await admin.query(api.attachments.listForOwner, { ownerTable: "assets", assetId })).attachments).toHaveLength(1);
+  });
+});
+
+describe("HEIC photo conversion", () => {
+  async function addHeic(t: Boot["t"], client: Client, assetId: Id<"assets">, fileName = "IMG_0042.HEIC") {
+    const storageId = await t.run(async (ctx) => ctx.storage.store(new Blob(["heic"], { type: "image/heic" })));
+    const { attachmentId } = await client.mutation(api.attachments.record, {
+      ownerTable: "assets",
+      assetId,
+      storageId,
+      kind: "photo",
+      fileName,
+      contentType: "image/heic",
+    });
+    return { attachmentId, storageId };
+  }
+
+  test("recording a HEIC photo schedules its conversion; a JPEG does not", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "HEIC-1");
+    await addAttachment(t, admin, assetId, "plain.jpg");
+    const { attachmentId } = await addHeic(t, admin, assetId);
+    const scheduled = await t.run(async (ctx) => ctx.db.system.query("_scheduled_functions").collect());
+    const conversions = scheduled.filter((job) => job.name.includes("convertAttachment"));
+    expect(conversions).toHaveLength(1);
+    expect(conversions[0].args[0]).toEqual({ attachmentId });
+  });
+
+  test("lists only HEIC photos for the backfill", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "HEIC-2");
+    await addAttachment(t, admin, assetId, "plain.jpg");
+    const { attachmentId } = await addHeic(t, admin, assetId);
+    expect(await t.query(internal.photoConvertDb.heicBatch, { skip: [] })).toEqual([attachmentId]);
+    expect(await t.query(internal.photoConvertDb.heicBatch, { skip: [attachmentId] })).toEqual([]);
+    expect(await t.query(internal.photoConvertDb.heicSource, { attachmentId })).toMatchObject({ attachmentId });
+  });
+
+  test("adopting the JPEG keeps the photo and preview, renames it, and drops the HEIC file", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "HEIC-3");
+    const { attachmentId, storageId } = await addHeic(t, admin, assetId);
+    await admin.mutation(api.attachments.setPreview, { assetId, attachmentId });
+
+    const result = await t.mutation(internal.photoConvertDb.adoptConverted, {
+      attachmentId,
+      fromFileKey: null,
+      fromStorageId: storageId,
+      fileKey: "t/x/photo/converted",
+    });
+    expect(result).toEqual({ adopted: true });
+
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(attachmentId);
+      expect(row).toMatchObject({ contentType: "image/jpeg", fileName: "IMG_0042.jpg", fileKey: "t/x/photo/converted" });
+      expect(row?.storageId).toBeUndefined();
+      expect(await ctx.db.system.get(storageId)).toBeNull();
+      expect((await ctx.db.get(assetId))?.previewAttachmentId).toBe(attachmentId);
+      const audits = (await ctx.db.query("auditEvents").collect()).filter(
+        (event) => event.action === "catalog.attachment_converted",
+      );
+      expect(audits).toHaveLength(1);
+    });
+    // Already JPEG: nothing left to convert.
+    expect(await t.query(internal.photoConvertDb.heicSource, { attachmentId })).toBeNull();
+  });
+
+  test("a photo removed or replaced while converting keeps its state", async () => {
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "HEIC-4");
+    const { attachmentId, storageId } = await addHeic(t, admin, assetId);
+    const stale = await t.mutation(internal.photoConvertDb.adoptConverted, {
+      attachmentId,
+      fromFileKey: "t/x/photo/other",
+      fromStorageId: null,
+      fileKey: "t/x/photo/converted",
+    });
+    expect(stale).toEqual({ adopted: false });
+    await t.run(async (ctx) => {
+      const row = await ctx.db.get(attachmentId);
+      expect(row).toMatchObject({ contentType: "image/heic", storageId });
+    });
+
+    await admin.mutation(api.attachments.remove, { assetId, attachmentId });
+    const gone = await t.mutation(internal.photoConvertDb.adoptConverted, {
+      attachmentId,
+      fromFileKey: null,
+      fromStorageId: storageId,
+      fileKey: "t/x/photo/converted",
+    });
+    expect(gone).toEqual({ adopted: false });
+  });
+});
+
 async function syncedCount(client: Client, key: string) {
   const location = await client.mutation(api.locations.create, { name: `Bin ${key}`, kind: "bin", code: `BIN-${key}` });
   const synced = await client.mutation(api.counts.sync, {

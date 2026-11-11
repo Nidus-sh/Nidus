@@ -1008,3 +1008,10 @@ The "A new version of Nidus is ready" toast stays, with three rules (`updateDeci
 - **Access.** Signed-in recipients see their own receipts (`/receipts`, Mine; dashboard prompt). Anyone with `people.read` can see every receipt, including the signature, because it is custody history.
 - **Not in v1.** Signing in the native iOS app; the emailed link opens in Safari. Stock lines traced to the exact receipt invoice. No SMS or Slack.
 - **SignaturePad.** Strokes are now resampled to at most 80 points and 30 strokes, the server's limits. Before this, a longer drawn stroke was rejected.
+
+## Asset photos: remove, and HEIC stored as JPEG (2026-11-11)
+- **Remove.** `attachments:remove({ assetId, attachmentId })` deletes the row and its stored file (R2 or legacy Convex storage). Same permissions and location scope as adding a photo (`assets.write`, `inventory.write` or `assets.assign`). A removed preview falls back to the newest photo. Audit: `catalog.attachment_removed`, with the file name in `beforeJson`. Web: "Remove photo" with a confirm. iOS: long-press a photo.
+- **HEIC.** Chrome, Edge and Firefox cannot show HEIC, so stored photos are JPEG:
+  - Web converts HEIC before upload (`lib/image-compress.ts`; Safari natively, others through `heic-to`, loaded only when needed). iOS already uploads JPEG.
+  - Any HEIC photo that still reaches `attachments:record` is converted on the server: `photoConvert:convertAttachment` (Node action, `heic-convert`, external package in `convex.json`) uploads a JPEG to R2 and `photoConvertDb:adoptConverted` repoints the same attachment (id, owner, preview kept; name becomes `.jpg`) and deletes the HEIC. Audit: `catalog.attachment_converted`.
+  - Photos stored before this: run `npx convex run photoConvert:convertAll --prod` once after deploy (dev without `--prod`).

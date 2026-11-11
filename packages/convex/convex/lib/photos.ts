@@ -36,3 +36,15 @@ export async function resolveAssetPreview(ctx: Reader, asset: Doc<"assets">) {
     .take(ASSET_PHOTO_LIMIT);
   return newest.find((row) => row.kind === "photo") ?? null;
 }
+
+/** Photo types most browsers cannot show; stored ones are converted to JPEG (photoConvert.ts). */
+const HEIC_TYPES = new Set(["image/heic", "image/heif", "image/heic-sequence", "image/heif-sequence"]);
+
+export function isHeicType(contentType: string | undefined | null): boolean {
+  return HEIC_TYPES.has((contentType ?? "").split(";")[0]!.trim().toLowerCase());
+}
+
+/** `IMG_0042.HEIC` → `IMG_0042.jpg`. */
+export function jpegFileName(fileName: string): string {
+  return `${fileName.replace(/\.[^.]+$/, "") || "photo"}.jpg`.slice(0, 120);
+}

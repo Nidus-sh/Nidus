@@ -23,6 +23,7 @@ struct AssetDetailView: View {
     @State private var showingLabel = false
     @State private var linkingTicket = false
     @State private var uploadingInvoice = false
+    @State private var photoToRemove: Attachment?
     @Environment(\.dismiss) private var dismissView
 
     enum AssetSheet: String, Identifiable {
@@ -146,6 +147,18 @@ struct AssetDetailView: View {
             } message: {
                 Text("Archived assets leave lists and counts. You can restore it later.")
             }
+            .confirmationDialog(
+                "Remove this photo?",
+                isPresented: Binding(get: { photoToRemove != nil }, set: { if !$0 { photoToRemove = nil } }),
+                titleVisibility: .visible,
+                presenting: photoToRemove
+            ) { photo in
+                Button("Remove photo", role: .destructive) {
+                    Task { await perform { try await store.convex.removePhoto(photo.id, from: asset.id) } }
+                }
+            } message: { _ in
+                Text("The photo is deleted from this asset and cannot be recovered.")
+            }
             .sheet(isPresented: $showingLabel) { LabelSheet(code: asset.assetTag, title: asset.name, subtitle: asset.primarySerial.map { "S/N \($0)" }) }
             .confirmationDialog("Delete \(asset.name) permanently?", isPresented: $confirmPurge, titleVisibility: .visible) {
                 Button("Delete permanently", role: .destructive) {
@@ -214,6 +227,14 @@ struct AssetDetailView: View {
                                 }
                                 .frame(width: photos.count == 1 ? 320 : 200, height: 180)
                                 .clipShape(.rect(cornerRadius: 14))
+                                .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+                                .contextMenu {
+                                    if store.can("assets.write") {
+                                        Button("Remove photo", systemImage: "trash", role: .destructive) {
+                                            photoToRemove = photo
+                                        }
+                                    }
+                                }
                             }
                         }
                     }
@@ -289,7 +310,7 @@ struct AssetDetailView: View {
                 }
             }
             if !asset.previousTags.isEmpty {
-                LabeledContent("Previous tags", value: asset.previousTags.joined(separator: ", "))
+                LabeledContent("Previous tags", value: asset.previousTags.map(\.tag).joined(separator: ", "))
             }
             if !asset.discoverySources.isEmpty {
                 LabeledContent("Discovered by", value: asset.discoverySources.map { $0.capitalized }.joined(separator: ", "))

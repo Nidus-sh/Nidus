@@ -7,9 +7,17 @@ import { assertInScope, denialFor, inScope, requireAnyScoped, type LocationScope
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { ASSET_PHOTO_LIMIT, isAssetPhoto, resolveAssetPreview } from "./lib/photos";
+import { internal } from "./_generated/api";
+import { ASSET_PHOTO_LIMIT, isAssetPhoto, isHeicType, resolveAssetPreview } from "./lib/photos";
 import { attachmentKind } from "./validators";
-import { discardUploaded, fileUploadUrl, resolveUpload, storedFileUrl, uploadFields } from "./lib/files";
+import {
+  deleteStoredFile,
+  discardUploaded,
+  fileUploadUrl,
+  resolveUpload,
+  storedFileUrl,
+  uploadFields,
+} from "./lib/files";
 
 export const generateUploadUrl = mutation({
   args: {},
@@ -68,6 +76,10 @@ export const record = mutation({
       entityId: ownerId,
       afterJson: JSON.stringify({ attachmentId, kind: args.kind, fileName }),
     });
+    if (args.kind === "photo" && (isHeicType(contentType) || isHeicType(file.contentType))) {
+      // Most browsers cannot show HEIC; store a JPEG instead (photoConvert.ts).
+      await ctx.scheduler.runAfter(0, internal.photoConvert.convertAttachment, { attachmentId });
+    }
     return { attachmentId };
   },
 });
@@ -152,6 +164,51 @@ export const setPreview = mutation({
       afterJson: JSON.stringify({ previewAttachmentId: attachment._id }),
     });
     return { previewAttachmentId: attachment._id };
+  },
+});
+
+/**
+ * Remove one of an asset's photos: deletes the row and its stored file. If it
+ * was the chosen preview, the preview falls back to the newest photo left.
+ * Same permissions, tenant check, and location scope as `record`.
+ */
+export const remove = mutation({
+  args: {
+    assetId: v.id("assets"),
+    attachmentId: v.id("attachments"),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write", "assets.assign"]);
+    const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), access.company._id, "Asset was not found.");
+    assertInScope(access.scope, asset.locationId, denialFor(access, "attachment.remove"), OUT_OF_SCOPE);
+    const attachment = await requireCompanyDoc(
+      await ctx.db.get(args.attachmentId),
+      access.company._id,
+      "Photo was not found.",
+    );
+    if (attachment.ownerTable !== "assets" || attachment.ownerId !== asset._id) {
+      throw itamError("BAD_REQUEST", "That photo belongs to a different record.");
+    }
+    await ctx.db.delete(attachment._id);
+    await deleteStoredFile(ctx, attachment);
+    const wasPreview = asset.previewAttachmentId === attachment._id;
+    if (wasPreview) {
+      await ctx.db.patch(asset._id, { previewAttachmentId: undefined, updatedAt: Date.now() });
+    }
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.attachment_removed",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({
+        attachmentId: attachment._id,
+        kind: attachment.kind,
+        fileName: attachment.fileName,
+        wasPreview,
+      }),
+    });
+    return { removed: true as const };
   },
 });
 

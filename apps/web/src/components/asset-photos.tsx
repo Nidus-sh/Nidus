@@ -4,35 +4,47 @@ import { readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import {
+  AlertDialog,
+  AlertDialogAction,
+  AlertDialogCancel,
+  AlertDialogContent,
+  AlertDialogDescription,
+  AlertDialogFooter,
+  AlertDialogHeader,
+  AlertDialogTitle,
+  AlertDialogTrigger,
+} from "~/components/ui/alert-dialog";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Empty, EmptyDescription, EmptyHeader, EmptyTitle } from "~/components/ui/empty";
 import { Spinner } from "~/components/ui/spinner";
-import { compressImage } from "~/lib/image-compress";
+import { ImageDecodeError, PHOTO_ACCEPT, compressImage, isImageFile } from "~/lib/image-compress";
 
 const PHOTO_MAX_BYTES = 25 * 1024 * 1024;
 
 /**
  * Photos on one asset: the preview large, the rest as thumbnails. Users who
- * can record photos can upload one from this browser or choose the preview.
- * There is no delete API yet, so photos cannot be removed here.
+ * can record photos can upload one from this browser (HEIC is converted to
+ * JPEG first), choose the preview, or remove a photo.
  */
 export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canWrite: boolean }) {
   const listed = useQuery(api.attachments.listForOwner, { ownerTable: "assets", assetId });
   const generateUploadUrl = useMutation(api.attachments.generateUploadUrl);
   const record = useMutation(api.attachments.record);
   const setPreview = useMutation(api.attachments.setPreview);
+  const removePhoto = useMutation(api.attachments.remove);
   const inputRef = useRef<HTMLInputElement>(null);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [busy, setBusy] = useState<"upload" | "preview" | null>(null);
+  const [busy, setBusy] = useState<"upload" | "preview" | "remove" | null>(null);
 
   const photos = (listed?.attachments ?? []).filter((row) => row.kind === "photo" && row.url);
   const preview = photos.find((row) => row.isPreview) ?? photos[0];
   const selected = photos.find((row) => row.id === selectedId) ?? preview;
 
   async function upload(file: File) {
-    if (!file.type.startsWith("image/")) {
+    if (!isImageFile(file)) {
       toast.error("Photos must be images.");
       return;
     }
@@ -68,7 +80,7 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
       setSelectedId(null);
       toast.success("Photo added.");
     } catch (error) {
-      toast.error(readConvexError(error, "Photo upload failed."));
+      toast.error(error instanceof ImageDecodeError ? error.message : readConvexError(error, "Photo upload failed."));
     } finally {
       setBusy(null);
     }
@@ -86,6 +98,19 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
     }
   }
 
+  async function remove(attachmentId: Id<"attachments">) {
+    setBusy("remove");
+    try {
+      await removePhoto({ assetId, attachmentId });
+      setSelectedId(null);
+      toast.success("Photo removed.");
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not remove the photo."));
+    } finally {
+      setBusy(null);
+    }
+  }
+
   return (
     <section className="flex flex-col gap-3">
       <div className="flex flex-wrap items-end justify-between gap-2">
@@ -95,7 +120,7 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
             <input
               ref={inputRef}
               type="file"
-              accept="image/*"
+              accept={PHOTO_ACCEPT}
               className="hidden"
               onChange={(event) => {
                 const file = event.target.files?.[0];
@@ -155,17 +180,43 @@ export function AssetPhotos({ assetId, canWrite }: { assetId: Id<"assets">; canW
                 </button>
               ))}
             </div>
-            {canWrite && !selected.isPreview ? (
-              <Button
-                size="sm"
-                variant="secondary"
-                className="self-start"
-                disabled={busy !== null}
-                onClick={() => void choosePreview(selected.id)}
-              >
-                {busy === "preview" ? <Spinner /> : null}
-                Set as preview
-              </Button>
+            {canWrite ? (
+              <div className="flex flex-wrap gap-2">
+                {!selected.isPreview ? (
+                  <Button
+                    size="sm"
+                    variant="secondary"
+                    disabled={busy !== null}
+                    onClick={() => void choosePreview(selected.id)}
+                  >
+                    {busy === "preview" ? <Spinner /> : null}
+                    Set as preview
+                  </Button>
+                ) : null}
+                <AlertDialog>
+                  <AlertDialogTrigger asChild>
+                    <Button size="sm" variant="outline" disabled={busy !== null}>
+                      {busy === "remove" ? <Spinner /> : null}
+                      Remove photo
+                    </Button>
+                  </AlertDialogTrigger>
+                  <AlertDialogContent>
+                    <AlertDialogHeader>
+                      <AlertDialogTitle>Remove this photo?</AlertDialogTitle>
+                      <AlertDialogDescription>
+                        The photo is deleted from this asset and cannot be recovered.
+                        {selected.isPreview && photos.length > 1 ? " The newest remaining photo becomes the preview." : ""}
+                      </AlertDialogDescription>
+                    </AlertDialogHeader>
+                    <AlertDialogFooter>
+                      <AlertDialogCancel>Cancel</AlertDialogCancel>
+                      <AlertDialogAction variant="destructive" onClick={() => void remove(selected.id)}>
+                        Remove photo
+                      </AlertDialogAction>
+                    </AlertDialogFooter>
+                  </AlertDialogContent>
+                </AlertDialog>
+              </div>
             ) : null}
           </>
         )}
