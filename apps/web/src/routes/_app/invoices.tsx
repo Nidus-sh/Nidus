@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { formatMinor, readConvexError } from "@itam/shared";
-import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, FileText, Upload } from "lucide-react";
 import { useState, type FormEvent } from "react";
@@ -167,7 +167,8 @@ function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
   const generateUploadUrl = useMutation(api.invoices.generateUploadUrl);
   const save = useMutation(api.invoices.save);
   const startRead = useMutation(api.invoiceImport.start);
-  const readingEnabled = useQuery(api.invoiceImport.enabled, {}) ?? false;
+  const readingState = useQuery(api.invoiceImport.enabled, {});
+  const readingEnabled = readingState ?? false;
   const navigate = useNavigate();
   const [readItems, setReadItems] = useState(true);
   const [invoiceNumber, setInvoiceNumber] = useState("");
@@ -244,6 +245,14 @@ function UploadInvoiceForm({ onDone }: { onDone: () => void }) {
           checked={readItems}
           onCheckedChange={setReadItems}
         />
+      ) : readingState === false ? (
+        <p className="text-sm text-muted-foreground">
+          To pull assets and stock out of an invoice, an administrator adds the company&apos;s AI key under{" "}
+          <Link to="/admin/ai" className="text-primary underline-offset-4 hover:underline">
+            Administration → AI
+          </Link>
+          .
+        </p>
       ) : null}
       <div className="flex justify-end">
         <Button type="submit" disabled={busy}>

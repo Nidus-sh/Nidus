@@ -19,6 +19,7 @@ import { buildCustomFields, CustomFieldControl, minorUnits, shownValue, utcDateM
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
 import { track } from "~/lib/analytics";
 import { OptionSelect } from "~/components/option-select";
+import { CategoryPicker, LocationPicker } from "~/components/catalog-pickers";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
@@ -238,27 +239,26 @@ function NewAssetPage() {
             </Field>
             <Field>
               <FieldLabel htmlFor="new-category">Category</FieldLabel>
-              <OptionSelect
+              <CategoryPicker
                 id="new-category"
+                kind="asset"
                 value={categoryId}
                 onValueChange={(value) => {
                   setCategoryId(value);
                   setCustom({});
                 }}
-                options={assetCategories.map((item) => ({ value: item.id, label: item.name }))}
+                categories={assetCategories}
               />
             </Field>
             <Field>
               <FieldLabel htmlFor="new-location">Location</FieldLabel>
-              <OptionSelect
+              <LocationPicker
                 id="new-location"
                 value={locationId}
                 onValueChange={setLocationId}
                 placeholder="None"
-                options={[
-                  { value: "", label: "None" },
-                  ...locations.locations.map((location) => ({ value: location.id, label: location.name })),
-                ]}
+                noneLabel="None"
+                locations={locations.locations.filter((location) => !location.isArchived)}
               />
             </Field>
             <Field>

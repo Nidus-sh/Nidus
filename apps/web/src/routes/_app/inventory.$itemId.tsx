@@ -21,6 +21,7 @@ import { useScoped } from "~/components/scope-notice";
 import { StockEditForm } from "~/components/stock-edit-form";
 import { CheckField } from "~/components/check-field";
 import { OptionSelect } from "~/components/option-select";
+import { LocationPicker } from "~/components/catalog-pickers";
 import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
 import {
   DetailList,
@@ -689,7 +690,7 @@ function MoveForm({
       {needsTo ? (
         <Field>
           <FieldLabel htmlFor="move-to">To</FieldLabel>
-          <OptionSelect id="move-to" value={toLocationId} onValueChange={setToLocationId} options={locationOptions} />
+          <LocationPicker id="move-to" value={toLocationId} onValueChange={setToLocationId} placeholder="Select" locations={locations} />
         </Field>
       ) : null}
       <div className="flex justify-end">

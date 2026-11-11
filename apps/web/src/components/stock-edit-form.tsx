@@ -13,6 +13,7 @@ import { useState } from "react";
 import { toast } from "sonner";
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
 import { OptionSelect } from "~/components/option-select";
+import { CategoryPicker } from "~/components/catalog-pickers";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -93,15 +94,14 @@ export function StockEditForm({ item, onDone }: { item: StockDetail; onDone: () 
         </Field>
         <Field className="md:col-span-2">
           <FieldLabel htmlFor="stock-edit-category">Category</FieldLabel>
-          <OptionSelect
+          <CategoryPicker
             id="stock-edit-category"
+            kind="stock"
             value={categoryId}
             onValueChange={setCategoryId}
             placeholder="None"
-            options={[
-              { value: "", label: "None" },
-              ...stockCategories.map((category) => ({ value: category.id, label: category.name })),
-            ]}
+            noneLabel="None"
+            categories={stockCategories}
           />
         </Field>
         <Field className="md:col-span-2">

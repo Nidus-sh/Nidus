@@ -13,6 +13,7 @@ import { FilterSelect, PageHeader, SearchInput, StatGrid, StatTile, formatWhen }
 import { LevelBadge } from "~/components/stock-level";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { StockTransferForm } from "~/components/stock-transfer-form";
+import { CategoryPicker } from "~/components/catalog-pickers";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -469,6 +470,9 @@ function CreateStockForm({
   onCreated: () => void;
 }) {
   const create = useMutation(api.stock.create);
+  const categories = useQuery(api.categories.list, {});
+  const stockCategories = (categories?.categories ?? []).filter((row) => !row.isArchived && row.kind !== "asset");
+  const [categoryId, setCategoryId] = useState("");
   const [sku, setSku] = useState("");
   const [name, setName] = useState("");
   const [unit, setUnit] = useState("each");
@@ -493,6 +497,7 @@ function CreateStockForm({
           sku,
           name,
           ...(unit.trim() ? { unit: unit.trim() } : {}),
+          ...(categoryId ? { categoryId: categoryId as never } : {}),
           ...(reorderTrimmed ? { reorderPoint: Number(reorderTrimmed) } : {}),
           ...(cost.value ? { unitCostMinor: cost.value.minor, unitCurrency: cost.value.currency } : {}),
         })
@@ -514,6 +519,18 @@ function CreateStockForm({
           <Input id="stock-name" value={name} onChange={(event) => setName(event.target.value)} required />
         </Field>
       </div>
+      <Field>
+        <FieldLabel htmlFor="stock-category">Category</FieldLabel>
+        <CategoryPicker
+          id="stock-category"
+          kind="stock"
+          value={categoryId}
+          onValueChange={setCategoryId}
+          placeholder="None"
+          noneLabel="None"
+          categories={stockCategories}
+        />
+      </Field>
       <div className="grid gap-4 sm:grid-cols-[10rem_10rem]">
         <Field>
           <FieldLabel htmlFor="stock-unit">Unit</FieldLabel>

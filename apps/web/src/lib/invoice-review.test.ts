@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { draftProblem, initialDrafts, skuFromPart, tagFromSerial, unitsFor } from "./invoice-review.ts";
+import { draftProblem, initialDrafts, manualLine, skuFromPart, tagFromSerial, unitsFor } from "./invoice-review.ts";
 
 const base = {
   vendor: "CDW",
@@ -53,7 +53,7 @@ test("drafts create one asset per unit, skipping serials already in Nidus", () =
   assert.equal(assets!.categoryId, "cat-laptops");
   // A name-only stock match is not received into by default.
   assert.equal(stock!.action, "receive_new");
-  assert.equal(stock!.stockItemId, "s1");
+  assert.equal(stock!.stockItem?.id, "s1");
   assert.equal(stock!.sku, "CBL-USBC-1M");
   assert.equal(other!.action, "skip");
 });
@@ -71,10 +71,27 @@ test("draft checks", () => {
   assert.equal(draftProblem({ ...draft!, categoryId: "c", units: [{ tag: "A", serial: "" }, { tag: "a", serial: "" }] }), "Asset tags must be different.");
   assert.equal(draftProblem({ ...draft!, categoryId: "c", units: [{ tag: "", serial: "" }] }), "Every unit needs an asset tag.");
   assert.equal(draftProblem({ ...draft!, action: "receive_new", sku: "", quantity: "2" }), "Enter a SKU (letters, digits, . _ / -).");
-  assert.equal(draftProblem({ ...draft!, action: "receive_existing", stockItemId: "", quantity: "2" }), "Choose a stock item.");
-  assert.equal(draftProblem({ ...draft!, action: "receive_existing", stockItemId: "s", quantity: "0" }), "Quantity must be a whole number of 1 or more.");
+  assert.equal(draftProblem({ ...draft!, action: "receive_existing", stockItem: null, quantity: "2" }), "Choose a stock item.");
+  assert.equal(draftProblem({ ...draft!, action: "receive_existing", stockItem: { id: "s", code: "S", name: "S" }, quantity: "0" }), "Quantity must be a whole number of 1 or more.");
   assert.equal(draftProblem({ ...draft!, action: "skip" }), null);
   assert.equal(unitsFor({ ...laptop, serialNumbers: [], quantity: 2 }, undefined).length, 2);
   assert.equal(tagFromSerial("bad tag!"), "");
   assert.equal(skuFromPart(null), "");
+});
+
+test("a hand-added line starts ready to fill in and is checked like a read one", () => {
+  const asset = manualLine("asset");
+  assert.equal(asset.draft.action, "create_assets");
+  assert.equal(asset.draft.units.length, 1);
+  assert.equal(draftProblem(asset.draft), "Choose a category.");
+  const stock = manualLine("stock");
+  assert.equal(stock.draft.action, "receive_existing");
+  assert.equal(draftProblem(stock.draft), "Choose a stock item.");
+  assert.equal(draftProblem({ ...stock.draft, stockItem: { id: "s", code: "S", name: "S" } }), null);
+});
+
+test("linking existing assets needs at least one asset", () => {
+  const { draft } = manualLine("asset");
+  assert.equal(draftProblem({ ...draft, action: "link_assets", linkAssets: [] }), "Choose at least one asset to link.");
+  assert.equal(draftProblem({ ...draft, action: "link_assets", linkAssets: [{ id: "a", code: "LAP-1", name: "L" }] }), null);
 });

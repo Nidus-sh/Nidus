@@ -2,10 +2,12 @@ import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { formatMinor, readConvexError, type InvoiceExtraction, type InvoiceExtractionLine } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
-import { CheckCircle2, Plus, RotateCw, Sparkles, Trash2 } from "lucide-react";
-import { useMemo, useState } from "react";
+import { CheckCircle2, ListPlus, Plus, RotateCw, Sparkles, Trash2, X } from "lucide-react";
+import { useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
+import { CategoryPicker, LocationPicker } from "~/components/catalog-pickers";
+import { ItemSearchPicker } from "~/components/item-search-picker";
 import { Section, formatDate } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { SwitchField } from "~/components/switch-field";
@@ -17,6 +19,8 @@ import { Spinner } from "~/components/ui/spinner";
 import {
   draftProblem,
   initialDrafts,
+  manualLine,
+  skuFromPart,
   unitsFor,
   type LineAction,
   type LineDraft,
@@ -32,23 +36,28 @@ type InvoiceSummary = {
   vendor: string | null;
 };
 
+/** One line under review: what was read (or a blank one added by hand), its matches, and the person's choices. */
+type Row = { key: string; manual: boolean; line: InvoiceExtractionLine; match: LineMatch; draft: LineDraft };
+
 /**
- * Reads the invoice with Claude and lets the person confirm, line by line,
- * which assets to create and which stock to receive. Nothing is created until
- * "Create and link" is pressed, and each create uses the normal mutation.
+ * Turns an invoice into assets and stock. The invoice is read with the company's AI (when set up), or lines are
+ * added by hand; either way the person confirms each line: create new assets or stock items, or search for and
+ * link ones already in Nidus. Nothing is created until "Create and link", and every item is linked to the invoice.
  */
 export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invoice: InvoiceSummary; canWriteAssets: boolean; canWriteStock: boolean }) {
   const state = useQuery(api.invoiceImport.latest, { invoiceId: invoice.id });
   const start = useMutation(api.invoiceImport.start);
   const [starting, setStarting] = useState(false);
+  const [manual, setManual] = useState(false);
   const canWrite = canWriteAssets || canWriteStock;
 
   if (state === undefined || state === null) return null;
   const extraction = state.extraction;
-  if (!state.enabled && !extraction) return null;
+  if (!canWrite && !extraction) return null;
 
   function read() {
     setStarting(true);
+    setManual(false);
     void start({ invoiceId: invoice.id })
       .catch((error: unknown) => toast.error(readConvexError(error, "Could not start reading the invoice.")))
       .finally(() => setStarting(false));
@@ -61,17 +70,61 @@ export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invo
         {label}
       </Button>
     ) : null;
+  const byHandButton = (label: string) =>
+    canWrite ? (
+      <Button type="button" variant="outline" size="sm" onClick={() => setManual(true)}>
+        <ListPlus />
+        {label}
+      </Button>
+    ) : null;
+
+  if (manual && extraction?.status !== "reading") {
+    return (
+      <ReviewForm
+        key="manual"
+        extractionId={null}
+        invoice={invoice}
+        result={{
+          vendor: invoice.vendor,
+          invoiceNumber: invoice.invoiceNumber,
+          invoiceDate: invoice.invoiceDate,
+          currency: invoice.currency,
+          totalMinor: invoice.amountMinor,
+          lines: [],
+        }}
+        matches={[]}
+        canWriteAssets={canWriteAssets}
+        canWriteStock={canWriteStock}
+        actions={
+          <Button type="button" variant="ghost" size="sm" onClick={() => setManual(false)}>
+            Cancel
+          </Button>
+        }
+        readBy={null}
+        onFinished={() => setManual(false)}
+      />
+    );
+  }
 
   if (!extraction) {
-    return canWrite ? (
+    return (
       <Section
-        title="Read this invoice"
-        description="Pull the line items out of the file, then confirm which assets to create and which stock to receive."
-        actions={readButton("Read invoice")}
+        title="Add this invoice's items"
+        description={
+          state.enabled
+            ? "Read the file to pull out its line items, or add them by hand. Then create new assets and stock, or link ones already in Nidus."
+            : "Add the assets and stock this invoice covers: create new ones, or search for ones already in Nidus. Everything is linked to this invoice."
+        }
+        actions={
+          <>
+            {byHandButton("Add items by hand")}
+            {readButton("Read invoice")}
+          </>
+        }
       >
         <span />
       </Section>
-    ) : null;
+    );
   }
 
   if (extraction.status === "reading") {
@@ -88,10 +141,18 @@ export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invo
 
   if (extraction.status === "failed" || !extraction.result) {
     return (
-      <Section title="Read this invoice" actions={readButton("Try again")}>
+      <Section
+        title="Add this invoice's items"
+        actions={
+          <>
+            {byHandButton("Add items by hand")}
+            {readButton("Try again")}
+          </>
+        }
+      >
         <Alert variant="destructive">
           <AlertTitle>The invoice could not be read</AlertTitle>
-          <AlertDescription>{extraction.error ?? "Try again, or link items by hand."}</AlertDescription>
+          <AlertDescription>{extraction.error ?? "Try again, or add the items by hand."}</AlertDescription>
         </Alert>
       </Section>
     );
@@ -100,7 +161,15 @@ export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invo
   if (extraction.status === "applied") {
     const summary = extraction.appliedSummary as { assets?: number; stockLines?: number; linked?: number } | null;
     return (
-      <Section title="Invoice read" actions={readButton("Read again")}>
+      <Section
+        title="Invoice items"
+        actions={
+          <>
+            {byHandButton("Add more items")}
+            {readButton("Read again")}
+          </>
+        }
+      >
         <p className="flex items-center gap-2 rounded-lg border px-4 py-3 text-sm">
           <CheckCircle2 className="size-4 text-primary" />
           Confirmed {formatDate(extraction.createdAt)}: {summary?.assets ?? 0} assets created, {summary?.linked ?? 0} existing assets
@@ -119,8 +188,9 @@ export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invo
       matches={extraction.matches as LineMatch[]}
       canWriteAssets={canWriteAssets}
       canWriteStock={canWriteStock}
-      reread={readButton("Read again")}
+      actions={readButton("Read again")}
       readBy={extraction.readBy}
+      onFinished={() => undefined}
     />
   );
 }
@@ -132,21 +202,23 @@ function ReviewForm({
   matches,
   canWriteAssets,
   canWriteStock,
-  reread,
+  actions,
   readBy,
+  onFinished,
 }: {
-  extractionId: Id<"invoiceExtractions">;
+  /** Null when the lines are added by hand, with no read behind them. */
+  extractionId: Id<"invoiceExtractions"> | null;
   invoice: InvoiceSummary;
   result: InvoiceExtraction;
   matches: LineMatch[];
   canWriteAssets: boolean;
   canWriteStock: boolean;
-  reread: React.ReactNode;
+  actions: React.ReactNode;
   readBy: string | null;
+  onFinished: () => void;
 }) {
   const categories = useQuery(api.categories.list, {});
   const locations = useQuery(api.locations.list, {});
-  const stock = useQuery(api.stock.list, canWriteStock ? {} : "skip");
   const createAsset = useMutation(api.assets.create);
   const link = useMutation(api.invoices.link);
   const createStock = useMutation(api.stock.create);
@@ -155,17 +227,33 @@ function ReviewForm({
   const setDetails = useMutation(api.invoices.setDetails);
   const markApplied = useMutation(api.invoiceImport.markApplied);
 
-  const [drafts, setDrafts] = useState<LineDraft[]>(() => initialDrafts(result, matches));
+  /** Keys stock receipts so a retry never receives twice, read or by hand. */
+  const sessionKey = useRef(extractionId ?? `hand-${Date.now().toString(36)}-${Math.random().toString(36).slice(2, 8)}`);
+  const nextManual = useRef(0);
+  const [rows, setRows] = useState<Row[]>(() => {
+    const drafts = initialDrafts(result, matches);
+    const read = result.lines.map((line, index) => ({
+      key: `read:${index}`,
+      manual: false,
+      line,
+      match: matches[index] ?? { existingAssets: [], stockItem: null, categoryId: null },
+      draft: drafts[index]!,
+    }));
+    if (read.length > 0 || extractionId) return read;
+    // By hand: start with one line of whichever kind this person can add.
+    return [{ key: "hand:start", manual: true, ...manualLine(canWriteAssets ? "asset" : "stock") }];
+  });
   const [locationId, setLocationId] = useState("");
   const missingDetails =
-    (result.vendor && !invoice.vendor) ||
-    (result.totalMinor !== null && invoice.amountMinor === null) ||
-    (result.invoiceDate !== null && invoice.invoiceDate === null);
+    extractionId !== null &&
+    ((result.vendor && !invoice.vendor) ||
+      (result.totalMinor !== null && invoice.amountMinor === null) ||
+      (result.invoiceDate !== null && invoice.invoiceDate === null));
   const [fillDetails, setFillDetails] = useState(Boolean(missingDetails));
   const [busy, setBusy] = useState(false);
   /** Lines (and asset units) already created, so a retry after an error does not repeat them. */
   const [done, setDone] = useState<Record<string, true>>({});
-  const [errors, setErrors] = useState<Record<number, string>>({});
+  const [errors, setErrors] = useState<Record<string, string>>({});
 
   const assetCategories = useMemo(
     () => (categories?.categories ?? []).filter((row) => row.kind !== "stock" && !row.isArchived),
@@ -175,22 +263,26 @@ function ReviewForm({
     () => (categories?.categories ?? []).filter((row) => row.kind !== "asset" && !row.isArchived),
     [categories],
   );
-  const locationOptions = (locations?.locations ?? [])
-    .filter((row) => !("isArchived" in row && row.isArchived))
-    .map((row) => ({ value: row.id, label: row.name }));
-  const needsLocation = drafts.some((draft, index) => !done[`line:${index}`] && (draft.action === "receive_existing" || draft.action === "receive_new"));
+  const activeLocations = (locations?.locations ?? []).filter((row) => !row.isArchived);
+  const open = rows.filter((row) => !done[`line:${row.key}`]);
+  const needsLocation = open.some((row) => row.draft.action === "receive_existing" || row.draft.action === "receive_new");
+  const pending = open.filter((row) => row.draft.action !== "skip").length;
 
-  function update(index: number, patch: Partial<LineDraft>) {
-    setDrafts((current) => current.map((draft, at) => (at === index ? { ...draft, ...patch } : draft)));
+  function update(key: string, patch: Partial<LineDraft>) {
+    setRows((current) => current.map((row) => (row.key === key ? { ...row, draft: { ...row.draft, ...patch } } : row)));
+  }
+
+  function addLine(kind: "asset" | "stock") {
+    nextManual.current += 1;
+    setRows((current) => [...current, { key: `hand:${nextManual.current}`, manual: true, ...manualLine(kind) }]);
   }
 
   async function apply() {
-    const problems: Record<number, string> = {};
-    drafts.forEach((draft, index) => {
-      if (done[`line:${index}`]) return;
-      const problem = draftProblem(draft);
-      if (problem) problems[index] = problem;
-    });
+    const problems: Record<string, string> = {};
+    for (const row of open) {
+      const problem = draftProblem(row.draft);
+      if (problem) problems[row.key] = problem;
+    }
     if (needsLocation && !locationId) {
       toast.error("Choose where the stock is received.");
       return;
@@ -203,16 +295,15 @@ function ReviewForm({
     setBusy(true);
     setErrors({});
     const finished: Record<string, true> = { ...done };
-    const failed: Record<number, string> = {};
+    const failed: Record<string, string> = {};
     const counts = { assets: 0, linked: 0, stockLines: 0 };
     const currency = result.currency;
-    for (const [index, draft] of drafts.entries()) {
-      const line = result.lines[index]!;
-      if (finished[`line:${index}`] || draft.action === "skip") continue;
+    for (const { key: rowKey, line, draft } of rows) {
+      if (finished[`line:${rowKey}`] || draft.action === "skip") continue;
       try {
         if (draft.action === "create_assets") {
           for (const [unitIndex, unit] of draft.units.entries()) {
-            const key = `unit:${index}:${unitIndex}`;
+            const key = `unit:${rowKey}:${unitIndex}`;
             if (finished[key]) continue;
             const created = await createAsset({
               assetTag: unit.tag.trim(),
@@ -234,23 +325,32 @@ function ReviewForm({
             counts.assets += 1;
           }
         } else if (draft.action === "link_assets") {
-          for (const existing of matches[index]?.existingAssets ?? []) {
-            await link({ invoiceId: invoice.id, assetId: existing.assetId as Id<"assets"> });
+          for (const asset of draft.linkAssets) {
+            const key = `link:${rowKey}:${asset.id}`;
+            if (finished[key]) continue;
+            await link({ invoiceId: invoice.id, assetId: asset.id as Id<"assets"> });
+            finished[key] = true;
             counts.linked += 1;
           }
         } else {
-          let stockItemId = draft.stockItemId as Id<"stockItems">;
+          let stockItemId = draft.stockItem?.id as Id<"stockItems">;
           const quantity = Number(draft.quantity);
           if (draft.action === "receive_new") {
-            const created = await createStock({
-              sku: draft.sku.trim(),
-              name: draft.name.trim(),
-              ...(draft.categoryId ? { categoryId: draft.categoryId as Id<"categories"> } : {}),
-              ...(draft.setUnitCost && line.unitPriceMinor !== null && currency
-                ? { unitCostMinor: line.unitPriceMinor, unitCurrency: currency }
-                : {}),
-            });
-            stockItemId = created.stockItemId;
+            const createKey = `stock:${rowKey}`;
+            if (!finished[createKey]) {
+              const created = await createStock({
+                sku: draft.sku.trim(),
+                name: draft.name.trim(),
+                ...(draft.categoryId ? { categoryId: draft.categoryId as Id<"categories"> } : {}),
+                ...(draft.setUnitCost && line.unitPriceMinor !== null && currency
+                  ? { unitCostMinor: line.unitPriceMinor, unitCurrency: currency }
+                  : {}),
+              });
+              stockItemId = created.stockItemId;
+              // A retry receives into the item just made instead of making it again.
+              finished[createKey] = true;
+              update(rowKey, { action: "receive_existing", stockItem: { id: stockItemId, code: draft.sku.trim().toUpperCase(), name: draft.name.trim() } });
+            }
           } else if (draft.setUnitCost && line.unitPriceMinor !== null && currency) {
             // A location-scoped person cannot change item-wide costs; receiving still goes ahead.
             await setUnitCost({ stockItemId, unitCostMinor: line.unitPriceMinor, unitCurrency: currency }).catch(() => undefined);
@@ -261,16 +361,16 @@ function ReviewForm({
             quantity,
             toLocationId: locationId as Id<"locations">,
             reason: `Invoice ${result.invoiceNumber ?? invoice.invoiceNumber ?? ""}`.trim(),
-            idempotencyKey: `invoice-read:${extractionId}:${index}`,
+            idempotencyKey: `invoice-read:${sessionKey.current}:${rowKey}`,
             // The receipt records its invoice, so the month-end report can trace issued stock back to it.
             invoiceId: invoice.id,
           });
           await link({ invoiceId: invoice.id, stockItemId });
           counts.stockLines += 1;
         }
-        finished[`line:${index}`] = true;
+        finished[`line:${rowKey}`] = true;
       } catch (error) {
-        failed[index] = readConvexError(error, "Could not create this line.");
+        failed[rowKey] = readConvexError(error, "Could not create this line.");
       }
     }
     setDone(finished);
@@ -291,8 +391,13 @@ function ReviewForm({
           vendor: invoice.vendor ?? result.vendor,
         }).catch(() => undefined);
       }
-      await markApplied({ extractionId, summaryJson: JSON.stringify(counts) });
-      toast.success(`Created ${counts.assets} assets and received ${counts.stockLines} stock lines.`);
+      if (extractionId) {
+        await markApplied({ extractionId, summaryJson: JSON.stringify(counts) });
+      }
+      toast.success(
+        `Created ${counts.assets} assets, linked ${counts.linked} existing assets, and received ${counts.stockLines} stock lines.`,
+      );
+      onFinished();
     } catch (error) {
       toast.error(readConvexError(error, "Items were created, but the review could not be closed."));
     } finally {
@@ -302,38 +407,45 @@ function ReviewForm({
 
   return (
     <Section
-      title="Review what was read"
-      description={`Check each line. Nothing is created until you press Create and link.${readBy ? ` Read by ${readBy.replace(":", " ")}.` : ""}`}
-      actions={reread}
+      title={extractionId ? "Review what was read" : "Add items by hand"}
+      description={
+        extractionId
+          ? `Check each line. Nothing is created until you press Create and link.${readBy ? ` Read by ${readBy.replace(":", " ")}.` : ""}`
+          : "Add a line for each thing on the invoice. Search for items already in Nidus, or create new ones. Nothing is created until you press Create and link."
+      }
+      actions={actions}
     >
       <div className="flex flex-col gap-4 rounded-lg border p-4">
-        <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
-          <span>
-            <span className="text-muted-foreground">Vendor </span>
-            {result.vendor ?? "—"}
-          </span>
-          <span>
-            <span className="text-muted-foreground">Number </span>
-            {result.invoiceNumber ?? "—"}
-          </span>
-          <span>
-            <span className="text-muted-foreground">Date </span>
-            {result.invoiceDate !== null ? formatDate(result.invoiceDate) : "—"}
-          </span>
-          <span>
-            <span className="text-muted-foreground">Total </span>
-            {result.totalMinor !== null && result.currency ? formatMinor(result.totalMinor, result.currency) : "—"}
-          </span>
-        </div>
+        {extractionId ? (
+          <div className="flex flex-wrap gap-x-6 gap-y-1 text-sm">
+            <span>
+              <span className="text-muted-foreground">Vendor </span>
+              {result.vendor ?? "—"}
+            </span>
+            <span>
+              <span className="text-muted-foreground">Number </span>
+              {result.invoiceNumber ?? "—"}
+            </span>
+            <span>
+              <span className="text-muted-foreground">Date </span>
+              {result.invoiceDate !== null ? formatDate(result.invoiceDate) : "—"}
+            </span>
+            <span>
+              <span className="text-muted-foreground">Total </span>
+              {result.totalMinor !== null && result.currency ? formatMinor(result.totalMinor, result.currency) : "—"}
+            </span>
+          </div>
+        ) : null}
         <div className="grid gap-4 sm:grid-cols-2">
           <Field>
             <FieldLabel htmlFor="review-location">Receive at</FieldLabel>
-            <OptionSelect
+            <LocationPicker
               id="review-location"
               value={locationId}
               onValueChange={setLocationId}
               placeholder={needsLocation ? "Choose a location" : "No location"}
-              options={[{ value: "", label: "No location" }, ...locationOptions]}
+              noneLabel="No location"
+              locations={activeLocations}
             />
           </Field>
           {missingDetails ? (
@@ -349,31 +461,44 @@ function ReviewForm({
         </div>
       </div>
 
-      {result.lines.length === 0 ? (
-        <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">No line items were found on this invoice.</p>
+      {rows.length === 0 ? (
+        <p className="rounded-lg border px-4 py-6 text-center text-sm text-muted-foreground">
+          No line items were found on this invoice. Add them below.
+        </p>
       ) : (
-        result.lines.map((line, index) => (
+        rows.map((row) => (
           <LineCard
-            key={index}
-            index={index}
-            line={line}
-            match={matches[index]}
-            draft={drafts[index]!}
+            key={row.key}
+            row={row}
             currency={result.currency}
-            done={Boolean(done[`line:${index}`])}
-            error={errors[index] ?? null}
+            done={Boolean(done[`line:${row.key}`])}
+            error={errors[row.key] ?? null}
             assetCategories={assetCategories}
             stockCategories={stockCategories}
-            stockItems={stock?.items ?? []}
             canWriteAssets={canWriteAssets}
             canWriteStock={canWriteStock}
-            onChange={(patch) => update(index, patch)}
+            onChange={(patch) => update(row.key, patch)}
+            onRemove={() => setRows((current) => current.filter((other) => other.key !== row.key))}
           />
         ))
       )}
 
-      <div className="flex justify-end">
-        <Button type="button" disabled={busy || result.lines.length === 0} onClick={() => void apply()}>
+      <div className="flex flex-wrap items-center justify-between gap-2">
+        <div className="flex flex-wrap gap-2">
+          {canWriteAssets ? (
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => addLine("asset")}>
+              <Plus />
+              Add asset line
+            </Button>
+          ) : null}
+          {canWriteStock ? (
+            <Button type="button" variant="outline" size="sm" disabled={busy} onClick={() => addLine("stock")}>
+              <Plus />
+              Add stock line
+            </Button>
+          ) : null}
+        </div>
+        <Button type="button" disabled={busy || pending === 0} onClick={() => void apply()}>
           {busy ? <Spinner /> : <CheckCircle2 />}
           Create and link
         </Button>
@@ -383,92 +508,116 @@ function ReviewForm({
 }
 
 const ACTION_LABELS: Record<LineAction, string> = {
-  create_assets: "Create assets",
-  link_assets: "Link the existing assets",
-  receive_existing: "Receive into a stock item",
-  receive_new: "New stock item",
+  create_assets: "Create new assets",
+  link_assets: "Link existing assets",
+  receive_existing: "Receive into an existing stock item",
+  receive_new: "Create a new stock item",
   skip: "Skip",
 };
 
 function LineCard({
-  index,
-  line,
-  match,
-  draft,
+  row,
   currency,
   done,
   error,
   assetCategories,
   stockCategories,
-  stockItems,
   canWriteAssets,
   canWriteStock,
   onChange,
+  onRemove,
 }: {
-  index: number;
-  line: InvoiceExtractionLine;
-  match: LineMatch | undefined;
-  draft: LineDraft;
+  row: Row;
   currency: string | null;
   done: boolean;
   error: string | null;
   assetCategories: Array<{ id: string; name: string }>;
   stockCategories: Array<{ id: string; name: string }>;
-  stockItems: Array<{ id: string; sku: string; name: string }>;
   canWriteAssets: boolean;
   canWriteStock: boolean;
   onChange: (patch: Partial<LineDraft>) => void;
+  onRemove: () => void;
 }) {
+  const { line, match, draft, manual } = row;
   const actions: LineAction[] = [
-    ...(canWriteAssets ? (["create_assets"] as const) : []),
-    ...(canWriteAssets && (match?.existingAssets.length ?? 0) > 0 ? (["link_assets"] as const) : []),
+    ...(canWriteAssets ? (["create_assets", "link_assets"] as const) : []),
     ...(canWriteStock ? (["receive_existing", "receive_new"] as const) : []),
-    "skip",
+    ...(manual ? [] : (["skip"] as const)),
   ];
   const price = line.unitPriceMinor !== null && currency ? formatMinor(line.unitPriceMinor, currency) : null;
+  const isAssetAction = draft.action === "create_assets" || draft.action === "link_assets";
+
+  /** Switches the line's action, carrying over what still fits. */
+  function choose(action: LineAction, extra: Partial<LineDraft> = {}) {
+    const categories = action === "create_assets" ? assetCategories : stockCategories;
+    onChange({
+      action,
+      ...(action === "create_assets" && draft.units.length === 0 ? { units: manual ? [{ tag: "", serial: "" }] : unitsFor(line, match) } : {}),
+      ...(action === "receive_existing" && !draft.stockItem && match.stockItem
+        ? { stockItem: { id: match.stockItem.id, code: match.stockItem.sku, name: match.stockItem.name } }
+        : {}),
+      ...((action === "receive_new" || action === "create_assets") && draft.categoryId && !categories.some((row) => row.id === draft.categoryId)
+        ? { categoryId: "" }
+        : {}),
+      ...extra,
+    });
+  }
+
+  /** "Create new" from a search: the typed text becomes the name (or SKU, when it looks like one). */
+  function createFromSearch(kind: "asset" | "stock", typed: string) {
+    if (kind === "asset") {
+      choose("create_assets", typed && !draft.name.trim() ? { name: typed.slice(0, 120) } : {});
+      return;
+    }
+    const sku = skuFromPart(typed);
+    const looksLikeSku = Boolean(sku) && !/\s/.test(typed);
+    choose("receive_new", {
+      ...(looksLikeSku && !draft.sku ? { sku } : {}),
+      ...(!looksLikeSku && typed && !draft.name.trim() ? { name: typed.slice(0, 120) } : {}),
+    });
+  }
 
   return (
     <div className={`flex flex-col gap-3 rounded-lg border p-4 ${error ? "border-destructive" : ""} ${done ? "opacity-60" : ""}`}>
       <div className="flex flex-wrap items-start justify-between gap-3">
         <div className="min-w-0">
-          <div className="font-medium">{line.description}</div>
+          <div className="font-medium">{manual ? (isAssetAction ? "Asset" : "Stock") : line.description}</div>
           <div className="text-sm text-muted-foreground">
-            {[
-              `Qty ${line.quantity}`,
-              price ? `${price} each` : null,
-              line.partNumber ? `Part ${line.partNumber}` : null,
-              line.serialNumbers.length ? `${line.serialNumbers.length} serial${line.serialNumbers.length === 1 ? "" : "s"}` : null,
-            ]
-              .filter(Boolean)
-              .join(" · ")}
+            {manual
+              ? "Added by hand"
+              : [
+                  `Qty ${line.quantity}`,
+                  price ? `${price} each` : null,
+                  line.partNumber ? `Part ${line.partNumber}` : null,
+                  line.serialNumbers.length ? `${line.serialNumbers.length} serial${line.serialNumbers.length === 1 ? "" : "s"}` : null,
+                ]
+                  .filter(Boolean)
+                  .join(" · ")}
           </div>
         </div>
         <div className="flex items-center gap-2">
-          <ToneBadge tone={line.kind === "asset" ? "info" : line.kind === "stock" ? "good" : "neutral"}>
-            {line.kind === "asset" ? "Asset" : line.kind === "stock" ? "Stock" : "Not inventory"}
-          </ToneBadge>
+          {manual ? null : (
+            <ToneBadge tone={line.kind === "asset" ? "info" : line.kind === "stock" ? "good" : "neutral"}>
+              {line.kind === "asset" ? "Asset" : line.kind === "stock" ? "Stock" : "Not inventory"}
+            </ToneBadge>
+          )}
           {done ? (
             <ToneBadge tone="good">Done</ToneBadge>
           ) : (
-            <OptionSelect
-              ariaLabel={`What to do with ${line.description}`}
-              className="w-56"
-              value={draft.action}
-              onValueChange={(value) => {
-                const action = value as LineAction;
-                onChange({
-                  action,
-                  ...(action === "create_assets" && draft.units.length === 0 ? { units: unitsFor(line, match) } : {}),
-                  ...(action === "receive_existing" && !draft.stockItemId && match?.stockItem ? { stockItemId: match.stockItem.id } : {}),
-                  ...((action === "receive_new" || action === "receive_existing" || action === "create_assets") &&
-                  draft.categoryId &&
-                  !(action === "create_assets" ? assetCategories : stockCategories).some((row) => row.id === draft.categoryId)
-                    ? { categoryId: "" }
-                    : {}),
-                });
-              }}
-              options={actions.map((action) => ({ value: action, label: ACTION_LABELS[action] }))}
-            />
+            <>
+              <OptionSelect
+                ariaLabel={`What to do with ${manual ? "this line" : line.description}`}
+                className="w-64"
+                value={draft.action}
+                onValueChange={(value) => choose(value as LineAction)}
+                options={actions.map((action) => ({ value: action, label: ACTION_LABELS[action] }))}
+              />
+              {manual ? (
+                <Button type="button" variant="ghost" size="icon" aria-label="Remove this line" onClick={onRemove}>
+                  <Trash2 />
+                </Button>
+              ) : null}
+            </>
           )}
         </div>
       </div>
@@ -476,31 +625,72 @@ function LineCard({
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
 
       {!done && draft.action === "link_assets" ? (
-        <p className="text-sm text-muted-foreground">
-          Already in Nidus: {(match?.existingAssets ?? []).map((row) => `${row.assetTag} (${row.serial})`).join(", ")}. They will be linked
-          to this invoice.
-        </p>
+        <div className="flex flex-col gap-2">
+          {draft.linkAssets.length > 0 ? (
+            <ul className="divide-y rounded-lg border text-sm">
+              {draft.linkAssets.map((asset) => (
+                <li key={asset.id} className="flex items-center gap-3 px-3 py-2">
+                  <div className="min-w-0 flex-1">
+                    <div className="truncate font-medium">{asset.name}</div>
+                    <div className="font-mono text-xs text-muted-foreground">{asset.code}</div>
+                  </div>
+                  <Button
+                    type="button"
+                    variant="ghost"
+                    size="icon"
+                    className="size-8"
+                    aria-label={`Do not link ${asset.code}`}
+                    onClick={() => onChange({ linkAssets: draft.linkAssets.filter((row) => row.id !== asset.id) })}
+                  >
+                    <X />
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          ) : null}
+          <ItemSearchPicker
+            kind="asset"
+            selected={null}
+            placeholder={draft.linkAssets.length > 0 ? "Add another asset" : "Search for the asset to link"}
+            initialSearch={line.serialNumbers[0] ?? ""}
+            excludeIds={draft.linkAssets.map((row) => row.id)}
+            onPick={(hit) => onChange({ linkAssets: [...draft.linkAssets, hit] })}
+            onCreate={(typed) => createFromSearch("asset", typed)}
+          />
+          <p className="text-xs text-muted-foreground">
+            {match.existingAssets.length > 0 ? "Assets whose serials are on this line were found for you. " : ""}
+            Not in Nidus yet? Choose “Create new asset” at the bottom of the search.
+          </p>
+        </div>
       ) : null}
 
       {!done && draft.action === "create_assets" ? (
         <div className="flex flex-col gap-3">
-          {(match?.existingAssets.length ?? 0) > 0 ? (
+          {match.existingAssets.length > 0 ? (
             <p className="text-sm text-muted-foreground">
-              Skipped serials already in Nidus: {match!.existingAssets.map((row) => `${row.serial} → ${row.assetTag}`).join(", ")}.
+              Skipped serials already in Nidus: {match.existingAssets.map((row) => `${row.serial} → ${row.assetTag}`).join(", ")}.
             </p>
           ) : null}
           <div className="grid gap-3 sm:grid-cols-2">
             <Field>
               <FieldLabel>Name</FieldLabel>
-              <Input value={draft.name} maxLength={120} onChange={(event) => onChange({ name: event.target.value })} />
+              <Input
+                value={draft.name}
+                maxLength={120}
+                placeholder="Dell Latitude 7450"
+                onChange={(event) => onChange({ name: event.target.value })}
+              />
             </Field>
             <Field>
               <FieldLabel>Category</FieldLabel>
-              <OptionSelect
+              <CategoryPicker
+                kind="asset"
+                ariaLabel={`Category for ${line.description}`}
                 value={draft.categoryId}
                 onValueChange={(value) => onChange({ categoryId: value })}
-                placeholder="Choose a category"
-                options={assetCategories.map((row) => ({ value: row.id, label: row.name }))}
+                categories={assetCategories}
+                suggestedName={line.categoryName}
+                canCreate={canWriteAssets}
               />
             </Field>
           </div>
@@ -534,16 +724,19 @@ function LineCard({
                 </Button>
               </div>
             ))}
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              className="self-start"
-              onClick={() => onChange({ units: [...draft.units, { tag: "", serial: "" }] })}
-            >
-              <Plus />
-              Add unit
-            </Button>
+            <div className="flex flex-wrap items-center gap-3">
+              <Button type="button" variant="outline" size="sm" onClick={() => onChange({ units: [...draft.units, { tag: "", serial: "" }] })}>
+                <Plus />
+                Add unit
+              </Button>
+              <button
+                type="button"
+                className="text-xs text-primary underline-offset-4 hover:underline"
+                onClick={() => choose("link_assets")}
+              >
+                Already in Nidus? Link existing assets instead
+              </button>
+            </div>
           </div>
         </div>
       ) : null}
@@ -553,21 +746,24 @@ function LineCard({
           {draft.action === "receive_existing" ? (
             <Field className="sm:col-span-2">
               <FieldLabel>Stock item</FieldLabel>
-              <OptionSelect
-                value={draft.stockItemId}
-                onValueChange={(value) => onChange({ stockItemId: value })}
-                placeholder="Choose a stock item"
-                options={stockItems.map((item) => ({ value: item.id, label: `${item.sku} · ${item.name}` }))}
+              <ItemSearchPicker
+                kind="stock"
+                selected={draft.stockItem}
+                initialSearch={line.partNumber ?? ""}
+                onPick={(hit) => onChange({ stockItem: hit })}
+                onCreate={(typed) => createFromSearch("stock", typed)}
               />
-              {match?.stockItem && !match.stockItem.exactSku && draft.stockItemId === match.stockItem.id ? (
+              {match.stockItem && !match.stockItem.exactSku && draft.stockItem?.id === match.stockItem.id ? (
                 <span className="text-xs text-muted-foreground">Suggested by name. Check it is the same item.</span>
-              ) : null}
+              ) : (
+                <span className="text-xs text-muted-foreground">Not in Nidus yet? Choose “Create new stock item” at the bottom of the search.</span>
+              )}
             </Field>
           ) : (
             <>
               <Field>
                 <FieldLabel>SKU</FieldLabel>
-                <Input value={draft.sku} onChange={(event) => onChange({ sku: event.target.value.toUpperCase() })} />
+                <Input value={draft.sku} placeholder="CBL-USBC-1M" onChange={(event) => onChange({ sku: event.target.value.toUpperCase() })} />
               </Field>
               <Field>
                 <FieldLabel>Name</FieldLabel>
@@ -582,17 +778,30 @@ function LineCard({
           {draft.action === "receive_new" ? (
             <Field className="sm:col-span-2">
               <FieldLabel>Category (optional)</FieldLabel>
-              <OptionSelect
+              <CategoryPicker
+                kind="stock"
+                ariaLabel={`Category for ${line.description}`}
                 value={draft.categoryId}
                 onValueChange={(value) => onChange({ categoryId: value })}
-                options={[{ value: "", label: "None" }, ...stockCategories.map((row) => ({ value: row.id, label: row.name }))]}
+                placeholder="None"
+                noneLabel="None"
+                categories={stockCategories}
+                suggestedName={line.categoryName}
+                canCreate={canWriteStock}
               />
+              <button
+                type="button"
+                className="self-start text-xs text-primary underline-offset-4 hover:underline"
+                onClick={() => choose("receive_existing")}
+              >
+                Already in Nidus? Search existing stock items instead
+              </button>
             </Field>
           ) : null}
           {price ? (
             <div className="flex items-end sm:col-span-3">
               <SwitchField
-                id={`review-unit-cost-${index}`}
+                id={`review-unit-cost-${row.key}`}
                 label={`Set the unit cost to ${price}`}
                 checked={draft.setUnitCost}
                 onCheckedChange={(checked) => onChange({ setUnitCost: checked })}

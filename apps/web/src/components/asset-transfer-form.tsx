@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
+import { LocationPicker } from "~/components/catalog-pickers";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 
@@ -75,14 +76,13 @@ export function AssetTransferForm({
           </Field>
           <Field>
             <FieldLabel htmlFor="move-to">Move to</FieldLabel>
-            <OptionSelect
+            <LocationPicker
               id="move-to"
               value={toLocationId}
               onValueChange={setToLocationId}
-              options={(locations?.locations ?? []).map((location) => ({
-                value: location.id,
-                label: `${location.path} · ${location.name}`,
-              }))}
+              placeholder="Select"
+              locations={locations?.locations ?? []}
+              label={(location) => `${location.path} · ${location.name}`}
             />
           </Field>
           <Button type="submit" disabled={archived || !toLocationId}>

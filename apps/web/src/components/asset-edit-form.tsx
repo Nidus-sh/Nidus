@@ -28,6 +28,7 @@ import {
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
 import { BlockSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
+import { CategoryPicker } from "~/components/catalog-pickers";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
@@ -185,14 +186,15 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
         </Field>
         <Field>
           <FieldLabel htmlFor="edit-category">Category</FieldLabel>
-          <OptionSelect
+          <CategoryPicker
             id="edit-category"
+            kind="asset"
             value={categoryId}
             onValueChange={(value) => {
               setCategoryId(value);
               setCustom({});
             }}
-            options={assetCategories.map((item) => ({ value: item.id, label: item.name }))}
+            categories={assetCategories}
           />
         </Field>
         <Field>

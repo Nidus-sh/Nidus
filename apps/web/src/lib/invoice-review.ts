@@ -5,6 +5,9 @@ export type LineAction = "create_assets" | "link_assets" | "receive_existing" | 
 
 export type AssetUnitDraft = { tag: string; serial: string };
 
+/** An existing asset or stock item chosen on a line. `code` is the asset tag or SKU. */
+export type PickedItem = { id: string; code: string; name: string };
+
 export type LineMatch = {
   existingAssets: Array<{ serial: string; assetId: string; assetTag: string; name: string }>;
   stockItem: { id: string; sku: string; name: string; exactSku: boolean } | null;
@@ -17,8 +20,10 @@ export type LineDraft = {
   categoryId: string;
   /** create_assets: one row per unit. */
   units: AssetUnitDraft[];
+  /** link_assets: existing assets this line covers (serial matches first, then any the person searched for). */
+  linkAssets: PickedItem[];
   /** receive_existing: the stock item to receive into. */
-  stockItemId: string;
+  stockItem: PickedItem | null;
   /** receive_new: the new item's SKU. */
   sku: string;
   quantity: string;
@@ -71,7 +76,8 @@ export function initialDrafts(result: InvoiceExtraction, matches: LineMatch[]): 
       name: lineName(line),
       categoryId: match.categoryId ?? "",
       units,
-      stockItemId: match.stockItem?.id ?? "",
+      linkAssets: match.existingAssets.map((row) => ({ id: row.assetId, code: row.assetTag, name: row.name })),
+      stockItem: match.stockItem ? { id: match.stockItem.id, code: match.stockItem.sku, name: match.stockItem.name } : null,
       sku: skuFromPart(line.partNumber),
       quantity: String(line.quantity),
       setUnitCost: line.unitPriceMinor !== null,
@@ -89,7 +95,8 @@ export function unitsFor(line: InvoiceExtractionLine, match: LineMatch | undefin
 
 /** What is wrong with a draft before anything is sent, or null when it can go. */
 export function draftProblem(draft: LineDraft): string | null {
-  if (draft.action === "skip" || draft.action === "link_assets") return null;
+  if (draft.action === "skip") return null;
+  if (draft.action === "link_assets") return draft.linkAssets.length > 0 ? null : "Choose at least one asset to link.";
   if (draft.action === "create_assets") {
     if (!draft.categoryId) return "Choose a category.";
     if (!draft.name.trim()) return "Enter a name.";
@@ -101,10 +108,40 @@ export function draftProblem(draft: LineDraft): string | null {
   }
   const quantity = Number(draft.quantity);
   if (!Number.isInteger(quantity) || quantity < 1) return "Quantity must be a whole number of 1 or more.";
-  if (draft.action === "receive_existing" && !draft.stockItemId) return "Choose a stock item.";
+  if (draft.action === "receive_existing" && !draft.stockItem) return "Choose a stock item.";
   if (draft.action === "receive_new") {
     if (!SKU.test(draft.sku.trim().toUpperCase())) return "Enter a SKU (letters, digits, . _ / -).";
     if (!draft.name.trim()) return "Enter a name.";
   }
   return null;
+}
+
+/** A line the person adds by hand: something the read missed, or an invoice that was never read. */
+export function manualLine(kind: "asset" | "stock"): { line: InvoiceExtractionLine; match: LineMatch; draft: LineDraft } {
+  return {
+    line: {
+      description: kind === "asset" ? "Asset added by hand" : "Stock added by hand",
+      kind,
+      quantity: 1,
+      unitPriceMinor: null,
+      lineTotalMinor: null,
+      manufacturer: null,
+      model: null,
+      partNumber: null,
+      serialNumbers: [],
+      categoryName: null,
+    },
+    match: { existingAssets: [], stockItem: null, categoryId: null },
+    draft: {
+      action: kind === "asset" ? "create_assets" : "receive_existing",
+      name: "",
+      categoryId: "",
+      units: kind === "asset" ? [{ tag: "", serial: "" }] : [],
+      linkAssets: [],
+      stockItem: null,
+      sku: "",
+      quantity: "1",
+      setUnitCost: false,
+    },
+  };
 }
