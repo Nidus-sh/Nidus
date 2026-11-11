@@ -1,6 +1,7 @@
 import { appearanceFor } from "./lib/appearance";
 import { linkDirectoryPersonToUser } from "./lib/directoryPeople";
 import {
+  effectiveTimeZone,
   isEntraGuid,
   isOrganizationTenantId,
   LIST_CAP,
@@ -120,7 +121,11 @@ export const getMyAccess = query({
           }
         : null,
       company: company
-        ? { ...(await brandingFor(ctx, company)), ssoAddonEnabled: resolveSsoAddonEnabled(company) }
+        ? {
+            ...(await brandingFor(ctx, company)),
+            ssoAddonEnabled: resolveSsoAddonEnabled(company),
+            timeZone: effectiveTimeZone(company.timeZone),
+          }
         : null,
       appearance: user && company ? await appearanceFor(ctx, user._id, company._id) : null,
       roles: mustChangePassword ? [] : roles,

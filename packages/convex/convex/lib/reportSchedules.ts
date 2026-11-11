@@ -4,7 +4,7 @@
  * email when the schedule asks for one. A failure always reaches the inbox,
  * so a report that stopped arriving does not go unnoticed.
  */
-import { EXPORT_FORMAT_LABELS, type OutboundChannel } from "@itam/shared";
+import { EXPORT_FORMAT_LABELS, monthPeriodLabel, type OutboundChannel } from "@itam/shared";
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { notifyUsers } from "./notifyFanout";
@@ -28,7 +28,7 @@ export async function scheduledJobDone(ctx: MutationCtx, job: Doc<"exportJobs">,
     title: error ? `Scheduled report failed: ${schedule.name}` : `Report ready: ${schedule.name}`,
     body: error
       ? `${error} Open Exports to run it again, or check the schedule.`
-      : `${job.rowCount ?? 0} rows as ${EXPORT_FORMAT_LABELS[job.format ?? "csv"]}${job.truncated ? " (stopped at the row limit)" : ""}. The file stays in Exports for 7 days.`,
+      : `${job.period ? `${monthPeriodLabel(job.period)}: ` : ""}${job.rowCount ?? 0} rows as ${EXPORT_FORMAT_LABELS[job.format ?? "csv"]}${job.truncated ? " (stopped at the row limit)" : ""}. The file stays in Exports for 7 days.`,
     now,
   });
 }

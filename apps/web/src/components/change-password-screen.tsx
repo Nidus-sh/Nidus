@@ -1,3 +1,4 @@
+import { readConvexError } from "@itam/shared";
 import { useState } from "react";
 import { BrandMark } from "~/components/brand-mark";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -56,7 +57,7 @@ export function ChangePasswordScreen({ email }: { email: string | null }) {
                   window.location.reload();
                 })
                 .catch((caught: unknown) => {
-                  setError(caught instanceof Error ? caught.message : "Password change failed.");
+                  setError(readConvexError(caught, "Password change failed."));
                   setPending(false);
                 });
             }}

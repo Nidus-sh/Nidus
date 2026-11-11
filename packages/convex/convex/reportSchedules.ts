@@ -11,8 +11,13 @@
 import {
   canExport,
   describeReportCadence,
+  effectiveTimeZone,
+  EXPORT_FORMAT_LABELS,
+  exportFormatsFor,
   exportHasArchived,
+  exportUsesPeriod,
   nextReportRun,
+  previousMonthPeriod,
   REPORT_NAME_MAX,
   REPORT_SCHEDULES_PER_COMPANY,
   REPORT_SCHEDULES_PER_USER,
@@ -83,6 +88,13 @@ function cleanInput(input: ScheduleInput, permissions: readonly Permission[]) {
   if (error) {
     throw itamError("BAD_REQUEST", error);
   }
+  if (!exportFormatsFor(input.kind).includes(input.format)) {
+    throw itamError("BAD_REQUEST", `${EXPORT_KIND_LABELS[input.kind]} cannot be scheduled as ${EXPORT_FORMAT_LABELS[input.format]}.`);
+  }
+  // A month-end report covers the month before each run, so it runs monthly (#72).
+  if (exportUsesPeriod(input.kind) && cadence.frequency !== "monthly") {
+    throw itamError("BAD_REQUEST", "A month-end report runs monthly. Pick a day of the month.");
+  }
   const status = input.kind === "assets" ? input.assetStatus : undefined;
   return {
     name,
@@ -131,7 +143,7 @@ export const listMine = query({
           dayOfWeek: row.dayOfWeek ?? null,
           dayOfMonth: row.dayOfMonth ?? null,
           hourUtc: row.hourUtc,
-          cadence: describeReportCadence(cadenceOf(row)),
+          cadence: describeReportCadence(cadenceOf(row), effectiveTimeZone(access.company.timeZone)),
           emailOwner: row.emailOwner,
           enabled: row.enabled,
           allowed: canExport(row.kind, access.permissions),
@@ -170,7 +182,7 @@ export const create = mutation({
       ownerUserId: access.user._id,
       ...fields,
       enabled: true,
-      nextRunAt: nextReportRun(fields, now),
+      nextRunAt: nextReportRun(fields, now, effectiveTimeZone(access.company.timeZone)),
       createdAt: now,
       updatedAt: now,
     });
@@ -201,7 +213,7 @@ export const update = mutation({
     await ctx.db.patch(schedule._id, {
       ...fields,
       enabled,
-      ...(cadenceChanged ? { nextRunAt: nextReportRun(fields, now) } : {}),
+      ...(cadenceChanged ? { nextRunAt: nextReportRun(fields, now, effectiveTimeZone(access.company.timeZone)) } : {}),
       ...(enabled && !schedule.enabled ? { lastError: undefined } : {}),
       updatedAt: now,
     });
@@ -268,6 +280,7 @@ export const runNow = mutation({
       includeArchived: schedule.includeArchived,
       assetStatus: schedule.assetStatus,
       scheduleId: schedule._id,
+      period: previousMonthPeriod(Date.now(), effectiveTimeZone(access.company.timeZone)),
     });
     if (!queued.ok) {
       throw itamError("BAD_REQUEST", queued.message);
@@ -311,7 +324,8 @@ export const runDue = internalMutation({
       .take(DUE_BATCH);
     let started = 0;
     for (const schedule of due) {
-      const nextRunAt = nextReportRun(cadenceOf(schedule), now);
+      const timeZone = effectiveTimeZone((await ctx.db.get(schedule.tenantId))?.timeZone);
+      const nextRunAt = nextReportRun(cadenceOf(schedule), now, timeZone);
       const blocker = await ownerBlocker(ctx, schedule);
       if (!blocker.company || blocker.message) {
         await ctx.db.patch(schedule._id, {
@@ -341,6 +355,8 @@ export const runDue = internalMutation({
         includeArchived: schedule.includeArchived,
         assetStatus: schedule.assetStatus,
         scheduleId: schedule._id,
+        // Ignored unless the kind covers a month: a run on the 1st reports on the month before.
+        period: previousMonthPeriod(now, timeZone),
       });
       await ctx.db.patch(schedule._id, {
         nextRunAt,
@@ -355,7 +371,7 @@ export const runDue = internalMutation({
           key: `report-skipped:${schedule._id}:${now}`,
           severity: "urgent",
           title: `Scheduled report skipped: ${schedule.name}`,
-          body: `${queued.message} It runs again ${describeReportCadence(cadenceOf(schedule)).toLowerCase()}.`,
+          body: `${queued.message} It runs again ${describeReportCadence(cadenceOf(schedule), timeZone).toLowerCase()}.`,
           now,
         });
       }

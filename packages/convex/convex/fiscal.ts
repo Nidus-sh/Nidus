@@ -4,6 +4,9 @@ import {
   MAX_DEPRECIATION_MONTHS,
   costCenterKey,
   effectiveDepreciationMonths,
+  effectiveTimeZone,
+  isValidTimeZone,
+  nextReportRun,
   effectiveFiscalStartMonth,
   fiscalYearOf,
   fiscalYearRange,
@@ -45,6 +48,8 @@ export const policy = query({
       effectiveMonths: effectiveDepreciationMonths(null, companyMonths),
       fiscalYearStartMonth: startMonth,
       currentFiscalYear: fiscalYearOf(Date.now(), startMonth),
+      timeZone: effectiveTimeZone(company.timeZone),
+      timeZoneSet: company.timeZone !== undefined,
       canEdit: access.permissions.includes("admin.access"),
       categories: categories
         .filter((row) => row.kind === "asset")
@@ -101,6 +106,49 @@ export const setPolicy = mutation({
       effectiveMonths: effectiveDepreciationMonths(null, after.depreciationMonths),
       fiscalYearStartMonth: effectiveFiscalStartMonth(after.fiscalYearStartMonth),
     };
+  },
+});
+
+/**
+ * The company time zone (IANA name). Null goes back to UTC. Month-end reports
+ * and scheduled report times follow it; enabled schedules move to the same
+ * day and hour in the new zone.
+ */
+export const setTimeZone = mutation({
+  args: { timeZone: v.union(v.string(), v.null()) },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "admin.access");
+    const next = args.timeZone === null || args.timeZone === "UTC" || args.timeZone === "Etc/UTC" ? null : args.timeZone.trim();
+    if (next !== null && !isValidTimeZone(next)) {
+      throw itamError("BAD_REQUEST", "Choose a time zone from the list.");
+    }
+    const before = access.company.timeZone ?? null;
+    if (before === next) {
+      return { timeZone: effectiveTimeZone(next), schedulesMoved: 0 };
+    }
+    await ctx.db.patch(access.company._id, { timeZone: next ?? undefined });
+    const timeZone = effectiveTimeZone(next);
+    const now = Date.now();
+    const schedules = await ctx.db
+      .query("reportSchedules")
+      .withIndex("by_company", (q) => q.eq("tenantId", access.company._id))
+      .take(100);
+    let schedulesMoved = 0;
+    for (const schedule of schedules) {
+      if (!schedule.enabled) continue;
+      await ctx.db.patch(schedule._id, { nextRunAt: nextReportRun(schedule, now, timeZone), updatedAt: now });
+      schedulesMoved += 1;
+    }
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "admin.time_zone_updated",
+      entityTable: "tenants",
+      entityId: access.company._id,
+      beforeJson: JSON.stringify({ timeZone: before }),
+      afterJson: JSON.stringify({ timeZone: next, schedulesMoved }),
+    });
+    return { timeZone, schedulesMoved };
   },
 });
 

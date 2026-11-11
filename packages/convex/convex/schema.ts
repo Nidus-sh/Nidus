@@ -113,6 +113,11 @@ export default defineSchema({
     depreciationMonths: v.optional(v.number()),
     /** First month (1-12) of the fiscal year for budgets (#70). Unset means January. */
     fiscalYearStartMonth: v.optional(v.number()),
+    /**
+     * IANA time zone, e.g. "America/Chicago". Unset means UTC. Sets where a
+     * month starts for the month-end report and when scheduled reports run.
+     */
+    timeZone: v.optional(v.string()),
     assetLimit: v.optional(v.number()),
     /** Lifecycle (all optional, so no migration). Set by tenantLifecycle.ts. */
     archivedAt: v.optional(v.number()),
@@ -558,6 +563,10 @@ export default defineSchema({
     format: v.optional(exportFormat),
     /** Set when a report schedule started the job (#71). */
     scheduleId: v.optional(v.id("reportSchedules")),
+    /** Month a month-end report covers, `YYYY-MM` (#72). Unset for every other kind. */
+    period: v.optional(v.string()),
+    /** The company's time zone when a month-end report was queued; its month and dates follow it. */
+    timeZone: v.optional(v.string()),
     status: exportJobStatus,
     fileName: v.string(),
     storageId: v.optional(v.id("_storage")),
@@ -1137,6 +1146,32 @@ export default defineSchema({
     settingsJson: v.string(),
     updatedAt: v.number(),
   }).index("by_company", ["tenantId"]),
+
+  /**
+   * One error code a person was shown (NX-XXXXXXXX), reported by the browser
+   * (clientErrors.ts). Operators search it on the platform console. Kept 30 days.
+   */
+  clientErrors: defineTable({
+    code: v.string(),
+    tenantId: v.optional(v.id("tenants")),
+    userId: v.optional(v.id("users")),
+    requestId: v.optional(v.string()),
+    functionName: v.optional(v.string()),
+    functionKind: v.optional(v.string()),
+    /** The underlying message without the backend wrapping; often blank in production. */
+    detail: v.optional(v.string()),
+    /** What the person saw. */
+    shown: v.optional(v.string()),
+    path: v.optional(v.string()),
+    host: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
+    count: v.number(),
+    createdAt: v.number(),
+    lastSeenAt: v.number(),
+  })
+    .index("by_code", ["code"])
+    .index("by_created", ["createdAt"])
+    .index("by_tenant", ["tenantId"]),
 
   auditEvents: defineTable({
     tenantId: v.optional(v.id("tenants")),

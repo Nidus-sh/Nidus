@@ -12,6 +12,7 @@ import {
   Menu,
   ScrollText,
   SlidersHorizontal,
+  TriangleAlert,
   UserPen,
   type LucideIcon,
 } from "lucide-react";
@@ -67,6 +68,7 @@ const sections: Array<{ label: string; items: OperatorNavItem[] }> = [
       { to: "/platform/settings", label: "Settings", icon: SlidersHorizontal },
       { to: "/platform/operators", label: "Operators", icon: KeyRound },
       { to: "/platform/audit", label: "Audit log", icon: ScrollText },
+      { to: "/platform/errors", label: "Errors", icon: TriangleAlert },
     ],
   },
 ];

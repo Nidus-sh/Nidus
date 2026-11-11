@@ -1,3 +1,4 @@
+import { readConvexError } from "@itam/shared";
 import { api } from "@itam/convex/api";
 import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
@@ -110,7 +111,7 @@ export function ForgotPasswordPage({ audience, initialCompany }: { audience: Lin
             audience === "company" ? slug : null,
           )
             .then(() => setDone(true))
-            .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Request failed."))
+            .catch((caught: unknown) => setError(readConvexError(caught, "Request failed.")))
             .finally(() => setPending(false));
         }}
       >
@@ -230,7 +231,7 @@ export function SetPasswordFromLinkPage({ audience, token, mode }: { audience: L
             audience === "company" ? info.companySlug : null,
           )
             .then(() => setDone(true))
-            .catch((caught: unknown) => setError(caught instanceof Error ? caught.message : "Password not saved."))
+            .catch((caught: unknown) => setError(readConvexError(caught, "Password not saved.")))
             .finally(() => setPending(false));
         }}
       >

@@ -85,6 +85,8 @@ import { Route as PlatformConsoleSettingsRouteImport } from './routes/platform/_
 import { Route as PlatformConsoleTenantsRouteImport } from './routes/platform/_console/tenants'
 import { Route as AppAdminUsersUserIdRouteImport } from './routes/_app/admin/users.$userId'
 import { Route as AppPeopleDirectoryPersonIdRouteImport } from './routes/_app/people.directory.$personId'
+import { Route as PlatformConsoleErrorsIndexRouteImport } from './routes/platform/_console/errors.index'
+import { Route as PlatformConsoleErrorsCodeRouteImport } from './routes/platform/_console/errors.$code'
 import { Route as PlatformConsoleTenantsSlugRouteImport } from './routes/platform/_console/tenants.$slug'
 
 const IndexRoute = IndexRouteImport.update({
@@ -469,6 +471,18 @@ const AppPeopleDirectoryPersonIdRoute =
     path: '/directory/$personId',
     getParentRoute: () => AppPeopleRoute,
   } as any)
+const PlatformConsoleErrorsIndexRoute =
+  PlatformConsoleErrorsIndexRouteImport.update({
+    id: '/errors/',
+    path: '/errors/',
+    getParentRoute: () => PlatformConsoleRoute,
+  } as any)
+const PlatformConsoleErrorsCodeRoute =
+  PlatformConsoleErrorsCodeRouteImport.update({
+    id: '/errors/$code',
+    path: '/errors/$code',
+    getParentRoute: () => PlatformConsoleRoute,
+  } as any)
 const PlatformConsoleTenantsSlugRoute =
   PlatformConsoleTenantsSlugRouteImport.update({
     id: '/$slug',
@@ -552,7 +566,9 @@ export interface FileRoutesByFullPath {
   '/platform/': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
+  '/platform/errors/$code': typeof PlatformConsoleErrorsCodeRoute
   '/platform/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
+  '/platform/errors/': typeof PlatformConsoleErrorsIndexRoute
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
@@ -629,7 +645,9 @@ export interface FileRoutesByTo {
   '/platform': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
+  '/platform/errors/$code': typeof PlatformConsoleErrorsCodeRoute
   '/platform/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
+  '/platform/errors': typeof PlatformConsoleErrorsIndexRoute
 }
 export interface FileRoutesById {
   __root__: typeof rootRouteImport
@@ -709,7 +727,9 @@ export interface FileRoutesById {
   '/platform/_console/': typeof PlatformConsoleIndexRoute
   '/_app/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/_app/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
+  '/platform/_console/errors/$code': typeof PlatformConsoleErrorsCodeRoute
   '/platform/_console/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
+  '/platform/_console/errors/': typeof PlatformConsoleErrorsIndexRoute
 }
 export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
@@ -789,7 +809,9 @@ export interface FileRouteTypes {
     | '/platform/'
     | '/admin/users/$userId'
     | '/people/directory/$personId'
+    | '/platform/errors/$code'
     | '/platform/tenants/$slug'
+    | '/platform/errors/'
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
@@ -866,7 +888,9 @@ export interface FileRouteTypes {
     | '/platform'
     | '/admin/users/$userId'
     | '/people/directory/$personId'
+    | '/platform/errors/$code'
     | '/platform/tenants/$slug'
+    | '/platform/errors'
   id:
     | '__root__'
     | '/'
@@ -945,7 +969,9 @@ export interface FileRouteTypes {
     | '/platform/_console/'
     | '/_app/admin/users/$userId'
     | '/_app/people/directory/$personId'
+    | '/platform/_console/errors/$code'
     | '/platform/_console/tenants/$slug'
+    | '/platform/_console/errors/'
   fileRoutesById: FileRoutesById
 }
 export interface RootRouteChildren {
@@ -1517,6 +1543,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPeopleDirectoryPersonIdRouteImport
       parentRoute: typeof AppPeopleRoute
     }
+    '/platform/_console/errors/': {
+      id: '/platform/_console/errors/'
+      path: '/errors'
+      fullPath: '/platform/errors/'
+      preLoaderRoute: typeof PlatformConsoleErrorsIndexRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
+    '/platform/_console/errors/$code': {
+      id: '/platform/_console/errors/$code'
+      path: '/errors/$code'
+      fullPath: '/platform/errors/$code'
+      preLoaderRoute: typeof PlatformConsoleErrorsCodeRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
     '/platform/_console/tenants/$slug': {
       id: '/platform/_console/tenants/$slug'
       path: '/$slug'
@@ -1711,6 +1751,8 @@ interface PlatformConsoleRouteChildren {
   PlatformConsoleSettingsRoute: typeof PlatformConsoleSettingsRoute
   PlatformConsoleTenantsRoute: typeof PlatformConsoleTenantsRouteWithChildren
   PlatformConsoleIndexRoute: typeof PlatformConsoleIndexRoute
+  PlatformConsoleErrorsCodeRoute: typeof PlatformConsoleErrorsCodeRoute
+  PlatformConsoleErrorsIndexRoute: typeof PlatformConsoleErrorsIndexRoute
 }
 
 const PlatformConsoleRouteChildren: PlatformConsoleRouteChildren = {
@@ -1721,6 +1763,8 @@ const PlatformConsoleRouteChildren: PlatformConsoleRouteChildren = {
   PlatformConsoleSettingsRoute: PlatformConsoleSettingsRoute,
   PlatformConsoleTenantsRoute: PlatformConsoleTenantsRouteWithChildren,
   PlatformConsoleIndexRoute: PlatformConsoleIndexRoute,
+  PlatformConsoleErrorsCodeRoute: PlatformConsoleErrorsCodeRoute,
+  PlatformConsoleErrorsIndexRoute: PlatformConsoleErrorsIndexRoute,
 }
 
 const PlatformConsoleRouteWithChildren = PlatformConsoleRoute._addFileChildren(

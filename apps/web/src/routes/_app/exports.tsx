@@ -5,14 +5,17 @@ import {
   ASSET_STATUSES,
   canExport,
   EXPORT_FORMAT_LABELS,
-  EXPORT_FORMATS,
   EXPORT_KIND_DESCRIPTIONS,
   EXPORT_KIND_LABELS,
   EXPORT_KINDS,
   EXPORT_MAX_ROWS,
   EXPORT_RETENTION_MS,
+  exportFormatsFor,
   exportHasArchived,
+  exportUsesPeriod,
   isExportKind,
+  monthPeriodLabel,
+  recentMonthPeriods,
   readConvexError,
   type AssetStatus,
   type ExportFormat,
@@ -60,20 +63,20 @@ function ExportsPage() {
       </Alert>
     );
   }
-  return <ExportsContent kinds={kinds} highlighted={search.kind} />;
+  return <ExportsContent kinds={kinds} highlighted={search.kind} timeZone={access?.company?.timeZone ?? "UTC"} />;
 }
 
-function ExportsContent({ kinds, highlighted }: { kinds: ExportKind[]; highlighted?: ExportKind }) {
+function ExportsContent({ kinds, highlighted, timeZone }: { kinds: ExportKind[]; highlighted?: ExportKind; timeZone: string }) {
   const [scheduling, setScheduling] = useState<ScheduleDraft | null>(null);
   return (
     <Page>
       <PageHeader
         title="Exports"
-        description={`Download company data as CSV or Excel, now or on a schedule. Large exports run in the background; files stay here for ${RETENTION_DAYS} days.`}
+        description={`Download company data as CSV, Excel or PDF, now or on a schedule. Large exports run in the background; files stay here for ${RETENTION_DAYS} days.`}
       />
       <div className="grid gap-4 sm:grid-cols-2 xl:grid-cols-3">
         {kinds.map((kind) => (
-          <ExportCard key={kind} kind={kind} highlighted={highlighted === kind} onSchedule={setScheduling} />
+          <ExportCard key={kind} kind={kind} highlighted={highlighted === kind} timeZone={timeZone} onSchedule={setScheduling} />
         ))}
       </div>
       <ScheduledReports kinds={kinds} onCreate={setScheduling} />
@@ -86,16 +89,23 @@ function ExportsContent({ kinds, highlighted }: { kinds: ExportKind[]; highlight
 function ExportCard({
   kind,
   highlighted,
+  timeZone,
   onSchedule,
 }: {
   kind: ExportKind;
   highlighted: boolean;
+  timeZone: string;
   onSchedule: (draft: ScheduleDraft) => void;
 }) {
   const start = useMutation(api.dataExports.start);
   const [includeArchived, setIncludeArchived] = useState(false);
   const [status, setStatus] = useState<AssetStatus | "">("");
-  const [format, setFormat] = useState<ExportFormat>("csv");
+  const formats = exportFormatsFor(kind);
+  const [format, setFormat] = useState<ExportFormat>(formats[0]!);
+  const usesPeriod = exportUsesPeriod(kind);
+  // Finished months in the company time zone, newest first.
+  const [months] = useState(() => recentMonthPeriods(Date.now(), 24, timeZone));
+  const [period, setPeriod] = useState(months[0]!);
   const [busy, setBusy] = useState(false);
 
   async function run() {
@@ -106,6 +116,7 @@ function ExportCard({
         format,
         ...(exportHasArchived(kind) ? { includeArchived } : {}),
         ...(kind === "assets" && status ? { assetStatus: status } : {}),
+        ...(usesPeriod ? { period } : {}),
       });
       toast.success(`${EXPORT_KIND_LABELS[kind]} export started. It appears below when it is ready.`);
     } catch (error) {
@@ -119,7 +130,10 @@ function ExportCard({
     <Card className={cn("gap-4", highlighted && "ring-2 ring-primary/40")}>
       <CardHeader>
         <CardTitle>{EXPORT_KIND_LABELS[kind]}</CardTitle>
-        <CardDescription>{EXPORT_KIND_DESCRIPTIONS[kind]}</CardDescription>
+        <CardDescription>
+          {EXPORT_KIND_DESCRIPTIONS[kind]}
+          {usesPeriod ? ` Months follow ${timeZone}.` : null}
+        </CardDescription>
       </CardHeader>
       <CardContent className="flex flex-1 flex-col gap-3">
         <FilterSelect
@@ -128,8 +142,18 @@ function ExportCard({
           value={format}
           onValueChange={(value) => setFormat(value as ExportFormat)}
           className="sm:w-full"
-          options={EXPORT_FORMATS.map((item) => ({ value: item, label: EXPORT_FORMAT_LABELS[item] }))}
+          options={formats.map((item) => ({ value: item, label: EXPORT_FORMAT_LABELS[item] }))}
         />
+        {usesPeriod ? (
+          <FilterSelect
+            id={`export-${kind}-period`}
+            ariaLabel="Month"
+            value={period}
+            onValueChange={setPeriod}
+            className="sm:w-full"
+            options={months.map((item) => ({ value: item, label: monthPeriodLabel(item) }))}
+          />
+        ) : null}
         {kind === "assets" ? (
           <FilterSelect
             id="export-asset-status"
@@ -156,7 +180,7 @@ function ExportCard({
       <CardFooter className="flex flex-wrap gap-2">
         <Button type="button" variant="outline" onClick={() => void run()} disabled={busy}>
           {busy ? <Spinner /> : <FileDown />}
-          Export {format === "xlsx" ? "Excel" : "CSV"}
+          Export {format === "xlsx" ? "Excel" : format === "pdf" ? "PDF" : "CSV"}
         </Button>
         <Button
           type="button"
@@ -165,6 +189,7 @@ function ExportCard({
             onSchedule(
               newScheduleDraft(kind, {
                 format,
+                ...(usesPeriod ? { name: "Month-end report", hourUtc: 6 } : {}),
                 includeArchived: exportHasArchived(kind) && includeArchived,
                 assetStatus: kind === "assets" ? status : "",
               }),
@@ -218,6 +243,7 @@ function RecentExports() {
 
 function JobRow({ job }: { job: Job }) {
   const filters = [
+    job.periodLabel,
     EXPORT_FORMAT_LABELS[job.format],
     job.assetStatus ? ASSET_STATUS_LABELS[job.assetStatus] : null,
     job.includeArchived ? "With archived" : null,

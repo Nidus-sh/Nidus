@@ -1,4 +1,4 @@
-import { base64UrlToBytes, bytesToBase64Url } from "@itam/shared";
+import { base64UrlToBytes, bytesToBase64Url, readConvexError } from "@itam/shared";
 
 export type PasskeyRegistrationOptions = {
   challenge: string;
@@ -30,7 +30,7 @@ export function passkeyErrorMessage(caught: unknown) {
   if (caught instanceof DOMException && caught.name === "NotAllowedError") {
     return "Passkey request was cancelled.";
   }
-  return caught instanceof Error ? caught.message : "Passkey request failed.";
+  return readConvexError(caught, "Passkey request failed.");
 }
 
 export async function createOperatorPasskey(options: PasskeyRegistrationOptions, nickname: string) {

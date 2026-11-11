@@ -25,7 +25,12 @@ import {
   EXPORT_RETENTION_MS,
   EXPORT_STALE_MS,
   exportFileName,
+  exportFormatsFor,
   exportHasArchived,
+  exportUsesPeriod,
+  effectiveTimeZone,
+  monthPeriodError,
+  monthPeriodLabel,
   exportTimestamp,
   isoDate,
   minorToAmount,
@@ -50,6 +55,7 @@ import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScop
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { scheduledJobDone } from "./lib/reportSchedules";
+import { buildMonthEnd } from "./monthEndReport";
 import { assetStatus, exportFormat, exportKind } from "./validators";
 
 const CUSTOM_PREFIX = "field:";
@@ -63,6 +69,8 @@ export const start = mutation({
     includeArchived: v.optional(v.boolean()),
     assetStatus: v.optional(assetStatus),
     format: v.optional(exportFormat),
+    /** `YYYY-MM`, required for the month-end report (#72). */
+    period: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requireActor(ctx);
@@ -77,6 +85,7 @@ export const start = mutation({
       format: args.format ?? "csv",
       includeArchived: args.includeArchived === true,
       assetStatus: args.assetStatus,
+      period: args.period,
     });
     if (!queued.ok) {
       throw itamError("BAD_REQUEST", queued.message);
@@ -100,9 +109,20 @@ export async function queueExport(
     includeArchived: boolean;
     assetStatus?: Doc<"exportJobs">["assetStatus"];
     scheduleId?: Id<"reportSchedules">;
+    /** Month for a month-end report, `YYYY-MM`. */
+    period?: string;
   },
 ): Promise<{ ok: true; jobId: Id<"exportJobs"> } | { ok: false; message: string }> {
   const now = Date.now();
+  if (!exportFormatsFor(args.kind).includes(args.format)) {
+    return { ok: false, message: `${EXPORT_KIND_LABELS[args.kind]} cannot be exported as ${args.format.toUpperCase()}.` };
+  }
+  const period = exportUsesPeriod(args.kind) ? args.period : undefined;
+  const timeZone = effectiveTimeZone(args.company.timeZone);
+  if (exportUsesPeriod(args.kind)) {
+    const error = period === undefined ? "Choose a month." : monthPeriodError(period, now, timeZone);
+    if (error) return { ok: false, message: error };
+  }
   const recent = await ctx.db
     .query("exportJobs")
     .withIndex("by_company_user_created", (q) => q.eq("tenantId", args.company._id).eq("requestedByUserId", args.userId))
@@ -124,8 +144,9 @@ export async function queueExport(
     ...(status ? { assetStatus: status } : {}),
     format: args.format,
     ...(args.scheduleId ? { scheduleId: args.scheduleId } : {}),
+    ...(period ? { period, timeZone } : {}),
     status: "queued",
-    fileName: exportFileName(args.company.slug, args.kind, now, args.format),
+    fileName: exportFileName(args.company.slug, args.kind, now, args.format, period),
     createdAt: now,
     expiresAt: now + EXPORT_RETENTION_MS,
   });
@@ -142,6 +163,7 @@ export async function queueExport(
       includeArchived,
       ...(status ? { assetStatus: status } : {}),
       ...(args.scheduleId ? { scheduleId: args.scheduleId } : {}),
+      ...(period ? { period, timeZone } : {}),
     }),
   });
   return { ok: true, jobId };
@@ -173,6 +195,8 @@ export const listMine = query({
         includeArchived: job.includeArchived,
         assetStatus: job.assetStatus ?? null,
         format: job.format ?? ("csv" as const),
+        period: job.period ?? null,
+        periodLabel: job.period ? monthPeriodLabel(job.period) : null,
         scheduled: job.scheduleId !== undefined,
         status: stale ? ("failed" as const) : job.status,
         error: stale ? "The export stopped before it finished. Start it again." : (job.error ?? null),
@@ -201,6 +225,19 @@ export const build = internalAction({
       return null;
     }
     try {
+      if (job.kind === "month_end") {
+        const companyName: string = await ctx.runQuery(internal.dataExports.companyName, { tenantId: job.tenantId });
+        const built = await buildMonthEnd(ctx, job, companyName);
+        const storageId = await ctx.storage.store(built.blob);
+        await ctx.runMutation(internal.dataExports.finish, {
+          jobId: args.jobId,
+          storageId,
+          rowCount: built.rowCount,
+          byteSize: built.blob.size,
+          truncated: built.truncated,
+        });
+        return null;
+      }
       const rows: PageRow[] = [];
       let cursor: string | null = null;
       let truncated = false;
@@ -265,6 +302,14 @@ export function exportBlob(
   }
   return new Blob([toCsv(headers, body)], { type: "text/csv;charset=utf-8" });
 }
+
+export const companyName = internalQuery({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args): Promise<string> => {
+    const company = await ctx.db.get(args.tenantId);
+    return company?.brandName || company?.name || "Company";
+  },
+});
 
 export const markRunning = internalMutation({
   args: { jobId: v.id("exportJobs") },
@@ -613,4 +658,6 @@ const PAGES: Record<ExportKind, PageBuilder> = {
   tickets: ticketsPage,
   locations: locationsPage,
   categories: categoriesPage,
+  // Built by monthEndReport.ts; `build` never pages it here.
+  month_end: async () => ({ rows: [], isDone: true, continueCursor: "" }),
 };

@@ -1,10 +1,11 @@
+import { readConvexError } from "@itam/shared";
 import type { ErrorComponentProps } from "@tanstack/react-router";
 import { Link } from "@tanstack/react-router";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 
 function errorMessage(error: unknown) {
-  return error instanceof Error ? error.message : "Unexpected error";
+  return readConvexError(error, "Something went wrong");
 }
 
 export function DefaultCatchBoundary({ error, reset }: ErrorComponentProps) {

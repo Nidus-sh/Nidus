@@ -2,8 +2,7 @@ import { api } from "@itam/convex/api";
 import {
   DEFAULT_APEX_DOMAIN,
   sanitizeReturnPath,
-  signInCallbackUrl,
-} from "@itam/shared";
+  signInCallbackUrl, readConvexError } from "@itam/shared";
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { createFileRoute, Link, redirect } from "@tanstack/react-router";
@@ -183,7 +182,7 @@ function SignInPage() {
           caught instanceof DOMException
             ? passkeyErrorMessage(caught)
             : caught instanceof Error
-              ? caught.message
+              ? readConvexError(caught, "Sign-in failed.")
               : "Passkey sign-in failed.",
       });
       setPending(null);
@@ -228,7 +227,7 @@ function SignInPage() {
       .catch((caught: unknown) => {
         setError({
           title: "Sign-in did not complete",
-          message: caught instanceof Error ? caught.message : "Sign-in failed.",
+          message: readConvexError(caught, "Sign-in failed."),
         });
         setPending(null);
       });
@@ -287,7 +286,7 @@ function SignInPage() {
       .catch((caught: unknown) => {
         setError({
           title: "Owner recovery did not complete",
-          message: caught instanceof Error ? caught.message : "Owner recovery sign-in failed.",
+          message: readConvexError(caught, "Owner recovery sign-in failed."),
         });
         setPending(null);
       });

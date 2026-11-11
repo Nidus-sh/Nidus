@@ -6,8 +6,9 @@
  */
 
 import type { Permission } from "./roles";
+import { DEFAULT_TIME_ZONE, zonedParts, zonedToUtc } from "./timeZone";
 
-export const EXPORT_KINDS = ["assets", "stock", "tickets", "locations", "categories"] as const;
+export const EXPORT_KINDS = ["assets", "stock", "tickets", "locations", "categories", "month_end"] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
@@ -16,6 +17,7 @@ export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   tickets: "Tickets",
   locations: "Locations",
   categories: "Categories",
+  month_end: "Month-end report",
 };
 
 export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
@@ -24,6 +26,8 @@ export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
   tickets: "Freshdesk tickets Nidus has seen, newest first, with their classification and linked asset tags.",
   locations: "Every location with its code, kind, full path, and parent.",
   categories: "Asset and stock categories with their custom field keys.",
+  month_end:
+    "One finished month: its invoices, what was received, where stock and assets went, and what the company held at month end with its value, holder or location.",
 };
 
 /**
@@ -36,9 +40,21 @@ export const EXPORT_PERMISSIONS: Record<ExportKind, readonly Permission[]> = {
   tickets: ["support.read"],
   locations: ["assets.read", "inventory.read"],
   categories: ["assets.read", "inventory.read"],
+  // Admins, or anyone who reads reports and can write both assets and stock (see canExport).
+  month_end: ["admin.access"],
 };
 
+/**
+ * The month-end report (#72) shows invoices, costs and holders across assets
+ * and stock, so it is for admins and for people who run reporting and manage
+ * both catalogs (the manager role). Read-only roles do not get it.
+ */
+const MONTH_END_ALL: readonly Permission[] = ["reports.read", "assets.write", "inventory.write"];
+
 export function canExport(kind: ExportKind, permissions: readonly Permission[]) {
+  if (kind === "month_end" && MONTH_END_ALL.every((permission) => permissions.includes(permission))) {
+    return true;
+  }
   return EXPORT_PERMISSIONS[kind].some((permission) => permissions.includes(permission));
 }
 
@@ -48,7 +64,12 @@ export function isExportKind(value: string): value is ExportKind {
 
 /** Whether the module has archived rows that the "include archived" filter can add. */
 export function exportHasArchived(kind: ExportKind) {
-  return kind !== "tickets";
+  return kind !== "tickets" && kind !== "month_end";
+}
+
+/** Exports that cover one finished month and take a `period` (YYYY-MM). */
+export function exportUsesPeriod(kind: ExportKind) {
+  return kind === "month_end";
 }
 
 export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
@@ -89,6 +110,8 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
   ],
   locations: ["name", "code", "kind", "path", "parent", "archived", "created_at", "updated_at"],
   categories: ["name", "slug", "kind", "description", "fields", "archived", "created_at", "updated_at"],
+  // Sectioned; see MONTH_END_SECTIONS in monthEnd.ts.
+  month_end: [],
 };
 
 /** Rows in one file. Past this the file stops and says so. */
@@ -134,24 +157,45 @@ export function exportTimestamp(ms: number) {
   return new Date(ms).toISOString().replace(/\.\d{3}Z$/, "Z");
 }
 
-/** `nidus-northwind-assets-2026-11-08-1432-utc.csv` (or `.xlsx`) */
-export function exportFileName(companySlug: string, kind: ExportKind, ms: number, format: ExportFormat = "csv") {
+/**
+ * `nidus-northwind-assets-2026-11-08-1432-utc.csv` (or `.xlsx`). A month-end
+ * report names its month: `nidus-northwind-month-end-2026-10.pdf`.
+ */
+export function exportFileName(
+  companySlug: string,
+  kind: ExportKind,
+  ms: number,
+  format: ExportFormat = "csv",
+  period?: string,
+) {
+  const slug = companySlug.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "company";
+  if (period) {
+    return `nidus-${slug}-${kind.replace(/_/g, "-")}-${period}.${format}`;
+  }
   const iso = new Date(ms).toISOString();
   const stamp = `${iso.slice(0, 10)}-${iso.slice(11, 13)}${iso.slice(14, 16)}`;
-  const slug = companySlug.toLowerCase().replace(/[^a-z0-9-]+/g, "-").replace(/^-+|-+$/g, "") || "company";
   return `nidus-${slug}-${kind}-${stamp}-utc.${format}`;
 }
 
 /* ---------------------------------- formats ---------------------------------- */
 
-/** CSV re-imports cleanly; XLSX opens in Excel with a header row, filters, and real numbers (#71). */
-export const EXPORT_FORMATS = ["csv", "xlsx"] as const;
+/**
+ * CSV re-imports cleanly; XLSX opens in Excel with a header row, filters, and
+ * real numbers (#71). PDF is a printable copy, offered for the month-end report only.
+ */
+export const EXPORT_FORMATS = ["csv", "xlsx", "pdf"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
 
 export const EXPORT_FORMAT_LABELS: Record<ExportFormat, string> = {
   csv: "CSV",
   xlsx: "Excel (.xlsx)",
+  pdf: "PDF (printable)",
 };
+
+/** The formats one kind of export can be written as. */
+export function exportFormatsFor(kind: ExportKind): readonly ExportFormat[] {
+  return kind === "month_end" ? ["xlsx", "pdf", "csv"] : ["csv", "xlsx"];
+}
 
 export function isExportFormat(value: string): value is ExportFormat {
   return (EXPORT_FORMATS as readonly string[]).includes(value);
@@ -164,6 +208,7 @@ export const EXPORT_NUMERIC_COLUMNS: Record<ExportKind, readonly string[]> = {
   tickets: [],
   locations: [],
   categories: [],
+  month_end: [],
 };
 
 /* --------------------------------- schedules --------------------------------- */
@@ -188,7 +233,10 @@ export type ReportCadence = {
   dayOfWeek?: number;
   /** 1-28. Monthly only. */
   dayOfMonth?: number;
-  /** 0-23, UTC. */
+  /**
+   * 0-23 in the company's time zone (UTC until an admin sets one). The field
+   * keeps its #71 name; for a company on UTC the meaning is unchanged.
+   */
   hourUtc: number;
 };
 
@@ -209,19 +257,21 @@ export function reportCadenceError(cadence: ReportCadence) {
   return null;
 }
 
-/** The first run strictly after `after` (UTC ms). The cadence must be valid. */
-export function nextReportRun(cadence: ReportCadence, after: number) {
-  const from = new Date(after);
+/**
+ * The first run strictly after `after` (ms), with the day and hour read as
+ * wall-clock time in `timeZone`. The cadence must be valid.
+ */
+export function nextReportRun(cadence: ReportCadence, after: number, timeZone = DEFAULT_TIME_ZONE) {
+  const from = zonedParts(after, timeZone);
   if (cadence.frequency === "weekly") {
-    const base = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), from.getUTCDate(), cadence.hourUtc);
-    const shift = ((cadence.dayOfWeek ?? 1) - from.getUTCDay() + 7) % 7;
-    let at = base + shift * 86_400_000;
-    if (at <= after) at += 7 * 86_400_000;
+    const shift = ((cadence.dayOfWeek ?? 1) - from.weekday + 7) % 7;
+    let at = zonedToUtc(timeZone, from.year, from.month - 1, from.day + shift, cadence.hourUtc);
+    if (at <= after) at = zonedToUtc(timeZone, from.year, from.month - 1, from.day + shift + 7, cadence.hourUtc);
     return at;
   }
   const day = cadence.dayOfMonth ?? 1;
-  let at = Date.UTC(from.getUTCFullYear(), from.getUTCMonth(), day, cadence.hourUtc);
-  if (at <= after) at = Date.UTC(from.getUTCFullYear(), from.getUTCMonth() + 1, day, cadence.hourUtc);
+  let at = zonedToUtc(timeZone, from.year, from.month - 1, day, cadence.hourUtc);
+  if (at <= after) at = zonedToUtc(timeZone, from.year, from.month, day, cadence.hourUtc);
   return at;
 }
 
@@ -230,9 +280,9 @@ function ordinal(n: number) {
   return `${n}${tail}`;
 }
 
-/** "Every Monday at 13:00 UTC", "Monthly on the 1st at 06:00 UTC". */
-export function describeReportCadence(cadence: ReportCadence) {
-  const hour = `${String(cadence.hourUtc).padStart(2, "0")}:00 UTC`;
+/** "Every Monday at 13:00 UTC", "Monthly on the 1st at 06:00 America/Chicago". */
+export function describeReportCadence(cadence: ReportCadence, timeZone = DEFAULT_TIME_ZONE) {
+  const hour = `${String(cadence.hourUtc).padStart(2, "0")}:00 ${timeZone}`;
   return cadence.frequency === "weekly"
     ? `Every ${WEEKDAY_NAMES[cadence.dayOfWeek ?? 1]} at ${hour}`
     : `Monthly on the ${ordinal(cadence.dayOfMonth ?? 1)} at ${hour}`;

@@ -317,6 +317,8 @@ export {
   EXPORT_FORMAT_LABELS,
   EXPORT_FORMATS,
   EXPORT_NUMERIC_COLUMNS,
+  exportFormatsFor,
+  exportUsesPeriod,
   isExportFormat,
   nextReportRun,
   REPORT_FREQUENCIES,
@@ -348,7 +350,7 @@ export {
   toCsv,
   type ExportKind,
 } from "./dataExport";
-export { columnLetter, crc32, sheetName, toXlsx, XLSX_CONTENT_TYPE, zipStored, type XlsxSheet } from "./xlsx";
+export { columnLetter, crc32, sheetName, toXlsx, toXlsxWorkbook, XLSX_CONTENT_TYPE, zipStored, type XlsxSheet } from "./xlsx";
 export {
   isPermission,
   isRoleKey,
@@ -491,3 +493,51 @@ export {
   keyLast4,
   type AiProvider,
 } from "./ai";
+export {
+  amountToMinor,
+  emptyMonthEndRows,
+  isMonthPeriod,
+  monthEndNote,
+  MONTH_END_SECTION_KEYS,
+  MONTH_END_SECTIONS,
+  monthEndCsv,
+  monthEndCsvColumns,
+  monthEndPdf,
+  monthEndRowCount,
+  monthEndSummary,
+  monthEndXlsx,
+  monthPeriodError,
+  monthPeriodLabel,
+  monthPeriodOf,
+  monthPeriodRange,
+  PDF_LINE_CHARS,
+  pdfColumnWidths,
+  pdfText,
+  previousMonthPeriod,
+  recentMonthPeriods,
+  type MonthEndReport,
+  type MonthEndRows,
+  type MonthEndSectionKey,
+} from "./monthEnd";
+export {
+  DEFAULT_TIME_ZONE,
+  effectiveTimeZone,
+  isValidTimeZone,
+  timeZoneNames,
+  timeZoneOffset,
+  zonedDate,
+  zonedParts,
+  zonedStamp,
+  zonedToUtc,
+} from "./timeZone";
+export {
+  describeFailure,
+  ERROR_CODE_PATTERN,
+  errorCodeFor,
+  hasBackendWording,
+  normalizeErrorCode,
+  readError,
+  setErrorReporter,
+  stripBackendWording,
+  type ErrorReport,
+} from "./errors";

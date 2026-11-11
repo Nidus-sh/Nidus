@@ -236,7 +236,7 @@ export function PasswordSection({
                   : "Password changed. Any other devices were signed out.",
               );
             } catch (caught) {
-              setError(caught instanceof Error ? caught.message : "Password change failed.");
+              setError(readConvexError(caught, "Password change failed."));
             } finally {
               setPending(false);
             }
@@ -836,7 +836,7 @@ export function SessionsSection() {
       setCurrentToken(current.data?.session.token ?? null);
       setError(null);
     } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Could not load sessions.");
+      setError(readConvexError(caught, "Could not load sessions."));
     }
   }, []);
 

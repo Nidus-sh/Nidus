@@ -217,18 +217,7 @@ function safePattern(pattern: string) {
   }
 }
 
-export function readConvexError(error: unknown, fallback: string) {
-  if (error && typeof error === "object" && "data" in error) {
-    const data = error.data;
-    if (data && typeof data === "object" && "message" in data && typeof data.message === "string") {
-      return data.message;
-    }
-  }
-  if (error instanceof Error && error.message) {
-    return error.message;
-  }
-  return fallback;
-}
+export { readConvexError } from "./errors";
 
 /**
  * Free-form fields a person adds to one record (an asset, a stock item, or a

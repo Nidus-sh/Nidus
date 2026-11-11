@@ -110,17 +110,24 @@ function sheetXml(sheet: XlsxSheet) {
   return parts.join("");
 }
 
-const CONTENT_TYPES =
+function contentTypes(sheets: number) {
+  return (
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
   '<Types xmlns="http://schemas.openxmlformats.org/package/2006/content-types">' +
   '<Default Extension="rels" ContentType="application/vnd.openxmlformats-package.relationships+xml"/>' +
   '<Default Extension="xml" ContentType="application/xml"/>' +
   '<Override PartName="/xl/workbook.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.sheet.main+xml"/>' +
-  '<Override PartName="/xl/worksheets/sheet1.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>' +
+  Array.from(
+    { length: sheets },
+    (_, i) =>
+      `<Override PartName="/xl/worksheets/sheet${i + 1}.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.worksheet+xml"/>`,
+  ).join("") +
   '<Override PartName="/xl/styles.xml" ContentType="application/vnd.openxmlformats-officedocument.spreadsheetml.styles+xml"/>' +
   '<Override PartName="/docProps/core.xml" ContentType="application/vnd.openxmlformats-package.core-properties+xml"/>' +
   '<Override PartName="/docProps/app.xml" ContentType="application/vnd.openxmlformats-officedocument.extended-properties+xml"/>' +
-  "</Types>";
+  "</Types>"
+  );
+}
 
 const ROOT_RELS =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -130,12 +137,19 @@ const ROOT_RELS =
   '<Relationship Id="rId3" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/extended-properties" Target="docProps/app.xml"/>' +
   "</Relationships>";
 
-const WORKBOOK_RELS =
-  '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
-  '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
-  '<Relationship Id="rId1" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet1.xml"/>' +
-  '<Relationship Id="rId2" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>' +
-  "</Relationships>";
+function workbookRels(sheets: number) {
+  return (
+    '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
+    '<Relationships xmlns="http://schemas.openxmlformats.org/package/2006/relationships">' +
+    Array.from(
+      { length: sheets },
+      (_, i) =>
+        `<Relationship Id="rId${i + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/worksheet" Target="worksheets/sheet${i + 1}.xml"/>`,
+    ).join("") +
+    `<Relationship Id="rId${sheets + 1}" Type="http://schemas.openxmlformats.org/officeDocument/2006/relationships/styles" Target="styles.xml"/>` +
+    "</Relationships>"
+  );
+}
 
 const STYLES =
   '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
@@ -151,13 +165,17 @@ const STYLES =
   '<cellStyles count="1"><cellStyle name="Normal" xfId="0" builtinId="0"/></cellStyles>' +
   "</styleSheet>";
 
-function workbookXml(name: string, filterRef: string) {
-  const quoted = `'${xmlText(name).replace(/'/g, "''")}'`;
+function workbookXml(sheets: Array<{ name: string; filterRef: string }>) {
+  const entries = sheets.map((sheet, i) => `<sheet name="${xmlText(sheet.name)}" sheetId="${i + 1}" r:id="rId${i + 1}"/>`);
+  const filters = sheets.map((sheet, i) => {
+    const quoted = `'${xmlText(sheet.name).replace(/'/g, "''")}'`;
+    return `<definedName name="_xlnm._FilterDatabase" localSheetId="${i}" hidden="1">${quoted}!${sheet.filterRef}</definedName>`;
+  });
   return (
     '<?xml version="1.0" encoding="UTF-8" standalone="yes"?>' +
     '<workbook xmlns="http://schemas.openxmlformats.org/spreadsheetml/2006/main" xmlns:r="http://schemas.openxmlformats.org/officeDocument/2006/relationships">' +
-    `<sheets><sheet name="${xmlText(name)}" sheetId="1" r:id="rId1"/></sheets>` +
-    `<definedNames><definedName name="_xlnm._FilterDatabase" localSheetId="0" hidden="1">${quoted}!${filterRef}</definedName></definedNames>` +
+    `<sheets>${entries.join("")}</sheets>` +
+    `<definedNames>${filters.join("")}</definedNames>` +
     "</workbook>"
   );
 }
@@ -180,22 +198,37 @@ const APP_XML =
 
 /** One worksheet as `.xlsx` bytes. */
 export function toXlsx(sheet: XlsxSheet, created = new Date()): Uint8Array {
+  return toXlsxWorkbook([sheet], created);
+}
+
+/** Several worksheets in one `.xlsx`, in order. Sheet names are made unique. */
+export function toXlsxWorkbook(sheets: readonly XlsxSheet[], created = new Date()): Uint8Array {
   const encoder = new TextEncoder();
-  const name = sheetName(sheet.name);
+  const used = new Set<string>();
+  const named = sheets.map((sheet) => {
+    let name = sheetName(sheet.name);
+    for (let n = 2; used.has(name.toLowerCase()); n += 1) {
+      name = `${sheetName(sheet.name).slice(0, 26)} (${n})`;
+    }
+    used.add(name.toLowerCase());
+    return { ...sheet, name };
+  });
   const workbook = workbookXml(
-    name,
-    `$A$1:$${columnLetter(Math.max(sheet.headers.length - 1, 0))}$${sheet.rows.length + 1}`,
+    named.map((sheet) => ({
+      name: sheet.name,
+      filterRef: `$A$1:$${columnLetter(Math.max(sheet.headers.length - 1, 0))}$${sheet.rows.length + 1}`,
+    })),
   );
   return zipStored(
     [
-      ["[Content_Types].xml", CONTENT_TYPES],
+      ["[Content_Types].xml", contentTypes(named.length)],
       ["_rels/.rels", ROOT_RELS],
       ["docProps/core.xml", coreXml(created)],
       ["docProps/app.xml", APP_XML],
       ["xl/workbook.xml", workbook],
-      ["xl/_rels/workbook.xml.rels", WORKBOOK_RELS],
+      ["xl/_rels/workbook.xml.rels", workbookRels(named.length)],
       ["xl/styles.xml", STYLES],
-      ["xl/worksheets/sheet1.xml", sheetXml({ ...sheet, name })],
+      ...named.map((sheet, i) => [`xl/worksheets/sheet${i + 1}.xml`, sheetXml(sheet)]),
     ].map(([path, text]) => ({ path: path!, data: encoder.encode(text!) })),
     created,
   );

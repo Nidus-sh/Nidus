@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { MONTH_NAMES, readConvexError } from "@itam/shared";
+import { MONTH_NAMES, readConvexError, timeZoneNames } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useState } from "react";
@@ -66,6 +66,7 @@ function FinancePage() {
         maxMonths={policy.maxMonths}
         fiscalYearStartMonth={policy.fiscalYearStartMonth}
       />
+      <TimeZoneCard key={policy.timeZone} timeZone={policy.timeZone} timeZoneSet={policy.timeZoneSet} />
       <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-1">
           <h2 className="font-medium">By category</h2>
@@ -170,6 +171,73 @@ function PolicyCard({
           </Field>
         </div>
         <Button type="submit" disabled={pending || !read.ok} className="self-start">
+          Save
+        </Button>
+      </form>
+    </section>
+  );
+}
+
+function TimeZoneCard({ timeZone, timeZoneSet }: { timeZone: string; timeZoneSet: boolean }) {
+  const save = useMutation(api.fiscal.setTimeZone);
+  const [value, setValue] = useState(timeZone);
+  const [pending, setPending] = useState(false);
+  const [options] = useState(() => {
+    const names = timeZoneNames();
+    return (names.includes(timeZone) ? names : [timeZone, ...names]).map((name) => ({ value: name, label: name.replace(/_/g, " ") }));
+  });
+  const browserZone = (() => {
+    try {
+      return Intl.DateTimeFormat().resolvedOptions().timeZone;
+    } catch {
+      return null;
+    }
+  })();
+
+  function submit(next: string) {
+    setPending(true);
+    void save({ timeZone: next })
+      .then((result) =>
+        toast.success(
+          `Time zone set to ${result.timeZone}.${result.schedulesMoved > 0 ? ` ${result.schedulesMoved} scheduled report${result.schedulesMoved === 1 ? "" : "s"} moved to it.` : ""}`,
+        ),
+      )
+      .catch((error: unknown) => toast.error(readConvexError(error, "Could not save the time zone.")))
+      .finally(() => setPending(false));
+  }
+
+  return (
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">Time zone</h2>
+        <p className="text-sm text-muted-foreground">
+          Where a month starts and ends for the month-end report, and the day and hour scheduled reports run.
+          {timeZoneSet ? null : " Not set yet, so UTC is used."}
+        </p>
+      </div>
+      <form
+        className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
+        onSubmit={(event) => {
+          event.preventDefault();
+          submit(value);
+        }}
+      >
+        <Field>
+          <FieldLabel htmlFor="company-time-zone">Company time zone</FieldLabel>
+          <OptionSelect id="company-time-zone" value={value} onValueChange={setValue} options={options} />
+          <FieldDescription>
+            Scheduled reports keep their day and hour in the new zone.
+            {browserZone && browserZone !== value ? (
+              <>
+                {" "}
+                <button type="button" className="text-primary hover:underline" onClick={() => setValue(browserZone)}>
+                  Use {browserZone.replace(/_/g, " ")}
+                </button>
+              </>
+            ) : null}
+          </FieldDescription>
+        </Field>
+        <Button type="submit" disabled={pending || value === timeZone} className="self-start">
           Save
         </Button>
       </form>

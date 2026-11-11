@@ -1,3 +1,4 @@
+import { readConvexError } from "@itam/shared";
 import { api } from "@itam/convex/api";
 import { ConvexError } from "convex/values";
 import { useMutation, useQuery } from "convex/react";
@@ -23,7 +24,7 @@ function errorText(error: unknown) {
     const data = error.data as { message?: string } | string;
     return typeof data === "string" ? data : (data.message ?? "Request failed.");
   }
-  return error instanceof Error ? error.message : "Request failed.";
+  return readConvexError(error, "Request failed.");
 }
 
 function when(ms: number | null | undefined) {

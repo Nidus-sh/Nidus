@@ -1,7 +1,8 @@
 /**
  * Scheduled reports (#71) on the Exports page: the person's own schedules,
- * and the dialog that creates or edits one. Times are chosen in UTC (the
- * server runs on UTC); each hour also shows the viewer's local time.
+ * and the dialog that creates or edits one. Days and hours are in the
+ * company time zone (UTC until an admin sets one on the Finance page); each
+ * hour also shows the viewer's local time when that differs.
  */
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
@@ -9,12 +10,16 @@ import {
   ASSET_STATUS_LABELS,
   ASSET_STATUSES,
   EXPORT_FORMAT_LABELS,
-  EXPORT_FORMATS,
   EXPORT_KIND_LABELS,
+  exportFormatsFor,
+  exportUsesPeriod,
   REPORT_MAX_DAY_OF_MONTH,
   REPORT_NAME_MAX,
   WEEKDAY_NAMES,
+  DEFAULT_TIME_ZONE,
   exportHasArchived,
+  zonedParts,
+  zonedToUtc,
   readConvexError,
   type AssetStatus,
   type ExportFormat,
@@ -64,32 +69,31 @@ export type ScheduleDraft = {
 };
 
 export function newScheduleDraft(kind: ExportKind, overrides: Partial<ScheduleDraft> = {}): ScheduleDraft {
-  // Default: Monday morning in the viewer's time zone, rounded to a UTC hour.
-  const localEight = new Date();
-  localEight.setHours(8, 0, 0, 0);
+  // Default: 08:00 company time, Monday (weekly) or the 1st (monthly).
+  // A month-end report (#72) runs on the 1st and covers the month before.
   return {
     name: "",
     kind,
     format: "xlsx",
     includeArchived: false,
     assetStatus: "",
-    frequency: "weekly",
+    frequency: exportUsesPeriod(kind) ? "monthly" : "weekly",
     dayOfWeek: 1,
     dayOfMonth: 1,
-    hourUtc: localEight.getUTCHours(),
+    hourUtc: 8,
     emailOwner: true,
     enabled: true,
     ...overrides,
   };
 }
 
-/** "13:00 UTC · 9:00 AM local" (local omitted when it matches UTC). */
-function hourLabel(hourUtc: number) {
-  const at = new Date();
-  at.setUTCHours(hourUtc, 0, 0, 0);
-  const utc = `${String(hourUtc).padStart(2, "0")}:00 UTC`;
-  if (at.getTimezoneOffset() === 0) return utc;
-  return `${utc} · ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} your time`;
+/** "06:00 America/Chicago · 7:00 AM your time" (your time omitted when it is the same clock). */
+function hourLabel(hour: number, timeZone: string) {
+  const today = zonedParts(Date.now(), timeZone);
+  const at = new Date(zonedToUtc(timeZone, today.year, today.month - 1, today.day, hour));
+  const company = `${String(hour).padStart(2, "0")}:00 ${timeZone}`;
+  if (at.getHours() === hour && at.getMinutes() === 0) return company;
+  return `${company} · ${at.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })} your time`;
 }
 
 function formatNext(ms: number) {
@@ -317,9 +321,21 @@ export function ScheduleDialog({
 function ScheduleForm({ initial, kinds, onDone }: { initial: ScheduleDraft; kinds: ExportKind[]; onDone: () => void }) {
   const create = useMutation(api.reportSchedules.create);
   const update = useMutation(api.reportSchedules.update);
+  const access = useQuery(api.authz.getMyAccess, {});
+  const timeZone = access?.company?.timeZone ?? DEFAULT_TIME_ZONE;
   const [draft, setDraft] = useState(initial);
   const [busy, setBusy] = useState(false);
   const set = <K extends keyof ScheduleDraft>(key: K, value: ScheduleDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
+  const monthly = exportUsesPeriod(draft.kind);
+  const formats = exportFormatsFor(draft.kind);
+  function setKind(kind: ExportKind) {
+    setDraft((current) => ({
+      ...current,
+      kind,
+      format: exportFormatsFor(kind).includes(current.format) ? current.format : exportFormatsFor(kind)[0]!,
+      ...(exportUsesPeriod(kind) ? { frequency: "monthly" as const } : {}),
+    }));
+  }
 
   async function submit() {
     const fields = {
@@ -375,7 +391,7 @@ function ScheduleForm({ initial, kinds, onDone }: { initial: ScheduleDraft; kind
           <OptionSelect
             id="schedule-kind"
             value={draft.kind}
-            onValueChange={(value) => set("kind", value as ExportKind)}
+            onValueChange={(value) => setKind(value as ExportKind)}
             options={kinds.map((kind) => ({ value: kind, label: EXPORT_KIND_LABELS[kind] }))}
           />
         </Field>
@@ -385,7 +401,7 @@ function ScheduleForm({ initial, kinds, onDone }: { initial: ScheduleDraft; kind
             id="schedule-format"
             value={draft.format}
             onValueChange={(value) => set("format", value as ExportFormat)}
-            options={EXPORT_FORMATS.map((format) => ({ value: format, label: EXPORT_FORMAT_LABELS[format] }))}
+            options={formats.map((format) => ({ value: format, label: EXPORT_FORMAT_LABELS[format] }))}
           />
         </Field>
       </div>
@@ -399,6 +415,11 @@ function ScheduleForm({ initial, kinds, onDone }: { initial: ScheduleDraft; kind
             options={[{ value: "", label: "Any status" }, ...ASSET_STATUSES.map((status) => ({ value: status, label: ASSET_STATUS_LABELS[status] }))]}
           />
         </Field>
+      ) : null}
+      {monthly ? (
+        <p className="text-sm text-muted-foreground">
+          Each run covers the whole calendar month before it. Run it on the 1st to get last month as soon as it closes.
+        </p>
       ) : null}
       {exportHasArchived(draft.kind) ? (
         <CheckField
@@ -415,14 +436,18 @@ function ScheduleForm({ initial, kinds, onDone }: { initial: ScheduleDraft; kind
             id="schedule-frequency"
             value={draft.frequency}
             onValueChange={(value) => set("frequency", value as ReportFrequency)}
-            options={[
-              { value: "weekly", label: "Weekly" },
-              { value: "monthly", label: "Monthly" },
-            ]}
+            options={
+              monthly
+                ? [{ value: "monthly", label: "Monthly" }]
+                : [
+                    { value: "weekly", label: "Weekly" },
+                    { value: "monthly", label: "Monthly" },
+                  ]
+            }
           />
         </Field>
         <Field>
-          <FieldLabel htmlFor="schedule-day">{draft.frequency === "weekly" ? "Day (UTC)" : "Day of month (UTC)"}</FieldLabel>
+          <FieldLabel htmlFor="schedule-day">{draft.frequency === "weekly" ? "Day" : "Day of month"}</FieldLabel>
           {draft.frequency === "weekly" ? (
             <OptionSelect
               id="schedule-day"
@@ -448,7 +473,7 @@ function ScheduleForm({ initial, kinds, onDone }: { initial: ScheduleDraft; kind
             id="schedule-hour"
             value={String(draft.hourUtc)}
             onValueChange={(value) => set("hourUtc", Number(value))}
-            options={Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), label: hourLabel(hour) }))}
+            options={Array.from({ length: 24 }, (_, hour) => ({ value: String(hour), label: hourLabel(hour, timeZone) }))}
           />
         </Field>
       </div>
