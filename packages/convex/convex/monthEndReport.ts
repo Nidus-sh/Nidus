@@ -642,8 +642,9 @@ export const stockPage = internalQuery({
       const drawnFrom = new Map<Lot, string[][]>();
       for (const { move, draws } of issues) {
         const recipient = await names.holder(move.recipientUserId, move.recipientPersonId);
+        const place = move.issuedToLocationId ? await names.location(move.issuedToLocationId) : "";
         const handout = {
-          given_to: recipient.name,
+          given_to: [recipient.name, place].filter(Boolean).join(" · "),
           given_to_email: recipient.email,
           cost_center: await names.costCenter(move.recipientUserId, move.recipientPersonId),
           by: await names.userName(move.actorUserId),

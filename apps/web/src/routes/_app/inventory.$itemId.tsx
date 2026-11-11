@@ -295,6 +295,11 @@ function StockItemPage() {
                             <NoAccountBadge kind={movement.recipient.kind} />
                           </span>
                         ) : null}
+                        {movement.issuedToLocationName ? (
+                          <span className="ml-1 text-muted-foreground">
+                            · {movement.recipient ? "at" : "to"} {movement.issuedToLocationName}
+                          </span>
+                        ) : null}
                       </TableCell>
                       <TableCell className="hidden text-muted-foreground md:table-cell">{movement.reason ?? "—"}</TableCell>
                       <TableCell className="hidden sm:table-cell">{movement.actorName ?? "—"}</TableCell>
@@ -605,6 +610,7 @@ function MoveForm({
   const [fromLocationId, setFromLocationId] = useState("");
   const [toLocationId, setToLocationId] = useState("");
   const [recipient, setRecipient] = useState<PickedPerson | null>(null);
+  const [issuedToLocationId, setIssuedToLocationId] = useState("");
   const [requestReceipt, setRequestReceipt] = useState(false);
   const navigate = useNavigate();
   const wantsReceipt = movementType === "issue" && Boolean(recipient) && requestReceipt;
@@ -628,11 +634,13 @@ function MoveForm({
               ? { recipientUserId: recipient.userId }
               : { recipientPersonId: recipient.personId! }
             : {}),
+          ...(movementType === "issue" && issuedToLocationId ? { issuedToLocationId: issuedToLocationId as never } : {}),
           ...(wantsReceipt ? { requestReceipt: true } : {}),
         })
           .then((result) => {
             setQuantity("1");
             setRecipient(null);
+            setIssuedToLocationId("");
             setRequestReceipt(false);
             const receiptId = result.receiptId;
             if (receiptId) {
@@ -672,7 +680,21 @@ function MoveForm({
       ) : null}
       {movementType === "issue" ? (
         <Field>
-          <FieldLabel htmlFor="move-recipient">Issued to (optional)</FieldLabel>
+          <div className="flex items-center justify-between gap-2">
+            <FieldLabel htmlFor="move-recipient">Issued to a person (optional)</FieldLabel>
+            {recipient ? (
+              <button
+                type="button"
+                className="text-xs text-muted-foreground hover:text-foreground hover:underline"
+                onClick={() => {
+                  setRecipient(null);
+                  setRequestReceipt(false);
+                }}
+              >
+                Clear
+              </button>
+            ) : null}
+          </div>
           <PersonPicker id="move-recipient" value={recipient} onChange={setRecipient} placeholder="Nobody in particular" />
           {recipient?.kind === "directory" ? (
             <p className="text-xs text-muted-foreground">No Nidus sign-in. Recorded against their directory entry; no account is created.</p>
@@ -685,6 +707,20 @@ function MoveForm({
               label="Email them a receipt to sign"
             />
           ) : null}
+        </Field>
+      ) : null}
+      {movementType === "issue" ? (
+        <Field>
+          <FieldLabel htmlFor="move-issued-location">Issued to a location (optional)</FieldLabel>
+          <LocationPicker
+            id="move-issued-location"
+            value={issuedToLocationId}
+            onValueChange={setIssuedToLocationId}
+            placeholder="Nowhere in particular"
+            noneLabel="Nowhere in particular"
+            locations={locations}
+          />
+          <p className="text-xs text-muted-foreground">Where it is used, like a conference room or site. It leaves stock either way.</p>
         </Field>
       ) : null}
       {needsTo ? (

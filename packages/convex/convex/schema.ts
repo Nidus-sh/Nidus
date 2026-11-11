@@ -535,6 +535,8 @@ export default defineSchema({
     /** Receipts only: the invoice this stock was bought on, so issued units trace back to it (#72). */
     invoiceId: v.optional(v.id("invoices")),
     recipientPersonId: v.optional(v.id("directoryPeople")),
+    /** Issues only: where the stock went to be used (a room, a site). Not stock on hand there; balances never read it. */
+    issuedToLocationId: v.optional(v.id("locations")),
     reason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
     createdAt: v.number(),

@@ -196,6 +196,7 @@ export const get = query({
         recipient: await holderLabel(ctx, access.company._id, row.recipientUserId, row.recipientPersonId),
         recipientPersonId: row.recipientPersonId ?? null,
         recipientUserId: row.recipientUserId ?? null,
+        issuedToLocationName: await locationName(row.issuedToLocationId),
         reason: row.reason ?? null,
         createdAt: row.createdAt,
       });
@@ -659,6 +660,8 @@ export const move = mutation({
     /** Issue only (#65): the account holder or directory person who received it. */
     recipientUserId: v.optional(v.id("users")),
     recipientPersonId: v.optional(v.id("directoryPeople")),
+    /** Issue only: the place the stock went to be used. A person, a place, both, or neither. */
+    issuedToLocationId: v.optional(v.id("locations")),
     /** Receipt only (#72): the invoice this stock was bought on. */
     invoiceId: v.optional(v.id("invoices")),
     /** Issue only (#74): ask the recipient to sign a staff receipt (emailed link, or in the app). */
@@ -718,6 +721,8 @@ export async function applyStockMovement(
     idempotencyKey?: string;
     recipientUserId?: Id<"users">;
     recipientPersonId?: Id<"directoryPeople">;
+    /** Issue only: where the stock went to be used. Recorded, never added to a balance. */
+    issuedToLocationId?: Id<"locations">;
     /** Receipt only (#72): the invoice the stock was bought on. Also links the item to the invoice. */
     invoiceId?: Id<"invoices">;
     /** The caller's location scope (#66). Internal callers (import, write-off) pass none. */
@@ -766,6 +771,15 @@ export async function applyStockMovement(
   if (plan.from && args.toLocationId && args.movementType === "issue") {
     throw itamError("BAD_REQUEST", "An issue records only the source location.");
   }
+  if (args.issuedToLocationId && args.movementType !== "issue") {
+    throw itamError("BAD_REQUEST", "Only an issue records the location it went to.");
+  }
+  const issuedTo = args.issuedToLocationId
+    ? await requireLocation(ctx, args.tenantId, args.issuedToLocationId, "Choose where the stock went.")
+    : null;
+  if (issuedTo && args.scope) {
+    assertInScope(args.scope, issuedTo._id, { tenantId: args.tenantId, userId: args.actorUserId, action: "stock.moved" }, SCOPE_MESSAGE);
+  }
   if (args.invoiceId && args.movementType !== "receipt") {
     throw itamError("BAD_REQUEST", "Only a receipt records an invoice.");
   }
@@ -795,6 +809,7 @@ export async function applyStockMovement(
     ...(key ? { idempotencyKey: key } : {}),
     ...(recipient?.userId ? { recipientUserId: recipient.userId } : {}),
     ...(recipient?.personId ? { recipientPersonId: recipient.personId } : {}),
+    ...(issuedTo ? { issuedToLocationId: issuedTo._id } : {}),
     ...(args.invoiceId ? { invoiceId: args.invoiceId } : {}),
   });
   if (args.invoiceId) {
@@ -836,6 +851,7 @@ export async function applyStockMovement(
       movementType: args.movementType,
       quantity: plan.storedQuantity,
       balances,
+      ...(issuedTo ? { issuedToLocationId: issuedTo._id, issuedToLocationName: issuedTo.name } : {}),
       ...(recipient
         ? {
             recipientUserId: recipient.userId ?? null,

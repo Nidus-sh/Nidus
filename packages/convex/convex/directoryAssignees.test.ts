@@ -218,6 +218,49 @@ describe("directory-only assignees (#65)", () => {
     ).rejects.toThrow(/Only an issue/i);
   });
 
+  test("issues stock to a location, a person and a location, and keeps it out of that location's balance", async () => {
+    const b = await boot();
+    const dora = await addPerson(b, { entraObjectId: DORA_OID, displayName: "Dora Field", mail: "dora@contoso.example" });
+    const cage = await b.admin.mutation(api.locations.create, { name: "Cage", kind: "room", code: "CAGE" });
+    const boardroom = await b.admin.mutation(api.locations.create, { name: "Boardroom", kind: "room", code: "BRD" });
+    const item = await b.admin.mutation(api.stock.create, { sku: "hdmi-2m", name: "HDMI cable" });
+    await b.admin.mutation(api.stock.move, { stockItemId: item.stockItemId, movementType: "receipt", quantity: 5, toLocationId: cage.locationId });
+
+    await b.admin.mutation(api.stock.move, {
+      stockItemId: item.stockItemId,
+      movementType: "issue",
+      quantity: 2,
+      fromLocationId: cage.locationId,
+      issuedToLocationId: boardroom.locationId,
+    });
+    await b.admin.mutation(api.stock.move, {
+      stockItemId: item.stockItemId,
+      movementType: "issue",
+      quantity: 1,
+      fromLocationId: cage.locationId,
+      recipientPersonId: dora,
+      issuedToLocationId: boardroom.locationId,
+    });
+
+    const detail = await b.admin.query(api.stock.get, { stockItemId: item.stockItemId });
+    const issues = detail.movements.filter((row) => row.movementType === "issue");
+    expect(issues).toHaveLength(2);
+    expect(issues.every((row) => row.issuedToLocationName === "Boardroom")).toBe(true);
+    expect(issues.some((row) => row.recipient?.name === "Dora Field")).toBe(true);
+    // Issued stock is used up: only the cage holds a balance.
+    expect(detail.balances).toMatchObject([{ locationName: "Cage", quantity: 2 }]);
+
+    await expect(
+      b.admin.mutation(api.stock.move, {
+        stockItemId: item.stockItemId,
+        movementType: "receipt",
+        quantity: 1,
+        toLocationId: cage.locationId,
+        issuedToLocationId: boardroom.locationId,
+      }),
+    ).rejects.toThrow(/Only an issue records the location/i);
+  });
+
   test("rejects departed, excluded, and other-company directory people", async () => {
     const b = await boot();
     const gone = await addPerson(b, { entraObjectId: "d1d1d1d1-d1d1-4d1d-8d1d-d1d1d1d1d1d1", displayName: "Gone", status: "departed" });
