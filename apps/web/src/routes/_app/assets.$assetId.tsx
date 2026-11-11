@@ -16,6 +16,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useEffect, useState } from "react";
 import { flushSync } from "react-dom";
 import { toast } from "sonner";
+import { CheckField } from "~/components/check-field";
 import { BlockSkeleton, PageSkeleton, TableBlockSkeleton, TableSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { AssetInvoices } from "~/components/asset-invoices";
@@ -131,10 +132,15 @@ function AssetDetailPage() {
     api.custody.pendingAcknowledgments,
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
   );
+  const myReceipts = useQuery(
+    api.receipts.listMine,
+    access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
+  );
   const assign = useMutation(api.custody.assign);
   const returnToStock = useMutation(api.custody.returnToStock);
   const [assignee, setAssignee] = useState<PickedPerson | null>(null);
   const [touchedAssignee, setTouchedAssignee] = useState(false);
+  const [requestReceipt, setRequestReceipt] = useState(false);
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
   const canTransfer = access?.permissions.includes("assets.write") ?? false;
@@ -176,7 +182,11 @@ function AssetDetailPage() {
   }
 
   const active = history?.assignments.find((row) => row.status === "active") ?? null;
-  const mine = (pending?.acknowledgments ?? []).filter((row) => row.assetId === asset.id);
+  // An asset on a pending receipt is signed for there, so the one-asset signer stays hidden.
+  const onPendingReceipt = new Set<string>(myReceipts?.pendingAssignmentIds ?? []);
+  const mine = (pending?.acknowledgments ?? []).filter(
+    (row) => row.assetId === asset.id && !onPendingReceipt.has(row.assignmentId),
+  );
   const suggestedKey = suggested?.userId ? `u:${suggested.userId}` : suggested?.personId ? `p:${suggested.personId}` : null;
   const confirmsSuggestion = Boolean(suggestedKey && assignee?.key === suggestedKey);
   const assigned = asset.status === "assigned" || active !== null;
@@ -478,14 +488,27 @@ function AssetDetailPage() {
                       onSubmit={(event) => {
                         event.preventDefault();
                         if (!assignee) return;
+                        const wantsReceipt = requestReceipt;
                         void assign({
                           assetId: asset.id,
                           ...(assignee.userId ? { assigneeId: assignee.userId } : { assigneePersonId: assignee.personId! }),
                           ...(confirmsSuggestion ? { acceptIntuneSuggestion: true } : {}),
+                          ...(wantsReceipt ? { requestReceipt: true } : {}),
                         })
                           .then((result) => {
                             setAssignee(null);
                             setTouchedAssignee(true);
+                            setRequestReceipt(false);
+                            const receiptId = result.receiptId;
+                            if (receiptId) {
+                              toast.success("Assigned. A receipt to sign is on its way to them.", {
+                                action: {
+                                  label: "Open receipt",
+                                  onClick: () => void navigate({ to: "/receipts/$receiptId", params: { receiptId } }),
+                                },
+                              });
+                              return;
+                            }
                             toast.success(
                               result.handoffComplete
                                 ? "Assigned."
@@ -520,6 +543,14 @@ function AssetDetailPage() {
                           }}
                         />
                       </Field>
+                      {assignee ? (
+                        <CheckField
+                          id="assign-receipt"
+                          checked={requestReceipt}
+                          onCheckedChange={setRequestReceipt}
+                          label="Email them a receipt to sign"
+                        />
+                      ) : null}
                       <Button type="submit" disabled={!canAssign || !assignee || asset.isArchived}>
                         {confirmsSuggestion ? "Confirm Intune user" : "Assign"}
                       </Button>

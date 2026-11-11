@@ -19,6 +19,7 @@ import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { extraFieldRows } from "~/components/extra-fields-editor";
 import { useScoped } from "~/components/scope-notice";
 import { StockEditForm } from "~/components/stock-edit-form";
+import { CheckField } from "~/components/check-field";
 import { OptionSelect } from "~/components/option-select";
 import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
 import {
@@ -603,6 +604,9 @@ function MoveForm({
   const [fromLocationId, setFromLocationId] = useState("");
   const [toLocationId, setToLocationId] = useState("");
   const [recipient, setRecipient] = useState<PickedPerson | null>(null);
+  const [requestReceipt, setRequestReceipt] = useState(false);
+  const navigate = useNavigate();
+  const wantsReceipt = movementType === "issue" && Boolean(recipient) && requestReceipt;
   const needsFrom = movementType === "issue" || movementType === "transfer";
   const needsTo = movementType !== "issue";
   const ledgerTypes = STOCK_MOVEMENT_TYPES.filter((value) => value !== "transfer" && value !== "count");
@@ -623,10 +627,22 @@ function MoveForm({
               ? { recipientUserId: recipient.userId }
               : { recipientPersonId: recipient.personId! }
             : {}),
+          ...(wantsReceipt ? { requestReceipt: true } : {}),
         })
-          .then(() => {
+          .then((result) => {
             setQuantity("1");
             setRecipient(null);
+            setRequestReceipt(false);
+            const receiptId = result.receiptId;
+            if (receiptId) {
+              toast.success("Issued. A receipt to sign is on its way to them.", {
+                action: {
+                  label: "Open receipt",
+                  onClick: () => void navigate({ to: "/receipts/$receiptId", params: { receiptId } }),
+                },
+              });
+              return;
+            }
             toast.success("Movement recorded");
           })
           .catch((error: unknown) => toast.error(readConvexError(error, "Movement failed.")));
@@ -659,6 +675,14 @@ function MoveForm({
           <PersonPicker id="move-recipient" value={recipient} onChange={setRecipient} placeholder="Nobody in particular" />
           {recipient?.kind === "directory" ? (
             <p className="text-xs text-muted-foreground">No Nidus sign-in. Recorded against their directory entry; no account is created.</p>
+          ) : null}
+          {recipient ? (
+            <CheckField
+              id="move-receipt"
+              checked={requestReceipt}
+              onCheckedChange={setRequestReceipt}
+              label="Email them a receipt to sign"
+            />
           ) : null}
         </Field>
       ) : null}

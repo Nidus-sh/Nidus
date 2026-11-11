@@ -4,6 +4,17 @@ import { Button } from "~/components/ui/button";
 type Point = { x: number; y: number };
 type Stroke = { points: Point[] };
 
+/** The server accepts at most this many points per stroke and strokes per signature. */
+const MAX_POINTS = 80;
+const MAX_STROKES = 30;
+
+/** Evenly keeps at most MAX_POINTS, always including the first and last point. */
+export function resampleStroke(points: Point[]): Point[] {
+  if (points.length <= MAX_POINTS) return points;
+  const step = (points.length - 1) / (MAX_POINTS - 1);
+  return Array.from({ length: MAX_POINTS }, (_, index) => points[Math.round(index * step)]!);
+}
+
 export function SignaturePad({ onChange }: { onChange: (strokesJson: string) => void }) {
   const canvasRef = useRef<HTMLCanvasElement>(null);
   const strokes = useRef<Stroke[]>([]);
@@ -90,8 +101,8 @@ export function SignaturePad({ onChange }: { onChange: (strokesJson: string) => 
           }
           drawing.current = false;
           current.current.push(point(event));
-          if (current.current.length >= 2) {
-            strokes.current.push({ points: current.current });
+          if (current.current.length >= 2 && strokes.current.length < MAX_STROKES) {
+            strokes.current.push({ points: resampleStroke(current.current) });
           }
           current.current = [];
           publish();
@@ -111,5 +122,31 @@ export function SignaturePad({ onChange }: { onChange: (strokesJson: string) => 
         Clear signature
       </Button>
     </div>
+  );
+}
+
+/** A stored drawn signature, read-only. Points are 0–1 across the pad. */
+export function SignatureView({ strokes, className }: { strokes: Stroke[]; className?: string }) {
+  const width = 400;
+  const height = 128;
+  return (
+    <svg
+      viewBox={`0 0 ${width} ${height}`}
+      role="img"
+      aria-label="Drawn signature"
+      className={className ?? "h-32 w-full rounded-md border bg-white"}
+    >
+      {strokes.map((stroke, index) => (
+        <polyline
+          key={index}
+          fill="none"
+          stroke="#18181b"
+          strokeWidth={2}
+          strokeLinecap="round"
+          strokeLinejoin="round"
+          points={stroke.points.map((point) => `${point.x * width},${point.y * height}`).join(" ")}
+        />
+      ))}
+    </svg>
   );
 }

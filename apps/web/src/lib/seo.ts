@@ -325,6 +325,7 @@ export const ROBOTS_DISALLOW: readonly string[] = [
   "/reset-password",
   "/accept-invite",
   "/verify-email",
+  "/sign-receipt",
   "/signup",
   "/start",
   "/access-denied",

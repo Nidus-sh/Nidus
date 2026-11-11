@@ -6,6 +6,7 @@ import { PageSkeleton } from "~/components/loading";
 import { Initials } from "~/components/initials";
 import { Page, PageHeader, StatGrid, StatTile } from "~/components/page-kit";
 import { IssuedStock, LIFECYCLE_LABELS, LifecycleActions, PersonAssets, lifecycleTone } from "~/components/person-assets";
+import { PersonReceipts } from "~/components/receipts";
 import { ToneBadge } from "~/components/status-badges";
 
 export const Route = createFileRoute("/_app/people/$userId")({
@@ -57,6 +58,7 @@ function PersonPage() {
       </StatGrid>
       <PersonAssets current={profile.currentAssets} history={profile.history} />
       <IssuedStock rows={profile.stockIssued} />
+      <PersonReceipts userId={person.id} />
     </Page>
   );
 }

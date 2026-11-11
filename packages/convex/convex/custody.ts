@@ -17,6 +17,7 @@ import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { readIntunePrimaryUser, samePrincipal } from "./lib/intunePrimaryUser";
 import { buildSignature } from "./lib/signatureEvidence";
+import { buildLines, insertReceipt, resolveRecipient } from "./lib/receipts";
 import { assetCondition, emailDeliveryStatus } from "./validators";
 
 const DIRECTORY_MATCH_CAP = 500;
@@ -162,6 +163,11 @@ export const assign = mutation({
     assigneePersonId: v.optional(v.id("directoryPeople")),
     notes: v.optional(v.string()),
     acceptIntuneSuggestion: v.optional(v.boolean()),
+    /**
+     * Also ask the assignee to sign a staff receipt for it (#74). The link is
+     * emailed, so directory people without a Nidus sign-in can sign too.
+     */
+    requestReceipt: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.assign");
@@ -194,6 +200,28 @@ export const assign = mutation({
       personId: args.assigneePersonId,
     });
     const assignee = holder.userId ? await ctx.db.get(holder.userId) : null;
+    const receiptRecipient = args.requestReceipt
+      ? await resolveRecipient(
+          ctx,
+          access.company._id,
+          holder.userId ? { userId: holder.userId } : { personId: holder.personId },
+        )
+      : null;
+    const sendReceipt = async (assignmentId: Id<"custodyAssignments">) =>
+      receiptRecipient
+        ? await insertReceipt(ctx, {
+            tenantId: access.company._id,
+            actorUserId: access.user._id,
+            recipient: receiptRecipient,
+            lines: await buildLines(
+              ctx,
+              access.company._id,
+              receiptRecipient,
+              { assignmentIds: [assignmentId], stockMovementIds: [] },
+              access,
+            ),
+          })
+        : null;
     const suggestion = await findIntuneSuggestion(ctx, access.company._id, asset._id);
     let suggestedFromIntune = false;
     if (args.acceptIntuneSuggestion) {
@@ -231,8 +259,10 @@ export const assign = mutation({
       updatedAt: now,
     });
     if (!assignee) {
-      // Directory-only: nobody can sign in to acknowledge, so no request, inbox
-      // item, or email. When they first sign in, linking opens the request.
+      // Directory-only: nobody can sign in to acknowledge, so no request or
+      // inbox item. When they first sign in, linking opens the request. A
+      // requested receipt is emailed and can be signed without a sign-in.
+      const directoryReceipt = await sendReceipt(assignmentId);
       await writeAudit(ctx, {
         tenantId: access.company._id,
         actorUserId: access.user._id,
@@ -249,6 +279,7 @@ export const assign = mutation({
           acknowledgmentId: null,
           suggestedFromIntune,
           handoffComplete: !acknowledgmentRequired,
+          receiptId: directoryReceipt?.receiptId ?? null,
         }),
       });
       return {
@@ -257,6 +288,7 @@ export const assign = mutation({
         handoffComplete: !acknowledgmentRequired,
         emailDelivery: null,
         assigneeKind: "directory" as const,
+        receiptId: directoryReceipt?.receiptId ?? null,
       };
     }
     const emailDelivery: EmailDeliveryStatus = assignee.email?.includes("@") ? "queued" : "no_address";
@@ -271,19 +303,23 @@ export const assign = mutation({
       emailDelivery: acknowledgmentRequired ? emailDelivery : "not_configured",
     });
     const storedDelivery = acknowledgmentRequired ? emailDelivery : ("not_configured" as const);
-    await ctx.db.insert("notifications", {
-      tenantId: access.company._id,
-      userId: assignee._id,
-      channel: "in_app",
-      severity: "info",
-      title: acknowledgmentRequired ? "Confirm this assignment" : "Assignment recorded",
-      body: acknowledgmentRequired
-        ? `${asset.assetTag} ${asset.name} is waiting for your acknowledgment.`
-        : `${asset.assetTag} ${asset.name} was assigned without a signature because acknowledgment is not required.`,
-      href: `/asset/${asset._id}`,
-      isRead: false,
-      createdAt: now,
-    });
+    // A receipt brings its own inbox item, and signing it completes this acknowledgment too.
+    const receipt = await sendReceipt(assignmentId);
+    if (!receipt) {
+      await ctx.db.insert("notifications", {
+        tenantId: access.company._id,
+        userId: assignee._id,
+        channel: "in_app",
+        severity: "info",
+        title: acknowledgmentRequired ? "Confirm this assignment" : "Assignment recorded",
+        body: acknowledgmentRequired
+          ? `${asset.assetTag} ${asset.name} is waiting for your acknowledgment.`
+          : `${asset.assetTag} ${asset.name} was assigned without a signature because acknowledgment is not required.`,
+        href: `/asset/${asset._id}`,
+        isRead: false,
+        createdAt: now,
+      });
+    }
     if (acknowledgmentRequired && emailDelivery === "queued") {
       await ctx.scheduler.runAfter(0, internal.custody.dispatchAcknowledgmentEmail, { acknowledgmentId });
     }
@@ -304,6 +340,7 @@ export const assign = mutation({
         suggestedFromIntune,
         handoffComplete: !acknowledgmentRequired,
         emailDelivery: storedDelivery,
+        receiptId: receipt?.receiptId ?? null,
       }),
     });
     return {
@@ -312,6 +349,7 @@ export const assign = mutation({
       handoffComplete: !acknowledgmentRequired,
       emailDelivery: storedDelivery,
       assigneeKind: "account" as const,
+      receiptId: receipt?.receiptId ?? null,
     };
   },
 });

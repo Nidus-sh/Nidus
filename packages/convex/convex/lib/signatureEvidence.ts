@@ -64,7 +64,12 @@ export function parseStrokes(raw: string | undefined): Stroke[] | null {
   return strokes;
 }
 
-export function buildSignature(signerNameRaw: string, strokesJson: string | undefined, signedAt: number): StoredSignature {
+export function buildSignature(
+  signerNameRaw: string,
+  strokesJson: string | undefined,
+  signedAt: number,
+  textVersion: string = ASSIGNMENT_ACK_TEXT_VERSION,
+): StoredSignature {
   const signerName = normalizeSignerName(signerNameRaw);
   const strokes = parseStrokes(strokesJson);
   const format = strokes ? "drawn_stroke_v1" : "typed_name_v1";
@@ -74,7 +79,7 @@ export function buildSignature(signerNameRaw: string, strokesJson: string | unde
     payload: JSON.stringify({
       signerName,
       signedAt,
-      textVersion: ASSIGNMENT_ACK_TEXT_VERSION,
+      textVersion,
       ...(strokes ? { strokes } : {}),
     }),
   };

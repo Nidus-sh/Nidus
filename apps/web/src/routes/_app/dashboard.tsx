@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { HeaderSkeleton, SectionSkeleton, StatsSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
+import { PendingReceiptsPrompt } from "~/components/receipts";
 import { ChevronRight, Settings2 } from "lucide-react";
 import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
@@ -22,6 +23,10 @@ function DashboardPage() {
   const dashboard = useQuery(api.reporting.dashboard, access?.status === "allowed" ? {} : "skip");
   const pending = useQuery(
     api.custody.pendingAcknowledgments,
+    access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
+  );
+  const myReceipts = useQuery(
+    api.receipts.listMine,
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
   );
   const delivery = useQuery(
@@ -103,7 +108,12 @@ function DashboardPage() {
         }
       />
 
-      <AcknowledgmentSigner acknowledgments={pending?.acknowledgments ?? []} />
+      <PendingReceiptsPrompt receipts={myReceipts?.receipts ?? []} />
+      <AcknowledgmentSigner
+        acknowledgments={(pending?.acknowledgments ?? []).filter(
+          (row) => !(myReceipts?.pendingAssignmentIds ?? []).includes(row.assignmentId),
+        )}
+      />
 
       {shows("asset_kpis") && kpis ? (
         <StatGrid>

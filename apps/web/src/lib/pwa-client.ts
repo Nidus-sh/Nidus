@@ -84,7 +84,7 @@ let interacted = false;
 
 /** Pages before sign-in. An update found here applies on the next page load instead of a toast. */
 export function isPreAuthPath(pathname: string): boolean {
-  return /^\/(sign-in|signup|start|forgot-password|reset-password|accept-invite|verify-email)(\/|$)/.test(pathname);
+  return /^\/(sign-in|signup|start|forgot-password|reset-password|accept-invite|verify-email|sign-receipt)(\/|$)/.test(pathname);
 }
 
 /**

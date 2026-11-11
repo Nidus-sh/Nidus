@@ -2,6 +2,8 @@ import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
   acknowledgmentStatus,
+  receiptStatus,
+  receiptSignedVia,
   emailDeliveryStatus,
   assetCondition,
   assetStatus,
@@ -688,6 +690,66 @@ export default defineSchema({
     .index("by_company_user_status", ["tenantId", "userId", "status"])
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_status", ["status"]),
+
+  /**
+   * A staff receipt (#74): the named recipient signs for a list of assets and
+   * issued stock. `linesJson` is frozen when the receipt is requested.
+   * `contentHash` is SHA-256 over the canonical content; `signatureHash`
+   * chains the signature onto it. Recomputing both is the tamper check.
+   * Rows are never deleted or edited after signing, except the status moving
+   * to `revoked` or `superseded`.
+   */
+  staffReceipts: defineTable({
+    tenantId: v.id("tenants"),
+    /**
+     * The only person who can sign: an account holder, a directory person, or
+     * both. A directory-only person signs from the emailed link.
+     */
+    recipientUserId: v.optional(v.id("users")),
+    recipientPersonId: v.optional(v.id("directoryPeople")),
+    recipientName: v.string(),
+    recipientEmail: v.optional(v.string()),
+    status: receiptStatus,
+    linesJson: v.string(),
+    lineCount: v.number(),
+    textVersion: v.string(),
+    note: v.optional(v.string()),
+    requestedByUserId: v.id("users"),
+    requestedAt: v.number(),
+    contentHash: v.string(),
+    signedAt: v.optional(v.number()),
+    signatureFormat: v.optional(v.string()),
+    signaturePayload: v.optional(v.string()),
+    signatureHash: v.optional(v.string()),
+    /** How the recipient proved who they are when signing. */
+    signedVia: v.optional(receiptSignedVia),
+    /** The address the signing link went to, when signed from the email. */
+    signedEmail: v.optional(v.string()),
+    /**
+     * Emailed signing link. Only the SHA-256 of the token is stored; the
+     * token itself exists only in the email. A resend replaces it.
+     */
+    linkTokenHash: v.optional(v.string()),
+    linkExpiresAt: v.optional(v.number()),
+    emailedTo: v.optional(v.string()),
+    emailedAt: v.optional(v.number()),
+    emailDelivery: v.optional(emailDeliveryStatus),
+    emailMessageId: v.optional(v.string()),
+    declinedAt: v.optional(v.number()),
+    declineReason: v.optional(v.string()),
+    revokedAt: v.optional(v.number()),
+    revokedByUserId: v.optional(v.id("users")),
+    revokeReason: v.optional(v.string()),
+    supersedesReceiptId: v.optional(v.id("staffReceipts")),
+    supersededByReceiptId: v.optional(v.id("staffReceipts")),
+  })
+    .index("by_company_and_requested", ["tenantId", "requestedAt"])
+    .index("by_company_status_requested", ["tenantId", "status", "requestedAt"])
+    .index("by_company_recipient_requested", ["tenantId", "recipientUserId", "requestedAt"])
+    .index("by_company_recipient_status", ["tenantId", "recipientUserId", "status"])
+    .index("by_company_person_requested", ["tenantId", "recipientPersonId", "requestedAt"])
+    .index("by_company_person_status", ["tenantId", "recipientPersonId", "status"])
+    .index("by_link_token_hash", ["linkTokenHash"]),
 
   discoveryCandidates: defineTable({
     tenantId: v.id("tenants"),

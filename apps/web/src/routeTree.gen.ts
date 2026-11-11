@@ -22,6 +22,7 @@ import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
 import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SignInRouteImport } from './routes/sign-in'
+import { Route as SignReceiptRouteImport } from './routes/sign-receipt'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SiteDotwebmanifestRouteImport } from './routes/site[.]webmanifest'
 import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
@@ -41,6 +42,7 @@ import { Route as AppInvoicesRouteImport } from './routes/_app/invoices'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
+import { Route as AppReceiptsRouteImport } from './routes/_app/receipts'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppScanRouteImport } from './routes/_app/scan'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
@@ -75,6 +77,7 @@ import { Route as AppInventoryItemIdRouteImport } from './routes/_app/inventory.
 import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
 import { Route as AppLocationsLocationIdRouteImport } from './routes/_app/locations.$locationId'
 import { Route as AppPeopleUserIdRouteImport } from './routes/_app/people.$userId'
+import { Route as AppReceiptsReceiptIdRouteImport } from './routes/_app/receipts.$receiptId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
@@ -151,6 +154,11 @@ const SecurityRoute = SecurityRouteImport.update({
 const SignInRoute = SignInRouteImport.update({
   id: '/sign-in',
   path: '/sign-in',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const SignReceiptRoute = SignReceiptRouteImport.update({
+  id: '/sign-receipt',
+  path: '/sign-receipt',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignupRoute = SignupRouteImport.update({
@@ -246,6 +254,11 @@ const AppPeopleRoute = AppPeopleRouteImport.update({
 const AppProfileRoute = AppProfileRouteImport.update({
   id: '/profile',
   path: '/profile',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppReceiptsRoute = AppReceiptsRouteImport.update({
+  id: '/receipts',
+  path: '/receipts',
   getParentRoute: () => AppRoute,
 } as any)
 const AppReportsRoute = AppReportsRouteImport.update({
@@ -418,6 +431,11 @@ const AppPeopleUserIdRoute = AppPeopleUserIdRouteImport.update({
   path: '/$userId',
   getParentRoute: () => AppPeopleRoute,
 } as any)
+const AppReceiptsReceiptIdRoute = AppReceiptsReceiptIdRouteImport.update({
+  id: '/$receiptId',
+  path: '/$receiptId',
+  getParentRoute: () => AppReceiptsRoute,
+} as any)
 const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   id: '/api/auth/$',
   path: '/api/auth/$',
@@ -503,6 +521,7 @@ export interface FileRoutesByFullPath {
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
+  '/sign-receipt': typeof SignReceiptRoute
   '/signup': typeof SignupRoute
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -522,6 +541,7 @@ export interface FileRoutesByFullPath {
   '/locations': typeof AppLocationsRouteWithChildren
   '/people': typeof AppPeopleRouteWithChildren
   '/profile': typeof AppProfileRoute
+  '/receipts': typeof AppReceiptsRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
@@ -556,6 +576,7 @@ export interface FileRoutesByFullPath {
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
+  '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
@@ -583,6 +604,7 @@ export interface FileRoutesByTo {
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
+  '/sign-receipt': typeof SignReceiptRoute
   '/signup': typeof SignupRoute
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -602,6 +624,7 @@ export interface FileRoutesByTo {
   '/locations': typeof AppLocationsRouteWithChildren
   '/people': typeof AppPeopleRouteWithChildren
   '/profile': typeof AppProfileRoute
+  '/receipts': typeof AppReceiptsRouteWithChildren
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
@@ -635,6 +658,7 @@ export interface FileRoutesByTo {
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/people/$userId': typeof AppPeopleUserIdRoute
+  '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
@@ -664,6 +688,7 @@ export interface FileRoutesById {
   '/robots.txt': typeof RobotsDottxtRoute
   '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
+  '/sign-receipt': typeof SignReceiptRoute
   '/signup': typeof SignupRoute
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
   '/sitemap.xml': typeof SitemapDotxmlRoute
@@ -683,6 +708,7 @@ export interface FileRoutesById {
   '/_app/locations': typeof AppLocationsRouteWithChildren
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/profile': typeof AppProfileRoute
+  '/_app/receipts': typeof AppReceiptsRouteWithChildren
   '/_app/reports': typeof AppReportsRoute
   '/_app/scan': typeof AppScanRoute
   '/_app/support': typeof AppSupportRoute
@@ -717,6 +743,7 @@ export interface FileRoutesById {
   '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/_app/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/_app/people/$userId': typeof AppPeopleUserIdRoute
+  '/_app/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
   '/platform/_console/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
@@ -746,6 +773,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/security'
     | '/sign-in'
+    | '/sign-receipt'
     | '/signup'
     | '/site.webmanifest'
     | '/sitemap.xml'
@@ -765,6 +793,7 @@ export interface FileRouteTypes {
     | '/locations'
     | '/people'
     | '/profile'
+    | '/receipts'
     | '/reports'
     | '/scan'
     | '/support'
@@ -799,6 +828,7 @@ export interface FileRouteTypes {
     | '/invoices/$invoiceId'
     | '/locations/$locationId'
     | '/people/$userId'
+    | '/receipts/$receiptId'
     | '/api/auth/$'
     | '/platform/audit'
     | '/platform/feature-requests'
@@ -826,6 +856,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/security'
     | '/sign-in'
+    | '/sign-receipt'
     | '/signup'
     | '/site.webmanifest'
     | '/sitemap.xml'
@@ -845,6 +876,7 @@ export interface FileRouteTypes {
     | '/locations'
     | '/people'
     | '/profile'
+    | '/receipts'
     | '/reports'
     | '/scan'
     | '/support'
@@ -878,6 +910,7 @@ export interface FileRouteTypes {
     | '/invoices/$invoiceId'
     | '/locations/$locationId'
     | '/people/$userId'
+    | '/receipts/$receiptId'
     | '/api/auth/$'
     | '/platform/audit'
     | '/platform/feature-requests'
@@ -906,6 +939,7 @@ export interface FileRouteTypes {
     | '/robots.txt'
     | '/security'
     | '/sign-in'
+    | '/sign-receipt'
     | '/signup'
     | '/site.webmanifest'
     | '/sitemap.xml'
@@ -925,6 +959,7 @@ export interface FileRouteTypes {
     | '/_app/locations'
     | '/_app/people'
     | '/_app/profile'
+    | '/_app/receipts'
     | '/_app/reports'
     | '/_app/scan'
     | '/_app/support'
@@ -959,6 +994,7 @@ export interface FileRouteTypes {
     | '/_app/invoices/$invoiceId'
     | '/_app/locations/$locationId'
     | '/_app/people/$userId'
+    | '/_app/receipts/$receiptId'
     | '/api/auth/$'
     | '/platform/_console/audit'
     | '/platform/_console/feature-requests'
@@ -988,6 +1024,7 @@ export interface RootRouteChildren {
   RobotsDottxtRoute: typeof RobotsDottxtRoute
   SecurityRoute: typeof SecurityRoute
   SignInRoute: typeof SignInRoute
+  SignReceiptRoute: typeof SignReceiptRoute
   SignupRoute: typeof SignupRoute
   SiteDotwebmanifestRoute: typeof SiteDotwebmanifestRoute
   SitemapDotxmlRoute: typeof SitemapDotxmlRoute
@@ -1100,6 +1137,13 @@ declare module '@tanstack/react-router' {
       path: '/sign-in'
       fullPath: '/sign-in'
       preLoaderRoute: typeof SignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/sign-receipt': {
+      id: '/sign-receipt'
+      path: '/sign-receipt'
+      fullPath: '/sign-receipt'
+      preLoaderRoute: typeof SignReceiptRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/signup': {
@@ -1233,6 +1277,13 @@ declare module '@tanstack/react-router' {
       path: '/profile'
       fullPath: '/profile'
       preLoaderRoute: typeof AppProfileRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/receipts': {
+      id: '/_app/receipts'
+      path: '/receipts'
+      fullPath: '/receipts'
+      preLoaderRoute: typeof AppReceiptsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/reports': {
@@ -1473,6 +1524,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPeopleUserIdRouteImport
       parentRoute: typeof AppPeopleRoute
     }
+    '/_app/receipts/$receiptId': {
+      id: '/_app/receipts/$receiptId'
+      path: '/$receiptId'
+      fullPath: '/receipts/$receiptId'
+      preLoaderRoute: typeof AppReceiptsReceiptIdRouteImport
+      parentRoute: typeof AppReceiptsRoute
+    }
     '/api/auth/$': {
       id: '/api/auth/$'
       path: '/api/auth/$'
@@ -1687,6 +1745,18 @@ const AppPeopleRouteWithChildren = AppPeopleRoute._addFileChildren(
   AppPeopleRouteChildren,
 )
 
+interface AppReceiptsRouteChildren {
+  AppReceiptsReceiptIdRoute: typeof AppReceiptsReceiptIdRoute
+}
+
+const AppReceiptsRouteChildren: AppReceiptsRouteChildren = {
+  AppReceiptsReceiptIdRoute: AppReceiptsReceiptIdRoute,
+}
+
+const AppReceiptsRouteWithChildren = AppReceiptsRoute._addFileChildren(
+  AppReceiptsRouteChildren,
+)
+
 interface AppRouteChildren {
   AppAdminRouteRoute: typeof AppAdminRouteRouteWithChildren
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
@@ -1702,6 +1772,7 @@ interface AppRouteChildren {
   AppLocationsRoute: typeof AppLocationsRouteWithChildren
   AppPeopleRoute: typeof AppPeopleRouteWithChildren
   AppProfileRoute: typeof AppProfileRoute
+  AppReceiptsRoute: typeof AppReceiptsRouteWithChildren
   AppReportsRoute: typeof AppReportsRoute
   AppScanRoute: typeof AppScanRoute
   AppSupportRoute: typeof AppSupportRoute
@@ -1722,6 +1793,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppLocationsRoute: AppLocationsRouteWithChildren,
   AppPeopleRoute: AppPeopleRouteWithChildren,
   AppProfileRoute: AppProfileRoute,
+  AppReceiptsRoute: AppReceiptsRouteWithChildren,
   AppReportsRoute: AppReportsRoute,
   AppScanRoute: AppScanRoute,
   AppSupportRoute: AppSupportRoute,
@@ -1785,6 +1857,7 @@ const rootRouteChildren: RootRouteChildren = {
   RobotsDottxtRoute: RobotsDottxtRoute,
   SecurityRoute: SecurityRoute,
   SignInRoute: SignInRoute,
+  SignReceiptRoute: SignReceiptRoute,
   SignupRoute: SignupRoute,
   SiteDotwebmanifestRoute: SiteDotwebmanifestRoute,
   SitemapDotxmlRoute: SitemapDotxmlRoute,

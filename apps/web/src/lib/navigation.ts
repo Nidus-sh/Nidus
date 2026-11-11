@@ -4,6 +4,7 @@ import {
   Sparkles,
   Boxes,
   FileDown,
+  FileSignature,
   Inbox,
   ChartColumn,
   KeyRound,
@@ -39,6 +40,7 @@ export type NavPath =
   | "/inventory"
   | "/discovery"
   | "/people"
+  | "/receipts"
   | "/support"
   | "/reports"
   | "/budgets"
@@ -256,6 +258,13 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "people.read",
   },
   {
+    to: "/receipts",
+    label: "Receipts",
+    description: "Signed receipts for equipment and stock handed to staff",
+    icon: FileSignature,
+    permission: "acknowledgments.respond",
+  },
+  {
     to: "/support",
     label: "Support",
     description: "Freshdesk tickets and replacement reviews",
@@ -399,6 +408,7 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/categories": "catalog",
   "/discovery": "operations",
   "/people": "operations",
+  "/receipts": "operations",
   "/support": "operations",
   "/reports": "operations",
   "/budgets": "operations",

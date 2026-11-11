@@ -10,6 +10,7 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { ChevronRight } from "lucide-react";
 import { Initials } from "~/components/initials";
 import { DetailList, Page, PageHeader, Section, StatGrid, StatTile, formatWhen } from "~/components/page-kit";
+import { PersonReceipts } from "~/components/receipts";
 import { IssuedStock, LIFECYCLE_LABELS, LifecycleActions, PersonAssets, lifecycleTone } from "~/components/person-assets";
 import { ToneBadge } from "~/components/status-badges";
 import { Badge } from "~/components/ui/badge";
@@ -166,6 +167,7 @@ function DirectoryPersonPage() {
               <>
                 <PersonAssets current={holdings.currentAssets} history={holdings.history} />
                 <IssuedStock rows={holdings.stockIssued} />
+                <PersonReceipts personId={person.id} {...(person.userId ? { userId: person.userId } : {})} />
               </>
             ) : (
               <TableBlockSkeleton rows={4} columns={3} />

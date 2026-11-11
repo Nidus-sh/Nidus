@@ -68,6 +68,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `reportSchedules.ts` with `lib/reportSchedules.ts`: scheduled reports (#71), run by the 15-minute cron as the owner
   - `monthEndReport.ts` with shared `monthEnd.ts`: month-end report (#72), an export kind with a `period`; scheduled monthly it covers the previous month
   - `lib/files.ts` + `files.ts`: uploaded photos/invoices/logos/favicons live in Cloudflare R2 (Worker `/files/*`, binding `FILES`), never Convex storage. See DECISIONS.md.
+  - `receipts.ts` with `lib/receipts.ts` and shared `receipt.ts`: staff receipts (#74), recipient-signed (signed in, or from an emailed link with no sign-in at public `/sign-receipt`), hash-verified; page `/receipts`
   - `clientErrors.ts` with shared `errors.ts`: UI error codes (NX-…) reported by the browser; operator console Errors page
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices
 - `apps/web/src/routes/_app/`: app pages (assets, people, people.directory, discovery, inventory, admin/…). Workers config is in `apps/web/wrangler.jsonc`.

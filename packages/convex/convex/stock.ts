@@ -26,6 +26,7 @@ import {
   type LocationScope,
 } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
+import { buildLines, insertReceipt, resolveRecipient } from "./lib/receipts";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
@@ -660,15 +661,46 @@ export const move = mutation({
     recipientPersonId: v.optional(v.id("directoryPeople")),
     /** Receipt only (#72): the invoice this stock was bought on. */
     invoiceId: v.optional(v.id("invoices")),
+    /** Issue only (#74): ask the recipient to sign a staff receipt (emailed link, or in the app). */
+    requestReceipt: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "inventory.write");
-    return await applyStockMovement(ctx, {
+    const { requestReceipt, ...movement } = args;
+    if (requestReceipt && movement.movementType !== "issue") {
+      throw itamError("BAD_REQUEST", "Only an issue can ask for a signed receipt.");
+    }
+    const result = await applyStockMovement(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
-      ...args,
+      ...movement,
       scope: access.scope,
     });
+    if (!requestReceipt || result.replayed) {
+      return { ...result, receiptId: null };
+    }
+    const row = await ctx.db.get(result.movementId);
+    if (!row || (!row.recipientUserId && !row.recipientPersonId)) {
+      throw itamError("BAD_REQUEST", "Choose who received the stock to ask them for a signed receipt.");
+    }
+    const recipient = await resolveRecipient(
+      ctx,
+      access.company._id,
+      row.recipientUserId ? { userId: row.recipientUserId } : { personId: row.recipientPersonId },
+    );
+    const receipt = await insertReceipt(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      recipient,
+      lines: await buildLines(
+        ctx,
+        access.company._id,
+        recipient,
+        { assignmentIds: [], stockMovementIds: [row._id] },
+        access,
+      ),
+    });
+    return { ...result, receiptId: receipt.receiptId };
   },
 });
 

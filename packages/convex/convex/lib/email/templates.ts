@@ -287,6 +287,56 @@ export function acknowledgmentEmail(brand: EmailBrand, input: { assetTag: string
   });
 }
 
+/**
+ * A staff receipt (#74). The button opens the receipt without a sign-in, so
+ * the copy asks the person not to forward it.
+ */
+export function receiptEmail(
+  brand: EmailBrand,
+  input: {
+    link: string;
+    reference: string;
+    recipientName: string;
+    itemNames: string[];
+    requestedByName: string | null;
+    expiresAt: number;
+  },
+) {
+  const shown = input.itemNames.slice(0, 8);
+  const more = input.itemNames.length - shown.length;
+  const expires = new Date(input.expiresAt).toLocaleDateString("en-US", {
+    month: "long",
+    day: "numeric",
+    year: "numeric",
+    timeZone: "UTC",
+  });
+  const count = input.itemNames.length;
+  return layout(brand, {
+    subject: `Please sign for your ${count === 1 ? "item" : "items"} from ${brand.name}`,
+    preheader: `${count} ${count === 1 ? "item is" : "items are"} waiting for your signature (receipt ${input.reference}).`,
+    heading: "Please confirm what you received",
+    blocks: [
+      {
+        kind: "p",
+        text: `Hi ${input.recipientName}, ${input.requestedByName ?? brand.name} recorded handing you the ${count === 1 ? "item" : "items"} below. Check ${count === 1 ? "it" : "them"} and sign the receipt. You do not need to sign in.`,
+      },
+      {
+        kind: "facts",
+        rows: [
+          ...shown.map((name): [string, string] => ["Item", name]),
+          ...(more > 0 ? ([["More", `${more} more on the receipt`]] as Array<[string, string]>) : []),
+          ["Receipt", input.reference],
+        ],
+      },
+      { kind: "button", label: "Review and sign", href: input.link },
+      {
+        kind: "note",
+        text: `This link is for you only and works until ${expires}. Do not forward this email. If something is wrong, open the link and choose "Something is wrong".`,
+      },
+    ],
+  });
+}
+
 export function alertEmail(brand: EmailBrand, input: { title: string; body: string; link: string | null }) {
   return layout(brand, {
     subject: input.title,
