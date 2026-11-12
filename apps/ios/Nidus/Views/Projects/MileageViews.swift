@@ -37,7 +37,7 @@ struct MileageListView: View {
             }
             Section("Trips") {
                 ForEach(list?.trips ?? []) { trip in
-                    NavigationLink(value: Route.trip(trip.id)) { TripRow(trip: trip) }
+                    RouteLink(Route.trip(trip.id)) { TripRow(trip: trip) }
                 }
             }
         }
@@ -74,8 +74,7 @@ struct TripRow: View {
                 Spacer()
                 EntryStatusBadge(status: trip.status)
             }
-            let route = [trip.from, trip.to].compactMap { $0 }.joined(separator: " → ")
-            Text([Day.label(trip.day), "\(trip.distance.formatted(.number.precision(.fractionLength(0...1)))) \(trip.unit)", route.nilIfBlank, trip.projectName]
+            Text([Day.label(trip.day), "\(trip.distance.formatted(.number.precision(.fractionLength(0...1)))) \(trip.unit)", trip.route.nilIfBlank, trip.projectName]
                 .compactMap { $0 }.joined(separator: " · "))
                 .font(.caption).foregroundStyle(.secondary).lineLimit(2)
         }
@@ -103,7 +102,12 @@ struct TripDetailView: View {
                         LabeledContent("Odometer", value: "\(start.formatted()) → \(end.formatted())")
                     }
                     if let from = trip.from { LabeledContent("From", value: from) }
-                    if let to = trip.to { LabeledContent("To", value: to) }
+                    ForEach(Array((trip.stops ?? []).enumerated()), id: \.offset) { index, stop in
+                        LabeledContent("Stop \(index + 1)", value: legLabel(stop.name, leg: trip.legDistances?[safe: index], unit: trip.unit))
+                    }
+                    if let to = trip.to {
+                        LabeledContent("To", value: legLabel(to, leg: trip.legDistances?[safe: trip.stops?.count ?? 0], unit: trip.unit))
+                    }
                     if let amount = trip.reimbursementMinor, let currency = trip.currency {
                         LabeledContent("Reimbursement", value: formatMinor(amount, currency))
                     } else {
@@ -113,7 +117,7 @@ struct TripDetailView: View {
                         LabeledContent("Tolls and parking", value: formatMinor(expense, currency))
                     }
                     if let projectId = trip.projectId {
-                        NavigationLink(value: Route.project(projectId)) { LabeledContent("Project", value: trip.projectName ?? "Project") }
+                        RouteLink(Route.project(projectId)) { LabeledContent("Project", value: trip.projectName ?? "Project") }
                     }
                     if let vehicle = trip.vehicleName { LabeledContent("Vehicle", value: vehicle) }
                     if let notes = trip.notes { Text(notes) }
@@ -163,6 +167,11 @@ struct TripDetailView: View {
         }
     }
 
+    private func legLabel(_ place: String, leg: Double?, unit: String) -> String {
+        guard let leg else { return place }
+        return "\(place) (\(leg.formatted(.number.precision(.fractionLength(0...1)))) \(unit))"
+    }
+
     private func upload(_ images: [UIImage]) async {
         await act {
             for (index, image) in images.enumerated() {
@@ -196,6 +205,9 @@ struct TripFormView: View {
     @State private var vehicle: ConvexID?
     @State private var from = ""
     @State private var to = ""
+    @State private var stops: [StopDraft] = []
+    /// Distance of the last leg (last stop → to), when typed per leg.
+    @State private var lastLeg = ""
     @State private var useOdometer = false
     @State private var distance = ""
     @State private var odometerStart = ""
@@ -212,13 +224,35 @@ struct TripFormView: View {
         vehicles.first { $0.id == vehicle }?.unit ?? config?.unit ?? store.modules?.distanceUnit ?? "mi"
     }
 
+    struct StopDraft: Identifiable {
+        let id = UUID()
+        var name = ""
+        var leg = ""
+    }
+
+    /// With stops, distance mode asks for each leg and adds them up.
+    private var perLeg: Bool { !useOdometer && !stops.isEmpty }
+
+    /// Every leg's distance, or nil while one is missing.
+    private var legs: [Double]? {
+        let values = (stops.map(\.leg) + [lastLeg]).map(number)
+        guard values.allSatisfy({ ($0 ?? 0) > 0 }) else { return nil }
+        return values.compactMap { $0 }
+    }
+
+    private func number(_ text: String) -> Double? {
+        Double(text.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "."))
+    }
+
     private var counted: Double? {
         let oneWay: Double?
         if useOdometer {
             guard let start = Double(odometerStart), let end = Double(odometerEnd), end > start else { return nil }
             oneWay = end - start
+        } else if perLeg {
+            oneWay = legs?.reduce(0, +)
         } else {
-            oneWay = Double(distance.replacingOccurrences(of: ",", with: "."))
+            oneWay = number(distance)
         }
         guard let oneWay, oneWay > 0 else { return nil }
         return roundTrip ? oneWay * 2 : oneWay
@@ -246,9 +280,33 @@ struct TripFormView: View {
                         }
                     }
                 }
-                Section("Route") {
-                    TextField("From", text: $from)
-                    TextField("To", text: $to)
+                Section {
+                    HStack {
+                        RouteMarker(systemImage: "circle.circle", label: "From")
+                        TextField("From", text: $from)
+                    }
+                    ForEach(Array($stops.enumerated()), id: \.element.wrappedValue.id) { index, stop in
+                        StopRow(index: index, stop: stop, unit: unit, showsLeg: perLeg)
+                    }
+                    .onDelete { stops.remove(atOffsets: $0) }
+                    HStack {
+                        RouteMarker(systemImage: "flag.checkered", label: "To")
+                        TextField("To", text: $to)
+                        if perLeg { legField($lastLeg) }
+                    }
+                    if stops.count < 10 {
+                        Button { withAnimation { stops.append(StopDraft()) } } label: {
+                            Label("Add stop", systemImage: "plus.circle")
+                        }
+                    }
+                } header: {
+                    Text("Route")
+                } footer: {
+                    if perLeg {
+                        Text("Enter the distance of each leg, from the place above. They are added up. Swipe a stop to remove it.")
+                    } else if !stops.isEmpty {
+                        Text("Swipe a stop to remove it.")
+                    }
                 }
                 Section {
                     Picker("Measure by", selection: $useOdometer) {
@@ -259,6 +317,8 @@ struct TripFormView: View {
                     if useOdometer {
                         TextField("Odometer start", text: $odometerStart).keyboardType(.decimalPad)
                         TextField("Odometer end", text: $odometerEnd).keyboardType(.decimalPad)
+                    } else if perLeg {
+                        LabeledContent("Distance one way", value: legs.map { "\($0.reduce(0, +).formatted(.number.precision(.fractionLength(0...1)))) \(unit)" } ?? "Enter every leg")
                     } else {
                         TextField("Distance one way (\(unit))", text: $distance).keyboardType(.decimalPad)
                     }
@@ -306,7 +366,13 @@ struct TripFormView: View {
         }
     }
 
-    private var canSave: Bool { purpose.nilIfBlank != nil && counted != nil && !runner.busy }
+    private var canSave: Bool {
+        purpose.nilIfBlank != nil && counted != nil && !runner.busy && stops.allSatisfy { $0.name.nilIfBlank != nil }
+    }
+
+    private func legField(_ text: Binding<String>) -> some View {
+        LegField(text: text, unit: unit)
+    }
 
     private func save(submit: Bool) async {
         let tollsMinor = Double(tolls.replacingOccurrences(of: ",", with: ".")).map { Int(($0 * 100).rounded()) }
@@ -316,7 +382,9 @@ struct TripFormView: View {
             vehicleId: vehicle,
             fromText: from.nilIfBlank,
             toText: to.nilIfBlank,
-            distance: useOdometer ? nil : Double(distance.replacingOccurrences(of: ",", with: ".")),
+            stops: stops.isEmpty ? nil : stops.map { TripInput.StopInput(text: $0.name.trimmingCharacters(in: .whitespaces)) },
+            legDistances: perLeg ? legs : nil,
+            distance: useOdometer || perLeg ? nil : number(distance),
             odometerStart: useOdometer ? Double(odometerStart) : nil,
             odometerEnd: useOdometer ? Double(odometerEnd) : nil,
             roundTrip: roundTrip,
@@ -337,5 +405,56 @@ struct TripFormView: View {
             onSaved()
             dismiss()
         }
+    }
+}
+
+/// One stop in the trip form: the place and, when legs are typed, the
+/// distance from the place above. Its own view, so typing re-renders only
+/// this row and the field keeps focus.
+private struct StopRow: View {
+    let index: Int
+    @Binding var stop: TripFormView.StopDraft
+    let unit: String
+    let showsLeg: Bool
+
+    var body: some View {
+        HStack {
+            RouteMarker(systemImage: "mappin.circle", label: "Stop \(index + 1)")
+            TextField("Stop \(index + 1)", text: $stop.name)
+            if showsLeg { LegField(text: $stop.leg, unit: unit) }
+        }
+    }
+}
+
+/// The icon at the start of each route row, so filled-in places still read as from, stop or to.
+private struct RouteMarker: View {
+    let systemImage: String
+    let label: String
+
+    var body: some View {
+        Image(systemName: systemImage)
+            .foregroundStyle(.tint)
+            .frame(width: 24)
+            .accessibilityLabel(label)
+    }
+}
+
+private struct LegField: View {
+    @Binding var text: String
+    let unit: String
+
+    var body: some View {
+        TextField(unit, text: $text)
+            .keyboardType(.decimalPad)
+            .multilineTextAlignment(.trailing)
+            .frame(width: 90)
+            .accessibilityLabel("Leg distance in \(unit)")
+    }
+}
+
+extension Array {
+    /// The element at `index`, or nil when it is out of range.
+    subscript(safe index: Int) -> Element? {
+        indices.contains(index) ? self[index] : nil
     }
 }

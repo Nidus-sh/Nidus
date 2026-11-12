@@ -164,6 +164,10 @@ nonisolated struct Trip: Decodable, Identifiable, Hashable {
     let vehicleId: ConvexID?
     let vehicleName: String?
     let from: String?
+    /// Places between `from` and `to`, in order (missing from older servers).
+    let stops: [Stop]?
+    /// Distance of each leg when typed per leg: start → each stop → end.
+    let legDistances: [Double]?
     let to: String?
     let odometerStart: Double?
     let odometerEnd: Double?
@@ -179,6 +183,18 @@ nonisolated struct Trip: Decodable, Identifiable, Hashable {
     let expenseCurrency: String?
     let status: EntryStatus
     let rejectReason: String?
+
+    struct Stop: Decodable, Hashable {
+        let locationId: ConvexID?
+        let name: String
+    }
+
+    /// "Office → Branch → Client": every place in order.
+    var route: String {
+        ([from] + (stops ?? []).map { Optional($0.name) } + [to])
+            .compactMap { $0?.nilIfBlank }
+            .joined(separator: " → ")
+    }
 }
 
 nonisolated struct TripTotals: Decodable {
@@ -232,6 +248,10 @@ nonisolated struct TripInput: Encodable {
     var vehicleId: ConvexID?
     var fromText: String?
     var toText: String?
+    /// Places between from and to, in order.
+    var stops: [StopInput]?
+    /// One distance per leg (stops + 1), instead of `distance`.
+    var legDistances: [Double]?
     var distance: Double?
     var odometerStart: Double?
     var odometerEnd: Double?
@@ -241,6 +261,10 @@ nonisolated struct TripInput: Encodable {
     var expenseMinor: Int?
     var expenseCurrency: String?
     var submit: Bool?
+
+    struct StopInput: Encodable {
+        var text: String
+    }
 }
 
 nonisolated struct TimeConfig: Decodable {

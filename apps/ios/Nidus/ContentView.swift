@@ -14,7 +14,7 @@ struct ContentView: View {
                 if store.access?.status == .passwordChangeRequired {
                     ChangePasswordView()
                 } else {
-                    MainTabView()
+                    AppShell()
                 }
             }
         }

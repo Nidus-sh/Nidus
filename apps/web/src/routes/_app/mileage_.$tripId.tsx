@@ -130,7 +130,11 @@ function TripDetail() {
             ["Distance", `${formatDistance(trip.distance, trip.unit)}${trip.roundTrip ? " (round trip)" : ""}`],
             ["Odometer", trip.odometerStart !== null && trip.odometerEnd !== null ? `${trip.odometerStart} → ${trip.odometerEnd}` : null],
             ["From", trip.from],
-            ["To", trip.to],
+            ...trip.stops.map((stop, index): [string, string] => [
+              `Stop ${index + 1}`,
+              trip.legDistances ? `${stop.name} (${formatDistance(trip.legDistances[index] ?? 0, trip.unit)})` : stop.name,
+            ]),
+            ["To", trip.legDistances && trip.to ? `${trip.to} (${formatDistance(trip.legDistances[trip.stops.length] ?? 0, trip.unit)})` : trip.to],
             ["Rate", trip.rateMinor !== null && trip.currency ? formatRate(trip.rateMinor, trip.currency, trip.unit) : "No rate covered this day"],
             ["Reimbursement", trip.reimbursementMinor !== null && trip.currency ? formatMinor(trip.reimbursementMinor, trip.currency) : null],
             ["Tolls and parking", trip.expenseMinor && trip.expenseCurrency ? formatMinor(trip.expenseMinor, trip.expenseCurrency) : null],

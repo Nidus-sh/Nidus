@@ -68,7 +68,7 @@ struct CategoryListView: View {
         LoadableView(state: state, retry: load) { categories in
             let shown = categories.filter { showArchived || !$0.isArchived }
             List(shown) { category in
-                NavigationLink(value: Route.category(category.id)) {
+                RouteLink(Route.category(category.id)) {
                     LabeledContent {
                         Text(CategoryKind(rawValue: category.kind)?.label ?? category.kind)
                     } label: {
@@ -531,9 +531,9 @@ struct InventoryActivityView: View {
                         Text("By \(row.actorName)" + (row.note.map { " · \($0)" } ?? ""))
                             .font(.caption).foregroundStyle(.secondary)
                         if let assetId = row.assetId {
-                            NavigationLink("Open asset", value: Route.asset(assetId)).font(.caption)
+                            RouteLink("Open asset", value: Route.asset(assetId)).font(.caption)
                         } else if let stockId = row.stockItemId {
-                            NavigationLink("Open stock item", value: Route.stock(stockId)).font(.caption)
+                            RouteLink("Open stock item", value: Route.stock(stockId)).font(.caption)
                         }
                     }
                     .swipeActions {
@@ -560,7 +560,7 @@ struct InventoryActivityView: View {
                     Section("Asset moves") {
                         if operations.assetTransfers.isEmpty { Text("None").foregroundStyle(.secondary) }
                         ForEach(operations.assetTransfers) { row in
-                            NavigationLink(value: Route.asset(row.assetId)) {
+                            RouteLink(Route.asset(row.assetId)) {
                                 VStack(alignment: .leading) {
                                     HStack {
                                         Text(row.assetTag ?? "Asset").monospaced()

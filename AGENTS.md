@@ -12,7 +12,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 
 ## Clients: web/PWA and native iOS
 - Expo (`apps/mobile`) was removed on 2026-11-08. Do not reintroduce Expo or React Native.
-- The phone app is native SwiftUI in `apps/ios/` (`apps/ios/Nidus.xcodeproj`). The same target runs on iPhone, iPad, iPhone Duo and Mac (Mac Catalyst, with Mac entitlements in `apps/ios/Nidus-macOS.entitlements`). Layout follows the window's size (sidebar-adaptable tabs, `readableWidth()`), never the device idiom. It is not in the pnpm workspace and CI does not build it. App icon: the web nest mark, rendered by `apps/ios/scripts/render-app-icon.swift`.
+- The phone app is native SwiftUI in `apps/ios/` (`apps/ios/Nidus.xcodeproj`). The same target runs on iPhone, iPad, iPhone Duo and Mac (Mac Catalyst, with Mac entitlements in `apps/ios/Nidus-macOS.entitlements`). Layout follows the window's size, never the device idiom: tabs when compact, and a sidebar with a side-by-side list and record when wide (`Views/Shell/WideShell.swift`). Link to records with `RouteLink`, not `NavigationLink(value:)`. It is not in the pnpm workspace and CI does not build it. App icon: the web nest mark, rendered by `apps/ios/scripts/render-app-icon.swift`.
 - iOS signs in with a Better Auth bearer token (`bearer` plugin plus `lib/mobileAuthPlugin.ts` for Microsoft). Release builds can reach only prod Convex; Debug builds can pick dev.
 - iOS has no push provider yet; the `push` alert channel records `not_configured` until APNs is added.
 - Platform-operator features are **web only**.

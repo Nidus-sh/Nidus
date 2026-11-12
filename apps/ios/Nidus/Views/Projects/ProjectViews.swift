@@ -65,7 +65,7 @@ struct ProjectListView: View {
                 Toggle("Mine", isOn: $mine)
             }
             ForEach(list?.projects ?? []) { project in
-                NavigationLink(value: Route.project(project.id)) {
+                RouteLink(Route.project(project.id)) {
                     VStack(alignment: .leading, spacing: 4) {
                         HStack {
                             Text(project.name).font(.body.weight(.medium))
@@ -127,7 +127,7 @@ struct ProjectDetailView: View {
                         LabeledContent("Members", value: detail.members.map(\.name).joined(separator: ", "))
                     }
                     ForEach(detail.locations) { place in
-                        NavigationLink(value: Route.location(place.id)) { Label(place.path, systemImage: "mappin.and.ellipse") }
+                        RouteLink(Route.location(place.id)) { Label(place.path, systemImage: "mappin.and.ellipse") }
                     }
                 }
 
@@ -186,7 +186,7 @@ struct ProjectDetailView: View {
                 if let links, !links.assets.isEmpty {
                     Section("Assets") {
                         ForEach(links.assets) { asset in
-                            NavigationLink(value: Route.asset(asset.assetId)) {
+                            RouteLink(Route.asset(asset.assetId)) {
                                 LabeledContent {
                                     Text(asset.role.capitalized)
                                 } label: {
@@ -245,7 +245,7 @@ struct MyTasksSection: View {
             if !tasks.isEmpty {
                 Section("My tasks") {
                     ForEach(tasks.prefix(8)) { task in
-                        NavigationLink(value: Route.project(task.projectId)) {
+                        RouteLink(Route.project(task.projectId)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(task.title)
                                 Text([task.projectName, Day.label(task.dueDay)].compactMap { $0 }.joined(separator: " · "))

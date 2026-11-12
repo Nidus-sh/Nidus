@@ -39,7 +39,7 @@ struct DiscoveryView: View {
                 }
             }
             ForEach(queue?.candidates ?? []) { device in
-                NavigationLink(value: Route.discoveryDevice(device)) {
+                RouteLink(Route.discoveryDevice(device)) {
                 VStack(alignment: .leading, spacing: 4) {
                     HStack {
                         Text(device.displayName).font(.body.weight(.medium))
@@ -204,11 +204,11 @@ struct DiscoveryDeviceView: View {
             }
             if let linked = device.linkedAssetId {
                 Section("Linked asset") {
-                    NavigationLink(value: Route.asset(linked)) { Label("Open asset", systemImage: "laptopcomputer") }
+                    RouteLink(Route.asset(linked)) { Label("Open asset", systemImage: "laptopcomputer") }
                 }
             } else if let proposed = device.proposedAssetId, let tag = device.proposedAssetTag {
                 Section("Suggested match") {
-                    NavigationLink(value: Route.asset(proposed)) {
+                    RouteLink(Route.asset(proposed)) {
                         LabeledContent(tag, value: device.proposedAssetName ?? "")
                     }
                 }
@@ -372,7 +372,7 @@ struct SupportView: View {
                 if !open.isEmpty {
                     Section("Replacement reviews") {
                         ForEach(open) { review in
-                            NavigationLink(value: Route.asset(review.assetId)) {
+                            RouteLink(Route.asset(review.assetId)) {
                                 VStack(alignment: .leading) {
                                     Text("\(review.assetTag) · \(review.assetName)")
                                     Text("\(review.liveQualifyingTicketCount.whole) tickets in 90 days").font(.caption).foregroundStyle(.secondary)
@@ -390,7 +390,7 @@ struct SupportView: View {
                 if !overview.recurringSignals.isEmpty {
                     Section("Recurring issues") {
                         ForEach(overview.recurringSignals) { signal in
-                            NavigationLink(value: Route.asset(signal.assetId)) {
+                            RouteLink(Route.asset(signal.assetId)) {
                                 LabeledContent("\(signal.assetTag) · \(signal.assetName)", value: "\(signal.recurringIncidentCount.whole) \(signal.recurringClassification ?? "")")
                             }
                         }
@@ -448,7 +448,7 @@ struct TicketRow: View {
             .font(.caption)
             .foregroundStyle(.secondary)
             ForEach(ticket.itam.links) { link in
-                NavigationLink(value: Route.asset(link.assetId)) {
+                RouteLink(Route.asset(link.assetId)) {
                     Label("\(link.assetTag) \(link.assetName)", systemImage: "laptopcomputer").font(.caption)
                 }
             }
@@ -498,7 +498,7 @@ struct InvoiceListView: View {
         List {
             ErrorSection(message: runner.error)
             ForEach(invoices ?? []) { invoice in
-                NavigationLink(value: Route.invoice(invoice.id)) {
+                RouteLink(Route.invoice(invoice.id)) {
                     InvoiceRow(invoice: invoice)
                 }
             }
@@ -555,7 +555,7 @@ struct InvoiceDetailView: View {
                 }
                 Section("Assets") {
                     ForEach(invoice.assets) { asset in
-                        NavigationLink(value: Route.asset(asset.id)) { LabeledContent(asset.name, value: asset.assetTag) }
+                        RouteLink(Route.asset(asset.id)) { LabeledContent(asset.name, value: asset.assetTag) }
                             .swipeActions {
                                 Button("Unlink", role: .destructive) { Task { await act { try await store.convex.linkInvoice(invoice.id, assetId: asset.id, unlink: true) } } }
                             }
@@ -569,7 +569,7 @@ struct InvoiceDetailView: View {
                 }
                 Section("Stock") {
                     ForEach(invoice.stock) { item in
-                        NavigationLink(value: Route.stock(item.id)) { LabeledContent(item.name, value: item.sku) }
+                        RouteLink(Route.stock(item.id)) { LabeledContent(item.name, value: item.sku) }
                             .swipeActions {
                                 Button("Unlink", role: .destructive) { Task { await act { try await store.convex.linkInvoice(invoice.id, stockItemId: item.id, unlink: true) } } }
                             }

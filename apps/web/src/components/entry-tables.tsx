@@ -1,5 +1,5 @@
 import type { Id } from "@itam/convex/dataModel";
-import { formatMinor, formatMinutes, type DistanceUnit, type EntryStatus } from "@itam/shared";
+import { formatMinor, formatMinutes, tripRoute, type DistanceUnit, type EntryStatus } from "@itam/shared";
 import { useNavigate } from "@tanstack/react-router";
 import type { ReactNode } from "react";
 import { TableSkeleton } from "~/components/loading";
@@ -15,6 +15,7 @@ export type TripRow = {
   projectName: string | null;
   vehicleName: string | null;
   from: string | null;
+  stops?: { name: string }[];
   to: string | null;
   distance: number;
   unit: DistanceUnit;
@@ -82,7 +83,7 @@ export function TripTable({
                 <TableCell>
                   <div className="font-medium">{trip.purpose}</div>
                   <div className="text-xs text-muted-foreground">
-                    {[trip.from && trip.to ? `${trip.from} → ${trip.to}` : (trip.from ?? trip.to), trip.vehicleName].filter(Boolean).join(" · ")}
+                    {[tripRoute(trip.from, trip.stops, trip.to), trip.vehicleName].filter(Boolean).join(" · ")}
                     {trip.rejectReason && trip.status === "rejected" ? ` · Rejected: ${trip.rejectReason}` : ""}
                   </div>
                 </TableCell>

@@ -11,7 +11,7 @@ struct StockListView: View {
             let shown = items.filter { !router.lowStockOnly || $0.isLow }
             List {
                 ForEach(shown) { item in
-                    NavigationLink(value: Route.stock(item.id)) {
+                    RouteLink(Route.stock(item.id)) {
                         StockRow(item: item)
                     }
                 }
@@ -153,7 +153,7 @@ struct StockDetailView: View {
                         Text("None on hand").foregroundStyle(.secondary)
                     }
                     ForEach(item.balances, id: \.locationId) { balance in
-                        NavigationLink(value: Route.location(balance.locationId)) {
+                        RouteLink(Route.location(balance.locationId)) {
                             LabeledContent(balance.locationName ?? "Unknown location", value: balance.quantity.whole)
                         }
                     }
@@ -170,7 +170,7 @@ struct StockDetailView: View {
                 if store.has("invoices"), !invoices.isEmpty {
                     Section("Invoices") {
                         ForEach(invoices) { invoice in
-                            NavigationLink(value: Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
+                            RouteLink(Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
                         }
                     }
                 }

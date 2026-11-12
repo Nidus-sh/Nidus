@@ -23,7 +23,7 @@ struct PeopleListView: View {
             }
             ErrorSection(message: error)
             ForEach(result?.recipients ?? []) { person in
-                NavigationLink(value: route(for: person)) {
+                RouteLink(route(for: person)) {
                     PersonRow(name: person.displayName, detail: person.detail ?? person.email, directoryOnly: person.isDirectoryOnly)
                 }
             }
@@ -148,7 +148,7 @@ struct PersonDetailView: View {
                         Text("No equipment").foregroundStyle(.secondary)
                     }
                     ForEach(data.current) { row in
-                        NavigationLink(value: Route.asset(row.assetId)) {
+                        RouteLink(Route.asset(row.assetId)) {
                             VStack(alignment: .leading, spacing: 2) {
                                 Text(row.assetName)
                                 HStack(spacing: 6) {
@@ -166,7 +166,7 @@ struct PersonDetailView: View {
                 if !data.stock.isEmpty {
                     Section("Stock issued") {
                         ForEach(data.stock) { row in
-                            NavigationLink(value: Route.stock(row.stockItemId)) {
+                            RouteLink(Route.stock(row.stockItemId)) {
                                 LabeledContent {
                                     Text("\(row.quantity.whole) \(row.unit)")
                                 } label: {
@@ -182,7 +182,7 @@ struct PersonDetailView: View {
                 if !past.isEmpty {
                     Section("Returned") {
                         ForEach(past) { row in
-                            NavigationLink(value: Route.asset(row.assetId)) {
+                            RouteLink(Route.asset(row.assetId)) {
                                 LabeledContent {
                                     if let returned = row.returnedAt {
                                         Text(returned.date.formatted(date: .abbreviated, time: .omitted))
@@ -233,7 +233,7 @@ struct PersonDetailView: View {
             if detail.syncCostCenter { fieldRow("Cost center", "costCenter", person.costCenter, detail) }
             HStack {
                 if let manager = person.manager {
-                    NavigationLink(value: Route.directoryPerson(personId: manager.id, name: manager.displayName)) {
+                    RouteLink(Route.directoryPerson(personId: manager.id, name: manager.displayName)) {
                         LabeledContent("Manager", value: manager.displayName)
                     }
                 } else {
@@ -257,7 +257,7 @@ struct PersonDetailView: View {
         if !detail.directReports.isEmpty {
             Section("Direct reports") {
                 ForEach(detail.directReports) { report in
-                    NavigationLink(value: Route.directoryPerson(personId: report.id, name: report.displayName)) { Text(report.displayName) }
+                    RouteLink(Route.directoryPerson(personId: report.id, name: report.displayName)) { Text(report.displayName) }
                 }
             }
         }

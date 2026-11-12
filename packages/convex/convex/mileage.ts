@@ -16,6 +16,7 @@ import {
   reimbursementMinor,
   roundDistance,
   tripDistance,
+  TRIP_STOPS_MAX,
   validateMoney,
   type DistanceUnit,
 } from "@itam/shared";
@@ -254,6 +255,8 @@ export async function describeTrips(ctx: Reader, tenantId: Id<"tenants">, rows: 
       to: (await nameOf(row.toLocationId)) ?? row.toText ?? null,
       fromText: row.fromText ?? null,
       toText: row.toText ?? null,
+      stops: await describeStops(row.stops, nameOf),
+      legDistances: row.legDistances ?? null,
       odometerStart: row.odometerStart ?? null,
       odometerEnd: row.odometerEnd ?? null,
       roundTrip: row.roundTrip,
@@ -275,6 +278,17 @@ export async function describeTrips(ctx: Reader, tenantId: Id<"tenants">, rows: 
     });
   }
   return trips;
+}
+
+async function describeStops(
+  stops: Doc<"mileageTrips">["stops"],
+  nameOf: (id: Id<"locations"> | undefined) => Promise<string | null>,
+) {
+  const described = [];
+  for (const stop of stops ?? []) {
+    described.push({ locationId: stop.locationId ?? null, name: (await nameOf(stop.locationId)) ?? stop.text ?? "", text: stop.text ?? null });
+  }
+  return described;
 }
 
 /** Distance in the company unit and money per currency; counted = approved or paid. */
@@ -381,6 +395,10 @@ const tripFields = {
   fromText: v.optional(v.string()),
   toLocationId: v.optional(v.id("locations")),
   toText: v.optional(v.string()),
+  /** Places between from and to, in order. Unset or empty means a direct trip. */
+  stops: v.optional(v.array(v.object({ locationId: v.optional(v.id("locations")), text: v.optional(v.string()) }))),
+  /** One distance per leg (stops + 1) instead of a single distance; not with odometer readings. */
+  legDistances: v.optional(v.array(v.number())),
   distance: v.optional(v.number()),
   odometerStart: v.optional(v.number()),
   odometerEnd: v.optional(v.number()),
@@ -405,6 +423,8 @@ type TripInput = {
   fromText?: string;
   toLocationId?: Id<"locations">;
   toText?: string;
+  stops?: { locationId?: Id<"locations">; text?: string }[];
+  legDistances?: number[];
   distance?: number;
   odometerStart?: number;
   odometerEnd?: number;
@@ -436,7 +456,18 @@ async function cleanTrip(ctx: MutationCtx, access: EntryActor, input: TripInput)
     if (vehicle.isArchived) throw itamError("BAD_REQUEST", "That vehicle is archived.");
   }
   const unit = vehicle?.unit ?? input.unit ?? access.modules.distanceUnit;
-  for (const id of [input.fromLocationId, input.toLocationId]) {
+  const rawStops = input.stops ?? [];
+  if (rawStops.length > TRIP_STOPS_MAX) throw itamError("BAD_REQUEST", `A trip can have at most ${TRIP_STOPS_MAX} stops.`);
+  const stops = rawStops.map((stop) =>
+    stop.locationId ? { locationId: stop.locationId } : { text: stop.text?.trim().slice(0, PLACE_MAX) || undefined },
+  );
+  if (stops.some((stop) => !("locationId" in stop) && !stop.text)) throw itamError("BAD_REQUEST", "Name every stop, or remove the empty ones.");
+  const odometer = input.odometerStart !== undefined || input.odometerEnd !== undefined;
+  const legs = !odometer && input.legDistances?.length ? input.legDistances : undefined;
+  if (legs && legs.length !== stops.length + 1) {
+    throw itamError("BAD_REQUEST", "Enter one distance for each leg: from the start to each stop, then to the end.");
+  }
+  for (const id of [input.fromLocationId, input.toLocationId, ...stops.map((stop) => ("locationId" in stop ? stop.locationId : undefined))]) {
     if (!id) continue;
     const location = await ctx.db.get(id);
     if (!location || location.tenantId !== tenantId) throw itamError("NOT_FOUND", "A location was not found.");
@@ -447,6 +478,7 @@ async function cleanTrip(ctx: MutationCtx, access: EntryActor, input: TripInput)
     distance: input.distance,
     odometerStart: input.odometerStart,
     odometerEnd: input.odometerEnd,
+    legs,
     roundTrip: input.roundTrip,
   });
   if (!distance.ok) throw itamError("BAD_REQUEST", distance.error);
@@ -473,6 +505,8 @@ async function cleanTrip(ctx: MutationCtx, access: EntryActor, input: TripInput)
       fromText,
       toLocationId: input.toLocationId,
       toText,
+      stops: stops.length ? stops : undefined,
+      legDistances: legs?.map((leg) => Math.round(leg * 10) / 10),
       odometerStart: input.odometerStart ?? undefined,
       odometerEnd: input.odometerEnd ?? undefined,
       roundTrip: input.roundTrip,

@@ -740,6 +740,11 @@ const mileagePage: PageBuilder = async (ctx, job, opts) => {
     }
     return names.get(id) ?? "";
   };
+  const stopNames = async (stops: Doc<"mileageTrips">["stops"]) => {
+    const list: string[] = [];
+    for (const stop of stops ?? []) list.push((await nameOf(stop.locationId)) || (stop.text ?? ""));
+    return list;
+  };
   const rows: PageRow[] = [];
   for (const trip of result.page) {
     rows.push({
@@ -749,6 +754,7 @@ const mileagePage: PageBuilder = async (ctx, job, opts) => {
         await nameOf(trip.projectId),
         await nameOf(trip.vehicleId),
         (await nameOf(trip.fromLocationId)) || (trip.fromText ?? ""),
+        (await stopNames(trip.stops)).join(" → "),
         (await nameOf(trip.toLocationId)) || (trip.toText ?? ""),
         trip.purpose,
         yesNo(trip.roundTrip),

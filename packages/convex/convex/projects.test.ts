@@ -189,6 +189,11 @@ describe("projects and mileage helpers", () => {
     expect(tripDistance({ odometerStart: 1000, odometerEnd: 1042.5, roundTrip: false })).toEqual({ ok: true, oneWay: 42.5, total: 42.5 });
     expect(tripDistance({ odometerStart: 1000, odometerEnd: 900, roundTrip: false }).ok).toBe(false);
     expect(tripDistance({ odometerStart: 1000, roundTrip: false }).ok).toBe(false);
+    // Stops: one distance per leg, summed; odometer readings win over legs.
+    expect(tripDistance({ legs: [4.2, 3, 7.35], roundTrip: false })).toEqual({ ok: true, oneWay: 14.6, total: 14.6 });
+    expect(tripDistance({ legs: [5, 5], roundTrip: true })).toEqual({ ok: true, oneWay: 10, total: 20 });
+    expect(tripDistance({ legs: [5, null], roundTrip: false }).ok).toBe(false);
+    expect(tripDistance({ odometerStart: 100, odometerEnd: 130, legs: [1, 2], roundTrip: false })).toEqual({ ok: true, oneWay: 30, total: 30 });
     expect(reimbursementMinor(24.6, 72.5)).toBe(1784);
     const rates = [
       { unit: "mi" as const, currency: "USD", rateMinor: 67, effectiveFrom: "2025-01-01" },

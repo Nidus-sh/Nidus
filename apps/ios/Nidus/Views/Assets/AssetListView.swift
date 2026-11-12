@@ -36,7 +36,7 @@ struct AssetListView: View {
 
             Section {
                 ForEach(rows) { asset in
-                    NavigationLink(value: Route.asset(asset.id)) {
+                    RouteLink(Route.asset(asset.id)) {
                         AssetRow(asset: asset)
                     }
                     .onAppear {

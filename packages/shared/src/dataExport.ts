@@ -154,6 +154,7 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
     "project",
     "vehicle",
     "from",
+    "stops",
     "to",
     "purpose",
     "round_trip",

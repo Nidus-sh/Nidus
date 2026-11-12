@@ -35,7 +35,10 @@ enum AppTab: Hashable {
     case home, assets, inventory, people, search
 }
 
-/// Per-tab navigation paths, so a scan can open its result in the tab you are on.
+/// Navigation state for both layouts. Compact windows (iPhone, iPhone Duo
+/// folded) use the tabs and their per-tab paths. Wide windows (iPad, Duo
+/// unfolded, Mac) use the sidebar: `item`, then for list sections the
+/// `selection` shown beside the list, with `widePath` pushed on top.
 @Observable
 final class Router {
     var tab: AppTab = .home
@@ -52,20 +55,44 @@ final class Router {
     /// Filters other screens can set when they send someone to a tab.
     var assetStatus: AssetStatus?
     var lowStockOnly = false
+    var unread = 0
     let recents = Recents()
+
+    // Wide layout.
+    private(set) var isWide = false
+    private(set) var item: SidebarItem = .home
+    /// The record shown beside a list section's list.
+    var selection: Route?
+    /// Screens pushed in the wide layout's detail stack.
+    var widePath: [Route] = []
 
     func scan() { scanning = true }
 
-    /// Opens the Assets tab at its list, filtered to `status` (nil for all).
+    /// Opens a sidebar section at its start.
+    func go(_ item: SidebarItem) {
+        self.item = item
+        selection = nil
+        widePath = []
+    }
+
+    /// Shows `route` beside the list (wide list sections).
+    func select(_ route: Route) {
+        selection = route
+        widePath = []
+    }
+
+    /// Opens the Assets list, filtered to `status` (nil for all).
     func showAssets(status: AssetStatus?) {
         assetStatus = status
+        if isWide { go(.assets); return }
         assets = []
         tab = .assets
     }
 
-    /// Opens the Inventory tab at its list, showing only low stock.
+    /// Opens the Inventory list, showing only low stock.
     func showLowStock() {
         lowStockOnly = true
+        if isWide { go(.inventory); return }
         inventory = []
         tab = .inventory
     }
@@ -76,16 +103,34 @@ final class Router {
     func follow(_ target: LinkTarget) -> Bool {
         switch target {
         case let .route(route): open(route)
-        case .home: home = []; tab = .home
+        case .home: show(.home)
         case .assets: showAssets(status: nil)
-        case .inventory: inventory = []; tab = .inventory
-        case .people: people = []; tab = .people
+        case .inventory: show(.inventory)
+        case .people: show(.people)
         case .external: return false
         }
         return true
     }
 
+    /// Opens a tab (or its sidebar section) at its start.
+    func show(_ tab: AppTab) {
+        if isWide { go(SidebarItem(tab: tab)); return }
+        switch tab {
+        case .home: home = []
+        case .assets: assets = []
+        case .inventory: inventory = []
+        case .people: people = []
+        case .search: search = []
+        }
+        self.tab = tab
+    }
+
     func open(_ route: Route) {
+        if isWide {
+            // Beside a list, a record replaces the one shown; elsewhere it is pushed.
+            if item.isList { select(route) } else { widePath.append(route) }
+            return
+        }
         switch tab {
         case .home: home.append(route)
         case .assets: assets.append(route)
@@ -94,16 +139,98 @@ final class Router {
         case .search: search.append(route)
         }
     }
+
+    /// Carries what is open across a switch between tabs and sidebar
+    /// (rotating a large iPhone, folding the Duo, resizing a window).
+    func setWide(_ wide: Bool) {
+        guard wide != isWide else { return }
+        isWide = wide
+        if wide {
+            let path: [Route]
+            switch tab {
+            case .home: path = home
+            case .assets: path = assets
+            case .inventory: path = inventory
+            case .people: path = people
+            case .search: path = search
+            }
+            item = SidebarItem(tab: tab)
+            // A list section shows the first record beside the list.
+            if item.isList, let first = path.first {
+                selection = first
+                widePath = Array(path.dropFirst())
+            } else {
+                selection = nil
+                widePath = path
+            }
+        } else {
+            var path = (selection.map { [$0] } ?? []) + widePath
+            if let tab = item.tab {
+                self.tab = tab
+            } else {
+                // A sidebar-only section opens from Home on a phone.
+                tab = .home
+                if let root = item.route { path.insert(root, at: 0) }
+            }
+            switch tab {
+            case .home: home = path
+            case .assets: assets = path
+            case .inventory: inventory = path
+            case .people: people = path
+            case .search: search = path
+            }
+            selection = nil
+            widePath = []
+        }
+    }
 }
 
-/// The signed-in app: the system tab bar (Liquid Glass on iOS 26 and later)
-/// with search as its own tab role. In a wide window (iPad, iPhone Duo
-/// unfolded, Mac) the tabs can become a sidebar; the style follows the
-/// window's width, so it changes as the window is resized or the Duo folds.
+/// The signed-in app. Picks tabs or sidebar from the window's width, and
+/// owns what both share: the router, the scanner and the unread count.
+struct AppShell: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var router = Router()
+
+    var body: some View {
+        @Bindable var router = router
+        let wide = sizeClass == .regular
+        Group {
+            if wide { WideShell() } else { MainTabView() }
+        }
+        .environment(router)
+        .environment(\.wideShell, wide)
+        .onChange(of: wide, initial: true) { _, wide in router.setWide(wide) }
+        .fullScreenCover(isPresented: $router.scanning) {
+            ScanView { route in
+                router.scanning = false
+                router.open(route)
+            }
+        }
+        .task(id: "\(router.tab)-\(router.item)") { await refreshUnread() }
+        .onChange(of: store.access?.user?.id, initial: true) { _, userId in
+            router.recents.use(backend: store.backend, userId: userId)
+        }
+    }
+
+    private func refreshUnread() async {
+        guard store.can("notifications.read"),
+              let count = try? await store.convex.unreadCount()
+        else { return }
+        router.unread = Int(count.count)
+    }
+}
+
+extension EnvironmentValues {
+    /// True in the sidebar layout (iPad, iPhone Duo unfolded, Mac).
+    @Entry var wideShell = false
+}
+
+/// The compact layout: the system tab bar (Liquid Glass on iOS 26 and later)
+/// with search as its own tab role.
 struct MainTabView: View {
     @Environment(SessionStore.self) private var store
-    @State private var router = Router()
-    @State private var unread = 0
+    @Environment(Router.self) private var router
 
     var body: some View {
         @Bindable var router = router
@@ -113,7 +240,7 @@ struct MainTabView: View {
                     HomeView().routes()
                 }
             }
-            .badge(unread)
+            .badge(router.unread)
 
             if store.can("assets.read") {
                 Tab("Assets", systemImage: "laptopcomputer", value: AppTab.assets) {
@@ -150,28 +277,9 @@ struct MainTabView: View {
                 }
             }
         }
-        .tabViewStyle(.sidebarAdaptable)
         .onChange(of: router.tab) { old, new in
             if new == .search, old != .search { router.lastTab = old }
         }
-        .environment(router)
-        .fullScreenCover(isPresented: $router.scanning) {
-            ScanView { route in
-                router.scanning = false
-                router.open(route)
-            }
-        }
-        .task(id: router.tab) { await refreshUnread() }
-        .onChange(of: store.access?.user?.id, initial: true) { _, userId in
-            router.recents.use(backend: store.backend, userId: userId)
-        }
-    }
-
-    private func refreshUnread() async {
-        guard store.can("notifications.read"),
-              let count = try? await store.convex.unreadCount()
-        else { return }
-        unread = Int(count.count)
     }
 }
 

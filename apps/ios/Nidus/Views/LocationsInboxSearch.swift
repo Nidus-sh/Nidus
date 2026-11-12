@@ -13,7 +13,7 @@ struct LocationListView: View {
         LoadableView(state: state, retry: load) { locations in
             let shown = locations
             List(shown) { location in
-                NavigationLink(value: Route.location(location.id)) {
+                RouteLink(Route.location(location.id)) {
                     HStack {
                         VStack(alignment: .leading, spacing: 2) {
                             Text(location.name)
@@ -78,7 +78,7 @@ struct LocationDetailView: View {
                         }
                         LabeledContent("Path", value: location.path)
                         if let parent {
-                            NavigationLink(value: Route.location(parent.id)) {
+                            RouteLink(Route.location(parent.id)) {
                                 LabeledContent("Inside", value: parent.name)
                             }
                         }
@@ -91,7 +91,7 @@ struct LocationDetailView: View {
                     if !children.isEmpty {
                         Section("Inside this location") {
                             ForEach(children) { child in
-                                NavigationLink(value: Route.location(child.id)) {
+                                RouteLink(Route.location(child.id)) {
                                     LabeledContent(child.name, value: child.kindName)
                                 }
                             }
@@ -322,6 +322,7 @@ struct SearchView: View {
     @State private var invoices: [Invoice] = []
     @State private var allLocations: [Location]?
     @State private var searching = false
+    @Environment(\.wideShell) private var wide
 
     private var text: String { router.searchText.trimmingCharacters(in: .whitespaces) }
     private var nothing: Bool { assets.isEmpty && stock.isEmpty && people.isEmpty && places.isEmpty && invoices.isEmpty }
@@ -335,14 +336,14 @@ struct SearchView: View {
                     if !assets.isEmpty {
                         Section("Assets") {
                             ForEach(assets) { asset in
-                                NavigationLink(value: Route.asset(asset.id)) { AssetRow(asset: asset) }
+                                RouteLink(Route.asset(asset.id)) { AssetRow(asset: asset) }
                             }
                         }
                     }
                     if !stock.isEmpty {
                         Section("Inventory") {
                             ForEach(stock) { item in
-                                NavigationLink(value: Route.stock(item.id)) {
+                                RouteLink(Route.stock(item.id)) {
                                     LabeledContent {
                                         Text(item.sku).monospaced()
                                     } label: {
@@ -355,7 +356,7 @@ struct SearchView: View {
                     if !people.isEmpty {
                         Section("People") {
                             ForEach(people) { person in
-                                NavigationLink(value: person.userId.map { Route.account(userId: $0, name: person.displayName, personId: person.personId) }
+                                RouteLink(person.userId.map { Route.account(userId: $0, name: person.displayName, personId: person.personId) }
                                     ?? Route.directoryPerson(personId: person.personId ?? "", name: person.displayName)) {
                                     PersonRow(name: person.displayName, detail: person.email, directoryOnly: person.isDirectoryOnly)
                                 }
@@ -365,7 +366,7 @@ struct SearchView: View {
                     if !places.isEmpty {
                         Section("Locations") {
                             ForEach(places) { place in
-                                NavigationLink(value: Route.location(place.id)) {
+                                RouteLink(Route.location(place.id)) {
                                     LabeledContent {
                                         if let code = place.code { Text(code).monospaced() }
                                     } label: {
@@ -379,7 +380,7 @@ struct SearchView: View {
                     if !invoices.isEmpty {
                         Section("Invoices") {
                             ForEach(invoices) { invoice in
-                                NavigationLink(value: Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
+                                RouteLink(Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
                             }
                         }
                     }
@@ -394,11 +395,13 @@ struct SearchView: View {
             }
         }
         .navigationTitle("Search")
-        .safeAreaInset(edge: .bottom) { SearchBar() }
-        .toolbarVisibility(.hidden, for: .tabBar)
+        .modifier(SearchChrome(wide: wide))
         .onChange(of: router.search.count) { old, new in
             // Opening a result counts as using the search.
             if new > old, !text.isEmpty { router.recents.remember(search: text) }
+        }
+        .onChange(of: router.selection) { _, selection in
+            if selection != nil, !text.isEmpty { router.recents.remember(search: text) }
         }
         .task(id: text) {
             guard let term = text.nilIfBlank else {
@@ -428,6 +431,31 @@ struct SearchView: View {
             places = Array((allLocations ?? []).filter {
                 $0.name.localizedCaseInsensitiveContains(term) || ($0.code ?? "").localizedCaseInsensitiveContains(term)
             }.prefix(10))
+        }
+    }
+}
+
+/// Phone: the custom bottom search bar over a hidden tab bar. Wide layout:
+/// the system search field in the navigation bar, focused on open, which
+/// also takes a hardware keyboard's Return.
+private struct SearchChrome: ViewModifier {
+    @Environment(Router.self) private var router
+    let wide: Bool
+    @FocusState private var focused: Bool
+
+    func body(content: Content) -> some View {
+        @Bindable var router = router
+        if wide {
+            content
+                .searchable(text: $router.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Assets, stock, people, places, invoices")
+                .searchFocused($focused)
+                .onSubmit(of: .search) { router.recents.remember(search: router.searchText) }
+                .toolbar { ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() } }
+                .onAppear { focused = true }
+        } else {
+            content
+                .safeAreaInset(edge: .bottom) { SearchBar() }
+                .toolbarVisibility(.hidden, for: .tabBar)
         }
     }
 }
@@ -465,7 +493,7 @@ private struct SearchIdleView: View {
             if !recents.viewed.isEmpty {
                 Section("Recently viewed") {
                     ForEach(recents.viewed) { item in
-                        NavigationLink(value: item.route) {
+                        RouteLink(item.route) {
                             Label {
                                 Text(item.title)
                                 if let subtitle = item.subtitle { Text(subtitle).monospaced() }

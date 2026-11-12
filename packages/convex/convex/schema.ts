@@ -1763,6 +1763,10 @@ export default defineSchema({
     fromText: v.optional(v.string()),
     toLocationId: v.optional(v.id("locations")),
     toText: v.optional(v.string()),
+    /** Places visited between `from` and `to`, in order. */
+    stops: v.optional(v.array(v.object({ locationId: v.optional(v.id("locations")), text: v.optional(v.string()) }))),
+    /** Distance of each leg (from → stops → to) when typed per leg; their sum is `distance` one way. */
+    legDistances: v.optional(v.array(v.number())),
     odometerStart: v.optional(v.number()),
     odometerEnd: v.optional(v.number()),
     roundTrip: v.boolean(),

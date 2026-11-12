@@ -11,8 +11,46 @@ struct HomeView: View {
     @State private var loadError: String?
     @State private var showingAccount = false
     @State private var signing: PendingAcknowledgment?
+    @State private var myTasks: [MyTask] = []
+    @Environment(\.wideShell) private var wide
 
     var body: some View {
+        Group {
+            if wide { dashboardGrid } else { list }
+        }
+        .navigationTitle(store.access?.company?.brandName ?? "Nidus")
+        .refreshable { await load() }
+        .task { await load() }
+        .toolbar {
+            // The sidebar already has the account button in the wide layout.
+            if !wide {
+                ToolbarItem(placement: .topBarLeading) {
+                    Button { showingAccount = true } label: {
+                        BrandMark(company: store.access?.company, theme: store.theme, size: 28)
+                    }
+                    .accessibilityLabel("Account")
+                }
+            }
+            // The sidebar already shows DEV and Scan in the wide layout.
+            if !wide {
+                if !store.backend.isProduction {
+                    ToolbarItem(placement: .topBarTrailing) {
+                        Text("DEV")
+                            .font(.caption.bold())
+                            .foregroundStyle(.orange)
+                    }
+                }
+                ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() }
+            }
+        }
+        .sheet(isPresented: $showingAccount) { AccountView() }
+        .sheet(item: $signing) { ack in
+            AcknowledgmentSheet(acknowledgment: ack) { Task { await load() } }
+        }
+    }
+
+    /// The phone layout: one list, with every module at the bottom.
+    private var list: some View {
         List {
             if let error = store.accessError {
                 Section {
@@ -54,19 +92,7 @@ struct HomeView: View {
                 Section("Assets") {
                     // Two across on a phone, all four in one row when there is room.
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
-                        KpiTile(title: "Active", value: kpis.active, systemImage: "laptopcomputer", tint: brand.highlight) {
-                            router.showAssets(status: nil)
-                        }
-                        KpiTile(title: "Assigned", value: kpis.assigned, systemImage: "person.fill.checkmark", tint: brand.highlight) {
-                            router.showAssets(status: .assigned)
-                        }
-                        KpiTile(title: "In stock", value: kpis.inStock, systemImage: "shippingbox.fill", tint: brand.highlight) {
-                            router.showAssets(status: .inStock)
-                        }
-                        KpiTile(title: "Missing from source", value: kpis.sourceAbsent, systemImage: "questionmark.circle", tint: .orange) {
-                            // Discovery's "Missing" bucket lists the devices a source stopped reporting.
-                            if store.can("discovery.read") { router.open(.discovery(.absent)) } else { router.showAssets(status: nil) }
-                        }
+                        kpiTiles(kpis)
                     }
                     .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
                     .listRowBackground(Color.clear)
@@ -77,7 +103,7 @@ struct HomeView: View {
                 Section("To do") {
                     ForEach(tasks) { task in
                         if let route = task.route {
-                            NavigationLink(value: route) { LabeledContent(task.title, value: task.count.whole) }
+                            RouteLink(route) { LabeledContent(task.title, value: task.count.whole) }
                         } else {
                             LabeledContent(task.title, value: task.count.whole)
                         }
@@ -90,7 +116,7 @@ struct HomeView: View {
             if !mine.isEmpty {
                 Section("Assigned to you") {
                     ForEach(mine) { item in
-                        NavigationLink(value: Route.asset(item.assetId)) {
+                        RouteLink(Route.asset(item.assetId)) {
                             VStack(alignment: .leading) {
                                 Text(item.name)
                                 Text(item.assetTag).font(.caption).foregroundStyle(.secondary).monospaced()
@@ -102,28 +128,125 @@ struct HomeView: View {
 
             ModuleSections(unread: dashboard?.alertSummary?.unread ?? 0)
         }
-        .navigationTitle(store.access?.company?.brandName ?? "Nidus")
-        .refreshable { await load() }
-        .task { await load() }
-        .toolbar {
-            ToolbarItem(placement: .topBarLeading) {
-                Button { showingAccount = true } label: {
-                    BrandMark(company: store.access?.company, theme: store.theme, size: 28)
+    }
+
+    /// The wide layout: a dashboard of cards that uses the whole width. The
+    /// modules are in the sidebar, so they are not repeated here.
+    private var dashboardGrid: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 20) {
+                if let error = store.accessError {
+                    DashboardCard(title: "Access", systemImage: "exclamationmark.triangle.fill", tint: .orange) {
+                        Text(error).foregroundStyle(.secondary)
+                        Button("Try again") { Task { await store.loadAccess() } }
+                            .buttonStyle(.glass)
+                    }
                 }
-                .accessibilityLabel("Account")
-            }
-            if !store.backend.isProduction {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text("DEV")
-                        .font(.caption.bold())
-                        .foregroundStyle(.orange)
+                if let status = store.access?.status, status != .allowed {
+                    ContentUnavailableView(
+                        status == .pending ? "Checking your access" : "No access yet",
+                        systemImage: "lock",
+                        description: Text("Ask your Nidus administrator to give you a role, then pull to refresh.")
+                    )
+                }
+                if let loadError {
+                    Label(loadError, systemImage: "exclamationmark.triangle.fill").foregroundStyle(.red)
+                }
+
+                if let kpis = dashboard?.assetKpis {
+                    // Always one row of four in the wide layout.
+                    LazyVGrid(columns: Array(repeating: GridItem(.flexible(), spacing: 16), count: 4), spacing: 16) {
+                        kpiTiles(kpis)
+                    }
+                }
+
+                LazyVGrid(columns: [GridItem(.adaptive(minimum: 340), spacing: 16, alignment: .top)], alignment: .leading, spacing: 16) {
+                    if !acknowledgments.isEmpty {
+                        DashboardCard(title: "Waiting for your signature", systemImage: "signature", count: acknowledgments.count) {
+                            ForEach(acknowledgments) { ack in
+                                DashboardRow(title: ack.name, subtitle: "\(ack.assetTag) · requested \(ack.requestedAt.date.formatted(.relative(presentation: .named)))", systemImage: "signature") {
+                                    signing = ack
+                                }
+                            }
+                        }
+                    }
+
+                    if let tasks = dashboard?.tasks.filter({ $0.count > 0 }), !tasks.isEmpty {
+                        DashboardCard(title: "To do", systemImage: "checklist") {
+                            ForEach(tasks) { task in
+                                DashboardRow(title: task.title, value: task.count.whole) {
+                                    if let route = task.route { router.open(route) }
+                                }
+                                .disabled(task.route == nil)
+                            }
+                        }
+                    }
+
+                    if !myTasks.isEmpty {
+                        DashboardCard(title: "My tasks", systemImage: "checkmark.circle", count: myTasks.count) {
+                            ForEach(myTasks.prefix(8)) { task in
+                                DashboardRow(title: task.title, subtitle: [task.projectName, Day.label(task.dueDay)].compactMap { $0 }.joined(separator: " · ")) {
+                                    router.open(.project(task.projectId))
+                                }
+                            }
+                        }
+                    }
+
+                    if !mine.isEmpty {
+                        DashboardCard(title: "Assigned to you", systemImage: "person.crop.square", count: mine.count) {
+                            ForEach(mine.prefix(8)) { item in
+                                DashboardRow(title: item.name, subtitle: item.assetTag, monospacedSubtitle: true) {
+                                    router.open(.asset(item.assetId))
+                                }
+                            }
+                        }
+                    }
+
+                    if !router.recents.viewed.isEmpty {
+                        DashboardCard(title: "Recently viewed", systemImage: "clock.arrow.circlepath") {
+                            ForEach(router.recents.viewed.prefix(6)) { item in
+                                DashboardRow(title: item.title, subtitle: item.subtitle, monospacedSubtitle: true, systemImage: item.systemImage) {
+                                    router.open(item.route)
+                                }
+                            }
+                        }
+                    }
+
+                    DashboardCard(title: "Quick actions", systemImage: "bolt") {
+                        DashboardRow(title: "Scan a label", systemImage: "barcode.viewfinder") { router.scan() }
+                        if store.can("notifications.read") {
+                            let unread = dashboard?.alertSummary?.unread ?? 0
+                            DashboardRow(title: "Inbox", value: unread > 0 ? unread.whole : nil, systemImage: "tray") { router.go(.inbox) }
+                        }
+                        if store.can("inventory.write") || store.can("assets.write") {
+                            DashboardRow(title: "Count stock", systemImage: "number.square") { router.go(.counts) }
+                        }
+                        if store.can("discovery.read") {
+                            DashboardRow(title: "Review discovered devices", systemImage: "antenna.radiowaves.left.and.right") { router.go(.discovery) }
+                        }
+                    }
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() }
+            .padding(.vertical)
         }
-        .sheet(isPresented: $showingAccount) { AccountView() }
-        .sheet(item: $signing) { ack in
-            AcknowledgmentSheet(acknowledgment: ack) { Task { await load() } }
+        // Wider than the readable column: cards flow into as many columns as fit.
+        .contentMargins(.horizontal, 24, for: .scrollContent)
+        .background(Color(.systemGroupedBackground))
+    }
+
+    @ViewBuilder private func kpiTiles(_ kpis: Dashboard.AssetKpis) -> some View {
+        KpiTile(title: "Active", value: kpis.active, systemImage: "laptopcomputer", tint: brand.highlight) {
+            router.showAssets(status: nil)
+        }
+        KpiTile(title: "Assigned", value: kpis.assigned, systemImage: "person.fill.checkmark", tint: brand.highlight) {
+            router.showAssets(status: .assigned)
+        }
+        KpiTile(title: "In stock", value: kpis.inStock, systemImage: "shippingbox.fill", tint: brand.highlight) {
+            router.showAssets(status: .inStock)
+        }
+        KpiTile(title: "Missing from source", value: kpis.sourceAbsent, systemImage: "questionmark.circle", tint: .orange) {
+            // Discovery's "Missing" bucket lists the devices a source stopped reporting.
+            if store.can("discovery.read") { router.open(.discovery(.absent)) } else { router.showAssets(status: nil) }
         }
     }
 
@@ -135,7 +258,10 @@ struct HomeView: View {
         async let board = try? convex.dashboard()
         async let acks = canAck ? (try? convex.pendingAcknowledgments()) ?? [] : []
         async let assigned = (try? convex.myAssignments()) ?? []
-        let (b, a, m) = await (board, acks, assigned)
+        let wantsTasks = store.has("projects") && store.has("projectTasks")
+        async let tasks = wantsTasks ? (try? await convex.myTasks()) ?? [] : []
+        let (b, a, m, t) = await (board, acks, assigned, tasks)
+        myTasks = t
         dashboard = b
         acknowledgments = a
         mine = m
@@ -173,6 +299,73 @@ private struct KpiTile: View {
         .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
         .accessibilityLabel("\(title), \(value.whole)")
         .accessibilityHint("Shows these assets")
+    }
+}
+
+/// A titled card on the wide Home dashboard.
+private struct DashboardCard<Content: View>: View {
+    let title: String
+    let systemImage: String
+    var count: Int?
+    var tint: Color?
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 4) {
+            HStack {
+                Label(title, systemImage: systemImage)
+                    .font(.headline)
+                    .foregroundStyle(tint ?? .primary)
+                Spacer()
+                if let count { Text(count.formatted()).font(.subheadline).foregroundStyle(.secondary) }
+            }
+            .padding(.bottom, 6)
+            content
+        }
+        .padding(16)
+        .frame(maxWidth: .infinity, alignment: .topLeading)
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 20))
+    }
+}
+
+/// One tappable row in a dashboard card.
+private struct DashboardRow: View {
+    let title: String
+    var subtitle: String?
+    var monospacedSubtitle = false
+    var value: String?
+    var systemImage: String?
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 12) {
+                if let systemImage {
+                    Image(systemName: systemImage)
+                        .foregroundStyle(.tint)
+                        .frame(width: 24)
+                }
+                VStack(alignment: .leading, spacing: 2) {
+                    Text(title).lineLimit(1)
+                    if let subtitle {
+                        Text(subtitle)
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .monospaced(monospacedSubtitle)
+                            .lineLimit(1)
+                    }
+                }
+                Spacer(minLength: 8)
+                if let value { Text(value).foregroundStyle(.secondary).monospacedDigit() }
+                Image(systemName: "chevron.right")
+                    .font(.caption.weight(.semibold))
+                    .foregroundStyle(.tertiary)
+            }
+            .padding(.vertical, 8)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .hoverEffect(.highlight)
     }
 }
 
@@ -243,7 +436,7 @@ struct ModuleSections: View {
         let can = store.can
         Section("Work") {
             if can("notifications.read") {
-                NavigationLink(value: Route.inbox) {
+                RouteLink(Route.inbox) {
                     LabeledContent {
                         if unread > 0 { Text(unread.whole) }
                     } label: {
@@ -252,52 +445,52 @@ struct ModuleSections: View {
                 }
             }
             if can("inventory.write") || can("assets.write") {
-                NavigationLink(value: Route.counts) { Label("Count stock", systemImage: "number.square") }
+                RouteLink(Route.counts) { Label("Count stock", systemImage: "number.square") }
             }
             if can("discovery.read") {
-                NavigationLink(value: Route.discovery(.new)) { Label("Discovery", systemImage: "antenna.radiowaves.left.and.right") }
+                RouteLink(Route.discovery(.new)) { Label("Discovery", systemImage: "antenna.radiowaves.left.and.right") }
             }
             if can("support.read") {
-                NavigationLink(value: Route.screen(.support)) { Label("Support tickets", systemImage: "lifepreserver") }
+                RouteLink(Route.screen(.support)) { Label("Support tickets", systemImage: "lifepreserver") }
             }
         }
         if (store.has("projects") && can("projects.read")) || store.has("mileage") || store.has("timeLog") {
             Section("Projects and field") {
                 if store.has("projects") && can("projects.read") {
-                    NavigationLink(value: Route.screen(.projects)) { Label("Projects", systemImage: "folder") }
+                    RouteLink(Route.screen(.projects)) { Label("Projects", systemImage: "folder") }
                 }
                 if store.has("mileage") {
-                    NavigationLink(value: Route.screen(.mileage)) { Label("Mileage", systemImage: "car") }
+                    RouteLink(Route.screen(.mileage)) { Label("Mileage", systemImage: "car") }
                 }
                 if store.has("timeLog") {
-                    NavigationLink(value: Route.screen(.time)) { Label("Time", systemImage: "clock") }
+                    RouteLink(Route.screen(.time)) { Label("Time", systemImage: "clock") }
                 }
             }
         }
         if can("assets.read") || can("inventory.read") {
             Section("Catalog") {
-                NavigationLink(value: Route.locations) { Label("Locations", systemImage: "mappin.and.ellipse") }
-                NavigationLink(value: Route.screen(.categories)) { Label("Categories", systemImage: "square.grid.2x2") }
+                RouteLink(Route.locations) { Label("Locations", systemImage: "mappin.and.ellipse") }
+                RouteLink(Route.screen(.categories)) { Label("Categories", systemImage: "square.grid.2x2") }
                 if store.has("invoices") {
-                    NavigationLink(value: Route.screen(.invoices)) { Label("Invoices", systemImage: "doc.text") }
+                    RouteLink(Route.screen(.invoices)) { Label("Invoices", systemImage: "doc.text") }
                 }
-                NavigationLink(value: Route.screen(.inventoryActivity)) { Label("Counts and discrepancies", systemImage: "checklist") }
+                RouteLink(Route.screen(.inventoryActivity)) { Label("Counts and discrepancies", systemImage: "checklist") }
             }
         }
         Section("Data") {
             if can("reports.read") {
-                NavigationLink(value: Route.screen(.reports)) { Label("Reports", systemImage: "chart.bar.doc.horizontal") }
+                RouteLink(Route.screen(.reports)) { Label("Reports", systemImage: "chart.bar.doc.horizontal") }
             }
             if store.has("exports"), can("assets.read") || can("inventory.read") || can("support.read") {
-                NavigationLink(value: Route.screen(.exports)) { Label("Exports", systemImage: "square.and.arrow.down.on.square") }
+                RouteLink(Route.screen(.exports)) { Label("Exports", systemImage: "square.and.arrow.down.on.square") }
             }
             if store.has("imports"), can("assets.write") || can("inventory.write") {
-                NavigationLink(value: Route.screen(.imports)) { Label("Import CSV", systemImage: "square.and.arrow.up.on.square") }
+                RouteLink(Route.screen(.imports)) { Label("Import CSV", systemImage: "square.and.arrow.up.on.square") }
             }
         }
         if can("admin.access") {
             Section {
-                NavigationLink(value: Route.screen(.admin)) { Label("Admin", systemImage: "gearshape.2") }
+                RouteLink(Route.screen(.admin)) { Label("Admin", systemImage: "gearshape.2") }
             }
         }
     }

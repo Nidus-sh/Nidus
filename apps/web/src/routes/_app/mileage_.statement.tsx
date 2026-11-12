@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { formatMinor, formatRate, periodDays } from "@itam/shared";
+import { formatMinor, formatRate, periodDays, tripRoute } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { Printer } from "lucide-react";
@@ -128,7 +128,7 @@ function Statement() {
                       {trip.purpose}
                       {trip.projectName ? <div className="text-xs text-muted-foreground">{trip.projectName}</div> : null}
                     </td>
-                    <td className="py-2 pr-2 text-muted-foreground">{[trip.from, trip.to].filter(Boolean).join(" → ")}</td>
+                    <td className="py-2 pr-2 text-muted-foreground">{tripRoute(trip.from, trip.stops, trip.to)}</td>
                     <td className="py-2 pr-2 text-right tabular-nums">{formatDistance(trip.distance, trip.unit)}</td>
                     <td className="py-2 pr-2 text-right tabular-nums">{trip.rateMinor !== null && trip.currency ? formatRate(trip.rateMinor, trip.currency, trip.unit) : "—"}</td>
                     <td className="py-2 text-right tabular-nums">

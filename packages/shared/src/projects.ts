@@ -301,15 +301,27 @@ export function convertDistance(value: number, from: DistanceUnit, to: DistanceU
 /** Most one trip may cover, in either unit. */
 export const TRIP_MAX_DISTANCE = 5000;
 
+/** "Office → Branch → Client → Office": a trip's places in order, skipping blanks. */
+export function tripRoute(from: string | null | undefined, stops: readonly { name: string }[] | null | undefined, to: string | null | undefined) {
+  return [from, ...(stops ?? []).map((stop) => stop.name), to].filter((place): place is string => Boolean(place && place.trim())).join(" → ");
+}
+
+/** Most stops between a trip's start and end. */
+export const TRIP_STOPS_MAX = 10;
+
 /**
- * The distance a trip counts: odometer end minus start when both are given,
- * otherwise the typed distance; doubled for a round trip. Returns an error
- * message when the input does not make a trip.
+ * The distance a trip counts: odometer end minus start when both are given;
+ * otherwise the sum of the leg distances when a trip with stops gives one per
+ * leg (start → each stop → end); otherwise the typed distance. Doubled for a
+ * round trip (back the same way). Returns an error message when the input
+ * does not make a trip.
  */
 export function tripDistance(input: {
   distance?: number | null;
   odometerStart?: number | null;
   odometerEnd?: number | null;
+  /** One distance per leg, in order; only without odometer readings. */
+  legs?: readonly (number | null | undefined)[] | null;
   roundTrip: boolean;
 }): { ok: true; oneWay: number; total: number } | { ok: false; error: string } {
   const start = input.odometerStart ?? null;
@@ -322,6 +334,15 @@ export function tripDistance(input: {
     }
     if (end <= start) return { ok: false, error: "The ending odometer must be higher than the starting one." };
     oneWay = end - start;
+  } else if (input.legs && input.legs.length > 0) {
+    let sum = 0;
+    for (const leg of input.legs) {
+      if (leg === null || leg === undefined || !Number.isFinite(leg) || leg <= 0) {
+        return { ok: false, error: "Enter a distance for every leg of the trip." };
+      }
+      sum += leg;
+    }
+    oneWay = sum;
   } else {
     const typed = input.distance ?? null;
     if (typed === null || !Number.isFinite(typed) || typed <= 0) {

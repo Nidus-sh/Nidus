@@ -109,7 +109,7 @@ struct AssetDetailView: View {
                 if store.has("invoices"), !invoices.isEmpty || store.can("assets.write") {
                     Section("Invoices") {
                         ForEach(invoices) { invoice in
-                            NavigationLink(value: Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
+                            RouteLink(Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
                         }
                         if store.can("assets.write") {
                             Button("Attach invoice", systemImage: "paperclip") { sheet = .invoice }
@@ -316,16 +316,16 @@ struct AssetDetailView: View {
                 LabeledContent("Discovered by", value: asset.discoverySources.map { $0.capitalized }.joined(separator: ", "))
             }
             if let locationId = asset.locationId, let name = asset.locationName {
-                NavigationLink(value: Route.location(locationId)) {
+                RouteLink(Route.location(locationId)) {
                     LabeledContent("Location", value: name)
                 }
             }
             if let userId = asset.assigneeId, let name = asset.assigneeName, store.can("people.read") {
-                NavigationLink(value: Route.account(userId: userId, name: name, personId: asset.assigneePersonId)) {
+                RouteLink(Route.account(userId: userId, name: name, personId: asset.assigneePersonId)) {
                     LabeledContent("Held by", value: name)
                 }
             } else if let personId = asset.assigneePersonId, let name = asset.assigneeName, store.can("people.read") {
-                NavigationLink(value: Route.directoryPerson(personId: personId, name: name)) {
+                RouteLink(Route.directoryPerson(personId: personId, name: name)) {
                     LabeledContent("Held by", value: name)
                 }
             }
