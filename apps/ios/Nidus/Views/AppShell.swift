@@ -97,7 +97,9 @@ final class Router {
 }
 
 /// The signed-in app: the system tab bar (Liquid Glass on iOS 26 and later)
-/// with search as its own tab role.
+/// with search as its own tab role. In a wide window (iPad, iPhone Duo
+/// unfolded, Mac) the tabs can become a sidebar; the style follows the
+/// window's width, so it changes as the window is resized or the Duo folds.
 struct MainTabView: View {
     @Environment(SessionStore.self) private var store
     @State private var router = Router()
@@ -148,6 +150,7 @@ struct MainTabView: View {
                 }
             }
         }
+        .tabViewStyle(.sidebarAdaptable)
         .onChange(of: router.tab) { old, new in
             if new == .search, old != .search { router.lastTab = old }
         }
@@ -176,10 +179,12 @@ extension View {
     /// Destinations every tab's stack can push.
     /// Also keeps each screen's fields above the keyboard on iPhone Duo; that
     /// has to be on the screen itself, not the tab view around it.
+    /// Every screen is also kept to a readable width in wide windows.
     func routes() -> some View {
-        avoidsDuoKeyboard()
+        readableWidth()
+            .avoidsDuoKeyboard()
             .navigationDestination(for: Route.self) { route in
-                route.destination.avoidsDuoKeyboard()
+                route.destination.readableWidth().avoidsDuoKeyboard()
             }
     }
 }

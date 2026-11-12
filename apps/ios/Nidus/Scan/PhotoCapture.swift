@@ -29,11 +29,8 @@ struct PhotoCaptureView: View {
 
             switch camera.state {
             case .running, .starting:
-                GeometryReader { proxy in
-                    CameraPreview(session: camera.session)
-                        .onTapGesture { camera.focus(at: $0, in: proxy.size) }
-                }
-                .ignoresSafeArea()
+                CameraPreview(camera: camera)
+                    .ignoresSafeArea()
             case .denied:
                 unavailable("Camera access is off. You can still choose photos from your library.", systemImage: "camera.badge.ellipsis", settings: true)
             case .unavailable:
@@ -255,6 +252,19 @@ final class PhotoCamera: NSObject, AVCapturePhotoCaptureDelegate {
     @ObservationIgnored private var device: AVCaptureDevice?
     @ObservationIgnored private var pending: CheckedContinuation<UIImage?, Never>?
     @ObservationIgnored private let queue = DispatchQueue(label: "sh.nidus.photo")
+    @ObservationIgnored private weak var preview: AVCaptureVideoPreviewLayer?
+    @ObservationIgnored private var rotation: CameraRotation?
+
+    /// The on-screen preview, so the image and photos follow the device's rotation.
+    func attach(_ layer: AVCaptureVideoPreviewLayer) {
+        preview = layer
+        connectRotation()
+    }
+
+    private func connectRotation() {
+        guard rotation == nil, let device, let preview else { return }
+        rotation = CameraRotation(device: device, preview: preview)
+    }
 
     func start() async {
         guard await AVCaptureDevice.requestAccess(for: .video) else {
@@ -282,6 +292,7 @@ final class PhotoCamera: NSObject, AVCapturePhotoCaptureDelegate {
         output.maxPhotoQualityPrioritization = .balanced
         session.commitConfiguration()
         self.device = device
+        connectRotation()
         BackCamera.zoom(device, to: 1)
         let session = self.session
         queue.async { session.startRunning() }
@@ -298,12 +309,12 @@ final class PhotoCamera: NSObject, AVCapturePhotoCaptureDelegate {
         BackCamera.zoom(device, to: factor)
     }
 
-    /// `point` is in the portrait preview of `size`; the sensor's axes are rotated 90°.
-    func focus(at point: CGPoint, in size: CGSize) {
-        guard let device, device.isFocusPointOfInterestSupported, size.width > 0, size.height > 0,
+    /// `point` is in the preview layer's coordinates, in any orientation.
+    func focus(at point: CGPoint) {
+        guard let device, let preview, device.isFocusPointOfInterestSupported,
               (try? device.lockForConfiguration()) != nil
         else { return }
-        device.focusPointOfInterest = CGPoint(x: point.y / size.height, y: 1 - point.x / size.width)
+        device.focusPointOfInterest = preview.captureDevicePointConverted(fromLayerPoint: point)
         device.focusMode = .autoFocus
         device.unlockForConfiguration()
     }
@@ -314,6 +325,10 @@ final class PhotoCamera: NSObject, AVCapturePhotoCaptureDelegate {
         defer { capturing = false }
         let settings = AVCapturePhotoSettings()
         if output.supportedFlashModes.contains(.on) { settings.flashMode = flash ? .on : .off }
+        if let angle = rotation?.captureAngle, let connection = output.connection(with: .video),
+           connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
         return await withCheckedContinuation { continuation in
             pending = continuation
             output.capturePhoto(with: settings, delegate: self)
@@ -332,7 +347,7 @@ final class PhotoCamera: NSObject, AVCapturePhotoCaptureDelegate {
 
 /// The live camera image.
 struct CameraPreview: UIViewRepresentable {
-    let session: AVCaptureSession
+    let camera: PhotoCamera
 
     final class PreviewView: UIView {
         override class var layerClass: AnyClass { AVCaptureVideoPreviewLayer.self }
@@ -341,10 +356,24 @@ struct CameraPreview: UIViewRepresentable {
 
     func makeUIView(context: Context) -> PreviewView {
         let view = PreviewView()
-        view.previewLayer.session = session
+        view.previewLayer.session = camera.session
         view.previewLayer.videoGravity = .resizeAspectFill
+        camera.attach(view.previewLayer)
+        view.addGestureRecognizer(UITapGestureRecognizer(target: context.coordinator, action: #selector(Coordinator.tap(_:))))
         return view
     }
 
     func updateUIView(_ view: PreviewView, context: Context) {}
+
+    func makeCoordinator() -> Coordinator { Coordinator(camera: camera) }
+
+    /// Tap to focus, in the layer's own coordinates so rotation is handled.
+    final class Coordinator: NSObject {
+        let camera: PhotoCamera
+        init(camera: PhotoCamera) { self.camera = camera }
+
+        @objc func tap(_ gesture: UITapGestureRecognizer) {
+            camera.focus(at: gesture.location(in: gesture.view))
+        }
+    }
 }

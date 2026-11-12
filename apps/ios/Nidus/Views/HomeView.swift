@@ -52,7 +52,8 @@ struct HomeView: View {
 
             if let kpis = dashboard?.assetKpis {
                 Section("Assets") {
-                    LazyVGrid(columns: [GridItem(.flexible()), GridItem(.flexible())], spacing: 12) {
+                    // Two across on a phone, all four in one row when there is room.
+                    LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                         KpiTile(title: "Active", value: kpis.active, systemImage: "laptopcomputer", tint: brand.highlight) {
                             router.showAssets(status: nil)
                         }

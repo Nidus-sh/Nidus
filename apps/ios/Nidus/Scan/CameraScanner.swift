@@ -29,6 +29,40 @@ enum BackCamera {
     }
 }
 
+/// Rotates a camera preview (and photo output) to match how the device is
+/// held. Without it the preview is only upright in portrait.
+final class CameraRotation {
+    private let coordinator: AVCaptureDevice.RotationCoordinator
+    private weak var preview: AVCaptureVideoPreviewLayer?
+    private let changed: @MainActor () -> Void
+    private var observation: NSKeyValueObservation?
+
+    init(device: AVCaptureDevice, preview: AVCaptureVideoPreviewLayer, changed: @escaping @MainActor () -> Void = {}) {
+        coordinator = AVCaptureDevice.RotationCoordinator(device: device, previewLayer: preview)
+        self.preview = preview
+        self.changed = changed
+        apply()
+        observation = coordinator.observe(\.videoRotationAngleForHorizonLevelPreview) { [weak self] _, _ in
+            // The class is main-actor isolated, so this reference is safe to send.
+            let rotation = self
+            Task { @MainActor in
+                rotation?.apply()
+                rotation?.changed()
+            }
+        }
+    }
+
+    /// The angle a captured photo needs to come out upright.
+    var captureAngle: CGFloat { coordinator.videoRotationAngleForHorizonLevelCapture }
+
+    private func apply() {
+        let angle = coordinator.videoRotationAngleForHorizonLevelPreview
+        if let connection = preview?.connection, connection.isVideoRotationAngleSupported(angle) {
+            connection.videoRotationAngle = angle
+        }
+    }
+}
+
 /// Live camera barcode reader. Reads the types in `SCAN_BARCODE_TYPES`
 /// (UPC-A arrives as EAN-13). The same code is reported again only after it
 /// has been out of view for two seconds, matching `gateScan`. Only codes
@@ -75,6 +109,9 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
     private var frameRect: CGRect = .zero
     private var zoom: CGFloat = 1
     private let queue = DispatchQueue(label: "sh.nidus.scanner")
+    /// Keeps the preview upright as the window rotates or resizes (iPad,
+    /// iPhone Duo unfolded, Mac), where the camera is not always portrait.
+    private var rotation: CameraRotation?
 
     override func viewDidLoad() {
         super.viewDidLoad()
@@ -133,6 +170,7 @@ final class ScannerController: UIViewController, AVCaptureMetadataOutputObjectsD
         layer.frame = view.bounds
         view.layer.insertSublayer(layer, at: 0)
         preview = layer
+        rotation = CameraRotation(device: device, preview: layer) { [weak self] in self?.applyRectOfInterest() }
 
         BackCamera.zoom(device, to: zoom)
         view.setNeedsLayout()
@@ -248,8 +286,10 @@ struct CodeCaptureView<Panel: View>: View {
 
     var body: some View {
         GeometryReader { proxy in
-            let side = min(proxy.size.width - 72, 300)
-            let frame = CGRect(x: (proxy.size.width - side) / 2, y: proxy.size.height * 0.38 - side / 2, width: side, height: side)
+            // Short windows (iPad landscape split, Mac, Duo folded sideways) shrink the frame
+            // so it stays clear of the top bar.
+            let side = max(min(proxy.size.width - 72, proxy.size.height * 0.42, 300), 120)
+            let frame = CGRect(x: (proxy.size.width - side) / 2, y: max(proxy.size.height * 0.38 - side / 2, 64), width: side, height: side)
             let origin = proxy.frame(in: .global).origin
             ZStack {
                 CameraScanner(onCode: handle, torch: torch, zoom: zoom, frameRect: frame.offsetBy(dx: origin.x, dy: origin.y)) { state = $0 }
