@@ -134,6 +134,13 @@ jobs:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
         run: npx convex deploy -y
 
+      - name: Add new role permissions (idempotent)
+        working-directory: packages/convex
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        # Inserts permission rows a release added to the role matrix; never removes or changes others.
+        run: npx convex run authz:reseedRoles
+
   deploy-web:
     name: Deploy Cloudflare Worker
     needs: deploy-convex

@@ -68,6 +68,15 @@ import {
   type TicketLinkSource,
   type TicketOrigin,
 } from "@itam/shared";
+import {
+  COMPANY_FEATURES,
+  DISTANCE_UNITS,
+  ENTRY_STATUSES,
+  PROJECT_ASSET_ROLES,
+  PROJECT_LINK_KINDS,
+  PROJECT_STATUSES,
+  VEHICLE_OWNERSHIP,
+} from "@itam/shared";
 import { EXPORT_FORMATS, EXPORT_KINDS, PERMISSIONS, REPORT_FREQUENCIES, ROLE_KEYS, type ExportKind, type Permission, type RoleKey } from "@itam/shared";
 import { v, type Infer, type Validator } from "convex/values";
 
@@ -129,6 +138,13 @@ export const locationScope = literals(LOCATION_SCOPES);
 export const membershipSource = literals(MEMBERSHIP_SOURCES);
 
 export const exportKind = literals(EXPORT_KINDS);
+export const companyFeature = literals(COMPANY_FEATURES);
+export const distanceUnit = literals(DISTANCE_UNITS);
+export const entryStatus = literals(ENTRY_STATUSES);
+export const projectStatus = literals(PROJECT_STATUSES);
+export const projectLinkKind = literals(PROJECT_LINK_KINDS);
+export const projectAssetRole = literals(PROJECT_ASSET_ROLES);
+export const vehicleOwnership = literals(VEHICLE_OWNERSHIP);
 export const exportFormat = literals(EXPORT_FORMATS);
 export const reportFrequency = literals(REPORT_FREQUENCIES);
 export const exportJobStatus = v.union(

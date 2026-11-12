@@ -1,6 +1,13 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
+  companyFeature,
+  distanceUnit,
+  entryStatus,
+  projectAssetRole,
+  projectLinkKind,
+  projectStatus,
+  vehicleOwnership,
   acknowledgmentStatus,
   receiptStatus,
   receiptSignedVia,
@@ -537,6 +544,8 @@ export default defineSchema({
     recipientPersonId: v.optional(v.id("directoryPeople")),
     /** Issues only: where the stock went to be used (a room, a site). Not stock on hand there; balances never read it. */
     issuedToLocationId: v.optional(v.id("locations")),
+    /** Issues only: the project the stock was used on (#88). */
+    projectId: v.optional(v.id("projects")),
     reason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
     createdAt: v.number(),
@@ -549,6 +558,7 @@ export default defineSchema({
     .index("by_actor", ["actorUserId"])
     .index("by_company_and_idempotency", ["tenantId", "idempotencyKey"])
     .index("by_company_and_invoice", ["tenantId", "invoiceId"])
+    .index("by_project", ["projectId"])
     .index("by_created", ["createdAt"]),
 
   /**
@@ -1604,4 +1614,213 @@ export default defineSchema({
     updatedByUserId: v.optional(v.id("users")),
     updatedAt: v.number(),
   }).index("by_tenant", ["tenantId"]),
+
+  /**
+   * Optional modules a company admin turned on (#86), and their settings.
+   * No row means every module is off. Turning one off keeps its data.
+   */
+  companyModules: defineTable({
+    tenantId: v.id("tenants"),
+    enabled: v.array(companyFeature),
+    distanceUnit: distanceUnit,
+    /** Trips and time must name a project. */
+    entriesNeedProject: v.boolean(),
+    /** Labor cost per hour in minor units, with its currency (#92). */
+    laborRateMinor: v.optional(v.number()),
+    laborCurrency: v.optional(v.string()),
+    updatedByUserId: v.optional(v.id("users")),
+    updatedAt: v.number(),
+  }).index("by_tenant", ["tenantId"]),
+
+  /** An IT project (#87): a refresh, an office move, a rollout. */
+  projects: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    code: v.optional(v.string()),
+    description: v.optional(v.string()),
+    status: projectStatus,
+    ownerUserId: v.optional(v.id("users")),
+    /** Account holders and directory people working on it. */
+    members: v.array(
+      v.object({
+        userId: v.optional(v.id("users")),
+        personId: v.optional(v.id("directoryPeople")),
+      }),
+    ),
+    /** Days, `YYYY-MM-DD`. */
+    startDay: v.optional(v.string()),
+    dueDay: v.optional(v.string()),
+    completedAt: v.optional(v.number()),
+    costCenter: v.optional(v.string()),
+    locationIds: v.array(v.id("locations")),
+    /** Budget for the whole project (#94), in minor units. */
+    budgetMinor: v.optional(v.number()),
+    budgetCurrency: v.optional(v.string()),
+    extraFields: v.optional(v.array(extraField)),
+    searchText: v.string(),
+    isArchived: v.boolean(),
+    archivedAt: v.optional(v.number()),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_company_and_code", ["tenantId", "code"])
+    .index("by_company_and_owner", ["tenantId", "ownerUserId"])
+    .searchIndex("search_text", {
+      searchField: "searchText",
+      filterFields: ["tenantId", "isArchived"],
+    }),
+
+  /** An asset, invoice, or Freshdesk ticket linked to a project (#88). */
+  projectLinks: defineTable({
+    tenantId: v.id("tenants"),
+    projectId: v.id("projects"),
+    kind: projectLinkKind,
+    /** The linked row's id (assets, invoices, or tickets). */
+    targetId: v.string(),
+    assetRole: v.optional(projectAssetRole),
+    note: v.optional(v.string()),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  })
+    .index("by_project_and_kind", ["projectId", "kind"])
+    .index("by_company_kind_target", ["tenantId", "kind", "targetId"]),
+
+  /** A checklist item in a project (#89). */
+  projectTasks: defineTable({
+    tenantId: v.id("tenants"),
+    projectId: v.id("projects"),
+    title: v.string(),
+    notes: v.optional(v.string()),
+    assigneeUserId: v.optional(v.id("users")),
+    assigneePersonId: v.optional(v.id("directoryPeople")),
+    dueDay: v.optional(v.string()),
+    done: v.boolean(),
+    doneAt: v.optional(v.number()),
+    doneByUserId: v.optional(v.id("users")),
+    sortKey: v.number(),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_project_and_sort", ["projectId", "sortKey"])
+    .index("by_company_assignee_done", ["tenantId", "assigneeUserId", "done"]),
+
+  /** Mileage rate history (#90). A trip keeps the rate in force on its day. */
+  mileageRates: defineTable({
+    tenantId: v.id("tenants"),
+    unit: distanceUnit,
+    currency: v.string(),
+    /** Minor units per distance unit; may hold a fraction (72.5). */
+    rateMinor: v.number(),
+    effectiveFrom: v.string(),
+    createdByUserId: v.optional(v.id("users")),
+    createdAt: v.number(),
+  }).index("by_company_and_from", ["tenantId", "effectiveFrom"]),
+
+  /** A company or personal vehicle used for trips (#93). */
+  vehicles: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    plate: v.optional(v.string()),
+    make: v.optional(v.string()),
+    model: v.optional(v.string()),
+    year: v.optional(v.number()),
+    ownership: vehicleOwnership,
+    driverUserId: v.optional(v.id("users")),
+    /** A company vehicle may also be an asset. */
+    assetId: v.optional(v.id("assets")),
+    /** Latest known odometer reading, in `unit`. */
+    odometer: v.optional(v.number()),
+    unit: distanceUnit,
+    serviceIntervalDistance: v.optional(v.number()),
+    serviceIntervalMonths: v.optional(v.number()),
+    lastServiceOdometer: v.optional(v.number()),
+    lastServiceDay: v.optional(v.string()),
+    /** Set when the service reminder went out; cleared when service is recorded. */
+    serviceNotifiedAt: v.optional(v.number()),
+    notes: v.optional(v.string()),
+    isArchived: v.boolean(),
+    archivedAt: v.optional(v.number()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+
+  /** One trip driven for work (#90). */
+  mileageTrips: defineTable({
+    tenantId: v.id("tenants"),
+    day: v.string(),
+    driverUserId: v.optional(v.id("users")),
+    driverPersonId: v.optional(v.id("directoryPeople")),
+    driverName: v.string(),
+    projectId: v.optional(v.id("projects")),
+    vehicleId: v.optional(v.id("vehicles")),
+    fromLocationId: v.optional(v.id("locations")),
+    fromText: v.optional(v.string()),
+    toLocationId: v.optional(v.id("locations")),
+    toText: v.optional(v.string()),
+    odometerStart: v.optional(v.number()),
+    odometerEnd: v.optional(v.number()),
+    roundTrip: v.boolean(),
+    /** Total distance counted, round trip included, in `unit`. */
+    distance: v.number(),
+    unit: distanceUnit,
+    purpose: v.string(),
+    notes: v.optional(v.string()),
+    /** The rate used; null when the company had no rate for that day and unit. */
+    rateMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    reimbursementMinor: v.optional(v.number()),
+    /** Tolls and parking, in `currency` (or `expenseCurrency` when there is no rate). */
+    expenseMinor: v.optional(v.number()),
+    expenseCurrency: v.optional(v.string()),
+    status: entryStatus,
+    submittedAt: v.optional(v.number()),
+    decidedAt: v.optional(v.number()),
+    decidedByUserId: v.optional(v.id("users")),
+    rejectReason: v.optional(v.string()),
+    paidAt: v.optional(v.number()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_day", ["tenantId", "day"])
+    .index("by_company_driver_day", ["tenantId", "driverUserId", "day"])
+    .index("by_company_person_day", ["tenantId", "driverPersonId", "day"])
+    .index("by_company_status_day", ["tenantId", "status", "day"])
+    .index("by_project_and_day", ["projectId", "day"])
+    .index("by_vehicle_and_day", ["vehicleId", "day"]),
+
+  /** Time spent on work (#92). */
+  timeEntries: defineTable({
+    tenantId: v.id("tenants"),
+    day: v.string(),
+    userId: v.optional(v.id("users")),
+    personId: v.optional(v.id("directoryPeople")),
+    personName: v.string(),
+    projectId: v.optional(v.id("projects")),
+    taskId: v.optional(v.id("projectTasks")),
+    minutes: v.number(),
+    billable: v.boolean(),
+    notes: v.optional(v.string()),
+    /** Hourly cost used; unset when the company had none. */
+    rateMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    costMinor: v.optional(v.number()),
+    status: entryStatus,
+    submittedAt: v.optional(v.number()),
+    decidedAt: v.optional(v.number()),
+    decidedByUserId: v.optional(v.id("users")),
+    rejectReason: v.optional(v.string()),
+    paidAt: v.optional(v.number()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_day", ["tenantId", "day"])
+    .index("by_company_user_day", ["tenantId", "userId", "day"])
+    .index("by_company_person_day", ["tenantId", "personId", "day"])
+    .index("by_company_status_day", ["tenantId", "status", "day"])
+    .index("by_project_and_day", ["projectId", "day"]),
 });

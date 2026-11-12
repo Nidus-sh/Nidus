@@ -359,6 +359,8 @@ export {
   EXPORT_STALE_MS,
   exportFileName,
   exportHasArchived,
+  exportPeriodOptional,
+  EXPORT_FEATURES,
   exportTimestamp,
   isExportKind,
   minorToAmount,
@@ -560,3 +562,4 @@ export {
   stripBackendWording,
   type ErrorReport,
 } from "./errors";
+export * from "./projects";

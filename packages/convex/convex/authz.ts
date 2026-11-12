@@ -55,6 +55,20 @@ export const ensureSystemRoles = mutation({
   },
 });
 
+/**
+ * Deploy step: inserts role permission rows a release added to the matrix
+ * (e.g. projects.read in #87). Idempotent; never removes a row. Internal, so
+ * only a deploy key can run it.
+ */
+export const reseedRoles = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const existing = await ctx.db.query("roles").take(1);
+    if (existing.length === 0) return { insertedRoles: 0, insertedPermissions: 0, bootstrapMapped: false };
+    return await seedSystemRoles(ctx);
+  },
+});
+
 export const getMyAccess = query({
   args: {},
   handler: async (ctx) => {

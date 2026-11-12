@@ -89,6 +89,12 @@ jobs:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
         run: npx convex deploy -y
 
+      - name: Add new role permissions on DEV (idempotent)
+        working-directory: packages/convex
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
+        run: npx convex run authz:reseedRoles
+
       # TanStack Start rewrites dist/server/wrangler.json and DROPS env.preview,
       # so `wrangler --env preview` silently targets prod Worker itam-web.
       # Resolve the account workers.dev subdomain, build against it, then patch

@@ -1,0 +1,380 @@
+/**
+ * Projects, mileage, time, and vehicles (#86–#96). Every module here is
+ * opt-in per company: an admin turns it on in Administration → Features.
+ * The server rejects a module's functions while it is off; the data stays.
+ */
+
+/* --------------------------------- features --------------------------------- */
+
+export const COMPANY_FEATURES = [
+  "projects",
+  "projectTasks",
+  "projectCosts",
+  "mileage",
+  "timeLog",
+  "approvals",
+  "vehicles",
+] as const;
+export type CompanyFeature = (typeof COMPANY_FEATURES)[number];
+
+export const COMPANY_FEATURE_DETAILS: Record<
+  CompanyFeature,
+  { label: string; description: string; requires: readonly CompanyFeature[]; requiresAny?: readonly CompanyFeature[] }
+> = {
+  projects: {
+    label: "Projects",
+    description: "IT projects such as refreshes, office moves and site rollouts, with owners, dates, locations, and linked assets, stock, invoices and tickets.",
+    requires: [],
+  },
+  projectTasks: {
+    label: "Project tasks",
+    description: "A checklist inside each project, with assignees and due dates, and a My tasks list.",
+    requires: ["projects"],
+  },
+  projectCosts: {
+    label: "Project costs and budgets",
+    description: "A budget on each project and a cost roll-up from invoices, assets, stock, mileage and time.",
+    requires: ["projects"],
+  },
+  mileage: {
+    label: "Mileage tracking",
+    description: "A trip log with distance, rate history and reimbursement, plus toll and parking receipts.",
+    requires: [],
+  },
+  timeLog: {
+    label: "Time log",
+    description: "Hours spent on projects, with an optional hourly cost for labor.",
+    requires: [],
+  },
+  approvals: {
+    label: "Mileage and time approvals",
+    description: "Trips and time are submitted and approved before they count. Off means they count when saved.",
+    requires: [],
+    requiresAny: ["mileage", "timeLog"],
+  },
+  vehicles: {
+    label: "Vehicles",
+    description: "Company and personal vehicles for trips, with odometer readings and service reminders.",
+    requires: ["mileage"],
+  },
+};
+
+export function isCompanyFeature(value: string): value is CompanyFeature {
+  return (COMPANY_FEATURES as readonly string[]).includes(value);
+}
+
+/**
+ * The features that are actually on: a feature whose parent is off counts
+ * as off, so turning Projects off hides tasks and costs too.
+ */
+export function effectiveFeatures(enabled: readonly string[] | null | undefined): CompanyFeature[] {
+  const raw = new Set((enabled ?? []).filter(isCompanyFeature));
+  return COMPANY_FEATURES.filter((feature) => {
+    if (!raw.has(feature)) return false;
+    const details = COMPANY_FEATURE_DETAILS[feature];
+    if (!details.requires.every((parent) => raw.has(parent))) return false;
+    if (details.requiresAny && !details.requiresAny.some((parent) => raw.has(parent))) return false;
+    return true;
+  });
+}
+
+/* --------------------------------- projects --------------------------------- */
+
+export const PROJECT_STATUSES = ["planned", "active", "on_hold", "done", "cancelled"] as const;
+export type ProjectStatus = (typeof PROJECT_STATUSES)[number];
+
+export const PROJECT_STATUS_LABELS: Record<ProjectStatus, string> = {
+  planned: "Planned",
+  active: "Active",
+  on_hold: "On hold",
+  done: "Done",
+  cancelled: "Cancelled",
+};
+
+/** Open projects are the ones still being worked. */
+export function projectIsOpen(status: ProjectStatus) {
+  return status === "planned" || status === "active" || status === "on_hold";
+}
+
+export const PROJECT_LINK_KINDS = ["asset", "invoice", "ticket"] as const;
+export type ProjectLinkKind = (typeof PROJECT_LINK_KINDS)[number];
+
+export const PROJECT_ASSET_ROLES = ["deployed", "replaced", "loaned", "other"] as const;
+export type ProjectAssetRole = (typeof PROJECT_ASSET_ROLES)[number];
+export const PROJECT_ASSET_ROLE_LABELS: Record<ProjectAssetRole, string> = {
+  deployed: "Deployed",
+  replaced: "Replaced",
+  loaned: "Loaned",
+  other: "Other",
+};
+
+export const PROJECT_NAME_MAX = 120;
+export const PROJECT_CODE_MAX = 32;
+export const PROJECT_DESCRIPTION_MAX = 2000;
+export const PROJECT_MEMBERS_MAX = 50;
+export const PROJECT_LOCATIONS_MAX = 25;
+export const PROJECT_TASKS_MAX = 300;
+export const TASK_TITLE_MAX = 200;
+export const NOTES_MAX = 1000;
+
+/** Uppercase letters, digits and dashes, e.g. "REFRESH-2026". */
+export function normalizeProjectCode(value: string) {
+  return value.trim().toUpperCase().replace(/\s+/g, "-");
+}
+
+export function projectCodeError(code: string) {
+  if (!code) return null;
+  if (code.length > PROJECT_CODE_MAX) return `A project code is at most ${PROJECT_CODE_MAX} characters.`;
+  if (!/^[A-Z0-9][A-Z0-9._-]*$/.test(code)) return "A project code uses letters, digits, dots, dashes and underscores.";
+  return null;
+}
+
+/* ---------------------------------- dates ----------------------------------- */
+
+const DAY_PATTERN = /^(\d{4})-(\d{2})-(\d{2})$/;
+
+/** A calendar day, `YYYY-MM-DD`, with no time zone. */
+export function isDay(value: string) {
+  const match = DAY_PATTERN.exec(value);
+  if (!match) return false;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  const day = Number(match[3]);
+  if (year < 2000 || year > 2100 || month < 1 || month > 12 || day < 1) return false;
+  return day <= new Date(Date.UTC(year, month, 0)).getUTCDate();
+}
+
+/** The `YYYY-MM` month a day falls in. */
+export function dayPeriod(day: string) {
+  return day.slice(0, 7);
+}
+
+/** First and last day of a `YYYY-MM` month, inclusive. */
+export function periodDays(period: string): { from: string; to: string } | null {
+  const match = /^(\d{4})-(\d{2})$/.exec(period);
+  if (!match) return null;
+  const year = Number(match[1]);
+  const month = Number(match[2]);
+  if (month < 1 || month > 12) return null;
+  const last = new Date(Date.UTC(year, month, 0)).getUTCDate();
+  return { from: `${period}-01`, to: `${period}-${String(last).padStart(2, "0")}` };
+}
+
+/* --------------------------------- distance --------------------------------- */
+
+export const DISTANCE_UNITS = ["mi", "km"] as const;
+export type DistanceUnit = (typeof DISTANCE_UNITS)[number];
+export const DISTANCE_UNIT_LABELS: Record<DistanceUnit, { short: string; plural: string; singular: string }> = {
+  mi: { short: "mi", plural: "miles", singular: "mile" },
+  km: { short: "km", plural: "kilometers", singular: "kilometer" },
+};
+export const DEFAULT_DISTANCE_UNIT: DistanceUnit = "mi";
+
+const KM_PER_MILE = 1.609344;
+
+/** Round to one decimal place, the precision trips are kept in. */
+export function roundDistance(value: number) {
+  return Math.round(value * 10) / 10;
+}
+
+export function convertDistance(value: number, from: DistanceUnit, to: DistanceUnit) {
+  if (from === to) return value;
+  return from === "mi" ? value * KM_PER_MILE : value / KM_PER_MILE;
+}
+
+/** Most one trip may cover, in either unit. */
+export const TRIP_MAX_DISTANCE = 5000;
+
+/**
+ * The distance a trip counts: odometer end minus start when both are given,
+ * otherwise the typed distance; doubled for a round trip. Returns an error
+ * message when the input does not make a trip.
+ */
+export function tripDistance(input: {
+  distance?: number | null;
+  odometerStart?: number | null;
+  odometerEnd?: number | null;
+  roundTrip: boolean;
+}): { ok: true; oneWay: number; total: number } | { ok: false; error: string } {
+  const start = input.odometerStart ?? null;
+  const end = input.odometerEnd ?? null;
+  let oneWay: number;
+  if (start !== null || end !== null) {
+    if (start === null || end === null) return { ok: false, error: "Enter both odometer readings, or neither." };
+    if (!Number.isFinite(start) || !Number.isFinite(end) || start < 0 || end < 0) {
+      return { ok: false, error: "Odometer readings must be positive numbers." };
+    }
+    if (end <= start) return { ok: false, error: "The ending odometer must be higher than the starting one." };
+    oneWay = end - start;
+  } else {
+    const typed = input.distance ?? null;
+    if (typed === null || !Number.isFinite(typed) || typed <= 0) {
+      return { ok: false, error: "Enter the distance or both odometer readings." };
+    }
+    oneWay = typed;
+  }
+  oneWay = roundDistance(oneWay);
+  const total = roundDistance(input.roundTrip ? oneWay * 2 : oneWay);
+  if (oneWay <= 0) return { ok: false, error: "The distance must be more than zero." };
+  if (total > TRIP_MAX_DISTANCE) return { ok: false, error: `A trip can be at most ${TRIP_MAX_DISTANCE} in distance.` };
+  return { ok: true, oneWay, total };
+}
+
+/* ---------------------------------- money ----------------------------------- */
+
+/**
+ * A mileage rate is minor units per distance unit and may have a fraction
+ * (72.5 cents a mile is 72.5). Kept to three decimals.
+ */
+export function mileageRateError(rateMinor: number) {
+  if (!Number.isFinite(rateMinor) || rateMinor <= 0) return "The rate must be more than zero.";
+  if (rateMinor > 100_000) return "That rate is too high.";
+  if (Math.round(rateMinor * 1000) !== rateMinor * 1000) return "Use at most three decimals of a cent.";
+  return null;
+}
+
+/** Distance times rate, rounded to whole minor units. */
+export function reimbursementMinor(distance: number, rateMinor: number) {
+  return Math.round(roundDistance(distance) * rateMinor);
+}
+
+/** "0.725" for 72.5 minor units per unit. */
+export function formatRate(rateMinor: number, currency: string, unit: DistanceUnit) {
+  const major = (rateMinor / 100).toFixed(3).replace(/0$/, "");
+  return `${currency} ${major}/${DISTANCE_UNIT_LABELS[unit].short}`;
+}
+
+/** "1.234" major units → minor units with up to three decimals. Null when it does not read. */
+export function parseRateMajor(value: string): number | null {
+  const text = value.trim();
+  if (!/^\d+(\.\d{1,5})?$/.test(text)) return null;
+  const minor = Math.round(Number(text) * 100 * 1000) / 1000;
+  return Number.isFinite(minor) ? minor : null;
+}
+
+export type MileageRate = { unit: DistanceUnit; currency: string; rateMinor: number; effectiveFrom: string };
+
+/** The rate in force on a day for a unit: the latest one effective on or before it. */
+export function rateOn<T extends MileageRate>(rates: readonly T[], unit: DistanceUnit, day: string): T | null {
+  let best: T | null = null;
+  for (const rate of rates) {
+    if (rate.unit !== unit || rate.effectiveFrom > day) continue;
+    if (!best || rate.effectiveFrom > best.effectiveFrom) best = rate;
+  }
+  return best;
+}
+
+/* ------------------------------- entry status ------------------------------- */
+
+/** Mileage trips and time entries share one approval flow (#91). */
+export const ENTRY_STATUSES = ["draft", "submitted", "approved", "rejected", "paid"] as const;
+export type EntryStatus = (typeof ENTRY_STATUSES)[number];
+
+export const ENTRY_STATUS_LABELS: Record<EntryStatus, string> = {
+  draft: "Draft",
+  submitted: "Submitted",
+  approved: "Approved",
+  rejected: "Rejected",
+  paid: "Paid",
+};
+
+/** The owner may still edit or delete the entry. */
+export function entryIsEditable(status: EntryStatus) {
+  return status === "draft" || status === "rejected";
+}
+
+/** The entry counts toward reimbursement and project cost. */
+export function entryCounts(status: EntryStatus) {
+  return status === "approved" || status === "paid";
+}
+
+/* ----------------------------------- time ----------------------------------- */
+
+/** Most minutes one time entry may hold: a full day. */
+export const TIME_ENTRY_MAX_MINUTES = 24 * 60;
+
+/** "1:30", "1.5", "90m", "2h" → minutes. Null when it does not read. */
+export function parseDuration(value: string): number | null {
+  const text = value.trim().toLowerCase();
+  if (!text) return null;
+  let minutes: number | null = null;
+  let match = /^(\d{1,2}):([0-5]\d)$/.exec(text);
+  if (match) minutes = Number(match[1]) * 60 + Number(match[2]);
+  match = minutes === null ? /^(\d+(?:\.\d+)?)\s*h?$/.exec(text) : null;
+  if (match) minutes = Math.round(Number(match[1]) * 60);
+  match = minutes === null ? /^(\d+)\s*m(?:in)?$/.exec(text) : null;
+  if (match) minutes = Number(match[1]);
+  match = minutes === null ? /^(\d+)\s*h\s*(\d+)\s*m?$/.exec(text) : null;
+  if (match) minutes = Number(match[1]) * 60 + Number(match[2]);
+  if (minutes === null || minutes <= 0 || minutes > TIME_ENTRY_MAX_MINUTES) return null;
+  return minutes;
+}
+
+/** 90 → "1:30". */
+export function formatMinutes(minutes: number) {
+  const sign = minutes < 0 ? "-" : "";
+  const abs = Math.abs(Math.round(minutes));
+  return `${sign}${Math.floor(abs / 60)}:${String(abs % 60).padStart(2, "0")}`;
+}
+
+/** Hourly rate times minutes, rounded to whole minor units. */
+export function laborCostMinor(minutes: number, hourlyRateMinor: number) {
+  return Math.round((minutes * hourlyRateMinor) / 60);
+}
+
+/* --------------------------------- vehicles --------------------------------- */
+
+export const VEHICLE_OWNERSHIP = ["company", "personal"] as const;
+export type VehicleOwnership = (typeof VEHICLE_OWNERSHIP)[number];
+
+/**
+ * Whether a vehicle is due for service: by distance since the last service
+ * reading, or by months since the last service day. Unset intervals never fire.
+ */
+export function vehicleServiceDue(
+  vehicle: {
+    odometer?: number | null;
+    serviceIntervalDistance?: number | null;
+    serviceIntervalMonths?: number | null;
+    lastServiceOdometer?: number | null;
+    lastServiceDay?: string | null;
+  },
+  today: string,
+): { due: boolean; reason: string | null } {
+  if (vehicle.serviceIntervalDistance && vehicle.odometer != null) {
+    const since = vehicle.odometer - (vehicle.lastServiceOdometer ?? 0);
+    if (since >= vehicle.serviceIntervalDistance) {
+      return { due: true, reason: `${roundDistance(since)} since the last service` };
+    }
+  }
+  if (vehicle.serviceIntervalMonths && vehicle.lastServiceDay && isDay(vehicle.lastServiceDay)) {
+    const [year, month, day] = vehicle.lastServiceDay.split("-").map(Number);
+    const due = new Date(Date.UTC(year, month - 1 + vehicle.serviceIntervalMonths, day)).toISOString().slice(0, 10);
+    if (due <= today) return { due: true, reason: `Service was due on ${due}` };
+  }
+  return { due: false, reason: null };
+}
+
+/* ---------------------------------- costs ----------------------------------- */
+
+export const PROJECT_COST_SOURCES = ["invoices", "assets", "stock", "mileage", "expenses", "labor"] as const;
+export type ProjectCostSource = (typeof PROJECT_COST_SOURCES)[number];
+export const PROJECT_COST_SOURCE_LABELS: Record<ProjectCostSource, string> = {
+  invoices: "Linked invoices",
+  assets: "Linked assets",
+  stock: "Stock issued",
+  mileage: "Mileage",
+  expenses: "Tolls and parking",
+  labor: "Labor",
+};
+
+export type CostLine = { source: ProjectCostSource; currency: string; amountMinor: number; count: number; missing: number };
+
+/** Sum cost lines into one total per currency, largest first. */
+export function costTotals(lines: readonly CostLine[]) {
+  const totals = new Map<string, number>();
+  for (const line of lines) totals.set(line.currency, (totals.get(line.currency) ?? 0) + line.amountMinor);
+  return [...totals.entries()]
+    .map(([currency, amountMinor]) => ({ currency, amountMinor }))
+    .sort((left, right) => right.amountMinor - left.amountMinor || left.currency.localeCompare(right.currency));
+}

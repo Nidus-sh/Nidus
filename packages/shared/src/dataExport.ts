@@ -5,10 +5,21 @@
  * import (`asset_tag`, `sku`, `location`, ...) where the two overlap.
  */
 
+import type { CompanyFeature } from "./projects";
 import type { Permission } from "./roles";
 import { DEFAULT_TIME_ZONE, zonedParts, zonedToUtc } from "./timeZone";
 
-export const EXPORT_KINDS = ["assets", "stock", "tickets", "locations", "categories", "month_end"] as const;
+export const EXPORT_KINDS = [
+  "assets",
+  "stock",
+  "tickets",
+  "locations",
+  "categories",
+  "month_end",
+  "mileage",
+  "time_entries",
+  "projects",
+] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
 export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
@@ -18,6 +29,9 @@ export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   locations: "Locations",
   categories: "Categories",
   month_end: "Month-end report",
+  mileage: "Mileage",
+  time_entries: "Time entries",
+  projects: "Projects",
 };
 
 export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
@@ -28,6 +42,18 @@ export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
   categories: "Asset and stock categories with their custom field keys.",
   month_end:
     "One finished month: its invoices, what was received, where stock and assets went, and what the company held at month end with its value, holder or location.",
+  mileage:
+    "Every trip, newest first, with driver, project, vehicle, distance, rate, reimbursement, tolls and parking, and approval status. Pick a month to export only that month.",
+  time_entries:
+    "Every time entry, newest first, with person, project, task, hours, billable, labor cost, and approval status. Pick a month to export only that month.",
+  projects: "One row per project with status, owner, dates, cost center, locations, budget, and linked record counts.",
+};
+
+/** The company module an export kind belongs to (#86); it is offered only while the module is on. */
+export const EXPORT_FEATURES: Partial<Record<ExportKind, CompanyFeature>> = {
+  mileage: "mileage",
+  time_entries: "timeLog",
+  projects: "projects",
 };
 
 /**
@@ -42,6 +68,10 @@ export const EXPORT_PERMISSIONS: Record<ExportKind, readonly Permission[]> = {
   categories: ["assets.read", "inventory.read"],
   // Admins, or anyone who reads reports and can write both assets and stock (see canExport).
   month_end: ["admin.access"],
+  // Everyone's trips and time: approvers only.
+  mileage: ["timesheets.approve"],
+  time_entries: ["timesheets.approve"],
+  projects: ["projects.read"],
 };
 
 /**
@@ -64,7 +94,12 @@ export function isExportKind(value: string): value is ExportKind {
 
 /** Whether the module has archived rows that the "include archived" filter can add. */
 export function exportHasArchived(kind: ExportKind) {
-  return kind !== "tickets" && kind !== "month_end";
+  return kind !== "tickets" && kind !== "month_end" && kind !== "mileage" && kind !== "time_entries";
+}
+
+/** Exports that may be narrowed to one month (`period`, YYYY-MM), any month up to the current one. */
+export function exportPeriodOptional(kind: ExportKind) {
+  return kind === "mileage" || kind === "time_entries";
 }
 
 /** Exports that cover one finished month and take a `period` (YYYY-MM). */
@@ -110,6 +145,63 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
   ],
   locations: ["name", "code", "kind", "path", "parent", "archived", "created_at", "updated_at"],
   categories: ["name", "slug", "kind", "description", "fields", "archived", "created_at", "updated_at"],
+  mileage: [
+    "date",
+    "driver",
+    "project",
+    "vehicle",
+    "from",
+    "to",
+    "purpose",
+    "round_trip",
+    "odometer_start",
+    "odometer_end",
+    "distance",
+    "unit",
+    "rate",
+    "currency",
+    "reimbursement",
+    "tolls_parking",
+    "status",
+    "submitted_at",
+    "decided_at",
+    "paid_at",
+    "notes",
+  ],
+  time_entries: [
+    "date",
+    "person",
+    "project",
+    "task",
+    "hours",
+    "minutes",
+    "billable",
+    "hourly_cost",
+    "currency",
+    "labor_cost",
+    "status",
+    "notes",
+  ],
+  projects: [
+    "name",
+    "code",
+    "status",
+    "owner",
+    "start_date",
+    "due_date",
+    "completed_at",
+    "cost_center",
+    "locations",
+    "members",
+    "budget",
+    "currency",
+    "linked_assets",
+    "linked_invoices",
+    "linked_tickets",
+    "archived",
+    "created_at",
+    "updated_at",
+  ],
   // Sectioned; see MONTH_END_SECTIONS in monthEnd.ts.
   month_end: [],
 };
@@ -209,6 +301,9 @@ export const EXPORT_NUMERIC_COLUMNS: Record<ExportKind, readonly string[]> = {
   locations: [],
   categories: [],
   month_end: [],
+  mileage: ["odometer_start", "odometer_end", "distance", "rate", "reimbursement", "tolls_parking"],
+  time_entries: ["hours", "minutes", "hourly_cost", "labor_cost"],
+  projects: ["budget", "linked_assets", "linked_invoices", "linked_tickets"],
 };
 
 /* --------------------------------- schedules --------------------------------- */

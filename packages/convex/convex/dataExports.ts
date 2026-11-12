@@ -28,6 +28,9 @@ import {
   exportFormatsFor,
   exportHasArchived,
   exportUsesPeriod,
+  exportPeriodOptional,
+  EXPORT_FEATURES,
+  periodDays,
   effectiveTimeZone,
   monthPeriodError,
   monthPeriodLabel,
@@ -56,6 +59,7 @@ import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { scheduledJobDone } from "./lib/reportSchedules";
 import { storedFileUrl } from "./lib/files";
+import { hasFeature, loadModules } from "./lib/features";
 import { buildMonthEnd } from "./monthEndReport";
 import { assetStatus, exportFormat, exportKind } from "./validators";
 
@@ -118,11 +122,18 @@ export async function queueExport(
   if (!exportFormatsFor(args.kind).includes(args.format)) {
     return { ok: false, message: `${EXPORT_KIND_LABELS[args.kind]} cannot be exported as ${args.format.toUpperCase()}.` };
   }
-  const period = exportUsesPeriod(args.kind) ? args.period : undefined;
+  const feature = EXPORT_FEATURES[args.kind];
+  if (feature && !hasFeature(await loadModules(ctx, args.company._id), feature)) {
+    return { ok: false, message: `${EXPORT_KIND_LABELS[args.kind]} is turned off for this company.` };
+  }
+  const period = exportUsesPeriod(args.kind) || exportPeriodOptional(args.kind) ? args.period || undefined : undefined;
   const timeZone = effectiveTimeZone(args.company.timeZone);
   if (exportUsesPeriod(args.kind)) {
     const error = period === undefined ? "Choose a month." : monthPeriodError(period, now, timeZone);
     if (error) return { ok: false, message: error };
+  }
+  if (exportPeriodOptional(args.kind) && period !== undefined && !periodDays(period)) {
+    return { ok: false, message: "Choose a month." };
   }
   const recent = await ctx.db
     .query("exportJobs")
@@ -175,6 +186,7 @@ export const listMine = query({
   args: {},
   handler: async (ctx) => {
     const access = await requireActor(ctx);
+    const modules = await loadModules(ctx, access.company._id);
     const now = Date.now();
     const rows = await ctx.db
       .query("exportJobs")
@@ -189,7 +201,8 @@ export const listMine = query({
         continue;
       }
       const stale = (job.status === "queued" || job.status === "running") && now - job.createdAt >= EXPORT_STALE_MS;
-      const allowed = canExport(job.kind, access.permissions);
+      const feature = EXPORT_FEATURES[job.kind];
+      const allowed = canExport(job.kind, access.permissions) && (!feature || hasFeature(modules, feature));
       jobs.push({
         id: job._id,
         kind: job.kind,
@@ -299,7 +312,7 @@ export const build = internalAction({
         }
         cursor = page.continueCursor;
       }
-      if (job.kind === "locations" || job.kind === "categories") {
+      if (job.kind === "locations" || job.kind === "categories" || job.kind === "projects") {
         rows.sort((left, right) => left.sort.localeCompare(right.sort));
       }
       const customKeys = [...new Set(rows.flatMap((row) => row.custom.map((item) => item.key)))].sort();
@@ -696,6 +709,150 @@ const categoriesPage: PageBuilder = async (ctx, job, opts) => {
   return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
 };
 
+/** Day range for an export narrowed to one month (mileage, time); everything otherwise. */
+function jobDays(job: Doc<"exportJobs">) {
+  const range = job.period ? periodDays(job.period) : null;
+  return range ?? { from: "0000-00-00", to: "9999-99-99" };
+}
+
+const mileagePage: PageBuilder = async (ctx, job, opts) => {
+  const { from, to } = jobDays(job);
+  const result = await ctx.db
+    .query("mileageTrips")
+    .withIndex("by_company_and_day", (q) => q.eq("tenantId", job.tenantId).gte("day", from).lte("day", to))
+    .order("desc")
+    .paginate(opts);
+  const names = new Map<string, string>();
+  const nameOf = async (id: Id<"projects"> | Id<"vehicles"> | Id<"locations"> | undefined) => {
+    if (!id) return "";
+    if (!names.has(id)) {
+      const doc = await ctx.db.get(id);
+      names.set(id, doc && doc.tenantId === job.tenantId ? doc.name : "");
+    }
+    return names.get(id) ?? "";
+  };
+  const rows: PageRow[] = [];
+  for (const trip of result.page) {
+    rows.push({
+      cells: [
+        trip.day,
+        trip.driverName,
+        await nameOf(trip.projectId),
+        await nameOf(trip.vehicleId),
+        (await nameOf(trip.fromLocationId)) || (trip.fromText ?? ""),
+        (await nameOf(trip.toLocationId)) || (trip.toText ?? ""),
+        trip.purpose,
+        yesNo(trip.roundTrip),
+        trip.odometerStart === undefined ? "" : String(trip.odometerStart),
+        trip.odometerEnd === undefined ? "" : String(trip.odometerEnd),
+        String(trip.distance),
+        trip.unit,
+        trip.rateMinor === undefined ? "" : String(trip.rateMinor / 100),
+        trip.currency ?? trip.expenseCurrency ?? "",
+        trip.reimbursementMinor === undefined ? "" : minorToAmount(trip.reimbursementMinor),
+        trip.expenseMinor === undefined ? "" : minorToAmount(trip.expenseMinor),
+        trip.status,
+        stamp(trip.submittedAt),
+        stamp(trip.decidedAt),
+        stamp(trip.paidAt),
+        trip.notes ?? "",
+      ],
+      custom: [],
+      sort: "",
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
+const timePage: PageBuilder = async (ctx, job, opts) => {
+  const { from, to } = jobDays(job);
+  const result = await ctx.db
+    .query("timeEntries")
+    .withIndex("by_company_and_day", (q) => q.eq("tenantId", job.tenantId).gte("day", from).lte("day", to))
+    .order("desc")
+    .paginate(opts);
+  const rows: PageRow[] = [];
+  for (const entry of result.page) {
+    const project = entry.projectId ? await ctx.db.get(entry.projectId) : null;
+    const task = entry.taskId ? await ctx.db.get(entry.taskId) : null;
+    rows.push({
+      cells: [
+        entry.day,
+        entry.personName,
+        project && project.tenantId === job.tenantId ? project.name : "",
+        task && task.tenantId === job.tenantId ? task.title : "",
+        (entry.minutes / 60).toFixed(2),
+        String(entry.minutes),
+        yesNo(entry.billable),
+        entry.rateMinor === undefined ? "" : minorToAmount(entry.rateMinor),
+        entry.currency ?? "",
+        entry.costMinor === undefined ? "" : minorToAmount(entry.costMinor),
+        entry.status,
+        entry.notes ?? "",
+      ],
+      custom: [],
+      sort: "",
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
+const projectsPage: PageBuilder = async (ctx, job, opts, lookup) => {
+  const result = await ctx.db
+    .query("projects")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", job.tenantId))
+    .paginate(opts);
+  const rows: PageRow[] = [];
+  for (const project of result.page) {
+    if (!job.includeArchived && project.isArchived) continue;
+    const owner = await lookup.user(project.ownerUserId);
+    const locations: string[] = [];
+    for (const id of project.locationIds) {
+      const ref = await lookup.locationRef(id);
+      if (ref) locations.push(ref);
+    }
+    const members: string[] = [];
+    for (const member of project.members) {
+      const holder = await lookup.holder(member.userId, member.personId);
+      if (holder) members.push(holder.displayName);
+    }
+    const counts: Record<string, number> = { asset: 0, invoice: 0, ticket: 0 };
+    for (const kind of ["asset", "invoice", "ticket"] as const) {
+      counts[kind] = (
+        await ctx.db
+          .query("projectLinks")
+          .withIndex("by_project_and_kind", (q) => q.eq("projectId", project._id).eq("kind", kind))
+          .take(1000)
+      ).length;
+    }
+    rows.push({
+      cells: [
+        project.name,
+        project.code ?? "",
+        project.status,
+        owner?.displayName ?? "",
+        project.startDay ?? "",
+        project.dueDay ?? "",
+        stamp(project.completedAt),
+        project.costCenter ?? "",
+        locations.join("; "),
+        members.join("; "),
+        project.budgetMinor === undefined ? "" : minorToAmount(project.budgetMinor),
+        project.budgetCurrency ?? "",
+        String(counts.asset),
+        String(counts.invoice),
+        String(counts.ticket),
+        yesNo(project.isArchived),
+        stamp(project.createdAt),
+        stamp(project.updatedAt),
+      ],
+      custom: (project.extraFields ?? []).map((field) => ({ key: field.label, value: field.value })),
+      sort: project.name.toLowerCase(),
+    });
+  }
+  return { rows, isDone: result.isDone, continueCursor: result.continueCursor };
+};
+
 const PAGES: Record<ExportKind, PageBuilder> = {
   assets: assetsPage,
   stock: stockPage,
@@ -704,4 +861,7 @@ const PAGES: Record<ExportKind, PageBuilder> = {
   categories: categoriesPage,
   // Built by monthEndReport.ts; `build` never pages it here.
   month_end: async () => ({ rows: [], isDone: true, continueCursor: "" }),
+  mileage: mileagePage,
+  time_entries: timePage,
+  projects: projectsPage,
 };

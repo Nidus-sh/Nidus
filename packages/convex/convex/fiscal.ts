@@ -24,6 +24,7 @@ import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { costCenterResolver } from "./lib/fiscal";
+import { projectBudgetsByCostCenter } from "./projects";
 import { loadDirectorySettings } from "./lib/directoryPeople";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 
@@ -287,6 +288,11 @@ export const budgets = query({
         .sort((left, right) => left.currency.localeCompare(right.currency)),
       missingCost,
       capped: assets.length > BUDGET_SCAN_CAP,
+      /** Open projects with a budget, grouped under their cost center on the page (#94). */
+      projectBudgets: (await projectBudgetsByCostCenter(ctx, access.company._id)).map((row) => ({
+        ...row,
+        costCenterKey: costCenterKey(row.costCenter),
+      })),
     };
   },
 });

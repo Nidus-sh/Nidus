@@ -30,6 +30,7 @@ import { buildLines, insertReceipt, resolveRecipient } from "./lib/receipts";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
+import { assertFeature, loadModules } from "./lib/features";
 import { assetCondition, extraField, stockMovementType } from "./validators";
 
 const MAX_QTY = 1_000_000;
@@ -666,6 +667,8 @@ export const move = mutation({
     invoiceId: v.optional(v.id("invoices")),
     /** Issue only (#74): ask the recipient to sign a staff receipt (emailed link, or in the app). */
     requestReceipt: v.optional(v.boolean()),
+    /** Issue only (#88): the project the stock is used on. Needs Projects turned on. */
+    projectId: v.optional(v.id("projects")),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "inventory.write");
@@ -725,6 +728,8 @@ export async function applyStockMovement(
     issuedToLocationId?: Id<"locations">;
     /** Receipt only (#72): the invoice the stock was bought on. Also links the item to the invoice. */
     invoiceId?: Id<"invoices">;
+    /** Issue only (#88): the project the stock is used on. */
+    projectId?: Id<"projects">;
     /** The caller's location scope (#66). Internal callers (import, write-off) pass none. */
     scope?: LocationScope;
   },
@@ -786,6 +791,16 @@ export async function applyStockMovement(
   if (args.invoiceId) {
     await requireCompanyDoc(await ctx.db.get(args.invoiceId), args.tenantId, "Invoice was not found.");
   }
+  if (args.projectId) {
+    if (args.movementType !== "issue") {
+      throw itamError("BAD_REQUEST", "Only an issue records a project.");
+    }
+    assertFeature(await loadModules(ctx, args.tenantId), "projects");
+    const project = await requireCompanyDoc(await ctx.db.get(args.projectId), args.tenantId, "Project was not found.");
+    if (project.isArchived) {
+      throw itamError("BAD_REQUEST", "That project is archived.");
+    }
+  }
   const wantsRecipient = Boolean(args.recipientUserId || args.recipientPersonId);
   if (wantsRecipient && args.movementType !== "issue") {
     throw itamError("BAD_REQUEST", "Only an issue records who received the stock.");
@@ -811,6 +826,7 @@ export async function applyStockMovement(
     ...(recipient?.personId ? { recipientPersonId: recipient.personId } : {}),
     ...(issuedTo ? { issuedToLocationId: issuedTo._id } : {}),
     ...(args.invoiceId ? { invoiceId: args.invoiceId } : {}),
+    ...(args.projectId ? { projectId: args.projectId } : {}),
   });
   if (args.invoiceId) {
     const invoiceId = args.invoiceId;
@@ -852,6 +868,7 @@ export async function applyStockMovement(
       quantity: plan.storedQuantity,
       balances,
       ...(issuedTo ? { issuedToLocationId: issuedTo._id, issuedToLocationName: issuedTo.name } : {}),
+      ...(args.projectId ? { projectId: args.projectId } : {}),
       ...(recipient
         ? {
             recipientUserId: recipient.userId ?? null,

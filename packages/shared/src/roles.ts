@@ -25,6 +25,9 @@ export const PERMISSIONS = [
   "admin.access",
   "notifications.read",
   "acknowledgments.respond",
+  "projects.read",
+  "projects.write",
+  "timesheets.approve",
 ] as const;
 
 export type Permission = (typeof PERMISSIONS)[number];
@@ -77,6 +80,9 @@ export const PERMISSION_LABELS: Record<Permission, string> = {
   "admin.access": "Administer roles, groups, and integrations",
   "notifications.read": "View notifications",
   "acknowledgments.respond": "Sign or decline your own assignment acknowledgment",
+  "projects.read": "View projects",
+  "projects.write": "Create and edit projects and tasks",
+  "timesheets.approve": "Approve and manage everyone's mileage and time",
 };
 
 const ALL_PERMISSIONS = PERMISSIONS;
@@ -99,6 +105,9 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "reports.read",
     "notifications.read",
     "acknowledgments.respond",
+    "projects.read",
+    "projects.write",
+    "timesheets.approve",
   ],
   tech: [
     "assets.read",
@@ -111,6 +120,8 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "support.write",
     "notifications.read",
     "acknowledgments.respond",
+    "projects.read",
+    "projects.write",
   ],
   inventory: [
     "assets.read",
@@ -118,6 +129,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "inventory.write",
     "notifications.read",
     "acknowledgments.respond",
+    "projects.read",
   ],
   viewer: [
     "assets.read",
@@ -127,6 +139,7 @@ export const ROLE_PERMISSIONS: Record<RoleKey, readonly Permission[]> = {
     "reports.read",
     "notifications.read",
     "acknowledgments.respond",
+    "projects.read",
   ],
 };
 
