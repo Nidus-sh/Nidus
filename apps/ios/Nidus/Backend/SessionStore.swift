@@ -17,6 +17,8 @@ final class SessionStore {
     private(set) var access: MyAccess?
     private(set) var accessError: String?
     private(set) var convex: ConvexClient
+    /// Optional company modules that are on (#86): projects, mileage, time, vehicles.
+    private(set) var modules: CompanyModules?
 
     private var sessionToken: String?
 
@@ -83,6 +85,7 @@ final class SessionStore {
             }
             access = current
             phase = .signedIn
+            await loadModules()
         } catch let error as NidusError where error.status == 401 {
             await endSession(callServer: false)
         } catch {
@@ -90,6 +93,16 @@ final class SessionStore {
             accessError = error.localizedDescription
             phase = .signedIn
         }
+    }
+
+    /// Reloads which modules are on. Off (nil) hides them; the server enforces them either way.
+    func loadModules() async {
+        modules = (try? await convex.companyModules()) ?? modules
+    }
+
+    /// True while a company module is on.
+    func has(_ feature: String) -> Bool {
+        modules?.has(feature) ?? false
     }
 
     // MARK: Sign in
@@ -199,6 +212,7 @@ final class SessionStore {
         SessionKeychain.clear(for: backend)
         convex.resetToken()
         access = nil
+        modules = nil
         accessError = nil
         previewTheme = nil
         phase = .signedOut

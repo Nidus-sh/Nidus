@@ -418,6 +418,8 @@ nonisolated struct StockMoveInput: Encodable {
     let idempotencyKey: String
     var recipientUserId: ConvexID?
     var recipientPersonId: ConvexID?
+    /// Issue only (#88): the project the stock is used on.
+    var projectId: ConvexID?
 }
 
 // MARK: - Locations and categories

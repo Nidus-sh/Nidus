@@ -15,6 +15,8 @@ nonisolated enum Route: Hashable {
     case category(ConvexID)
     case invoice(ConvexID)
     case user(ConvexID)
+    case project(ConvexID)
+    case trip(ConvexID)
     case screen(Screen)
 }
 
@@ -26,6 +28,7 @@ nonisolated enum Screen: Hashable {
     case reports, exports, imports
     case admin, users, groups, directoryAdmin, ownerRecovery
     case branding, alerts, audit, entra, integrations, featureRequests
+    case projects, mileage, time
 }
 
 enum AppTab: Hashable {
@@ -197,6 +200,8 @@ extension Route {
             case let .category(id): CategoryDetailView(categoryId: id)
             case let .invoice(id): InvoiceDetailView(invoiceId: id)
             case let .user(id): UserDetailView(userId: id)
+            case let .project(id): ProjectDetailView(projectId: id)
+            case let .trip(id): TripDetailView(tripId: id)
             case let .screen(screen): screen.view
             }
     }
@@ -223,6 +228,9 @@ extension Screen {
         case .entra: EntraView()
         case .integrations: IntegrationsView()
         case .featureRequests: FeatureRequestsView()
+        case .projects: ProjectListView()
+        case .mileage: MileageListView()
+        case .time: TimeListView()
         }
     }
 }
@@ -382,6 +390,11 @@ nonisolated enum LinkTarget: Equatable {
         case ("exports", _): self = .route(.screen(.exports))
         case ("import", _): self = .route(.screen(.imports))
         case ("inbox", _): self = .route(.inbox)
+        case ("projects", let id?): self = .route(.project(id))
+        case ("projects", nil): self = .route(.screen(.projects))
+        case ("mileage", let id?) where id != "statement": self = .route(.trip(id))
+        case ("mileage", _), ("approvals", _): self = .route(.screen(.mileage))
+        case ("time", _): self = .route(.screen(.time))
         case ("admin", nil): self = .route(.screen(.admin))
         case ("admin", "users"):
             if parts.count > 2 { self = .route(.user(parts[2])) } else { self = .route(.screen(.users)) }

@@ -71,6 +71,8 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `receipts.ts` with `lib/receipts.ts` and shared `receipt.ts`: staff receipts (#74), recipient-signed (signed in, or from an emailed link with no sign-in at public `/sign-receipt`), hash-verified; page `/receipts`
   - `clientErrors.ts` with shared `errors.ts`: UI error codes (NX-…) reported by the browser; operator console Errors page
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices
+  - `companyModules.ts` + `lib/features.ts`: per-company optional modules (Admin → Features, #86), all off by default; use `requireFeature` in every module function
+  - `projects.ts` + `lib/projects.ts`: projects, links, tasks, costs (#87–#89, #94); `mileage.ts`, `timeEntries.ts`, `vehicles.ts`, `approvals.ts` with shared approvals in `lib/entries.ts` (#90–#93); shared helpers in `packages/shared/src/projects.ts`
 - `apps/web/src/routes/_app/`: app pages (assets, people, people.directory, discovery, inventory, admin/…). Workers config is in `apps/web/wrangler.jsonc`.
 - `DECISIONS.md`: decision log and deploy notes.
 
@@ -78,4 +80,5 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 - `convex codegen` fails locally ("anonymous-agent not found"), so `_generated/api.d.ts` is edited by hand. Expect merge conflicts there and in `schema.ts`.
 - The `str()` helper in `lib/directoryGraph.ts` truncates to 200 chars. Never use it for tokens or long values; this bug broke Graph auth before.
 - `npx convex data` reads dev unless you pass `--prod`.
+- A new permission needs role rows: `authz:reseedRoles` adds them and runs in both deploy workflows after `convex deploy`.
 - `wrangler deploy` reapplies `wrangler.jsonc` vars, so dashboard-only plain vars get dropped. Secrets set with `wrangler secret put` persist.

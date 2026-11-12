@@ -283,6 +283,7 @@ struct StockMoveSheet: View {
     @State private var error: String?
     /// One key per sheet, so a retried tap after a dropped reply is not applied twice.
     @State private var idempotencyKey = "ios-\(UUID().uuidString)"
+    @State private var projectId: ConvexID?
 
     var body: some View {
         NavigationStack {
@@ -322,6 +323,9 @@ struct StockMoveSheet: View {
                             RecipientPicker(selection: $recipient)
                         } label: {
                             LabeledContent("Given to", value: recipient?.displayName ?? "Optional")
+                        }
+                        if store.has("projects") {
+                            ProjectPicker(projectId: $projectId)
                         }
                     }
                     TextField("Reason", text: $reason, axis: .vertical)
@@ -370,7 +374,8 @@ struct StockMoveSheet: View {
                 reason: reason.nilIfBlank,
                 idempotencyKey: idempotencyKey,
                 recipientUserId: type == .issue ? recipient?.userId : nil,
-                recipientPersonId: type == .issue && recipient?.userId == nil ? recipient?.personId : nil
+                recipientPersonId: type == .issue && recipient?.userId == nil ? recipient?.personId : nil,
+                projectId: type == .issue ? projectId : nil
             ))
             done()
             dismiss()

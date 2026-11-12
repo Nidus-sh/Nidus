@@ -84,6 +84,8 @@ struct HomeView: View {
                 }
             }
 
+            MyTasksSection()
+
             if !mine.isEmpty {
                 Section("Assigned to you") {
                     ForEach(mine) { item in
@@ -126,6 +128,7 @@ struct HomeView: View {
 
     private func load() async {
         loadError = nil
+        await store.loadModules()
         let convex = store.convex
         let canAck = store.can("acknowledgments.respond")
         async let board = try? convex.dashboard()
@@ -255,6 +258,19 @@ struct ModuleSections: View {
             }
             if can("support.read") {
                 NavigationLink(value: Route.screen(.support)) { Label("Support tickets", systemImage: "lifepreserver") }
+            }
+        }
+        if (store.has("projects") && can("projects.read")) || store.has("mileage") || store.has("timeLog") {
+            Section("Projects and field") {
+                if store.has("projects") && can("projects.read") {
+                    NavigationLink(value: Route.screen(.projects)) { Label("Projects", systemImage: "folder") }
+                }
+                if store.has("mileage") {
+                    NavigationLink(value: Route.screen(.mileage)) { Label("Mileage", systemImage: "car") }
+                }
+                if store.has("timeLog") {
+                    NavigationLink(value: Route.screen(.time)) { Label("Time", systemImage: "clock") }
+                }
             }
         }
         if can("assets.read") || can("inventory.read") {
