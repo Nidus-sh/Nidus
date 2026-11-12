@@ -41,6 +41,8 @@ import { Spinner } from "~/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useCompanyModules } from "~/lib/features";
 import { cn } from "~/lib/utils";
+import { useFeature } from "~/lib/features";
+import { ModuleOff } from "~/components/projects-kit";
 
 export const Route = createFileRoute("/_app/exports")({
   head: () => ({ meta: [{ title: "Exports · Nidus" }] }),
@@ -52,6 +54,13 @@ export const Route = createFileRoute("/_app/exports")({
 const RETENTION_DAYS = Math.round(EXPORT_RETENTION_MS / 86_400_000);
 
 function ExportsPage() {
+  const on = useFeature("exports");
+  if (on === undefined) return null;
+  if (!on) return <ModuleOff feature="exports" />;
+  return <ExportsPageGated />;
+}
+
+function ExportsPageGated() {
   const access = useQuery(api.authz.getMyAccess, {});
   const modules = useCompanyModules();
   const search = Route.useSearch();

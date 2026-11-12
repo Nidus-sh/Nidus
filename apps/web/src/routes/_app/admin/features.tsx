@@ -68,7 +68,7 @@ function FeaturesForm({
   modules,
 }: {
   initial: Initial;
-  modules: Array<{ key: CompanyFeature; label: string; description: string; requires: CompanyFeature[]; requiresAny: CompanyFeature[] }>;
+  modules: Array<{ key: CompanyFeature; label: string; description: string; requires: CompanyFeature[]; requiresAny: CompanyFeature[]; group: "core" | "work" }>;
 }) {
   const save = useMutation(api.companyModules.save);
   const [enabled, setEnabled] = useState<Set<CompanyFeature>>(new Set(initial.enabled));
@@ -113,7 +113,7 @@ function FeaturesForm({
     >
       <PageHeader
         title="Features"
-        description="Turn on only what this company uses. A module that is off is hidden everywhere, on the web and in the iOS app, and its data is kept until you turn it back on."
+        description="Turn on only what this company uses. A module that is off is hidden on the web and in the iOS app, the server refuses it, and its data is kept until you turn it back on."
         actions={
           <Button type="submit" disabled={busy}>
             Save
@@ -121,36 +121,47 @@ function FeaturesForm({
         }
       />
 
-      <section className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">Modules</h2>
-          <p className="text-sm text-muted-foreground">Everything here starts off. Who can use each module still follows roles.</p>
-        </div>
-        <div className="flex flex-col divide-y rounded-lg border">
-          {modules.map((module) => {
-            const blocked = blockedBy(module.key);
-            return (
-              <div key={module.key} className="flex flex-col gap-1 p-4">
-                <SwitchField
-                  id={`feature-${module.key}`}
-                  label={module.label}
-                  checked={enabled.has(module.key)}
-                  onCheckedChange={(checked) =>
-                    setEnabled((current) => {
-                      const next = new Set(current);
-                      if (checked) next.add(module.key);
-                      else next.delete(module.key);
-                      return next;
-                    })
-                  }
-                />
-                <p className="text-sm text-muted-foreground">{module.description}</p>
-                {enabled.has(module.key) && blocked ? <p className="text-sm text-amber-600 dark:text-amber-400">{blocked}; it stays off until then.</p> : null}
-              </div>
-            );
-          })}
-        </div>
-      </section>
+      {(
+        [
+          ["core", "Modules", "What Nidus already does. These start on; turning one off hides it and takes away its permissions. Assets, locations, categories and people are always on."],
+          ["work", "Projects and field work", "New modules. These start off. Who can use each one still follows roles."],
+        ] as const
+      ).map(([group, title, blurb], index) => (
+        <section key={group} className={`grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)] ${index > 0 ? "border-t pt-6" : ""}`}>
+          <div className="flex flex-col gap-1">
+            <h2 className="font-medium">{title}</h2>
+            <p className="text-sm text-muted-foreground">{blurb}</p>
+          </div>
+          <div className="flex flex-col divide-y rounded-lg border">
+            {modules
+              .filter((module) => module.group === group)
+              .map((module) => {
+                const blocked = blockedBy(module.key);
+                return (
+                  <div key={module.key} className="flex flex-col gap-1 p-4">
+                    <SwitchField
+                      id={`feature-${module.key}`}
+                      label={module.label}
+                      checked={enabled.has(module.key)}
+                      onCheckedChange={(checked) =>
+                        setEnabled((current) => {
+                          const next = new Set(current);
+                          if (checked) next.add(module.key);
+                          else next.delete(module.key);
+                          return next;
+                        })
+                      }
+                    />
+                    <p className="text-sm text-muted-foreground">{module.description}</p>
+                    {enabled.has(module.key) && blocked ? (
+                      <p className="text-sm text-amber-600 dark:text-amber-400">{blocked}; it stays off until then.</p>
+                    ) : null}
+                  </div>
+                );
+              })}
+          </div>
+        </section>
+      ))}
 
       <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-1">

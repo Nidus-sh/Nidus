@@ -51,6 +51,9 @@ export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
 
 /** The company module an export kind belongs to (#86); it is offered only while the module is on. */
 export const EXPORT_FEATURES: Partial<Record<ExportKind, CompanyFeature>> = {
+  stock: "inventory",
+  tickets: "support",
+  month_end: "reports",
   mileage: "mileage",
   time_entries: "timeLog",
   projects: "projects",

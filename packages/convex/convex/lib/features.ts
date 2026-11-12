@@ -34,7 +34,7 @@ export async function loadModules(ctx: Reader, tenantId: Id<"tenants">): Promise
     .unique();
   return {
     row,
-    features: effectiveFeatures(row?.enabled),
+    features: effectiveFeatures(row?.enabled, row?.disabled),
     distanceUnit: row?.distanceUnit ?? DEFAULT_DISTANCE_UNIT,
     entriesNeedProject: row?.entriesNeedProject ?? false,
     laborRateMinor: row?.laborRateMinor ?? null,
@@ -54,13 +54,20 @@ export function assertFeature(modules: CompanyModules, feature: CompanyFeature) 
 
 /** Signed in, the module is on, and (optionally) a permission. */
 export async function requireFeature(ctx: Reader, feature: CompanyFeature, permission?: Permission | Permission[]) {
+  // The module comes first, so "turned off" wins over the missing permission it causes.
+  const actor = await requireActor(ctx);
+  const modules = await loadModules(ctx, actor.company._id);
+  assertFeature(modules, feature);
   const access =
     permission === undefined
-      ? await requireActor(ctx)
+      ? actor
       : Array.isArray(permission)
         ? await requireAnyPermission(ctx, permission)
         : await requirePermission(ctx, permission);
-  const modules = await loadModules(ctx, access.company._id);
-  assertFeature(modules, feature);
   return { ...access, modules, scope: await loadLocationScope(ctx, access) };
+}
+
+/** For modules with no permission of their own (invoices, receipts, exports, imports). */
+export async function assertModuleOn(ctx: Reader, tenantId: Id<"tenants">, feature: CompanyFeature) {
+  assertFeature(await loadModules(ctx, tenantId), feature);
 }

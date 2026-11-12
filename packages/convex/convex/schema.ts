@@ -1621,7 +1621,10 @@ export default defineSchema({
    */
   companyModules: defineTable({
     tenantId: v.id("tenants"),
+    /** Opt-in modules switched on. */
     enabled: v.array(companyFeature),
+    /** Default-on modules switched off. */
+    disabled: v.optional(v.array(companyFeature)),
     distanceUnit: distanceUnit,
     /** Trips and time must name a project. */
     entriesNeedProject: v.boolean(),

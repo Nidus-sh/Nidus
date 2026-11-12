@@ -26,6 +26,8 @@ import { SwitchField } from "~/components/switch-field";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { useFeature } from "~/lib/features";
+import { ModuleOff } from "~/components/projects-kit";
 
 export const Route = createFileRoute("/_app/invoices")({
   head: () => ({ meta: [{ title: "Invoices · Nidus" }] }),
@@ -33,6 +35,13 @@ export const Route = createFileRoute("/_app/invoices")({
 });
 
 function InvoicesPage() {
+  const on = useFeature("invoices");
+  if (on === undefined) return null;
+  if (!on) return <ModuleOff feature="invoices" />;
+  return <InvoicesPageGated />;
+}
+
+function InvoicesPageGated() {
   const detail = useMatch({ from: "/_app/invoices/$invoiceId", shouldThrow: false });
   if (detail) {
     return <Outlet />;

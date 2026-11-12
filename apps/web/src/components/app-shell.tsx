@@ -92,7 +92,7 @@ export function AppShell({
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const scoped = useScoped();
   const modules = useCompanyModules();
-  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled, scoped, modules?.features ?? []);
+  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled, scoped, modules?.features);
   const [preview, setPreview] = useState<{ primaryColor: string; accentColor: string } | null>(null);
   const brand = useCompanyTheme(preview ?? company);
   const myColors = useMemo<MyColorsValue | null>(

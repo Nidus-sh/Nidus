@@ -10,6 +10,7 @@ import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { deleteStoredFile, fileUploadUrl, resolveUpload, storedFileUrl, uploadFields, type UploadedFile } from "./lib/files";
+import { assertModuleOn } from "./lib/features";
 
 const INVOICE_MAX_BYTES = 25 * 1024 * 1024;
 const INVOICE_NUMBER_MAX = 64;
@@ -24,6 +25,7 @@ export const generateUploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     return { uploadUrl: await fileUploadUrl(access.company._id, "invoice") };
   },
 });
@@ -46,6 +48,7 @@ export const save = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const tenantId = access.company._id;
     const file = await resolveUpload(ctx, tenantId, args.storageId, "invoice");
     if (!file) {
@@ -181,6 +184,7 @@ export const link = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const target = await requireLinkTarget(ctx, access, args.assetId, args.stockItemId);
     const invoice = await requireCompanyDoc(
       await ctx.db.get(args.invoiceId),
@@ -208,6 +212,7 @@ export const unlink = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const target = await requireLinkTarget(ctx, access, args.assetId, args.stockItemId);
     await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
     const existing =
@@ -256,6 +261,7 @@ export const setDetails = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
     const moneyError = validateMoney(args.amountMinor ?? undefined, args.currency ?? undefined);
     if (moneyError) {
@@ -315,6 +321,7 @@ export const update = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const tenantId = access.company._id;
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), tenantId, "Invoice was not found.");
     const fileName = withExtension(cleanFileName(args.fileName), invoice.contentType);
@@ -371,6 +378,7 @@ export const replaceFile = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const tenantId = access.company._id;
     const file = await resolveUpload(ctx, tenantId, args.storageId, "invoice");
     if (!file) {
@@ -476,6 +484,7 @@ export const get = query({
   args: { invoiceId: v.id("invoices") },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice || invoice.tenantId !== access.company._id) {
       return null;
@@ -488,6 +497,7 @@ export const search = query({
   args: { query: v.string() },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const tenantId = access.company._id;
     const term = args.query.trim();
     const found = new Map<string, Doc<"invoices">>();
@@ -544,6 +554,7 @@ export const listForAsset = query({
   args: { assetId: v.id("assets") },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.read");
+    await assertModuleOn(ctx, access.company._id, "invoices");
     await requireCompanyDoc(await ctx.db.get(args.assetId), access.company._id, "Asset was not found.");
     const links = await ctx.db
       .query("invoiceAssetLinks")
@@ -564,6 +575,7 @@ export const listForStock = query({
   args: { stockItemId: v.id("stockItems") },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "inventory.read");
+    await assertModuleOn(ctx, access.company._id, "invoices");
     await requireCompanyDoc(await ctx.db.get(args.stockItemId), access.company._id, "Stock item was not found.");
     const links = await ctx.db
       .query("invoiceStockLinks")

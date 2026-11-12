@@ -6,6 +6,8 @@ import { useState } from "react";
 import { FilterSelect, Page, PageHeader, Toolbar } from "~/components/page-kit";
 import { ReceiptsTable } from "~/components/receipts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { useFeature } from "~/lib/features";
+import { ModuleOff } from "~/components/projects-kit";
 
 export const Route = createFileRoute("/_app/receipts")({
   head: () => ({ meta: [{ title: "Receipts · Nidus" }] }),
@@ -13,6 +15,13 @@ export const Route = createFileRoute("/_app/receipts")({
 });
 
 function ReceiptsPage() {
+  const on = useFeature("receipts");
+  if (on === undefined) return null;
+  if (!on) return <ModuleOff feature="receipts" />;
+  return <ReceiptsPageGated />;
+}
+
+function ReceiptsPageGated() {
   const detail = useMatch({ from: "/_app/receipts/$receiptId", shouldThrow: false });
   if (detail) {
     return <Outlet />;

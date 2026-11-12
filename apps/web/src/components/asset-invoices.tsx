@@ -12,8 +12,16 @@ import { Field, FieldLabel } from "~/components/ui/field";
 import { FilePicker } from "~/components/file-picker";
 import { Input } from "~/components/ui/input";
 import { Spinner } from "~/components/ui/spinner";
+import { useFeature } from "~/lib/features";
 
-export function AssetInvoices({
+/** Hidden while the invoices module is off (#86). */
+export function AssetInvoices(props: Parameters<typeof AssetInvoicesGated>[0]) {
+  const on = useFeature("invoices");
+  if (!on) return null;
+  return <AssetInvoicesGated {...props} />;
+}
+
+function AssetInvoicesGated({
   assetId,
   stockItemId,
   canWrite,

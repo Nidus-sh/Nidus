@@ -25,6 +25,7 @@ import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Textarea } from "~/components/ui/textarea";
+import { useFeature } from "~/lib/features";
 
 const STATUS_TONES: Record<ReceiptStatus, "good" | "warn" | "bad" | "muted"> = {
   pending: "warn",
@@ -343,7 +344,14 @@ export function ReceiptsTable({
 }
 
 /** Receipts on a person's page, with "Request receipt" for IT. Pass the account, the directory entry, or both. */
-export function PersonReceipts({ userId, personId }: { userId?: Id<"users">; personId?: Id<"directoryPeople"> }) {
+/** Hidden while the receipts module is off (#86). */
+export function PersonReceipts(props: Parameters<typeof PersonReceiptsGated>[0]) {
+  const on = useFeature("receipts");
+  if (!on) return null;
+  return <PersonReceiptsGated {...props} />;
+}
+
+function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; personId?: Id<"directoryPeople"> }) {
   const access = useQuery(api.authz.getMyAccess, {});
   const listed = useQuery(api.receipts.forPerson, { ...(userId ? { userId } : {}), ...(personId ? { personId } : {}) });
   const [requesting, setRequesting] = useState(false);

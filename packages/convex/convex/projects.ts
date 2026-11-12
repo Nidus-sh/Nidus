@@ -240,7 +240,7 @@ export const links = query({
     const canSeeAssets = access.permissions.includes("assets.read");
     const canSeeStock = access.permissions.includes("inventory.read");
     const canSeeTickets = access.permissions.includes("support.read");
-    const canSeeInvoices = canSeeAssets || canSeeStock;
+    const canSeeInvoices = (canSeeAssets || canSeeStock) && hasFeature(access.modules, "invoices");
 
     const assets = [];
     if (canSeeAssets) {

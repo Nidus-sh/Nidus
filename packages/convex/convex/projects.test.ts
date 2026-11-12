@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { formatMinutes, parseDuration, rateOn, reimbursementMinor, tripDistance, effectiveFeatures, vehicleServiceDue } from "@itam/shared";
+import { DEFAULT_FEATURES, formatMinutes, parseDuration, rateOn, reimbursementMinor, tripDistance, effectiveFeatures, vehicleServiceDue } from "@itam/shared";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -174,7 +174,8 @@ const ALL_MODULES = ["projects", "projectTasks", "projectCosts", "mileage", "tim
 
 async function enable(client: Awaited<ReturnType<typeof boot>>["admin"], enabled: Array<(typeof ALL_MODULES)[number]> = [...ALL_MODULES]) {
   await client.mutation(api.companyModules.save, {
-    enabled,
+    // The default-on core modules stay on unless a test turns them off.
+    enabled: [...DEFAULT_FEATURES, ...enabled],
     distanceUnit: "mi",
     entriesNeedProject: false,
     laborRateMinor: 6000,
@@ -203,8 +204,10 @@ describe("projects and mileage helpers", () => {
     expect(parseDuration("2h 15m")).toBe(135);
     expect(parseDuration("25:00")).toBeNull();
     expect(formatMinutes(135)).toBe("2:15");
-    expect(effectiveFeatures(["projectTasks", "vehicles", "approvals"])).toEqual([]);
-    expect(effectiveFeatures(["projects", "projectTasks", "mileage", "vehicles"])).toEqual(["projects", "projectTasks", "mileage", "vehicles"]);
+    const noCore = [...DEFAULT_FEATURES];
+    expect(effectiveFeatures(["projectTasks", "vehicles", "approvals"], noCore)).toEqual([]);
+    expect(effectiveFeatures(["projects", "projectTasks", "mileage", "vehicles"], noCore)).toEqual(["projects", "projectTasks", "mileage", "vehicles"]);
+    expect(effectiveFeatures([], [])).toEqual([...DEFAULT_FEATURES]);
     expect(vehicleServiceDue({ odometer: 15200, serviceIntervalDistance: 5000, lastServiceOdometer: 10000 }, "2026-11-01").due).toBe(true);
     expect(vehicleServiceDue({ serviceIntervalMonths: 6, lastServiceDay: "2026-06-01" }, "2026-11-30").due).toBe(false);
     expect(vehicleServiceDue({ serviceIntervalMonths: 6, lastServiceDay: "2026-05-01" }, "2026-11-30").due).toBe(true);
@@ -214,7 +217,7 @@ describe("projects and mileage helpers", () => {
 describe("company modules (#86)", () => {
   test("modules are off by default and the server rejects them", async () => {
     const { admin, tech } = await boot();
-    expect((await admin.query(api.companyModules.mine, {})).features).toEqual([]);
+    expect((await admin.query(api.companyModules.mine, {})).features).toEqual([...DEFAULT_FEATURES]);
     await expect(admin.query(api.projects.list, {})).rejects.toThrow(/turned off/);
     await expect(tech.mutation(api.mileage.create, { day: "2026-11-01", distance: 10, roundTrip: false, purpose: "Site visit" })).rejects.toThrow(
       /turned off/,
@@ -223,7 +226,7 @@ describe("company modules (#86)", () => {
       /admin.access/,
     );
     await enable(admin, ["projects"]);
-    expect((await tech.query(api.companyModules.mine, {})).features).toEqual(["projects"]);
+    expect((await tech.query(api.companyModules.mine, {})).features).toEqual([...DEFAULT_FEATURES, "projects"]);
     expect((await admin.query(api.projects.list, {})).projects).toEqual([]);
   });
 
@@ -319,6 +322,30 @@ describe("projects (#87, #88, #89, #94)", () => {
     // 100 mi round trip at 70c = 7000; 2h at 60.00 = 12000.
     expect(costs.totals).toEqual([{ currency: "USD", amountMinor: 120000 + 30000 + 7000 + 12000 }]);
     expect(costs.remainingMinor).toBe(200000 - 169000);
+  });
+});
+
+describe("core module switches (#86)", () => {
+  test("a core module that is off takes its permissions away and closes its functions", async () => {
+    const { admin, manager } = await boot();
+    expect((await manager.query(api.authz.getMyAccess, {})).permissions).toContain("inventory.read");
+    await admin.mutation(api.companyModules.save, {
+      enabled: DEFAULT_FEATURES.filter((feature) => feature !== "inventory" && feature !== "invoices"),
+      distanceUnit: "mi",
+      entriesNeedProject: false,
+      laborRateMinor: null,
+      laborCurrency: null,
+    });
+    const access = await manager.query(api.authz.getMyAccess, {});
+    expect(access.permissions).not.toContain("inventory.read");
+    expect(access.permissions).not.toContain("inventory.write");
+    expect(access.permissions).toContain("assets.read");
+    await expect(manager.query(api.stock.list, {})).rejects.toThrow(/inventory.read/);
+    await expect(admin.query(api.invoices.search, { query: "" })).rejects.toThrow(/turned off/);
+    await expect(admin.mutation(api.dataExports.start, { kind: "stock" })).rejects.toThrow();
+    const settings = await admin.query(api.companyModules.settings, {});
+    expect(settings.modules.find((row) => row.key === "inventory")?.enabled).toBe(false);
+    expect(settings.modules.find((row) => row.key === "assets" as never)).toBeUndefined();
   });
 });
 

@@ -79,6 +79,11 @@ export const start = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireActor(ctx);
+    const modules = await loadModules(ctx, access.company._id);
+    const feature = EXPORT_FEATURES[args.kind];
+    if (!hasFeature(modules, "exports") || (feature && !hasFeature(modules, feature))) {
+      throw itamError("FORBIDDEN", hasFeature(modules, "exports") ? `${EXPORT_KIND_LABELS[args.kind]} is turned off for this company.` : "Exports are turned off for this company.");
+    }
     if (!canExport(args.kind, access.permissions)) {
       throw itamError("FORBIDDEN", "You cannot export this module.");
     }
@@ -122,8 +127,12 @@ export async function queueExport(
   if (!exportFormatsFor(args.kind).includes(args.format)) {
     return { ok: false, message: `${EXPORT_KIND_LABELS[args.kind]} cannot be exported as ${args.format.toUpperCase()}.` };
   }
+  const modules = await loadModules(ctx, args.company._id);
+  if (!hasFeature(modules, "exports")) {
+    return { ok: false, message: "Exports are turned off for this company." };
+  }
   const feature = EXPORT_FEATURES[args.kind];
-  if (feature && !hasFeature(await loadModules(ctx, args.company._id), feature)) {
+  if (feature && !hasFeature(modules, feature)) {
     return { ok: false, message: `${EXPORT_KIND_LABELS[args.kind]} is turned off for this company.` };
   }
   const period = exportUsesPeriod(args.kind) || exportPeriodOptional(args.kind) ? args.period || undefined : undefined;

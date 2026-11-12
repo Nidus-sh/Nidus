@@ -106,7 +106,7 @@ struct AssetDetailView: View {
                         Text("Tickets")
                     }
                 }
-                if !invoices.isEmpty || store.can("assets.write") {
+                if store.has("invoices"), !invoices.isEmpty || store.can("assets.write") {
                     Section("Invoices") {
                         ForEach(invoices) { invoice in
                             NavigationLink(value: Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }

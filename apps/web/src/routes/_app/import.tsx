@@ -30,6 +30,8 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { useFeature } from "~/lib/features";
+import { ModuleOff } from "~/components/projects-kit";
 
 export const Route = createFileRoute("/_app/import")({
   head: () => ({ meta: [{ title: "Import · Nidus" }] }),
@@ -52,6 +54,13 @@ type Preview = {
 const ROWS_SHOWN = 100;
 
 function ImportPage() {
+  const on = useFeature("imports");
+  if (on === undefined) return null;
+  if (!on) return <ModuleOff feature="imports" />;
+  return <ImportPageGated />;
+}
+
+function ImportPageGated() {
   const access = useQuery(api.authz.getMyAccess, {});
   const search = Route.useSearch();
   const navigate = useNavigate();

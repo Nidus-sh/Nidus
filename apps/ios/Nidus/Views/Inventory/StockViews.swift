@@ -167,7 +167,7 @@ struct StockDetailView: View {
                     ForEach(item.extraFields, id: \.label) { LabeledContent($0.label, value: $0.value) }
                 }
 
-                if !invoices.isEmpty {
+                if store.has("invoices"), !invoices.isEmpty {
                     Section("Invoices") {
                         ForEach(invoices) { invoice in
                             NavigationLink(value: Route.invoice(invoice.id)) { InvoiceRow(invoice: invoice) }
@@ -219,7 +219,9 @@ struct StockDetailView: View {
                             if !item.isArchived {
                                 Button("Edit", systemImage: "pencil") { editing = true }
                                 Button("Reorder point", systemImage: "bell") { reordering = true }
-                                Button("Attach invoice", systemImage: "paperclip") { uploadingInvoice = true }
+                                if store.has("invoices") {
+                                    Button("Attach invoice", systemImage: "paperclip") { uploadingInvoice = true }
+                                }
                                 Divider()
                                 Button("Remove", systemImage: "archivebox", role: .destructive) { confirmArchive = true }
                             } else {

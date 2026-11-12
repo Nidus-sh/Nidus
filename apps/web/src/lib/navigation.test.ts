@@ -220,3 +220,13 @@ test("module pages show only while their company module is on (#86)", () => {
 test("admin has a Features section", () => {
   assert.ok(ADMIN_SECTIONS.some((section) => section.to === "/admin/features"));
 });
+
+test("core module switches hide their pages; no features list means the defaults", () => {
+  const perms = ["assets.read", "inventory.read", "reports.read", "support.read"] as const;
+  const defaults = visibleNavItems([...perms], true).map((item) => item.to);
+  assert.ok(defaults.includes("/invoices") && defaults.includes("/inventory") && defaults.includes("/reports"));
+  const without = visibleNavItems([...perms], true, false, ["inventory", "support"]).map((item) => item.to);
+  assert.ok(!without.includes("/invoices"));
+  assert.ok(!without.includes("/reports") && !without.includes("/budgets"));
+  assert.ok(without.includes("/inventory") && without.includes("/assets"));
+});

@@ -37,6 +37,7 @@ import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { notifyOwner } from "./lib/reportSchedules";
+import { assertModuleOn } from "./lib/features";
 import { assetStatus, exportFormat, exportKind, reportFrequency } from "./validators";
 
 const DUE_BATCH = 25;
@@ -112,6 +113,7 @@ function cleanInput(input: ScheduleInput, permissions: readonly Permission[]) {
 
 async function requireOwnSchedule(ctx: MutationCtx, scheduleId: Id<"reportSchedules">) {
   const access = await requireActor(ctx);
+  await assertModuleOn(ctx, access.company._id, "exports");
   const schedule = await ctx.db.get(scheduleId);
   if (!schedule || schedule.tenantId !== access.company._id || schedule.ownerUserId !== access.user._id) {
     throw itamError("NOT_FOUND", "Scheduled report was not found.");
@@ -160,6 +162,7 @@ export const create = mutation({
   args: scheduleFields,
   handler: async (ctx, args) => {
     const access = await requireActor(ctx);
+    await assertModuleOn(ctx, access.company._id, "exports");
     const fields = cleanInput(args, access.permissions);
     assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "report.scheduled"), "A scheduled report");
     const mine = await ctx.db

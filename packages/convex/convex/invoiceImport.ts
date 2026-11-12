@@ -9,6 +9,7 @@ import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { storedFileUrl } from "./lib/files";
 import { resolveAiFor } from "./lib/aiConfig";
+import { assertModuleOn } from "./lib/features";
 
 /** A read still "reading" after this long is treated as lost (the action died). */
 const STALE_READ_MS = 5 * 60_000;
@@ -21,6 +22,7 @@ export const start = mutation({
   args: { invoiceId: v.id("invoices") },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
     const ai = await resolveAiFor(ctx, invoice.tenantId);
     if (!ai.enabled) {
@@ -66,6 +68,7 @@ export const latest = query({
   args: { invoiceId: v.id("invoices") },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await ctx.db.get(args.invoiceId);
     if (!invoice || invoice.tenantId !== access.company._id) return null;
     const row = await latestFor(ctx, invoice.tenantId, invoice._id);
@@ -94,6 +97,7 @@ export const markApplied = mutation({
   args: { extractionId: v.id("invoiceExtractions"), summaryJson: v.string() },
   handler: async (ctx, args) => {
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
     const row = await requireCompanyDoc(await ctx.db.get(args.extractionId), access.company._id, "That invoice read was not found.");
     if (row.status !== "ready") {
       throw itamError("BAD_REQUEST", "That invoice read is not waiting for review.");

@@ -32,6 +32,8 @@ import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } f
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { RecordProjects } from "~/components/record-projects";
+import { useFeature } from "~/lib/features";
+import { ModuleOff } from "~/components/projects-kit";
 
 export const Route = createFileRoute("/_app/invoices/$invoiceId")({
   head: () => ({ meta: [{ title: "Invoice · Nidus" }] }),
@@ -39,6 +41,13 @@ export const Route = createFileRoute("/_app/invoices/$invoiceId")({
 });
 
 function InvoicePage() {
+  const on = useFeature("invoices");
+  if (on === undefined) return null;
+  if (!on) return <ModuleOff feature="invoices" />;
+  return <InvoicePageGated />;
+}
+
+function InvoicePageGated() {
   const { invoiceId } = Route.useParams();
   const navigate = useNavigate();
   const access = useQuery(api.authz.getMyAccess, {});

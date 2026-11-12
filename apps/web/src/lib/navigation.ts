@@ -35,6 +35,22 @@ import {
   type LucideIcon,
 } from "lucide-react";
 
+/**
+ * Modules on before a company saves its switches: `DEFAULT_FEATURES` in
+ * packages/shared/src/projects.ts. Copied because this file is tested with
+ * plain Node, which cannot load the shared package at runtime.
+ */
+export const NAV_DEFAULT_FEATURES: readonly CompanyFeature[] = [
+  "inventory",
+  "invoices",
+  "discovery",
+  "support",
+  "receipts",
+  "reports",
+  "exports",
+  "imports",
+];
+
 export type NavPath =
   | "/dashboard"
   | "/inbox"
@@ -242,6 +258,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Purchase invoices linked to assets and stock",
     icon: Receipt,
     anyPermission: ["assets.read", "inventory.read"],
+    feature: "invoices",
   },
   {
     to: "/categories",
@@ -263,6 +280,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Quantity-based supplies and counts",
     icon: Warehouse,
     permission: "inventory.read",
+    feature: "inventory",
   },
   {
     to: "/discovery",
@@ -270,6 +288,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Intune and Datto approval queue",
     icon: Radar,
     permission: "discovery.read",
+    feature: "discovery",
   },
   {
     to: "/people",
@@ -284,6 +303,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Signed receipts for equipment and stock handed to staff",
     icon: FileSignature,
     permission: "acknowledgments.respond",
+    feature: "receipts",
   },
   {
     to: "/projects",
@@ -328,6 +348,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Freshdesk tickets and replacement reviews",
     icon: LifeBuoy,
     permission: "support.read",
+    feature: "support",
   },
   {
     to: "/reports",
@@ -335,6 +356,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Saved views and exports",
     icon: ChartColumn,
     permission: "reports.read",
+    feature: "reports",
   },
   {
     to: "/budgets",
@@ -342,6 +364,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Cost center budgets against asset spend",
     icon: PiggyBank,
     permission: "reports.read",
+    feature: "reports",
   },
   {
     to: "/exports",
@@ -349,6 +372,7 @@ export const NAV_ITEMS: NavItem[] = [
     description: "CSV downloads of assets, stock, tickets, locations, and categories",
     icon: FileDown,
     anyPermission: ["assets.read", "inventory.read", "support.read"],
+    feature: "exports",
   },
   {
     to: "/admin/groups",
@@ -365,13 +389,14 @@ const COMPANY_WIDE_PATHS: readonly string[] = ["/reports", "/budgets", "/exports
 
 /**
  * Sidebar items visible for the given permissions, SSO add-on state, and
- * company modules. `features` undefined (still loading) hides every module page.
+ * company modules. `features` undefined (still loading) uses the defaults:
+ * core modules on, opt-in modules off.
  */
 export function visibleNavItems(
   permissions: readonly Permission[],
   ssoAddonEnabled: boolean | undefined,
   locationScoped = false,
-  features: readonly CompanyFeature[] = [],
+  features: readonly CompanyFeature[] = NAV_DEFAULT_FEATURES,
 ): NavItem[] {
   return NAV_ITEMS.filter((item) => {
     if (locationScoped && COMPANY_WIDE_PATHS.includes(item.to)) return false;

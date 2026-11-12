@@ -1,4 +1,6 @@
 import {
+  effectiveFeatures,
+  permissionsForFeatures,
   isPermission,
   ROLE_DETAILS,
   type Permission,
@@ -77,7 +79,13 @@ export async function grantsForUser(ctx: AccessCtx, user: Doc<"users">) {
     }
   }
 
-  return { roles, permissions: [...permissions] };
+  // A company module that is off takes its permissions away from everyone (#86).
+  const modules = await ctx.db
+    .query("companyModules")
+    .withIndex("by_tenant", (q) => q.eq("tenantId", user.tenantId))
+    .unique();
+  const features = effectiveFeatures(modules?.enabled, modules?.disabled);
+  return { roles, permissions: permissionsForFeatures([...permissions], features) };
 }
 
 /**

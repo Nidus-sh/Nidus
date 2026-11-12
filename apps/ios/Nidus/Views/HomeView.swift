@@ -277,7 +277,9 @@ struct ModuleSections: View {
             Section("Catalog") {
                 NavigationLink(value: Route.locations) { Label("Locations", systemImage: "mappin.and.ellipse") }
                 NavigationLink(value: Route.screen(.categories)) { Label("Categories", systemImage: "square.grid.2x2") }
-                NavigationLink(value: Route.screen(.invoices)) { Label("Invoices", systemImage: "doc.text") }
+                if store.has("invoices") {
+                    NavigationLink(value: Route.screen(.invoices)) { Label("Invoices", systemImage: "doc.text") }
+                }
                 NavigationLink(value: Route.screen(.inventoryActivity)) { Label("Counts and discrepancies", systemImage: "checklist") }
             }
         }
@@ -285,10 +287,10 @@ struct ModuleSections: View {
             if can("reports.read") {
                 NavigationLink(value: Route.screen(.reports)) { Label("Reports", systemImage: "chart.bar.doc.horizontal") }
             }
-            if can("assets.read") || can("inventory.read") || can("support.read") {
+            if store.has("exports"), can("assets.read") || can("inventory.read") || can("support.read") {
                 NavigationLink(value: Route.screen(.exports)) { Label("Exports", systemImage: "square.and.arrow.down.on.square") }
             }
-            if can("assets.write") || can("inventory.write") {
+            if store.has("imports"), can("assets.write") || can("inventory.write") {
                 NavigationLink(value: Route.screen(.imports)) { Label("Import CSV", systemImage: "square.and.arrow.up.on.square") }
             }
         }

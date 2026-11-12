@@ -40,7 +40,14 @@ export const settings = query({
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "admin.access");
     const modules = await loadModules(ctx, access.company._id);
-    const enabled = new Set(modules.row?.enabled ?? []);
+    // The switch shows what is on, defaults included.
+    const enabled = new Set(
+      COMPANY_FEATURES.filter((key) =>
+        COMPANY_FEATURE_DETAILS[key].defaultOn
+          ? !(modules.row?.disabled ?? []).includes(key)
+          : (modules.row?.enabled ?? []).includes(key),
+      ),
+    );
     return {
       modules: COMPANY_FEATURES.map((key) => ({
         key,
@@ -48,6 +55,7 @@ export const settings = query({
         description: COMPANY_FEATURE_DETAILS[key].description,
         requires: [...COMPANY_FEATURE_DETAILS[key].requires],
         requiresAny: [...(COMPANY_FEATURE_DETAILS[key].requiresAny ?? [])],
+        group: COMPANY_FEATURE_DETAILS[key].group,
         enabled: enabled.has(key),
         effective: modules.features.includes(key),
       })),
@@ -73,7 +81,10 @@ export const save = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
-    const enabled = COMPANY_FEATURES.filter((key) => args.enabled.includes(key));
+    const wanted = new Set(args.enabled);
+    // Opt-in modules are stored when on; default-on modules when off.
+    const enabled = COMPANY_FEATURES.filter((key) => !COMPANY_FEATURE_DETAILS[key].defaultOn && wanted.has(key));
+    const disabled = COMPANY_FEATURES.filter((key) => COMPANY_FEATURE_DETAILS[key].defaultOn && !wanted.has(key));
     const laborCurrency = args.laborCurrency?.trim().toUpperCase() || null;
     if ((args.laborRateMinor === null) !== (laborCurrency === null)) {
       throw itamError("BAD_REQUEST", "The hourly labor cost and its currency are saved together.");
@@ -89,24 +100,27 @@ export const save = mutation({
     const before = existing
       ? {
           enabled: existing.enabled,
+          disabled: existing.disabled ?? [],
           distanceUnit: existing.distanceUnit,
           entriesNeedProject: existing.entriesNeedProject,
           laborRateMinor: existing.laborRateMinor ?? null,
           laborCurrency: existing.laborCurrency ?? null,
         }
-      : { enabled: [], distanceUnit: DEFAULT_DISTANCE_UNIT, entriesNeedProject: false, laborRateMinor: null, laborCurrency: null };
+      : { enabled: [], disabled: [], distanceUnit: DEFAULT_DISTANCE_UNIT, entriesNeedProject: false, laborRateMinor: null, laborCurrency: null };
     const after = {
       enabled,
+      disabled,
       distanceUnit: args.distanceUnit,
       entriesNeedProject: args.entriesNeedProject,
       laborRateMinor: args.laborRateMinor,
       laborCurrency,
     };
     if (JSON.stringify(before) === JSON.stringify(after)) {
-      return { features: effectiveFeatures(enabled) };
+      return { features: effectiveFeatures(enabled, disabled) };
     }
     const fields = {
       enabled,
+      disabled,
       distanceUnit: args.distanceUnit,
       entriesNeedProject: args.entriesNeedProject,
       laborRateMinor: args.laborRateMinor ?? undefined,
@@ -128,6 +142,6 @@ export const save = mutation({
       beforeJson: JSON.stringify(before),
       afterJson: JSON.stringify(after),
     });
-    return { features: effectiveFeatures(enabled) };
+    return { features: effectiveFeatures(enabled, disabled) };
   },
 });

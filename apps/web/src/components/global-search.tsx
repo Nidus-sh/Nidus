@@ -21,6 +21,7 @@ import {
 } from "~/components/ui/command";
 import { cn } from "~/lib/utils";
 import type { NavSection } from "~/lib/navigation";
+import { useFeature } from "~/lib/features";
 
 const SearchContext = createContext<{ open: () => void } | null>(null);
 
@@ -94,7 +95,8 @@ function SearchBody({
 
   const assets = useQuery(api.assets.search, canAssets && term ? { query: term, includeArchived: false } : "skip");
   const stock = useQuery(api.stock.search, canStock && term ? { query: term, includeArchived: false } : "skip");
-  const invoices = useQuery(api.invoices.search, (canAssets || canStock) && term ? { query: term } : "skip");
+  const invoicesOn = useFeature("invoices");
+  const invoices = useQuery(api.invoices.search, invoicesOn && (canAssets || canStock) && term ? { query: term } : "skip");
   const facets = useQuery(api.directory.facets, canPeople ? {} : "skip");
   const directory = useQuery(api.directory.searchPeople, canPeople && facets?.hasDirectory && term ? { search: term } : "skip");
   const accounts = useQuery(

@@ -28,6 +28,7 @@ import {
 } from "./lib/receipts";
 import { buildSignature } from "./lib/signatureEvidence";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
+import { assertModuleOn } from "./lib/features";
 import { receiptStatus } from "./validators";
 
 /**
@@ -133,6 +134,7 @@ export const list = query({
   args: { status: v.optional(receiptStatus) },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "people.read");
+    await assertModuleOn(ctx, access.company._id, "receipts");
     const status = args.status;
     const rows = status
       ? await ctx.db
@@ -156,6 +158,7 @@ export const forPerson = query({
   args: recipientArgs,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "people.read");
+    await assertModuleOn(ctx, access.company._id, "receipts");
     const found = new Map<Id<"staffReceipts">, Doc<"staffReceipts">>();
     let personId = args.personId;
     if (args.userId) {
@@ -195,6 +198,7 @@ export const get = query({
   args: { receiptId: v.id("staffReceipts") },
   handler: async (ctx, args) => {
     const access = await requireActor(ctx);
+    await assertModuleOn(ctx, access.company._id, "receipts");
     const row = await ctx.db.get(args.receiptId);
     const isRecipient = Boolean(row?.recipientUserId && row.recipientUserId === access.user._id);
     if (!row || row.tenantId !== access.company._id || !(isRecipient || access.permissions.includes("people.read"))) {
@@ -247,6 +251,7 @@ export const candidates = query({
   args: recipientArgs,
   handler: async (ctx, args) => {
     const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+    await assertModuleOn(ctx, access.company._id, "receipts");
     let recipient;
     try {
       recipient = await resolveRecipient(ctx, access.company._id, args);
@@ -368,6 +373,7 @@ export const request = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+    await assertModuleOn(ctx, access.company._id, "receipts");
     const recipient = await resolveRecipient(ctx, access.company._id, { userId: args.userId, personId: args.personId });
     const lines = await buildLines(
       ctx,
@@ -749,6 +755,7 @@ export const dispatchEmail = internalAction({
 
 async function managedReceipt(ctx: MutationCtx, receiptId: Id<"staffReceipts">) {
   const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+  await assertModuleOn(ctx, access.company._id, "receipts");
   const row = await requireCompanyDoc(await ctx.db.get(receiptId), access.company._id, "Receipt was not found.");
   if (row.recipientUserId && row.recipientUserId === access.user._id && !access.permissions.includes("admin.access")) {
     throw itamError("BAD_REQUEST", "Someone else needs to change your receipt.");
@@ -875,6 +882,7 @@ export const remove = mutation({
   args: { receiptId: v.id("staffReceipts"), reason: v.string() },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    await assertModuleOn(ctx, access.company._id, "receipts");
     const row = await requireCompanyDoc(await ctx.db.get(args.receiptId), access.company._id, "Receipt was not found.");
     const reason = args.reason.trim().slice(0, 400);
     if (reason.length < 3) {

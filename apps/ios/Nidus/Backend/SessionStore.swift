@@ -100,9 +100,12 @@ final class SessionStore {
         modules = (try? await convex.companyModules()) ?? modules
     }
 
-    /// True while a company module is on.
+    /// Modules that are on before the flags load (`DEFAULT_FEATURES` in packages/shared/src/projects.ts).
+    static let defaultModules: Set<String> = ["inventory", "invoices", "discovery", "support", "receipts", "reports", "exports", "imports"]
+
+    /// True while a company module is on. Before the flags load, core modules count as on.
     func has(_ feature: String) -> Bool {
-        modules?.has(feature) ?? false
+        modules?.has(feature) ?? Self.defaultModules.contains(feature)
     }
 
     // MARK: Sign in

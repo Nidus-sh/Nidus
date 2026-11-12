@@ -7,6 +7,14 @@
 /* --------------------------------- features --------------------------------- */
 
 export const COMPANY_FEATURES = [
+  "inventory",
+  "invoices",
+  "discovery",
+  "support",
+  "receipts",
+  "reports",
+  "exports",
+  "imports",
   "projects",
   "projectTasks",
   "projectCosts",
@@ -19,56 +27,141 @@ export type CompanyFeature = (typeof COMPANY_FEATURES)[number];
 
 export const COMPANY_FEATURE_DETAILS: Record<
   CompanyFeature,
-  { label: string; description: string; requires: readonly CompanyFeature[]; requiresAny?: readonly CompanyFeature[] }
+  {
+    label: string;
+    description: string;
+    requires: readonly CompanyFeature[];
+    requiresAny?: readonly CompanyFeature[];
+    /** Modules Nidus had before switches existed start on, so nothing disappears. */
+    defaultOn?: boolean;
+    group: "core" | "work";
+  }
 > = {
+  inventory: {
+    label: "Inventory",
+    description: "Quantity stock: receive, issue, transfer, counts, reorder points. Off removes every stock permission.",
+    requires: [],
+    defaultOn: true,
+    group: "core",
+  },
+  invoices: {
+    label: "Invoices",
+    description: "Purchase invoices linked to assets and stock, including reading invoices with AI.",
+    requires: [],
+    defaultOn: true,
+    group: "core",
+  },
+  discovery: {
+    label: "Discovery",
+    description: "Intune and Datto device discovery and the approval queue. Off removes the discovery permissions.",
+    requires: [],
+    defaultOn: true,
+    group: "core",
+  },
+  support: {
+    label: "Support tickets",
+    description: "Freshdesk tickets and replacement reviews. Off removes the support permissions.",
+    requires: [],
+    defaultOn: true,
+    group: "core",
+  },
+  receipts: {
+    label: "Staff receipts",
+    description: "Signed receipts for equipment and stock handed to staff.",
+    requires: [],
+    defaultOn: true,
+    group: "core",
+  },
+  reports: {
+    label: "Reports and budgets",
+    description: "Reports, cost center budgets, and the month-end report. Off removes the View reports permission.",
+    requires: [],
+    defaultOn: true,
+    group: "core",
+  },
+  exports: {
+    label: "Exports",
+    description: "CSV, Excel and PDF downloads, and scheduled reports.",
+    requires: [],
+    defaultOn: true,
+    group: "core",
+  },
+  imports: {
+    label: "CSV import",
+    description: "Bulk import of assets and stock from CSV.",
+    requires: [],
+    defaultOn: true,
+    group: "core",
+  },
   projects: {
     label: "Projects",
     description: "IT projects such as refreshes, office moves and site rollouts, with owners, dates, locations, and linked assets, stock, invoices and tickets.",
     requires: [],
+    group: "work",
   },
   projectTasks: {
     label: "Project tasks",
     description: "A checklist inside each project, with assignees and due dates, and a My tasks list.",
     requires: ["projects"],
+    group: "work",
   },
   projectCosts: {
     label: "Project costs and budgets",
     description: "A budget on each project and a cost roll-up from invoices, assets, stock, mileage and time.",
     requires: ["projects"],
+    group: "work",
   },
   mileage: {
     label: "Mileage tracking",
     description: "A trip log with distance, rate history and reimbursement, plus toll and parking receipts.",
     requires: [],
+    group: "work",
   },
   timeLog: {
     label: "Time log",
     description: "Hours spent on projects, with an optional hourly cost for labor.",
     requires: [],
+    group: "work",
   },
   approvals: {
     label: "Mileage and time approvals",
     description: "Trips and time are submitted and approved before they count. Off means they count when saved.",
     requires: [],
     requiresAny: ["mileage", "timeLog"],
+    group: "work",
   },
   vehicles: {
     label: "Vehicles",
     description: "Company and personal vehicles for trips, with odometer readings and service reminders.",
     requires: ["mileage"],
+    group: "work",
   },
 };
+
+/** Modules that are on when a company has never saved its switches. */
+export const DEFAULT_FEATURES: readonly CompanyFeature[] = COMPANY_FEATURES.filter(
+  (feature) => COMPANY_FEATURE_DETAILS[feature].defaultOn === true,
+);
 
 export function isCompanyFeature(value: string): value is CompanyFeature {
   return (COMPANY_FEATURES as readonly string[]).includes(value);
 }
 
 /**
- * The features that are actually on: a feature whose parent is off counts
- * as off, so turning Projects off hides tasks and costs too.
+ * The features that are actually on. Stored as `enabled` (opt-in modules
+ * switched on) and `disabled` (default-on modules switched off), so a module
+ * added later starts at its own default. A feature whose parent is off
+ * counts as off, so turning Projects off hides tasks and costs too.
  */
-export function effectiveFeatures(enabled: readonly string[] | null | undefined): CompanyFeature[] {
-  const raw = new Set((enabled ?? []).filter(isCompanyFeature));
+export function effectiveFeatures(
+  enabled: readonly string[] | null | undefined,
+  disabled: readonly string[] | null | undefined = [],
+): CompanyFeature[] {
+  const off = new Set(disabled ?? []);
+  const raw = new Set<CompanyFeature>([
+    ...(enabled ?? []).filter(isCompanyFeature),
+    ...DEFAULT_FEATURES.filter((feature) => !off.has(feature)),
+  ]);
   return COMPANY_FEATURES.filter((feature) => {
     if (!raw.has(feature)) return false;
     const details = COMPANY_FEATURE_DETAILS[feature];
@@ -76,6 +169,29 @@ export function effectiveFeatures(enabled: readonly string[] | null | undefined)
     if (details.requiresAny && !details.requiresAny.some((parent) => raw.has(parent))) return false;
     return true;
   });
+}
+
+/**
+ * Permissions a module carries. While the module is off these are removed
+ * from everyone in the company, so every existing check closes it.
+ */
+export const FEATURE_PERMISSIONS: Partial<Record<CompanyFeature, readonly string[]>> = {
+  inventory: ["inventory.read", "inventory.write"],
+  discovery: ["discovery.read", "discovery.approve"],
+  support: ["support.read", "support.write"],
+  reports: ["reports.read"],
+  projects: ["projects.read", "projects.write"],
+  approvals: [],
+};
+
+/** Permissions with every module that is off taken away. */
+export function permissionsForFeatures<P extends string>(permissions: readonly P[], features: readonly CompanyFeature[]): P[] {
+  const removed = new Set<string>();
+  for (const [feature, carried] of Object.entries(FEATURE_PERMISSIONS) as Array<[CompanyFeature, readonly string[]]>) {
+    if (!features.includes(feature)) for (const permission of carried) removed.add(permission);
+  }
+  if (!features.includes("mileage") && !features.includes("timeLog")) removed.add("timesheets.approve");
+  return permissions.filter((permission) => !removed.has(permission));
 }
 
 /* --------------------------------- projects --------------------------------- */

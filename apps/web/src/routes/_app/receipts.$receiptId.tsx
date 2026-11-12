@@ -16,6 +16,8 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogFooter, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Textarea } from "~/components/ui/textarea";
+import { useFeature } from "~/lib/features";
+import { ModuleOff } from "~/components/projects-kit";
 
 export const Route = createFileRoute("/_app/receipts/$receiptId")({
   head: () => ({ meta: [{ title: "Receipt · Nidus" }] }),
@@ -23,6 +25,13 @@ export const Route = createFileRoute("/_app/receipts/$receiptId")({
 });
 
 function ReceiptPage() {
+  const on = useFeature("receipts");
+  if (on === undefined) return null;
+  if (!on) return <ModuleOff feature="receipts" />;
+  return <ReceiptPageGated />;
+}
+
+function ReceiptPageGated() {
   const { receiptId } = Route.useParams();
   const access = useQuery(api.authz.getMyAccess, {});
   const receipt = useQuery(api.receipts.get, { receiptId: receiptId as Id<"staffReceipts"> });

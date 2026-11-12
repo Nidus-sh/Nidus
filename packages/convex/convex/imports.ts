@@ -43,6 +43,7 @@ import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScop
 import { findAssetByTag } from "./lib/assetTags";
 import { writeAudit } from "./lib/audit";
 import { loadTenets } from "./lib/tenets";
+import { assertModuleOn } from "./lib/features";
 import { applyStockMovement } from "./stock";
 
 type Reader = QueryCtx | MutationCtx;
@@ -79,6 +80,7 @@ export const assetTemplateFields = query({
   args: {},
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "assets.write");
+    await assertModuleOn(ctx, access.company._id, "imports");
     const categories = (await loadCategories(ctx, access.company._id)).filter(
       (category) => !category.isArchived && category.kind !== "stock",
     );
@@ -101,6 +103,7 @@ export const previewAssets = query({
   args: importArgs,
   handler: async (ctx, args): Promise<ImportPreview> => {
     const access = await requirePermission(ctx, "assets.write");
+    await assertModuleOn(ctx, access.company._id, "imports");
     assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "import.assets_previewed"), "A CSV import");
     return toPreview(await planAssets(ctx, access.company._id, args.csv));
   },
@@ -110,6 +113,7 @@ export const previewStock = query({
   args: importArgs,
   handler: async (ctx, args): Promise<ImportPreview> => {
     const access = await requirePermission(ctx, "inventory.write");
+    await assertModuleOn(ctx, access.company._id, "imports");
     assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "import.stock_previewed"), "A CSV import");
     return toPreview(await planStock(ctx, access.company._id, args.csv));
   },
@@ -150,6 +154,7 @@ export const commitAssets = mutation({
   args: importArgs,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.write");
+    await assertModuleOn(ctx, access.company._id, "imports");
     assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "import.assets_committed"), "A CSV import");
     const tenantId = access.company._id;
     const plan = await planAssets(ctx, tenantId, args.csv);
@@ -214,6 +219,7 @@ export const commitStock = mutation({
   args: importArgs,
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "inventory.write");
+    await assertModuleOn(ctx, access.company._id, "imports");
     assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "import.stock_committed"), "A CSV import");
     const tenantId = access.company._id;
     const plan = await planStock(ctx, tenantId, args.csv);
