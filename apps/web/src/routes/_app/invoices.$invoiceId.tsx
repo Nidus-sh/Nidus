@@ -31,6 +31,7 @@ import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { RecordProjects } from "~/components/record-projects";
 
 export const Route = createFileRoute("/_app/invoices/$invoiceId")({
   head: () => ({ meta: [{ title: "Invoice · Nidus" }] }),
@@ -173,6 +174,8 @@ function InvoicePage() {
       </StatGrid>
 
       <InvoiceReview invoice={invoice} canWriteAssets={canWriteAssets} canWriteStock={canWriteStock} />
+
+      <RecordProjects kind="invoice" targetId={invoice.id} />
 
       <div className="grid gap-6 lg:grid-cols-[minmax(0,1fr)_minmax(0,1fr)]">
         <Section title="Covers">

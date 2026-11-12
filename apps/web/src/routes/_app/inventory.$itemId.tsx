@@ -55,6 +55,8 @@ import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { ProjectSelect } from "~/components/projects-kit";
+import { useFeature } from "~/lib/features";
 
 export const Route = createFileRoute("/_app/inventory/$itemId")({
   component: StockItemPage,
@@ -612,6 +614,8 @@ function MoveForm({
   const [recipient, setRecipient] = useState<PickedPerson | null>(null);
   const [issuedToLocationId, setIssuedToLocationId] = useState("");
   const [requestReceipt, setRequestReceipt] = useState(false);
+  const [projectId, setProjectId] = useState("");
+  const projectsOn = useFeature("projects");
   const navigate = useNavigate();
   const wantsReceipt = movementType === "issue" && Boolean(recipient) && requestReceipt;
   const needsFrom = movementType === "issue" || movementType === "transfer";
@@ -636,12 +640,14 @@ function MoveForm({
             : {}),
           ...(movementType === "issue" && issuedToLocationId ? { issuedToLocationId: issuedToLocationId as never } : {}),
           ...(wantsReceipt ? { requestReceipt: true } : {}),
+          ...(movementType === "issue" && projectId ? { projectId: projectId as never } : {}),
         })
           .then((result) => {
             setQuantity("1");
             setRecipient(null);
             setIssuedToLocationId("");
             setRequestReceipt(false);
+            setProjectId("");
             const receiptId = result.receiptId;
             if (receiptId) {
               toast.success("Issued. A receipt to sign is on its way to them.", {
@@ -721,6 +727,12 @@ function MoveForm({
             locations={locations}
           />
           <p className="text-xs text-muted-foreground">Where it is used, like a conference room or site. It leaves stock either way.</p>
+        </Field>
+      ) : null}
+      {movementType === "issue" && projectsOn ? (
+        <Field>
+          <FieldLabel htmlFor="move-project">For a project (optional)</FieldLabel>
+          <ProjectSelect id="move-project" value={projectId} onValueChange={setProjectId} />
         </Field>
       ) : null}
       {needsTo ? (

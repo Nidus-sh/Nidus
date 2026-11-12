@@ -1,0 +1,192 @@
+import { api } from "@itam/convex/api";
+import {
+  COMPANY_FEATURE_DETAILS,
+  DISTANCE_UNIT_LABELS,
+  readConvexError,
+  type CompanyFeature,
+  type DistanceUnit,
+} from "@itam/shared";
+import { createFileRoute, Link } from "@tanstack/react-router";
+import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { PageSkeleton } from "~/components/loading";
+import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
+import { OptionSelect } from "~/components/option-select";
+import { PageHeader } from "~/components/page-kit";
+import { SwitchField } from "~/components/switch-field";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
+
+export const Route = createFileRoute("/_app/admin/features")({
+  head: () => ({ meta: [{ title: "Features · Nidus" }] }),
+  component: FeaturesPage,
+});
+
+function FeaturesPage() {
+  const access = useQuery(api.authz.getMyAccess, {});
+  const allowed = access?.permissions.includes("admin.access") ?? false;
+  const settings = useQuery(api.companyModules.settings, allowed ? {} : "skip");
+
+  if (access === undefined || (allowed && settings === undefined)) {
+    return <PageSkeleton variant="settings" label="Loading features…" />;
+  }
+  if (!allowed || !settings) {
+    return (
+      <Alert>
+        <AlertTitle>Administration is closed</AlertTitle>
+        <AlertDescription>Features require the Admin role.</AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <FeaturesForm
+      key={JSON.stringify(settings)}
+      initial={{
+        enabled: settings.modules.filter((row) => row.enabled).map((row) => row.key),
+        distanceUnit: settings.distanceUnit,
+        entriesNeedProject: settings.entriesNeedProject,
+        laborRateMinor: settings.laborRateMinor,
+        laborCurrency: settings.laborCurrency,
+      }}
+      modules={settings.modules}
+    />
+  );
+}
+
+type Initial = {
+  enabled: CompanyFeature[];
+  distanceUnit: DistanceUnit;
+  entriesNeedProject: boolean;
+  laborRateMinor: number | null;
+  laborCurrency: string | null;
+};
+
+function FeaturesForm({
+  initial,
+  modules,
+}: {
+  initial: Initial;
+  modules: Array<{ key: CompanyFeature; label: string; description: string; requires: CompanyFeature[]; requiresAny: CompanyFeature[] }>;
+}) {
+  const save = useMutation(api.companyModules.save);
+  const [enabled, setEnabled] = useState<Set<CompanyFeature>>(new Set(initial.enabled));
+  const [unit, setUnit] = useState<DistanceUnit>(initial.distanceUnit);
+  const [needProject, setNeedProject] = useState(initial.entriesNeedProject);
+  const [labor, setLabor] = useState(() => moneyDraft(initial.laborRateMinor, initial.laborCurrency));
+  const [busy, setBusy] = useState(false);
+
+  const blockedBy = (key: CompanyFeature) => {
+    const details = COMPANY_FEATURE_DETAILS[key];
+    const missing = details.requires.filter((parent) => !enabled.has(parent));
+    if (missing.length > 0) return `Needs ${missing.map((parent) => COMPANY_FEATURE_DETAILS[parent].label).join(" and ")}`;
+    if (details.requiresAny && !details.requiresAny.some((parent) => enabled.has(parent))) {
+      return `Needs ${details.requiresAny.map((parent) => COMPANY_FEATURE_DETAILS[parent].label).join(" or ")}`;
+    }
+    return null;
+  };
+  const anyEntries = enabled.has("mileage") || enabled.has("timeLog");
+
+  return (
+    <form
+      className="flex flex-col gap-6"
+      onSubmit={(event) => {
+        event.preventDefault();
+        const money = readMoney(labor, "Hourly labor cost");
+        if (!money.ok) {
+          toast.error(money.error);
+          return;
+        }
+        setBusy(true);
+        void save({
+          enabled: [...enabled],
+          distanceUnit: unit,
+          entriesNeedProject: needProject,
+          laborRateMinor: money.value?.minor ?? null,
+          laborCurrency: money.value?.currency ?? null,
+        })
+          .then(() => toast.success("Features saved."))
+          .catch((error: unknown) => toast.error(readConvexError(error, "Could not save features.")))
+          .finally(() => setBusy(false));
+      }}
+    >
+      <PageHeader
+        title="Features"
+        description="Turn on only what this company uses. A module that is off is hidden everywhere, on the web and in the iOS app, and its data is kept until you turn it back on."
+        actions={
+          <Button type="submit" disabled={busy}>
+            Save
+          </Button>
+        }
+      />
+
+      <section className="grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Modules</h2>
+          <p className="text-sm text-muted-foreground">Everything here starts off. Who can use each module still follows roles.</p>
+        </div>
+        <div className="flex flex-col divide-y rounded-lg border">
+          {modules.map((module) => {
+            const blocked = blockedBy(module.key);
+            return (
+              <div key={module.key} className="flex flex-col gap-1 p-4">
+                <SwitchField
+                  id={`feature-${module.key}`}
+                  label={module.label}
+                  checked={enabled.has(module.key)}
+                  onCheckedChange={(checked) =>
+                    setEnabled((current) => {
+                      const next = new Set(current);
+                      if (checked) next.add(module.key);
+                      else next.delete(module.key);
+                      return next;
+                    })
+                  }
+                />
+                <p className="text-sm text-muted-foreground">{module.description}</p>
+                {enabled.has(module.key) && blocked ? <p className="text-sm text-amber-600 dark:text-amber-400">{blocked}; it stays off until then.</p> : null}
+              </div>
+            );
+          })}
+        </div>
+      </section>
+
+      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+        <div className="flex flex-col gap-1">
+          <h2 className="font-medium">Mileage and time</h2>
+          <p className="text-sm text-muted-foreground">
+            Mileage rates are set on the{" "}
+            <Link to="/mileage" search={{ tab: "rates" }} className="text-primary hover:underline">
+              Mileage
+            </Link>{" "}
+            page once Mileage tracking is on.
+          </p>
+        </div>
+        <div className="flex max-w-md flex-col gap-4">
+          <Field>
+            <FieldLabel htmlFor="distance-unit">Distance unit</FieldLabel>
+            <OptionSelect
+              id="distance-unit"
+              value={unit}
+              onValueChange={(value) => setUnit(value as DistanceUnit)}
+              options={(["mi", "km"] as const).map((value) => ({ value, label: DISTANCE_UNIT_LABELS[value].plural }))}
+            />
+            <FieldDescription>New trips and totals use this unit. Saved trips keep the unit they were logged in.</FieldDescription>
+          </Field>
+          <SwitchField
+            id="entries-need-project"
+            label="Trips and time must name a project"
+            checked={needProject}
+            disabled={!anyEntries || !enabled.has("projects")}
+            onCheckedChange={setNeedProject}
+          />
+          <MoneyFields id="labor-rate" label="Hourly labor cost (optional)" value={labor} onChange={setLabor} placeholder="60.00" />
+          <p className="-mt-2 text-sm text-muted-foreground">
+            Used for labor cost on time entries and project costs. Blank means labor shows hours only.
+          </p>
+        </div>
+      </section>
+    </form>
+  );
+}

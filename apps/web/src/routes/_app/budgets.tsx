@@ -220,6 +220,33 @@ function BudgetsPage() {
         </Table>
       </TableFrame>
 
+      {summary.projectBudgets.length > 0 ? (
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Project budget</TableHead>
+                <TableHead>Cost center</TableHead>
+                <TableHead className="text-right">Budget</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {summary.projectBudgets.map((project) => (
+                <TableRow key={project.id}>
+                  <TableCell>
+                    <Link to="/projects/$projectId" params={{ projectId: project.id }} className="font-medium text-primary hover:underline">
+                      {project.name}
+                    </Link>
+                  </TableCell>
+                  <TableCell>{project.costCenter}</TableCell>
+                  <TableCell className="text-right tabular-nums">{formatMinor(project.budgetMinor, project.currency)}</TableCell>
+                </TableRow>
+              ))}
+            </TableBody>
+          </Table>
+        </TableFrame>
+      ) : null}
+
       <div className="flex flex-col gap-1 text-sm text-muted-foreground">
         <p>
           Spent is the purchase cost of assets bought in this fiscal year, archived ones included. An asset is charged to its own

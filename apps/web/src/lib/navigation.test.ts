@@ -17,6 +17,7 @@ const ALWAYS_VISIBLE = [
   "/admin/users",
   "/admin/integrations",
   "/admin/alerts",
+  "/admin/features",
   "/admin/finance",
   "/admin/ai",
   "/admin/audit",
@@ -74,6 +75,7 @@ test("sidebar Administration children are filtered by SSO state", () => {
       "/admin/users",
       "/admin/integrations",
       "/admin/alerts",
+      "/admin/features",
       "/admin/finance",
       "/admin/ai",
       "/admin/audit",
@@ -197,4 +199,24 @@ test("budgets need reports.read and stay hidden from location-scoped people", ()
   assert.ok(visibleNavItems(["reports.read"], true).some((item) => item.to === "/budgets"));
   assert.ok(!visibleNavItems(["assets.read"], true).some((item) => item.to === "/budgets"));
   assert.ok(!visibleNavItems(["reports.read"], true, true).some((item) => item.to === "/budgets"));
+});
+
+test("module pages show only while their company module is on (#86)", () => {
+  const all = ["projects.read", "timesheets.approve", "assets.read"] as const;
+  const paths = (features: Parameters<typeof visibleNavItems>[3]) =>
+    visibleNavItems([...all], true, false, features).map((item) => item.to);
+  assert.ok(!paths([]).includes("/projects"));
+  assert.ok(!paths([]).includes("/mileage"));
+  assert.ok(paths(["projects"]).includes("/projects"));
+  assert.ok(paths(["mileage", "vehicles"]).includes("/vehicles"));
+  assert.ok(paths(["mileage", "approvals"]).includes("/approvals"));
+  // Approvals also need the permission.
+  assert.ok(!visibleNavItems(["assets.read"], true, false, ["mileage", "approvals"]).some((item) => item.to === "/approvals"));
+  // Projects need projects.read; mileage needs only the module.
+  assert.ok(!visibleNavItems(["assets.read"], true, false, ["projects"]).some((item) => item.to === "/projects"));
+  assert.ok(visibleNavItems(["assets.read"], true, false, ["mileage"]).some((item) => item.to === "/mileage"));
+});
+
+test("admin has a Features section", () => {
+  assert.ok(ADMIN_SECTIONS.some((section) => section.to === "/admin/features"));
 });

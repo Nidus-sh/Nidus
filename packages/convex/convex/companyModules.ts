@@ -22,7 +22,9 @@ const CURRENCY = /^[A-Z]{3}$/;
 export const mine = query({
   args: {},
   handler: async (ctx) => {
-    const access = await requireActor(ctx);
+    // Never throws, so the app shell can always ask; signed out means nothing is on.
+    const access = await requireActor(ctx).catch(() => null);
+    if (!access) return { features: [], distanceUnit: DEFAULT_DISTANCE_UNIT, entriesNeedProject: false };
     const modules = await loadModules(ctx, access.company._id);
     return {
       features: modules.features,

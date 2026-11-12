@@ -1,6 +1,12 @@
-import type { Permission } from "@itam/shared";
+import type { CompanyFeature, Permission } from "@itam/shared";
 import {
   Bell,
+  BadgeCheck,
+  Car,
+  Clock,
+  FolderKanban,
+  Gauge,
+  ToggleRight,
   Sparkles,
   Boxes,
   FileDown,
@@ -41,6 +47,11 @@ export type NavPath =
   | "/discovery"
   | "/people"
   | "/receipts"
+  | "/projects"
+  | "/mileage"
+  | "/time"
+  | "/vehicles"
+  | "/approvals"
   | "/support"
   | "/reports"
   | "/budgets"
@@ -51,6 +62,7 @@ export type NavPath =
   | "/admin/integrations"
   | "/admin/alerts"
   | "/admin/finance"
+  | "/admin/features"
   | "/admin/ai"
   | "/admin/audit"
   | "/admin/branding"
@@ -64,6 +76,8 @@ export type NavItem = {
   icon: LucideIcon;
   permission?: Permission;
   anyPermission?: Permission[];
+  /** Shown only while this company module is on (#86). */
+  feature?: CompanyFeature;
   children?: NavItem[];
 };
 
@@ -102,6 +116,13 @@ export const ADMIN_SECTIONS = [
     sectionLabel: "Alerts",
     description: "Alert rules and Teams webhook",
     icon: Bell,
+  },
+  {
+    to: "/admin/features",
+    label: "Features",
+    sectionLabel: "Features",
+    description: "Turn optional modules on or off: projects, mileage, time, vehicles",
+    icon: ToggleRight,
   },
   {
     to: "/admin/finance",
@@ -265,6 +286,43 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "acknowledgments.respond",
   },
   {
+    to: "/projects",
+    label: "Projects",
+    description: "IT projects with tasks, linked records, and costs",
+    icon: FolderKanban,
+    permission: "projects.read",
+    feature: "projects",
+  },
+  {
+    to: "/mileage",
+    label: "Mileage",
+    description: "Trips driven for work and reimbursement",
+    icon: Gauge,
+    feature: "mileage",
+  },
+  {
+    to: "/time",
+    label: "Time",
+    description: "Hours logged on projects",
+    icon: Clock,
+    feature: "timeLog",
+  },
+  {
+    to: "/vehicles",
+    label: "Vehicles",
+    description: "Vehicles, odometers, and service",
+    icon: Car,
+    feature: "vehicles",
+  },
+  {
+    to: "/approvals",
+    label: "Approvals",
+    description: "Approve submitted trips and time",
+    icon: BadgeCheck,
+    permission: "timesheets.approve",
+    feature: "approvals",
+  },
+  {
     to: "/support",
     label: "Support",
     description: "Freshdesk tickets and replacement reviews",
@@ -305,14 +363,19 @@ export const NAV_ITEMS: NavItem[] = [
 /** Company-wide pages a location-scoped person cannot use (#66). */
 const COMPANY_WIDE_PATHS: readonly string[] = ["/reports", "/budgets", "/exports"];
 
-/** Sidebar items visible for the given permissions and SSO add-on state. */
+/**
+ * Sidebar items visible for the given permissions, SSO add-on state, and
+ * company modules. `features` undefined (still loading) hides every module page.
+ */
 export function visibleNavItems(
   permissions: readonly Permission[],
   ssoAddonEnabled: boolean | undefined,
   locationScoped = false,
+  features: readonly CompanyFeature[] = [],
 ): NavItem[] {
   return NAV_ITEMS.filter((item) => {
     if (locationScoped && COMPANY_WIDE_PATHS.includes(item.to)) return false;
+    if (item.feature && !features.includes(item.feature)) return false;
     if (item.anyPermission) {
       return item.anyPermission.some((permission) => permissions.includes(permission));
     }
@@ -394,7 +457,7 @@ export function mobileTabItems(visible: readonly NavItem[]): NavItem[] {
   return picks.slice(0, MOBILE_TAB_LIMIT);
 }
 
-export type NavSectionKey = "overview" | "catalog" | "operations" | "admin";
+export type NavSectionKey = "overview" | "catalog" | "work" | "operations" | "admin";
 export type NavSection = { key: NavSectionKey; label: string; items: NavItem[] };
 
 const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
@@ -409,6 +472,11 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/discovery": "operations",
   "/people": "operations",
   "/receipts": "operations",
+  "/projects": "work",
+  "/mileage": "work",
+  "/time": "work",
+  "/vehicles": "work",
+  "/approvals": "work",
   "/support": "operations",
   "/reports": "operations",
   "/budgets": "operations",
@@ -417,6 +485,7 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
 const NAV_SECTION_LABELS: Record<NavSectionKey, string> = {
   overview: "Overview",
   catalog: "Catalog",
+  work: "Projects & field",
   operations: "Operations",
   admin: "Administration",
 };
@@ -427,7 +496,7 @@ const NAV_SECTION_LABELS: Record<NavSectionKey, string> = {
  * sections are dropped.
  */
 export function navSections(visible: readonly NavItem[]): NavSection[] {
-  const order: NavSectionKey[] = ["overview", "catalog", "operations", "admin"];
+  const order: NavSectionKey[] = ["overview", "catalog", "work", "operations", "admin"];
   const buckets = new Map<NavSectionKey, NavItem[]>(order.map((key) => [key, []]));
   for (const item of visible) {
     if (item.children) {

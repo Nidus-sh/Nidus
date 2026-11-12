@@ -20,6 +20,7 @@ import { CheckField } from "~/components/check-field";
 import { BlockSkeleton, PageSkeleton, TableBlockSkeleton, TableSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { AssetInvoices } from "~/components/asset-invoices";
+import { RecordProjects } from "~/components/record-projects";
 import { AssetPhotos } from "~/components/asset-photos";
 import { AssetEditForm } from "~/components/asset-edit-form";
 import { AssetSupportActions } from "~/components/asset-support-actions";
@@ -625,6 +626,7 @@ function AssetDetailPage() {
         <TabsContent value="files" className="flex flex-col gap-6">
           <AssetPhotos assetId={asset.id} canWrite={canRecordPhotos} />
           <AssetInvoices assetId={asset.id} canWrite={canTransfer} />
+          <RecordProjects kind="asset" targetId={asset.id} />
         </TabsContent>
 
         {canReadSupport ? (

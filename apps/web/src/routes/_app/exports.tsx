@@ -13,6 +13,8 @@ import {
   exportFormatsFor,
   exportHasArchived,
   exportUsesPeriod,
+  exportPeriodOptional,
+  EXPORT_FEATURES,
   isExportKind,
   monthPeriodLabel,
   recentMonthPeriods,
@@ -37,6 +39,7 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "~/components/ui/card";
 import { Spinner } from "~/components/ui/spinner";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { useCompanyModules } from "~/lib/features";
 import { cn } from "~/lib/utils";
 
 export const Route = createFileRoute("/_app/exports")({
@@ -50,12 +53,16 @@ const RETENTION_DAYS = Math.round(EXPORT_RETENTION_MS / 86_400_000);
 
 function ExportsPage() {
   const access = useQuery(api.authz.getMyAccess, {});
+  const modules = useCompanyModules();
   const search = Route.useSearch();
-  if (access === undefined) {
+  if (access === undefined || modules === undefined) {
     return <PageSkeleton variant="settings" label="Loading…" />;
   }
   const permissions = access?.permissions ?? [];
-  const kinds = EXPORT_KINDS.filter((kind) => canExport(kind, permissions));
+  const kinds = EXPORT_KINDS.filter((kind) => {
+    const feature = EXPORT_FEATURES[kind];
+    return canExport(kind, permissions) && (!feature || modules.features.includes(feature));
+  });
   if (kinds.length === 0) {
     return (
       <Alert>
@@ -104,9 +111,13 @@ function ExportCard({
   const formats = exportFormatsFor(kind);
   const [format, setFormat] = useState<ExportFormat>(formats[0]!);
   const usesPeriod = exportUsesPeriod(kind);
-  // Finished months in the company time zone, newest first.
-  const [months] = useState(() => recentMonthPeriods(Date.now(), 24, timeZone));
-  const [period, setPeriod] = useState(months[0]!);
+  const optionalPeriod = exportPeriodOptional(kind);
+  // Finished months in the company time zone, newest first; optional-month exports also offer the current month.
+  const [months] = useState(() => {
+    const finished = recentMonthPeriods(Date.now(), 24, timeZone);
+    return optionalPeriod ? [new Date().toISOString().slice(0, 7), ...finished].filter((item, index, all) => all.indexOf(item) === index) : finished;
+  });
+  const [period, setPeriod] = useState(optionalPeriod ? "" : months[0]!);
   const [busy, setBusy] = useState(false);
 
   async function run() {
@@ -117,7 +128,7 @@ function ExportCard({
         format,
         ...(exportHasArchived(kind) ? { includeArchived } : {}),
         ...(kind === "assets" && status ? { assetStatus: status } : {}),
-        ...(usesPeriod ? { period } : {}),
+        ...(usesPeriod || (optionalPeriod && period) ? { period } : {}),
       });
       toast.success(`${EXPORT_KIND_LABELS[kind]} export started. It appears below when it is ready.`);
     } catch (error) {
@@ -145,14 +156,17 @@ function ExportCard({
           className="sm:w-full"
           options={formats.map((item) => ({ value: item, label: EXPORT_FORMAT_LABELS[item] }))}
         />
-        {usesPeriod ? (
+        {usesPeriod || optionalPeriod ? (
           <FilterSelect
             id={`export-${kind}-period`}
             ariaLabel="Month"
             value={period}
             onValueChange={setPeriod}
             className="sm:w-full"
-            options={months.map((item) => ({ value: item, label: monthPeriodLabel(item) }))}
+            options={[
+              ...(optionalPeriod ? [{ value: "", label: "All months" }] : []),
+              ...months.map((item) => ({ value: item, label: monthPeriodLabel(item) })),
+            ]}
           />
         ) : null}
         {kind === "assets" ? (

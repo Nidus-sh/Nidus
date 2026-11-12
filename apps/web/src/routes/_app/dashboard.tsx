@@ -6,6 +6,7 @@ import { toast } from "sonner";
 import { HeaderSkeleton, SectionSkeleton, StatsSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
 import { PendingReceiptsPrompt } from "~/components/receipts";
+import { ProjectWorkCards } from "~/components/project-work-cards";
 import { ChevronRight, Settings2 } from "lucide-react";
 import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
 import { ToneBadge } from "~/components/status-badges";
@@ -114,6 +115,7 @@ function DashboardPage() {
           (row) => !(myReceipts?.pendingAssignmentIds ?? []).includes(row.assignmentId),
         )}
       />
+      <ProjectWorkCards />
 
       {shows("asset_kpis") && kpis ? (
         <StatGrid>

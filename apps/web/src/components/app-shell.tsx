@@ -48,6 +48,7 @@ import {
   type NavPath,
   type NavSection,
 } from "~/lib/navigation";
+import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
@@ -90,7 +91,8 @@ export function AppShell({
 }) {
   const pathname = useRouterState({ select: (state) => state.location.pathname });
   const scoped = useScoped();
-  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled, scoped);
+  const modules = useCompanyModules();
+  const visible = visibleNavItems(permissions, company?.ssoAddonEnabled, scoped, modules?.features ?? []);
   const [preview, setPreview] = useState<{ primaryColor: string; accentColor: string } | null>(null);
   const brand = useCompanyTheme(preview ?? company);
   const myColors = useMemo<MyColorsValue | null>(
