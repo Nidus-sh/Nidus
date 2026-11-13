@@ -28,6 +28,7 @@ import {
   exportFormatsFor,
   exportHasArchived,
   exportUsesPeriod,
+  exportIsPersonal,
   exportPeriodOptional,
   EXPORT_FEATURES,
   periodDays,
@@ -61,6 +62,7 @@ import { scheduledJobDone } from "./lib/reportSchedules";
 import { storedFileUrl } from "./lib/files";
 import { hasFeature, loadModules } from "./lib/features";
 import { buildMonthEnd } from "./monthEndReport";
+import { buildPersonalReport } from "./personalReports";
 import { assetStatus, exportFormat, exportKind } from "./validators";
 
 const CUSTOM_PREFIX = "field:";
@@ -87,7 +89,10 @@ export const start = mutation({
     if (!canExport(args.kind, access.permissions)) {
       throw itamError("FORBIDDEN", "You cannot export this module.");
     }
-    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "export.requested"), "An export");
+    // A report on the person's own trips or time is not company-wide, so location scope does not limit it.
+    if (!exportIsPersonal(args.kind)) {
+      assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "export.requested"), "An export");
+    }
     const queued = await queueExport(ctx, {
       company: access.company,
       userId: access.user._id,
@@ -288,6 +293,19 @@ export const build = internalAction({
       return null;
     }
     try {
+      if (exportIsPersonal(job.kind)) {
+        const companyName: string = await ctx.runQuery(internal.dataExports.companyName, { tenantId: job.tenantId });
+        const built = await buildPersonalReport(ctx, job, companyName);
+        const storageId = await ctx.storage.store(built.blob);
+        await ctx.runMutation(internal.dataExports.finish, {
+          jobId: args.jobId,
+          storageId,
+          rowCount: built.rowCount,
+          byteSize: built.blob.size,
+          truncated: built.truncated,
+        });
+        return null;
+      }
       if (job.kind === "month_end") {
         const companyName: string = await ctx.runQuery(internal.dataExports.companyName, { tenantId: job.tenantId });
         const built = await buildMonthEnd(ctx, job, companyName);
@@ -879,4 +897,7 @@ const PAGES: Record<ExportKind, PageBuilder> = {
   mileage: mileagePage,
   time_entries: timePage,
   projects: projectsPage,
+  // Built by personalReports.ts; `build` never pages them here.
+  mileage_report: async () => ({ rows: [], isDone: true, continueCursor: "" }),
+  time_report: async () => ({ rows: [], isDone: true, continueCursor: "" }),
 };

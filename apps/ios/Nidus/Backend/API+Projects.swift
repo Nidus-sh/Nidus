@@ -242,7 +242,7 @@ nonisolated struct TripSaved: Decodable {
     let rateMissing: Bool
 }
 
-nonisolated struct TripInput: Encodable {
+nonisolated struct TripInput: Codable {
     var day: String
     var projectId: ConvexID?
     var vehicleId: ConvexID?
@@ -262,7 +262,7 @@ nonisolated struct TripInput: Encodable {
     var expenseCurrency: String?
     var submit: Bool?
 
-    struct StopInput: Encodable {
+    struct StopInput: Codable {
         var text: String
     }
 }
@@ -298,7 +298,7 @@ nonisolated struct TimeList: Decodable {
     let totals: Totals
 }
 
-nonisolated struct TimeInput: Encodable {
+nonisolated struct TimeInput: Codable {
     var day: String
     var projectId: ConvexID?
     var taskId: ConvexID?
@@ -396,6 +396,12 @@ extension ConvexClient {
     func projectLinks(_ id: ConvexID) async throws -> ProjectLinks {
         struct A: Encodable { let projectId: ConvexID }
         return try await query("projects:links", A(projectId: id))
+    }
+
+    /// Links an asset to a project (#96: from the asset's page or when handing it out).
+    func linkAssetToProject(_ projectId: ConvexID, assetId: ConvexID, role: String = "deployed") async throws {
+        struct A: Encodable { let projectId: ConvexID; let kind: String; let targetId: ConvexID; let assetRole: String }
+        let _: Ignored = try await mutation("projects:link", A(projectId: projectId, kind: "asset", targetId: assetId, assetRole: role))
     }
 
     func setProjectStatus(_ id: ConvexID, _ status: ProjectStatus) async throws {

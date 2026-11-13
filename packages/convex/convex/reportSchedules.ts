@@ -16,6 +16,7 @@ import {
   exportFormatsFor,
   exportHasArchived,
   exportUsesPeriod,
+  exportIsPersonal,
   nextReportRun,
   previousMonthPeriod,
   REPORT_NAME_MAX,
@@ -94,7 +95,7 @@ function cleanInput(input: ScheduleInput, permissions: readonly Permission[]) {
   }
   // A month-end report covers the month before each run, so it runs monthly (#72).
   if (exportUsesPeriod(input.kind) && cadence.frequency !== "monthly") {
-    throw itamError("BAD_REQUEST", "A month-end report runs monthly. Pick a day of the month.");
+    throw itamError("BAD_REQUEST", `${EXPORT_KIND_LABELS[input.kind]} covers the month before each run, so it runs monthly. Pick a day of the month.`);
   }
   const status = input.kind === "assets" ? input.assetStatus : undefined;
   return {
@@ -164,7 +165,9 @@ export const create = mutation({
     const access = await requireActor(ctx);
     await assertModuleOn(ctx, access.company._id, "exports");
     const fields = cleanInput(args, access.permissions);
-    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "report.scheduled"), "A scheduled report");
+    if (!exportIsPersonal(fields.kind)) {
+      assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "report.scheduled"), "A scheduled report");
+    }
     const mine = await ctx.db
       .query("reportSchedules")
       .withIndex("by_company_owner", (q) => q.eq("tenantId", access.company._id).eq("ownerUserId", access.user._id))
@@ -207,7 +210,7 @@ export const update = mutation({
     const { access, schedule } = await requireOwnSchedule(ctx, args.scheduleId);
     const { scheduleId: _id, enabled, ...input } = args;
     const fields = cleanInput(input, access.permissions);
-    if (enabled) {
+    if (enabled && !exportIsPersonal(fields.kind)) {
       assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "report.scheduled"), "A scheduled report");
     }
     const now = Date.now();
@@ -274,7 +277,9 @@ export const runNow = mutation({
     if (!canExport(schedule.kind, access.permissions)) {
       throw itamError("FORBIDDEN", "You cannot export this module.");
     }
-    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "export.requested"), "An export");
+    if (!exportIsPersonal(schedule.kind)) {
+      assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "export.requested"), "An export");
+    }
     const queued = await queueExport(ctx, {
       company: access.company,
       userId: access.user._id,
@@ -309,7 +314,7 @@ async function ownerBlocker(ctx: MutationCtx, schedule: Doc<"reportSchedules">) 
   if (!canExport(schedule.kind, permissions)) {
     return { company, message: `You can no longer export ${EXPORT_KIND_LABELS[schedule.kind].toLowerCase()}, so the schedule was paused.` };
   }
-  const scope = await loadLocationScope(ctx, { user, permissions });
+  const scope = exportIsPersonal(schedule.kind) ? { all: true } : await loadLocationScope(ctx, { user, permissions });
   if (!scope.all) {
     return { company, message: "You now work in some locations only, so company-wide reports were paused." };
   }

@@ -8,9 +8,15 @@ struct AssignAssetSheet: View {
     var done: () -> Void
 
     @State private var recipient: Recipient?
+    @State private var projectId: ConvexID?
     @State private var notes = ""
     @State private var busy = false
     @State private var error: String?
+
+    /// Projects are on and the person may link assets to them (#96).
+    private var offersProject: Bool {
+        store.has("projects") && store.can("projects.write")
+    }
 
     var body: some View {
         NavigationStack {
@@ -24,6 +30,13 @@ struct AssignAssetSheet: View {
                         RecipientPicker(selection: $recipient)
                     } label: {
                         LabeledContent("Person", value: recipient?.displayName ?? "Choose…")
+                    }
+                }
+                if offersProject {
+                    Section {
+                        ProjectPicker(projectId: $projectId)
+                    } footer: {
+                        Text("Optional. The asset is added to the project as deployed.")
                     }
                 }
                 Section {
@@ -57,6 +70,16 @@ struct AssignAssetSheet: View {
         defer { busy = false }
         do {
             try await store.convex.assign(asset.id, to: recipient, notes: notes.nilIfBlank)
+            if let projectId {
+                do {
+                    try await store.convex.linkAssetToProject(projectId, assetId: asset.id)
+                } catch {
+                    // The handout is saved; say what did not happen instead of failing the sheet.
+                    done()
+                    self.error = "Assigned, but not added to the project: \(error.localizedDescription)"
+                    return
+                }
+            }
             done()
             dismiss()
         } catch {
@@ -272,5 +295,57 @@ struct PersonRow: View {
     private var initials: String {
         let parts = name.split(separator: " ").prefix(2)
         return parts.compactMap(\.first).map(String.init).joined().uppercased()
+    }
+}
+
+/// Add an asset to a project (#96), from its page or after a scan.
+struct AddAssetToProjectSheet: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let asset: AssetDetail
+    var done: () -> Void
+
+    @State private var projectId: ConvexID?
+    @State private var role = "deployed"
+    @State private var runner = FormRunner()
+
+    private static let roles: [(String, String)] = [("deployed", "Deployed"), ("replaced", "Replaced"), ("loaned", "Loaned"), ("other", "Other")]
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    LabeledContent("Asset", value: asset.name)
+                    LabeledContent("Tag", value: asset.assetTag)
+                }
+                Section {
+                    ProjectPicker(projectId: $projectId)
+                    Picker("Role", selection: $role) {
+                        ForEach(Self.roles, id: \.0) { Text($0.1).tag($0.0) }
+                    }
+                } footer: {
+                    Text("Replaced assets are left out of the project's cost.")
+                }
+                ErrorSection(message: runner.error)
+            }
+            .disabled(runner.busy)
+            .navigationTitle("Add to project")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Add", role: .confirm) {
+                        Task {
+                            guard let projectId else { return }
+                            if await runner.run({ try await store.convex.linkAssetToProject(projectId, assetId: asset.id, role: role) }) {
+                                done()
+                                dismiss()
+                            }
+                        }
+                    }
+                    .disabled(projectId == nil || runner.busy)
+                }
+            }
+        }
     }
 }

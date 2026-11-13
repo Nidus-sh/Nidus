@@ -19,6 +19,8 @@ export const EXPORT_KINDS = [
   "mileage",
   "time_entries",
   "projects",
+  "mileage_report",
+  "time_report",
 ] as const;
 export type ExportKind = (typeof EXPORT_KINDS)[number];
 
@@ -32,6 +34,8 @@ export const EXPORT_KIND_LABELS: Record<ExportKind, string> = {
   mileage: "Mileage",
   time_entries: "Time entries",
   projects: "Projects",
+  mileage_report: "My mileage report",
+  time_report: "My time report",
 };
 
 export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
@@ -47,6 +51,10 @@ export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
   time_entries:
     "Every time entry, newest first, with person, project, task, hours, billable, labor cost, and approval status. Pick a month to export only that month.",
   projects: "One row per project with status, owner, dates, cost center, locations, budget, and linked record counts.",
+  mileage_report:
+    "Your own trips for one finished month, with distance, rate, reimbursement, tolls and parking, and approval status, plus totals. Only trips you drove; each person gets their own.",
+  time_report:
+    "Your own time for one finished month, with project, task, hours, billable, labor cost, and approval status, plus totals. Only your entries; each person gets their own.",
 };
 
 /** The company module an export kind belongs to (#86); it is offered only while the module is on. */
@@ -57,6 +65,8 @@ export const EXPORT_FEATURES: Partial<Record<ExportKind, CompanyFeature>> = {
   mileage: "mileage",
   time_entries: "timeLog",
   projects: "projects",
+  mileage_report: "mileage",
+  time_report: "timeLog",
 };
 
 /**
@@ -75,7 +85,19 @@ export const EXPORT_PERMISSIONS: Record<ExportKind, readonly Permission[]> = {
   mileage: ["timesheets.approve"],
   time_entries: ["timesheets.approve"],
   projects: ["projects.read"],
+  // The person's own trips or time: anyone signed in while the module is on (see canExport).
+  mileage_report: [],
+  time_report: [],
 };
+
+/**
+ * Reports about the person who runs them (#95): their own mileage or time.
+ * Anyone signed in may run one while its module is on, location scope does
+ * not apply, and the file holds only rows where they are the driver or person.
+ */
+export function exportIsPersonal(kind: ExportKind): kind is "mileage_report" | "time_report" {
+  return kind === "mileage_report" || kind === "time_report";
+}
 
 /**
  * The month-end report (#72) shows invoices, costs and holders across assets
@@ -85,6 +107,7 @@ export const EXPORT_PERMISSIONS: Record<ExportKind, readonly Permission[]> = {
 const MONTH_END_ALL: readonly Permission[] = ["reports.read", "assets.write", "inventory.write"];
 
 export function canExport(kind: ExportKind, permissions: readonly Permission[]) {
+  if (exportIsPersonal(kind)) return true;
   if (kind === "month_end" && MONTH_END_ALL.every((permission) => permissions.includes(permission))) {
     return true;
   }
@@ -97,7 +120,13 @@ export function isExportKind(value: string): value is ExportKind {
 
 /** Whether the module has archived rows that the "include archived" filter can add. */
 export function exportHasArchived(kind: ExportKind) {
-  return kind !== "tickets" && kind !== "month_end" && kind !== "mileage" && kind !== "time_entries";
+  return (
+    kind !== "tickets" &&
+    kind !== "month_end" &&
+    kind !== "mileage" &&
+    kind !== "time_entries" &&
+    !exportIsPersonal(kind)
+  );
 }
 
 /** Exports that may be narrowed to one month (`period`, YYYY-MM), any month up to the current one. */
@@ -105,9 +134,9 @@ export function exportPeriodOptional(kind: ExportKind) {
   return kind === "mileage" || kind === "time_entries";
 }
 
-/** Exports that cover one finished month and take a `period` (YYYY-MM). */
+/** Exports that cover one finished month and take a `period` (YYYY-MM). Scheduled, they run monthly and cover the month before. */
 export function exportUsesPeriod(kind: ExportKind) {
-  return kind === "month_end";
+  return kind === "month_end" || exportIsPersonal(kind);
 }
 
 export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
@@ -208,6 +237,28 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
   ],
   // Sectioned; see MONTH_END_SECTIONS in monthEnd.ts.
   month_end: [],
+  mileage_report: [
+    "date",
+    "project",
+    "vehicle",
+    "from",
+    "via",
+    "to",
+    "round_trip",
+    "purpose",
+    "odometer_start",
+    "odometer_end",
+    "distance",
+    "unit",
+    "rate",
+    "reimbursement",
+    "tolls_parking",
+    "currency",
+    "status",
+    "paid_date",
+    "notes",
+  ],
+  time_report: ["date", "project", "task", "hours", "billable", "hourly_cost", "labor_cost", "currency", "status", "notes"],
 };
 
 /** Rows in one file. Past this the file stops and says so. */
@@ -277,7 +328,7 @@ export function exportFileName(
 
 /**
  * CSV re-imports cleanly; XLSX opens in Excel with a header row, filters, and
- * real numbers (#71). PDF is a printable copy, offered for the month-end report only.
+ * real numbers (#71). PDF is a printable copy, offered for the month-end, mileage and time reports.
  */
 export const EXPORT_FORMATS = ["csv", "xlsx", "pdf"] as const;
 export type ExportFormat = (typeof EXPORT_FORMATS)[number];
@@ -290,7 +341,7 @@ export const EXPORT_FORMAT_LABELS: Record<ExportFormat, string> = {
 
 /** The formats one kind of export can be written as. */
 export function exportFormatsFor(kind: ExportKind): readonly ExportFormat[] {
-  return kind === "month_end" ? ["xlsx", "pdf", "csv"] : ["csv", "xlsx"];
+  return kind === "month_end" || exportIsPersonal(kind) ? ["xlsx", "pdf", "csv"] : ["csv", "xlsx"];
 }
 
 export function isExportFormat(value: string): value is ExportFormat {
@@ -308,6 +359,8 @@ export const EXPORT_NUMERIC_COLUMNS: Record<ExportKind, readonly string[]> = {
   mileage: ["odometer_start", "odometer_end", "distance", "rate", "reimbursement", "tolls_parking"],
   time_entries: ["hours", "minutes", "hourly_cost", "labor_cost"],
   projects: ["budget", "linked_assets", "linked_invoices", "linked_tickets"],
+  mileage_report: ["odometer_start", "odometer_end", "distance", "rate", "reimbursement", "tolls_parking"],
+  time_report: ["hours", "hourly_cost", "labor_cost"],
 };
 
 /* --------------------------------- schedules --------------------------------- */

@@ -27,7 +27,7 @@ struct AssetDetailView: View {
     @Environment(\.dismiss) private var dismissView
 
     enum AssetSheet: String, Identifiable {
-        case edit, assign, returnAsset, move, invoice, ticket
+        case edit, assign, returnAsset, move, invoice, ticket, project
         var id: String { rawValue }
     }
 
@@ -140,6 +140,7 @@ struct AssetDetailView: View {
                 case .move: MoveAssetSheet(asset: asset) { Task { await load() } }
                 case .invoice: InvoiceUploadSheet(assetId: asset.id, stockItemId: nil) { Task { await load() } }
                 case .ticket: LinkTicketSheet(assetTag: asset.assetTag) { Task { await load() } }
+                case .project: AddAssetToProjectSheet(asset: asset) {}
                 }
             }
             .confirmationDialog("Archive \(asset.name)?", isPresented: $confirmArchive, titleVisibility: .visible) {
@@ -364,6 +365,9 @@ struct AssetDetailView: View {
                     Label("Share tag", systemImage: "square.and.arrow.up")
                 }
                 Button("Copy tag", systemImage: "doc.on.doc") { UIPasteboard.general.string = asset.assetTag }
+                if store.has("projects"), store.can("projects.write"), !asset.isArchived {
+                    Button("Add to project", systemImage: "folder.badge.plus") { sheet = .project }
+                }
                 if store.can("assets.archive") {
                     Divider()
                     if asset.isArchived {

@@ -19,6 +19,8 @@ final class SessionStore {
     private(set) var convex: ConvexClient
     /// Optional company modules that are on (#86): projects, mileage, time, vehicles.
     private(set) var modules: CompanyModules?
+    /// Trips and time saved on the device while offline (#96).
+    let drafts = OfflineDrafts()
 
     private var sessionToken: String?
 
@@ -85,7 +87,11 @@ final class SessionStore {
             }
             access = current
             phase = .signedIn
+            if let id = current.user?.id {
+                UserDefaults.standard.set(id, forKey: lastUserKey)
+            }
             await loadModules()
+            await syncDrafts()
         } catch let error as NidusError where error.status == 401 {
             await endSession(callServer: false)
         } catch {
@@ -98,6 +104,24 @@ final class SessionStore {
     /// Reloads which modules are on. Off (nil) hides them; the server enforces them either way.
     func loadModules() async {
         modules = (try? await convex.companyModules()) ?? modules
+    }
+
+    // MARK: Offline drafts
+
+    private var lastUserKey: String { "nidus.lastUser.\(backend.rawValue)" }
+
+    /// Whose drafts this device sends: the signed-in person, or the last one
+    /// seen on this backend while the session cannot load (offline at launch).
+    var draftAccount: String? {
+        guard phase == .signedIn else { return nil }
+        guard let id = access?.user?.id ?? UserDefaults.standard.string(forKey: lastUserKey) else { return nil }
+        return "\(backend.rawValue):\(id)"
+    }
+
+    /// Sends drafts saved offline. Returns how many went.
+    @discardableResult
+    func syncDrafts() async -> Int {
+        await drafts.sync(using: convex, account: draftAccount)
     }
 
     /// Modules that are on before the flags load (`DEFAULT_FEATURES` in packages/shared/src/projects.ts).

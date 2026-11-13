@@ -493,23 +493,49 @@ function tableLines(headers: readonly string[], rows: readonly (readonly string[
 
 /** A printable landscape PDF: header, summary, then each section as a table. */
 export function monthEndPdf(report: MonthEndReport) {
-  const lines: Line[] = [];
   const [title, ...about] = headerLines(report);
-  lines.push({ font: "bold", size: 14, text: title!, before: 0 });
-  for (const line of about) lines.push({ font: "regular", size: 8, text: line, before: 2 });
-  lines.push({ font: "bold", size: 11, text: "Summary", before: 12 });
-  lines.push(...tableLines(MONTH_END_SUMMARY_COLUMNS, monthEndSummary(report)));
-  for (const key of MONTH_END_SECTION_KEYS) {
-    const spec = MONTH_END_SECTIONS[key];
-    const rows = report.sections[key];
-    lines.push({ font: "bold", size: 11, text: `${spec.title} (${rows.length})`, before: 14 });
-    lines.push({ font: "regular", size: 8, text: spec.description, before: 2 });
-    if (rows.length === 0) {
+  return tablesPdf({
+    title: title!,
+    about,
+    tables: [
+      { title: "Summary", columns: MONTH_END_SUMMARY_COLUMNS, rows: monthEndSummary(report) },
+      ...MONTH_END_SECTION_KEYS.map((key) => ({
+        title: `${MONTH_END_SECTIONS[key].title} (${report.sections[key].length})`,
+        description: MONTH_END_SECTIONS[key].description,
+        columns: MONTH_END_SECTIONS[key].columns,
+        rows: report.sections[key],
+      })),
+    ],
+    footer: `${report.companyName} - ${monthPeriodLabel(report.period)}`,
+  });
+}
+
+/** One titled table in a printable PDF. An empty table prints "None.". */
+export type PdfTable = {
+  title: string;
+  description?: string;
+  columns: readonly string[];
+  rows: readonly (readonly string[])[];
+};
+
+/**
+ * A printable landscape PDF of titled tables (month-end, mileage and time
+ * reports). Text is printable ASCII (see pdfText); each page has a footer
+ * with `footer` and the page number.
+ */
+export function tablesPdf(doc: { title: string; about: readonly string[]; tables: readonly PdfTable[]; footer: string }) {
+  const lines: Line[] = [];
+  lines.push({ font: "bold", size: 14, text: doc.title, before: 0 });
+  for (const line of doc.about) lines.push({ font: "regular", size: 8, text: line, before: 2 });
+  doc.tables.forEach((table, index) => {
+    lines.push({ font: "bold", size: 11, text: table.title, before: index === 0 ? 12 : 14 });
+    if (table.description) lines.push({ font: "regular", size: 8, text: table.description, before: 2 });
+    if (table.rows.length === 0) {
       lines.push({ font: "regular", size: 8, text: "None.", before: 4 });
     } else {
-      lines.push(...tableLines(spec.columns, rows));
+      lines.push(...tableLines(table.columns, table.rows));
     }
-  }
+  });
 
   // Lay lines onto pages; a table that breaks repeats its header on the next page.
   const pages: Array<Array<{ line: Line; y: number }>> = [[]];
@@ -535,7 +561,7 @@ export function monthEndPdf(report: MonthEndReport) {
   }
 
   const fontRef = { mono: "F1", bold: "F2", regular: "F3" } as const;
-  const footerLabel = pdfText(`${report.companyName} - ${monthPeriodLabel(report.period)}`);
+  const footerLabel = pdfText(doc.footer);
   const streams = pages.map((page, index) => {
     const commands = page.map(
       ({ line, y: at }) => `BT /${fontRef[line.font]} ${line.size} Tf ${MARGIN} ${at.toFixed(1)} Td (${escapePdf(pdfText(line.text))}) Tj ET`,

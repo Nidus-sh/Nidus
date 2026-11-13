@@ -35,6 +35,7 @@ struct MileageListView: View {
                     }
                 }
             }
+            DraftsSection(kind: .trip) { await load() }
             Section("Trips") {
                 ForEach(list?.trips ?? []) { trip in
                     RouteLink(Route.trip(trip.id)) { TripRow(trip: trip) }
@@ -61,6 +62,7 @@ struct MileageListView: View {
 
     private func load() async {
         let range = range
+        await store.syncDrafts()
         await runner.run { list = try await store.convex.myTrips(from: range.from, to: range.to) }
     }
 }
@@ -208,7 +210,9 @@ struct TripFormView: View {
     @State private var stops: [StopDraft] = []
     /// Distance of the last leg (last stop → to), when typed per leg.
     @State private var lastLeg = ""
-    @State private var useOdometer = false
+    @State private var measure: Measure = .distance
+    @State private var tracker = TripTracker()
+    @State private var locating: RouteEnd?
     @State private var distance = ""
     @State private var odometerStart = ""
     @State private var odometerEnd = ""
@@ -224,6 +228,18 @@ struct TripFormView: View {
         vehicles.first { $0.id == vehicle }?.unit ?? config?.unit ?? store.modules?.distanceUnit ?? "mi"
     }
 
+    enum Measure: Hashable { case distance, odometer, gps }
+    enum RouteEnd { case from, to }
+
+    private var useOdometer: Bool { measure == .odometer }
+
+    /// The GPS distance once tracking stopped, in the form's unit, to 0.1.
+    private var tracked: Double? {
+        guard measure == .gps, tracker.phase == .stopped else { return nil }
+        let value = (tracker.distance(in: unit) * 10).rounded() / 10
+        return value > 0 ? value : nil
+    }
+
     struct StopDraft: Identifiable {
         let id = UUID()
         var name = ""
@@ -231,7 +247,7 @@ struct TripFormView: View {
     }
 
     /// With stops, distance mode asks for each leg and adds them up.
-    private var perLeg: Bool { !useOdometer && !stops.isEmpty }
+    private var perLeg: Bool { measure == .distance && !stops.isEmpty }
 
     /// Every leg's distance, or nil while one is missing.
     private var legs: [Double]? {
@@ -246,7 +262,9 @@ struct TripFormView: View {
 
     private var counted: Double? {
         let oneWay: Double?
-        if useOdometer {
+        if measure == .gps {
+            oneWay = tracked
+        } else if useOdometer {
             guard let start = Double(odometerStart), let end = Double(odometerEnd), end > start else { return nil }
             oneWay = end - start
         } else if perLeg {
@@ -273,8 +291,8 @@ struct TripFormView: View {
                             ForEach(vehicles) { row in Text(row.plate.map { "\(row.name) · \($0)" } ?? row.name).tag(Optional(row.id)) }
                         }
                         .onChange(of: vehicle) { _, id in
-                            if let reading = vehicles.first(where: { $0.id == id })?.odometer, odometerStart.isEmpty {
-                                useOdometer = true
+                            if let reading = vehicles.first(where: { $0.id == id })?.odometer, odometerStart.isEmpty, measure != .gps {
+                                measure = .odometer
                                 odometerStart = reading.formatted(.number.grouping(.never))
                             }
                         }
@@ -284,6 +302,7 @@ struct TripFormView: View {
                     HStack {
                         RouteMarker(systemImage: "circle.circle", label: "From")
                         TextField("From", text: $from)
+                        currentPlaceButton(.from)
                     }
                     ForEach(Array($stops.enumerated()), id: \.element.wrappedValue.id) { index, stop in
                         StopRow(index: index, stop: stop, unit: unit, showsLeg: perLeg)
@@ -292,7 +311,7 @@ struct TripFormView: View {
                     HStack {
                         RouteMarker(systemImage: "flag.checkered", label: "To")
                         TextField("To", text: $to)
-                        if perLeg { legField($lastLeg) }
+                        if perLeg { legField($lastLeg) } else { currentPlaceButton(.to) }
                     }
                     if stops.count < 10 {
                         Button { withAnimation { stops.append(StopDraft()) } } label: {
@@ -309,12 +328,16 @@ struct TripFormView: View {
                     }
                 }
                 Section {
-                    Picker("Measure by", selection: $useOdometer) {
-                        Text("Distance").tag(false)
-                        Text("Odometer").tag(true)
+                    Picker("Measure by", selection: $measure) {
+                        Text("Distance").tag(Measure.distance)
+                        Text("Odometer").tag(Measure.odometer)
+                        Text("GPS").tag(Measure.gps)
                     }
                     .pickerStyle(.segmented)
-                    if useOdometer {
+                    .disabled(tracker.isRunning)
+                    if measure == .gps {
+                        LabeledContent("Distance", value: tracked.map { "\($0.formatted(.number.precision(.fractionLength(1)))) \(unit)" } ?? "Track the drive below")
+                    } else if useOdometer {
                         TextField("Odometer start", text: $odometerStart).keyboardType(.decimalPad)
                         TextField("Odometer end", text: $odometerEnd).keyboardType(.decimalPad)
                     } else if perLeg {
@@ -324,7 +347,13 @@ struct TripFormView: View {
                     }
                     Toggle("Round trip", isOn: $roundTrip)
                 } footer: {
-                    if let counted { Text("Counts \(counted.formatted(.number.precision(.fractionLength(0...1)))) \(unit).") }
+                    VStack(alignment: .leading, spacing: 4) {
+                        if let counted { Text("Counts \(counted.formatted(.number.precision(.fractionLength(0...1)))) \(unit).") }
+                        if measure == .gps { Text("GPS counts the whole drive. Turn on Round trip only if you tracked one way.") }
+                    }
+                }
+                if measure == .gps {
+                    TripTrackerSection(tracker: tracker, unit: unit)
                 }
                 Section {
                     TextField("Tolls and parking (optional)", text: $tolls).keyboardType(.decimalPad)
@@ -339,7 +368,12 @@ struct TripFormView: View {
             .navigationTitle("Log a trip")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
-                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .cancellationAction) {
+                    Button("Cancel", role: .cancel) {
+                        tracker.reset()
+                        dismiss()
+                    }
+                }
                 if config?.approvals == true {
                     ToolbarItem(placement: .primaryAction) {
                         Menu {
@@ -362,12 +396,43 @@ struct TripFormView: View {
             .fullScreenCover(isPresented: $takingPhoto) {
                 PhotoCaptureView(title: "Odometer or receipt", limit: 4) { images in photos.append(contentsOf: images) }
             }
+            .onChange(of: tracker.phase) { _, phase in
+                guard phase == .stopped else { return }
+                Task { await nameTrackedEnds() }
+            }
+            .interactiveDismissDisabled(tracker.isRunning)
             .avoidsDuoKeyboard()
         }
     }
 
     private var canSave: Bool {
-        purpose.nilIfBlank != nil && counted != nil && !runner.busy && stops.allSatisfy { $0.name.nilIfBlank != nil }
+        purpose.nilIfBlank != nil && counted != nil && !runner.busy && !tracker.isRunning && stops.allSatisfy { $0.name.nilIfBlank != nil }
+    }
+
+    /// A button that fills From or To with where the phone is now.
+    private func currentPlaceButton(_ end: RouteEnd) -> some View {
+        Button {
+            Task {
+                locating = end
+                defer { locating = nil }
+                guard let location = await TripTracker.currentLocation(), let name = await TripTracker.placeName(location) else {
+                    runner.error = "Could not find where you are. Type the place instead."
+                    return
+                }
+                if end == .from { from = name } else { to = name }
+            }
+        } label: {
+            if locating == end { ProgressView() } else { Image(systemName: "location") }
+        }
+        .buttonStyle(.borderless)
+        .disabled(locating != nil)
+        .accessibilityLabel(end == .from ? "Use current place for From" : "Use current place for To")
+    }
+
+    /// After a tracked drive, names the start and end places when From and To are empty.
+    private func nameTrackedEnds() async {
+        if from.nilIfBlank == nil, let first = tracker.firstLocation, let name = await TripTracker.placeName(first) { from = name }
+        if to.nilIfBlank == nil, let last = tracker.lastLocation, let name = await TripTracker.placeName(last) { to = name }
     }
 
     private func legField(_ text: Binding<String>) -> some View {
@@ -384,24 +449,33 @@ struct TripFormView: View {
             toText: to.nilIfBlank,
             stops: stops.isEmpty ? nil : stops.map { TripInput.StopInput(text: $0.name.trimmingCharacters(in: .whitespaces)) },
             legDistances: perLeg ? legs : nil,
-            distance: useOdometer || perLeg ? nil : number(distance),
+            distance: measure == .gps ? tracked : useOdometer || perLeg ? nil : number(distance),
             odometerStart: useOdometer ? Double(odometerStart) : nil,
             odometerEnd: useOdometer ? Double(odometerEnd) : nil,
             roundTrip: roundTrip,
             purpose: purpose,
-            notes: notes.nilIfBlank,
+            notes: measure == .gps ? [notes.nilIfBlank, "Distance tracked by GPS."].compactMap { $0 }.joined(separator: "\n") : notes.nilIfBlank,
             expenseMinor: tollsMinor.flatMap { $0 > 0 ? $0 : nil },
             expenseCurrency: nil,
             submit: submit ? true : nil
         )
+        let jpegs = photos.compactMap { $0.resizedForUpload().jpegData(compressionQuality: 0.72) }
         let ok = await runner.run {
-            let saved = try await store.convex.createTrip(input)
-            for (index, image) in photos.enumerated() {
-                guard let jpeg = image.resizedForUpload().jpegData(compressionQuality: 0.72) else { continue }
+            let saved: TripSaved
+            do {
+                saved = try await store.convex.createTrip(input)
+            } catch let error as NidusError where error == .network {
+                // Offline (#96): keep it on the device and send it when Nidus is reachable.
+                guard let account = store.draftAccount else { throw error }
+                try store.drafts.addTrip(input, photos: jpegs, account: account)
+                return
+            }
+            for (index, jpeg) in jpegs.enumerated() {
                 try await store.convex.uploadTripFile(jpeg, contentType: "image/jpeg", fileName: "trip-\(index + 1).jpg", kind: "photo", to: saved.tripId)
             }
         }
         if ok {
+            tracker.reset()
             onSaved()
             dismiss()
         }

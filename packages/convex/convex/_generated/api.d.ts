@@ -130,6 +130,7 @@ import type * as operatorTenantUsers from "../operatorTenantUsers.js";
 import type * as ownerRecovery from "../ownerRecovery.js";
 import type * as passwordReset from "../passwordReset.js";
 import type * as people from "../people.js";
+import type * as personalReports from "../personalReports.js";
 import type * as photoConvert from "../photoConvert.js";
 import type * as photoConvertDb from "../photoConvertDb.js";
 import type * as platform from "../platform.js";
@@ -279,6 +280,7 @@ declare const fullApi: ApiFromModules<{
   ownerRecovery: typeof ownerRecovery;
   passwordReset: typeof passwordReset;
   people: typeof people;
+  personalReports: typeof personalReports;
   photoConvert: typeof photoConvert;
   photoConvertDb: typeof photoConvertDb;
   platform: typeof platform;

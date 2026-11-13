@@ -87,6 +87,12 @@ function MileageContent() {
               </Button>
             ) : null}
             <Button asChild variant="outline">
+              <Link to="/exports" search={{ kind: "mileage_report" }}>
+                <FileDown />
+                My report
+              </Link>
+            </Button>
+            <Button asChild variant="outline">
               <Link to="/mileage/statement">
                 <Printer />
                 Statement

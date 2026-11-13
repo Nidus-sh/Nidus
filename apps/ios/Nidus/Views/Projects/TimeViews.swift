@@ -30,6 +30,7 @@ struct TimeListView: View {
                     LabeledContent("Billable", value: formatMinutes(totals.billableMinutes))
                 }
             }
+            DraftsSection(kind: .time) { await load() }
             Section("Entries") {
                 ForEach(list?.entries ?? []) { entry in
                     VStack(alignment: .leading, spacing: 4) {
@@ -83,6 +84,7 @@ struct TimeListView: View {
 
     private func load() async {
         let range = range
+        await store.syncDrafts()
         await runner.run { list = try await store.convex.myTime(from: range.from, to: range.to) }
     }
 }
@@ -170,9 +172,71 @@ struct TimeFormView: View {
             notes: notes.nilIfBlank,
             submit: submit ? true : nil
         )
-        if await runner.run({ try await store.convex.createTime(input) }) {
+        let saved = await runner.run {
+            do {
+                try await store.convex.createTime(input)
+            } catch let error as NidusError where error == .network {
+                // Offline (#96): keep it on the device and send it when Nidus is reachable.
+                guard let account = store.draftAccount else { throw error }
+                try store.drafts.addTime(input, account: account)
+            }
+        }
+        if saved {
             onSaved()
             dismiss()
+        }
+    }
+}
+
+/// Trips or time saved on this device while offline (#96), with Send now and Discard.
+struct DraftsSection: View {
+    @Environment(SessionStore.self) private var store
+    let kind: OfflineDrafts.Draft.Kind
+    var reload: () async -> Void
+    @State private var discarding: OfflineDrafts.Draft?
+
+    var body: some View {
+        let pending = store.drafts.pending(kind, account: store.draftAccount)
+        if !pending.isEmpty {
+            Section {
+                ForEach(pending) { draft in
+                    VStack(alignment: .leading, spacing: 4) {
+                        HStack {
+                            Text(draft.title).font(.body.weight(.medium)).lineLimit(1)
+                            Spacer()
+                            Label("On this device", systemImage: "icloud.slash").labelStyle(.iconOnly).foregroundStyle(.secondary)
+                        }
+                        Text([Day.label(draft.day), draft.photoCount > 0 ? "\(draft.photoCount) photo\(draft.photoCount == 1 ? "" : "s")" : nil].compactMap { $0 }.joined(separator: " · "))
+                            .font(.caption).foregroundStyle(.secondary)
+                        if let error = draft.lastError {
+                            Text(error).font(.caption).foregroundStyle(.red)
+                        }
+                    }
+                    .swipeActions {
+                        Button("Discard", role: .destructive) { discarding = draft }
+                    }
+                }
+                Button {
+                    Task {
+                        await store.syncDrafts()
+                        await reload()
+                    }
+                } label: {
+                    if store.drafts.syncing { ProgressView() } else { Label("Send now", systemImage: "arrow.up.circle") }
+                }
+                .disabled(store.drafts.syncing)
+            } header: {
+                Text("Waiting to send")
+            } footer: {
+                Text("Saved on this device while Nidus could not be reached. They are sent when you are back online.")
+            }
+            .confirmationDialog("Discard this draft?", isPresented: Binding(get: { discarding != nil }, set: { if !$0 { discarding = nil } }), titleVisibility: .visible) {
+                Button("Discard", role: .destructive) {
+                    if let discarding { store.drafts.discard(discarding.id) }
+                }
+            } message: {
+                Text("It was never sent, so it will be gone.")
+            }
         }
     }
 }

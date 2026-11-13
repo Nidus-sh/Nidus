@@ -213,7 +213,7 @@ function ExportCard({
             onSchedule(
               newScheduleDraft(kind, {
                 format,
-                ...(usesPeriod ? { name: "Month-end report", hourUtc: 6 } : {}),
+                ...(usesPeriod ? { name: EXPORT_KIND_LABELS[kind], hourUtc: 6 } : {}),
                 includeArchived: exportHasArchived(kind) && includeArchived,
                 assetStatus: kind === "assets" ? status : "",
               }),

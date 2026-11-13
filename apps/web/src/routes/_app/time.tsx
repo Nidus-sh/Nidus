@@ -63,6 +63,12 @@ function Timesheet() {
                 </Link>
               </Button>
             ) : null}
+            <Button asChild variant="outline">
+              <Link to="/exports" search={{ kind: "time_report" }}>
+                <FileDown />
+                My report
+              </Link>
+            </Button>
             {config.approvals && drafts.length > 0 ? (
               <Button
                 type="button"

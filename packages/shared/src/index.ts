@@ -335,6 +335,7 @@ export {
   EXPORT_NUMERIC_COLUMNS,
   exportFormatsFor,
   exportUsesPeriod,
+  exportIsPersonal,
   isExportFormat,
   nextReportRun,
   REPORT_FREQUENCIES,
@@ -523,6 +524,8 @@ export {
   MONTH_END_INVOICE_FOLDER,
   monthEndCsvColumns,
   monthEndPdf,
+  tablesPdf,
+  type PdfTable,
   monthEndRow,
   monthEndRowCount,
   monthEndSummary,
@@ -563,3 +566,12 @@ export {
   type ErrorReport,
 } from "./errors";
 export * from "./projects";
+export {
+  PERSONAL_REPORT_SUMMARY_COLUMNS,
+  personalReportCsv,
+  personalReportPdf,
+  personalReportSummary,
+  personalReportXlsx,
+  type PersonalReport,
+  type PersonalReportKind,
+} from "./personalReport";
