@@ -307,6 +307,10 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
     emailAndPassword: {
       enabled: localDevBypassEnabled() || platformEmailAuthConfigured(),
       requireEmailVerification: false,
+      // Operators are created by platform.bootstrap or an invite and set their
+      // password through /operator/sign-in. Only the localhost preview admin
+      // uses Better Auth's own sign-up.
+      disableSignUp: !localDevBypassEnabled(),
     },
     hooks: {
       before: createAuthMiddleware(async (authCtx) => {

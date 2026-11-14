@@ -11,6 +11,7 @@ import {
   revokeOperatorSessionFactors,
 } from "./platformAuth";
 import { totpCounterFresh } from "./totp";
+import { openSecret } from "./secretBox";
 
 type DbCtx = QueryCtx | MutationCtx;
 
@@ -188,7 +189,7 @@ export async function loadTotpMaterial(
   }
   const pending =
     purpose === "enroll" ? !operator.totpEnrolled : operator.totpEnrolled;
-  return { pending, secret: pending ? operator.totpSecret : null };
+  return { pending, secret: pending ? (openSecret(operator.totpSecret, "totp") ?? null) : null };
 }
 
 export async function commitTotpAttempt(

@@ -177,7 +177,7 @@ class SoftwarePasskey {
 }
 
 async function readyOperator(t: ReturnType<typeof convexTest>) {
-  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
+  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
   const started = await operator.mutation(api.platform.beginTotpEnrollment, {});
@@ -356,7 +356,8 @@ describe("platform operator passkeys", () => {
       void enabled.$context.catch(() => undefined);
       expect(enabled.options.emailAndPassword?.enabled).toBe(true);
       expect(await emailCredentialRejection({}, "/sign-in/email", "ada@northwind.example")).toMatch(/platform operator/i);
-      expect(await emailCredentialRejection({}, "/sign-up/email", OPERATOR)).toBeNull();
+      // The first operator comes from platform.bootstrap with the bootstrap code, not Better Auth sign-up.
+      expect(await emailCredentialRejection({}, "/sign-up/email", OPERATOR)).toMatch(/platform operator/i);
       expect(await emailCredentialRejection({}, "/callback/microsoft", "ada@northwind.example")).toBeNull();
 
       const t = convexTest(schema, modules);

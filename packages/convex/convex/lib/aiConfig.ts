@@ -1,6 +1,7 @@
 import { DEFAULT_AI_MODELS } from "@itam/shared";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { openSecret } from "./secretBox";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -31,7 +32,7 @@ export function resolveAi(row: Doc<"aiSettings"> | null): AiResolution {
   }
   return {
     enabled: true,
-    call: { provider: row.provider, model: row.model || DEFAULT_AI_MODELS[row.provider], apiKey: row.apiKey },
+    call: { provider: row.provider, model: row.model || DEFAULT_AI_MODELS[row.provider], apiKey: openSecret(row.apiKey, "ai_key") },
   };
 }
 

@@ -5,6 +5,7 @@ import { writeAudit } from "./audit";
 import { companyEntitlements, loadBillingRow } from "./billing";
 import { auditEntraSnapshot, normalizeEntraWrite, parseEntraRow } from "./entraSettings";
 import { itamError } from "./errors";
+import { sealSecret } from "./secretBox";
 
 export async function entraRowsForCompany(ctx: QueryCtx | MutationCtx, companyId: Id<"tenants">) {
   const rows = await ctx.db
@@ -76,7 +77,7 @@ export async function saveCompanyEntraSettings(
     enabled: true,
     settingsJson: next.settingsJson,
     secretEnvName: "MICROSOFT_CLIENT_SECRET",
-    secretValue: next.clientSecret,
+    secretValue: sealSecret(next.clientSecret, "integration"),
     ...(actor.actorUserId ? { updatedByUserId: actor.actorUserId } : {}),
     updatedAt: now,
   };

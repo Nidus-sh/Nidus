@@ -70,7 +70,7 @@ function PlatformSignInPage() {
         throw new Error("Use a password of at least 12 characters, and not the same as the email.");
       }
       if (mode === "bootstrap") {
-        await bootstrap({ email, displayName });
+        await bootstrap({ email, displayName, bootstrapCode: setupCode.trim() });
       }
       const body: Record<string, string> = { email, password };
       if (setupCode.trim()) {
@@ -219,10 +219,24 @@ function PlatformSignInPage() {
             />
           </Field>
           {setupOpen ? (
-            <Field>
-              <FieldLabel htmlFor="op-name">Display name</FieldLabel>
-              <Input id="op-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
-            </Field>
+            <>
+              <Field>
+                <FieldLabel htmlFor="op-name">Display name</FieldLabel>
+                <Input id="op-name" value={displayName} onChange={(event) => setDisplayName(event.target.value)} />
+              </Field>
+              <Field>
+                <FieldLabel htmlFor="op-bootstrap">Bootstrap code</FieldLabel>
+                <Input
+                  id="op-bootstrap"
+                  autoComplete="one-time-code"
+                  value={setupCode}
+                  onChange={(event) => setSetupCode(event.target.value)}
+                />
+                <p className="text-xs text-muted-foreground">
+                  The ITAM_PLATFORM_BOOTSTRAP_CODE value set on the Convex deployment.
+                </p>
+              </Field>
+            </>
           ) : (
             <Field>
               <FieldLabel htmlFor="op-setup">Setup code</FieldLabel>
@@ -251,7 +265,12 @@ function PlatformSignInPage() {
           <div className="flex flex-col gap-2">
             <Button
               type="button"
-              disabled={pending || !email || password.length < 12 || (setupOpen && displayName.trim().length < 2)}
+              disabled={
+                pending ||
+                !email ||
+                password.length < 12 ||
+                (setupOpen && (displayName.trim().length < 2 || setupCode.trim().length < 16))
+              }
               onClick={() => void establishPassword(setupOpen ? "bootstrap" : "signin")}
             >
               {setupOpen ? "Create operator and continue" : "Sign in with password"}

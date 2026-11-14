@@ -12,6 +12,7 @@ import { notifyDryRun } from "./lib/notifyMode";
 import { loadTenets, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { canonicalTeamsWebhook, publicTeams, teamsWebhookForSend } from "./lib/teamsSettings";
 import { alertRuleKey, deliveryStatus, notificationSeverity } from "./validators";
+import { sealSecret } from "./lib/secretBox";
 
 export const listRules = query({
   args: {},
@@ -136,7 +137,7 @@ export const updateTeams = mutation({
       provider: "teams" as const,
       enabled: args.enabled,
       settingsJson: "{}",
-      ...(secret ? { secretValue: secret } : {}),
+      ...(secret ? { secretValue: sealSecret(secret, "integration") } : {}),
       updatedByUserId: access.user._id,
       updatedAt: now,
     };

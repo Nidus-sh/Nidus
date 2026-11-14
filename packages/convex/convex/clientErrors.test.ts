@@ -67,7 +67,7 @@ describe("what people see", () => {
 
 async function readyOperator(t: ReturnType<typeof convexTest>) {
   process.env.ITAM_PLATFORM_ADMIN_EMAIL = OPERATOR;
-  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
+  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
   const started = await operator.mutation(api.platform.beginTotpEnrollment, {});

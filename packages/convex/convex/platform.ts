@@ -3,6 +3,7 @@ import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
+import { hashPassword } from "./lib/password";
 import { queueSecurityNotice } from "./lib/email/notices";
 import { itamError } from "./lib/errors";
 import { bytesToBase64Url, resolvePasskeyCeremony } from "@itam/shared";
@@ -30,6 +31,7 @@ import {
 import { commitTotpAttempt } from "./lib/operatorAttempt";
 import { generateTotpSecret, otpauthUrl, totpMatchCounter } from "./lib/totp";
 import { mergeTenets, normalizeCompanyOverride, normalizeTenets } from "@itam/shared";
+import { openSecret, sealSecret } from "./lib/secretBox";
 
 const TOTP_CODE = v.string();
 
@@ -115,9 +117,30 @@ export const bootstrapStatus = query({
   handler: async (ctx) => {
     const emailConfigured = platformAdminEmail().length > 0;
     const existing = await ctx.db.query("platformOperators").take(1);
-    return { open: emailConfigured && existing.length === 0, emailConfigured };
+    return { open: emailConfigured && platformBootstrapCode() !== null && existing.length === 0, emailConfigured };
   },
 });
+
+/**
+ * Deploy-time secret that must accompany the first operator's creation and
+ * first sign-in. Knowing ITAM_PLATFORM_ADMIN_EMAIL alone is not enough to
+ * claim the console on a fresh deployment. Unset means bootstrap is closed.
+ */
+function platformBootstrapCode() {
+  const code = process.env.ITAM_PLATFORM_BOOTSTRAP_CODE?.trim() ?? "";
+  return code.length >= 16 ? code : null;
+}
+
+function sameSecret(left: string, right: string) {
+  if (left.length !== right.length) {
+    return false;
+  }
+  let mismatch = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    mismatch |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  }
+  return mismatch === 0;
+}
 
 export const session = query({
   args: {},
@@ -137,14 +160,18 @@ export const session = query({
 });
 
 export const bootstrap = mutation({
-  args: { email: v.string(), displayName: v.string() },
+  args: { email: v.string(), displayName: v.string(), bootstrapCode: v.string() },
   handler: async (ctx, args) => {
     const expected = platformAdminEmail();
-    if (!expected) {
+    const bootstrapCode = platformBootstrapCode();
+    if (!expected || !bootstrapCode) {
       throw itamError(
         "MISCONFIGURED",
-        "Set ITAM_PLATFORM_ADMIN_EMAIL before the first platform operator can be created.",
+        "Set ITAM_PLATFORM_ADMIN_EMAIL and ITAM_PLATFORM_BOOTSTRAP_CODE (16+ characters) before the first platform operator can be created.",
       );
+    }
+    if (!sameSecret(args.bootstrapCode.trim(), bootstrapCode)) {
+      throw itamError("FORBIDDEN", "That bootstrap code is not right.");
     }
     const existing = await ctx.db.query("platformOperators").take(1);
     if (existing.length > 0) {
@@ -159,6 +186,9 @@ export const bootstrap = mutation({
       email,
       displayName: cleanName(args.displayName),
       totpEnrolled: false,
+      // The first password sign-in must present the same code, so nobody else
+      // can set the password between bootstrap and that sign-in.
+      setupCodeHash: await hashPassword(bootstrapCode),
       createdAt: now,
       updatedAt: now,
     });
@@ -205,7 +235,7 @@ export const beginTotpEnrollment = mutation({
     }
     const secret = generateTotpSecret();
     await ctx.db.patch(operator._id, {
-      totpSecret: secret,
+      totpSecret: sealSecret(secret, "totp"),
       totpVerifiedAt: undefined,
       updatedAt: Date.now(),
     });
@@ -224,7 +254,7 @@ export const confirmTotp = mutation({
       throw itamError("BAD_REQUEST", "Start two-factor setup before confirming a code.");
     }
     const now = Date.now();
-    const counter = await totpMatchCounter(operator.totpSecret, args.code, now);
+    const counter = await totpMatchCounter(openSecret(operator.totpSecret, "totp"), args.code, now);
     const result = await commitTotpAttempt(ctx, {
       email: operator.email,
       purpose: "enroll",
@@ -246,7 +276,7 @@ export const verifyTotp = mutation({
       throw itamError("BAD_REQUEST", "Enroll a verification app first.");
     }
     const now = Date.now();
-    const counter = await totpMatchCounter(operator.totpSecret, args.code, now);
+    const counter = await totpMatchCounter(openSecret(operator.totpSecret, "totp"), args.code, now);
     const result = await commitTotpAttempt(ctx, {
       email: operator.email,
       purpose: "verify",

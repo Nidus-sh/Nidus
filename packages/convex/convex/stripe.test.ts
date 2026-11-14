@@ -169,7 +169,7 @@ afterEach(() => {
 });
 
 async function readyOperator(t: T) {
-  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
+  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
   const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
   const started = await operator.mutation(api.platform.beginTotpEnrollment, {});

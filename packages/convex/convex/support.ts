@@ -64,6 +64,7 @@ import {
 } from "./lib/freshdeskSettings";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { ticketClassification } from "./validators";
+import { sealSecret } from "./lib/secretBox";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -138,7 +139,7 @@ async function saveFreshdesk(
     enabled: args.enabled,
     settingsJson: args.settingsJson,
     secretEnvName: "FRESHDESK_API_KEY",
-    ...(args.secretValue ? { secretValue: args.secretValue } : { secretValue: undefined }),
+    ...(args.secretValue ? { secretValue: sealSecret(args.secretValue, "integration") } : { secretValue: undefined }),
     updatedByUserId: args.actorUserId,
     updatedAt: args.now,
   };

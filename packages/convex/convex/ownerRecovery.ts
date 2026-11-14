@@ -13,6 +13,7 @@ import { isStoredPasswordHash } from "./lib/password";
 import { normalizeRecoveryEmail } from "./lib/ownerRecoveryVerify";
 import { totpCounterFresh } from "./lib/totp";
 import { generateTotpSecret, otpauthUrl } from "./lib/totp";
+import { openSecret, sealSecret } from "./lib/secretBox";
 
 const recoveryState = v.object({
   passwordSet: v.boolean(),
@@ -436,7 +437,7 @@ export const beginTotpEnrollment = mutation({
     }
     const secret = generateTotpSecret();
     await ctx.db.patch(row._id, {
-      totpSecret: secret,
+      totpSecret: sealSecret(secret, "totp"),
       totpLastCounter: undefined,
       totpVerifiedAt: undefined,
       updatedAt: Date.now(),
@@ -496,7 +497,7 @@ export const enrollmentMaterial = internalQuery({
     const pending = Boolean(
       row && !row.disabledAt && row.passwordHash && row.totpSecret && !row.totpEnrolled && row.userId === found.user._id,
     );
-    return { pending, totpSecret: pending ? (row?.totpSecret ?? null) : null };
+    return { pending, totpSecret: pending ? (openSecret(row?.totpSecret, "totp") ?? null) : null };
   },
 });
 
@@ -619,7 +620,7 @@ export const signInMaterial = internalQuery({
       ready: true,
       email: loaded.row.email,
       passwordHash: loaded.row.passwordHash ?? null,
-      totpSecret: loaded.row.totpSecret ?? null,
+      totpSecret: openSecret(loaded.row.totpSecret, "totp") ?? null,
     };
   },
 });

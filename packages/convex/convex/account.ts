@@ -13,6 +13,7 @@ import { passwordSignInEnabled } from "./lib/sso";
 import { signupPolicy } from "./lib/tenets";
 import { generateTotpSecret, otpauthUrl, totpCounterFresh, totpMatchCounter } from "./lib/totp";
 import { decodeBounded, readClientData, verifyAssertion, verifyRegistration } from "./lib/webauthn";
+import { openSecret, sealSecret } from "./lib/secretBox";
 
 /**
  * Self-service account security for company password users: two-step
@@ -80,7 +81,7 @@ async function matchSecondFactor(ctx: MutationCtx, cred: Doc<"companyCredentials
     await ctx.db.patch(cred._id, { recoveryCodeHashes: hashes.filter((value) => value !== hash), updatedAt: now });
     return "recovery" as const;
   }
-  const counter = await totpMatchCounter(cred.totpSecret, trimmed, now);
+  const counter = await totpMatchCounter(openSecret(cred.totpSecret, "totp"), trimmed, now);
   // Each code works once: a code at or below the last accepted step is a replay.
   if (!totpCounterFresh(counter, cred.totpLastCounter)) {
     return null;
@@ -262,7 +263,7 @@ export const beginTotpEnrollment = mutation({
       throw itamError("BAD_REQUEST", "Two-step verification is already on. Turn it off first to switch apps.");
     }
     const secret = generateTotpSecret();
-    await ctx.db.patch(cred._id, { totpSecret: secret, updatedAt: Date.now() });
+    await ctx.db.patch(cred._id, { totpSecret: sealSecret(secret, "totp"), updatedAt: Date.now() });
     return {
       secret,
       otpauthUrl: otpauthUrl(cred.email, secret, `${PRODUCT_NAME} ${actor.company.slug}`),
@@ -287,7 +288,7 @@ export const confirmTotpEnrollment = mutation({
     if (locked) {
       return { status: "locked" as const, retryAt: locked, recoveryCodes: [] };
     }
-    const counter = await totpMatchCounter(cred.totpSecret, args.code, now);
+    const counter = await totpMatchCounter(openSecret(cred.totpSecret, "totp"), args.code, now);
     if (counter === null) {
       const noted = await noteAllowedFailure(ctx, key, now);
       return { status: "mismatch" as const, retryAt: noted.until ?? null, recoveryCodes: [] };

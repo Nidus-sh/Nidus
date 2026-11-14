@@ -2,6 +2,7 @@ import { isEntraGuid, isOrganizationTenantId } from "@itam/shared";
 import type { Doc } from "../_generated/dataModel";
 import { itamError } from "./errors";
 import type { DiscoveryProvider } from "./discoveryModel";
+import { openSecret } from "./secretBox";
 
 const MIN_SECRET = 8;
 const MAX_SECRET = 512;
@@ -281,7 +282,7 @@ export function describeIntuneRow(row: Doc<"integrationConfigs"> | null): Public
   const credentialSource = parsed.credentialSource === "custom" ? "custom" : "entra";
   const directoryId = typeof parsed.directoryId === "string" ? parsed.directoryId : null;
   const clientId = typeof parsed.clientId === "string" ? parsed.clientId : null;
-  const secret = row.secretValue?.trim() || null;
+  const secret = openSecret(row.secretValue, "integration")?.trim() || null;
   let problem: string | null = null;
   if (row.enabled && credentialSource === "custom") {
     if (!directoryId || !isOrganizationTenantId(directoryId) || !clientId || !isEntraGuid(clientId)) {
@@ -348,7 +349,7 @@ export function describeDattoRow(row: Doc<"integrationConfigs"> | null): PublicD
   } catch {
     apiUrl = null;
   }
-  const secrets = parseDattoSecrets(row.secretValue);
+  const secrets = parseDattoSecrets(openSecret(row.secretValue, "integration"));
   let problem: string | null = null;
   if (row.enabled) {
     if (!apiUrl || !isAllowedDattoUrl(apiUrl)) {
@@ -377,11 +378,11 @@ export function describeDattoRow(row: Doc<"integrationConfigs"> | null): PublicD
 }
 
 export function existingIntuneSecret(row: Doc<"integrationConfigs"> | null) {
-  return row?.secretValue?.trim() || null;
+  return openSecret(row?.secretValue, "integration")?.trim() || null;
 }
 
 export function existingDattoSecrets(row: Doc<"integrationConfigs"> | null) {
-  return parseDattoSecrets(row?.secretValue);
+  return parseDattoSecrets(openSecret(row?.secretValue, "integration"));
 }
 
 export function readIntuneEnv(): IntuneRuntime | null {
@@ -427,7 +428,7 @@ export function intuneRuntimeFromRow(row: Doc<"integrationConfigs">): IntuneRunt
   if (!row.enabled || described.problem || described.credentialSource !== "custom") {
     return null;
   }
-  const secret = row.secretValue?.trim() ?? "";
+  const secret = openSecret(row.secretValue, "integration")?.trim() ?? "";
   if (!described.directoryId || !described.clientId || secret.length < MIN_SECRET) {
     return null;
   }
@@ -443,7 +444,7 @@ export function dattoRuntimeFromRow(row: Doc<"integrationConfigs">): DattoRuntim
   if (!row.enabled || described.problem || !described.apiUrl || !described.username) {
     return null;
   }
-  const secrets = parseDattoSecrets(row.secretValue);
+  const secrets = parseDattoSecrets(openSecret(row.secretValue, "integration"));
   if (!secrets.apiKey || !secrets.apiSecret || !secrets.password) {
     return null;
   }

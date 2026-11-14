@@ -2,6 +2,7 @@ import { entraRegistrationRedirectUris, isEntraGuid, isOrganizationTenantId } fr
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { itamError } from "./errors";
+import { openSecret } from "./secretBox";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -409,7 +410,7 @@ export function normalizeEntraWrite(
 
 export function parseEntraRow(row: Doc<"integrationConfigs">): ParsedRow {
   const updatedAt = row.updatedAt;
-  const clientSecret = row.secretValue?.trim() || null;
+  const clientSecret = openSecret(row.secretValue, "integration")?.trim() || null;
   const fallback = {
     tenantId: null as string | null,
     clientId: null as string | null,

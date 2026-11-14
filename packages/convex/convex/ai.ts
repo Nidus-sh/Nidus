@@ -5,6 +5,7 @@ import { requirePermission } from "./lib/access";
 import { aiSettingsRow, resolveAi } from "./lib/aiConfig";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
+import { sealSecret } from "./lib/secretBox";
 
 const KEY_MAX = 400;
 const provider = v.union(v.literal("anthropic"), v.literal("openai"));
@@ -60,7 +61,7 @@ export const save = mutation({
     }
     const kept = existing?.apiKey && existing.apiKeyProvider === args.provider ? existing : null;
     const key = newKey
-      ? { apiKey: newKey, apiKeyProvider: args.provider, apiKeyLast4: keyLast4(newKey) }
+      ? { apiKey: sealSecret(newKey, "ai_key"), apiKeyProvider: args.provider, apiKeyLast4: keyLast4(newKey) }
       : kept
         ? { apiKey: kept.apiKey, apiKeyProvider: kept.apiKeyProvider, apiKeyLast4: kept.apiKeyLast4 }
         : { apiKey: undefined, apiKeyProvider: undefined, apiKeyLast4: undefined };

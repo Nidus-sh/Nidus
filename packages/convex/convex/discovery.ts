@@ -67,6 +67,7 @@ import { loadEntraAuthMaterialForCompany } from "./lib/entraSettings";
 import { itamError } from "./lib/errors";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { discoveryDecision } from "./validators";
+import { sealSecret } from "./lib/secretBox";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -1446,7 +1447,7 @@ async function saveProvider(
     enabled: args.enabled,
     settingsJson: args.settingsJson,
     secretEnvName: args.secretEnvName,
-    ...(args.secretValue ? { secretValue: args.secretValue } : { secretValue: undefined }),
+    ...(args.secretValue ? { secretValue: sealSecret(args.secretValue, "integration") } : { secretValue: undefined }),
     updatedByUserId: args.actorUserId,
     updatedAt: args.now,
   };

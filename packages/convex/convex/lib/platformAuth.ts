@@ -91,13 +91,8 @@ export async function platformEmailDecision(ctx: Reader, email: string) {
   if (active(operator)) {
     return null;
   }
-  const bootstrap = platformAdminEmail();
-  if (bootstrap && normalized === bootstrap) {
-    const existing = await ctx.db.query("platformOperators").take(1);
-    if (existing.length === 0) {
-      return null;
-    }
-  }
+  // The first operator is created with platform.bootstrap and the bootstrap
+  // code, never through Better Auth's own email sign-up.
   if (localDevBypassEnabled()) {
     return "Local email sign-in is only the preview admin account.";
   }
@@ -126,9 +121,6 @@ export async function emailCredentialRejection(ctx: unknown, path: string, email
   if (hasRunQuery(ctx)) {
     const result = await ctx.runQuery(internal.platform.emailSignInAllowed, { email: normalized });
     return result.allowed ? null : result.reason;
-  }
-  if (platformAdminEmail() && normalized === platformAdminEmail()) {
-    return null;
   }
   if (localDevBypassEnabled()) {
     return "Local email sign-in is only the preview admin account.";
