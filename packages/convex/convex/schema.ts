@@ -2131,6 +2131,19 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_token", ["token"]),
 
+  /** SCIM bearer tokens (module `scim`). Only the SHA-256 hash is stored. */
+  scimTokens: defineTable({
+    tenantId: v.id("tenants"),
+    prefix: v.string(),
+    tokenHash: v.string(),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_hash", ["tokenHash"])
+    .index("by_company", ["tenantId"]),
+
   /** One seat of a license, held by a person (account or directory-only) or a device. */
   licenseSeats: defineTable({
     tenantId: v.id("tenants"),

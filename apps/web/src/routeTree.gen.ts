@@ -114,6 +114,7 @@ import { Route as PlatformConsoleMessagesRouteImport } from './routes/platform/_
 import { Route as PlatformConsoleOperatorsRouteImport } from './routes/platform/_console/operators'
 import { Route as PlatformConsoleSettingsRouteImport } from './routes/platform/_console/settings'
 import { Route as PlatformConsoleTenantsRouteImport } from './routes/platform/_console/tenants'
+import { Route as ScimV2SplatRouteImport } from './routes/scim/v2/$'
 import { Route as AppAdminUsersUserIdRouteImport } from './routes/_app/admin/users.$userId'
 import { Route as AppPeopleDirectoryPersonIdRouteImport } from './routes/_app/people.directory.$personId'
 import { Route as PlatformConsoleErrorsIndexRouteImport } from './routes/platform/_console/errors.index'
@@ -646,6 +647,11 @@ const PlatformConsoleTenantsRoute = PlatformConsoleTenantsRouteImport.update({
   path: '/tenants',
   getParentRoute: () => PlatformConsoleRoute,
 } as any)
+const ScimV2SplatRoute = ScimV2SplatRouteImport.update({
+  id: '/scim/v2/$',
+  path: '/scim/v2/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAdminUsersUserIdRoute = AppAdminUsersUserIdRouteImport.update({
   id: '/$userId',
   path: '/$userId',
@@ -780,6 +786,7 @@ export interface FileRoutesByFullPath {
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/settings': typeof PlatformConsoleSettingsRoute
   '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform/': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
@@ -890,6 +897,7 @@ export interface FileRoutesByTo {
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/settings': typeof PlatformConsoleSettingsRoute
   '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
@@ -1003,6 +1011,7 @@ export interface FileRoutesById {
   '/platform/_console/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/_console/settings': typeof PlatformConsoleSettingsRoute
   '/platform/_console/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform/_console/': typeof PlatformConsoleIndexRoute
   '/_app/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/_app/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
@@ -1116,6 +1125,7 @@ export interface FileRouteTypes {
     | '/platform/operators'
     | '/platform/settings'
     | '/platform/tenants'
+    | '/scim/v2/$'
     | '/platform/'
     | '/admin/users/$userId'
     | '/people/directory/$personId'
@@ -1226,6 +1236,7 @@ export interface FileRouteTypes {
     | '/platform/operators'
     | '/platform/settings'
     | '/platform/tenants'
+    | '/scim/v2/$'
     | '/platform'
     | '/admin/users/$userId'
     | '/people/directory/$personId'
@@ -1338,6 +1349,7 @@ export interface FileRouteTypes {
     | '/platform/_console/operators'
     | '/platform/_console/settings'
     | '/platform/_console/tenants'
+    | '/scim/v2/$'
     | '/platform/_console/'
     | '/_app/admin/users/$userId'
     | '/_app/people/directory/$personId'
@@ -1387,6 +1399,7 @@ export interface RootRouteChildren {
   FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
+  ScimV2SplatRoute: typeof ScimV2SplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -2126,6 +2139,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformConsoleTenantsRouteImport
       parentRoute: typeof PlatformConsoleRoute
     }
+    '/scim/v2/$': {
+      id: '/scim/v2/$'
+      path: '/scim/v2/$'
+      fullPath: '/scim/v2/$'
+      preLoaderRoute: typeof ScimV2SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/admin/users/$userId': {
       id: '/_app/admin/users/$userId'
       path: '/$userId'
@@ -2465,6 +2485,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
+  ScimV2SplatRoute: ScimV2SplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

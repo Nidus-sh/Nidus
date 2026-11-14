@@ -8,6 +8,7 @@ import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { requestFromWorker } from "./lib/clientIp";
 import { bearerToken, sidebarTokenFor, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
+import { SERVICE_PROVIDER_CONFIG, scimError } from "./lib/scimModel";
 
 const http = httpRouter();
 const path = "/api/auth";
@@ -386,6 +387,76 @@ http.route({
     return apiJson(result.status, result.body);
   }),
 });
+
+/**
+ * SCIM 2.0 (module `scim`), proxied by the web Worker from
+ * https://<site>/scim/v2/*. Users only; Groups are not supported.
+ */
+function scimJson(status: number, body: unknown) {
+  return new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/scim+json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+const scimHandler = httpAction(async (ctx, request) => {
+  const header = request.headers.get("authorization") ?? "";
+  const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (!token.startsWith("scim_") || token.length > 100) {
+    return scimJson(401, scimError(401, "Send the SCIM token as a bearer token.").body);
+  }
+  const auth = await ctx.runMutation(internal.scim.authorize, { tokenHash: await sha256Hex(new TextEncoder().encode(token)) });
+  if (!auth.ok) return scimJson(auth.status, scimError(auth.status, auth.detail).body);
+  const url = new URL(request.url);
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const origin = forwardedHost ? `https://${forwardedHost}` : url.origin;
+  const baseUrl = `${origin}/scim/v2`;
+  const parts = url.pathname.slice("/scim/v2/".length).split("/").filter(Boolean);
+  const [resource = "", id] = parts;
+  const method = request.method.toUpperCase();
+  if (resource === "ServiceProviderConfig" && method === "GET") return scimJson(200, SERVICE_PROVIDER_CONFIG);
+  if (resource !== "Users") return scimJson(404, scimError(404, "Only /Users is supported.").body);
+  let body: unknown = null;
+  if (method === "POST" || method === "PUT" || method === "PATCH") {
+    const text = await request.text();
+    if (text.length > 100_000) return scimJson(413, scimError(413, "Request is too large.").body);
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return scimJson(400, scimError(400, "Body must be JSON.", "invalidSyntax").body);
+    }
+  }
+  const tenantId = auth.tenantId;
+  let result: { status: number; body: unknown };
+  if (method === "GET" && !id) {
+    const startIndex = Number(url.searchParams.get("startIndex") ?? "1");
+    const count = Number(url.searchParams.get("count") ?? "100");
+    result = await ctx.runQuery(internal.scim.listUsers, {
+      tenantId,
+      baseUrl,
+      ...(url.searchParams.get("filter") ? { filter: url.searchParams.get("filter")!.slice(0, 300) } : {}),
+      ...(Number.isFinite(startIndex) ? { startIndex } : {}),
+      ...(Number.isFinite(count) ? { count } : {}),
+    });
+  } else if (method === "GET" && id) {
+    result = await ctx.runQuery(internal.scim.getUser, { tenantId, baseUrl, id });
+  } else if (method === "POST" && !id) {
+    result = await ctx.runMutation(internal.scim.createUser, { tenantId, baseUrl, body });
+  } else if (method === "PUT" && id) {
+    result = await ctx.runMutation(internal.scim.replaceUser, { tenantId, baseUrl, id, body });
+  } else if (method === "PATCH" && id) {
+    result = await ctx.runMutation(internal.scim.patchUser, { tenantId, baseUrl, id, body });
+  } else if (method === "DELETE" && id) {
+    result = await ctx.runMutation(internal.scim.deleteUser, { tenantId, id });
+  } else {
+    result = scimError(405, "Method not allowed.");
+  }
+  return scimJson(result.status, result.body);
+});
+
+for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"] as const) {
+  http.route({ pathPrefix: "/scim/v2/", method, handler: scimHandler });
+}
 
 export default http;
 

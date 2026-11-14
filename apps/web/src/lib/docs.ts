@@ -1153,6 +1153,15 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "scim",
+        heading: "SCIM provisioning",
+        blocks: [
+          p(
+            "With **SCIM provisioning** on, create a SCIM token on **Administration → API and webhooks** and give your identity provider (Okta, Entra ID, OneLogin) the base URL `https://<your company>.nidus.sh/scim/v2` and the token. Users it creates appear as directory people; deactivating someone disables them and removing them marks them as left, which starts offboarding when you have an auto-start template. Groups are not synced.",
+          ),
+        ],
+      },
+      {
         id: "webhooks",
         heading: "Webhooks",
         blocks: [

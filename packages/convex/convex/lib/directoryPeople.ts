@@ -145,6 +145,13 @@ async function recordExit(
   await startFromDirectory(ctx, person, "offboarding", now);
 }
 
+/** Disabled (account off) but still in the directory. Used by SCIM `active: false`. */
+export async function markDisabled(ctx: MutationCtx, person: Doc<"directoryPeople">, now: number) {
+  if (person.status !== "active") return false;
+  await recordExit(ctx, person, "disabled", now);
+  return true;
+}
+
 export async function markDeparted(ctx: MutationCtx, person: Doc<"directoryPeople">, now: number) {
   if (person.status === "departed") return false;
   await recordExit(ctx, person, "departed", now);

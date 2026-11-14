@@ -28,8 +28,9 @@ export const Route = createFileRoute("/_app/admin/api")({
 function ApiPage() {
   const access = useQuery(api.authz.getMyAccess, {});
   const on = useFeature("api");
+  const scimOn = useFeature("scim");
   const allowed = access?.permissions.includes("admin.access") ?? false;
-  if (access === undefined || on === undefined) return <PageSkeleton variant="settings" label="Loading API settings…" />;
+  if (access === undefined || on === undefined || scimOn === undefined) return <PageSkeleton variant="settings" label="Loading API settings…" />;
   if (!allowed) {
     return (
       <Alert>
@@ -38,7 +39,7 @@ function ApiPage() {
       </Alert>
     );
   }
-  if (!on) return <ModuleOff feature="api" />;
+  if (!on && !scimOn) return <ModuleOff feature="api" />;
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
@@ -50,8 +51,9 @@ function ApiPage() {
           </>
         }
       />
-      <ApiKeys />
-      <Webhooks />
+      {on ? <ApiKeys /> : null}
+      {on ? <Webhooks /> : null}
+      {scimOn ? <ScimSection /> : null}
     </div>
   );
 }
@@ -354,6 +356,73 @@ function Webhooks() {
               </div>
             </div>
           )}
+        </DialogContent>
+      </Dialog>
+    </section>
+  );
+}
+
+function ScimSection() {
+  const tokens = useQuery(api.scim.listTokens, {});
+  const create = useMutation(api.scim.createToken);
+  const revoke = useMutation(api.scim.revokeToken);
+  const [issued, setIssued] = useState<string | null>(null);
+  const base = typeof window === "undefined" ? "" : `${window.location.origin}/scim/v2`;
+  return (
+    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
+      <div className="flex flex-col gap-1">
+        <h2 className="font-medium">SCIM provisioning</h2>
+        <p className="text-sm text-muted-foreground">
+          In Okta, Entra ID or OneLogin, set the SCIM base URL to <span className="font-mono">{base}</span> and the token below. People they push appear
+          in the directory; deactivated people are disabled and removed ones leave, which starts offboarding.
+        </p>
+      </div>
+      <div className="flex min-w-0 flex-col gap-3">
+        {tokens?.tokens.length ? (
+          <ul className="flex flex-col divide-y rounded-lg border text-sm">
+            {tokens.tokens.map((token) => (
+              <li key={token.id} className="flex items-center justify-between gap-2 px-3 py-2">
+                <span className="font-mono text-xs">{token.prefix}…</span>
+                <span className="text-xs text-muted-foreground">{token.lastUsedAt ? `Used ${formatWhen(token.lastUsedAt)}` : "Not used yet"}</span>
+                <Button
+                  type="button"
+                  size="sm"
+                  variant="ghost"
+                  onClick={() =>
+                    void revoke({ tokenId: token.id })
+                      .then(() => toast.success("Token revoked."))
+                      .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not revoke the token.")))
+                  }
+                >
+                  Revoke
+                </Button>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <p className="rounded-lg border p-4 text-sm text-muted-foreground">No SCIM token yet.</p>
+        )}
+        <div>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() =>
+              void create({})
+                .then((result) => setIssued(result.token))
+                .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not create a token.")))
+            }
+          >
+            <KeyRound />
+            New SCIM token
+          </Button>
+        </div>
+      </div>
+      <Dialog open={issued !== null} onOpenChange={(open) => !open && setIssued(null)}>
+        <DialogContent>
+          <DialogHeader>
+            <DialogTitle>Copy the SCIM token</DialogTitle>
+          </DialogHeader>
+          {issued ? <OnceValue label="SCIM token" value={issued} onDone={() => setIssued(null)} /> : null}
         </DialogContent>
       </Dialog>
     </section>

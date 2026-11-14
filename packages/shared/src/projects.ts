@@ -28,6 +28,7 @@ export const COMPANY_FEATURES = [
   "maintenance",
   "loaners",
   "api",
+  "scim",
 ] as const;
 export type CompanyFeature = (typeof COMPANY_FEATURES)[number];
 
@@ -163,6 +164,12 @@ export const COMPANY_FEATURE_DETAILS: Record<
   api: {
     label: "Public API and webhooks",
     description: "Read-only REST API with per-company keys, and signed webhooks when assets, stock, licenses and more change.",
+    requires: [],
+    group: "core",
+  },
+  scim: {
+    label: "SCIM provisioning",
+    description: "Let your identity provider (Okta, Entra ID, OneLogin) create, update and remove directory people through SCIM 2.0.",
     requires: [],
     group: "core",
   },
