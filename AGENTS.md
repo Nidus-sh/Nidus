@@ -53,7 +53,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 - Branch `fix/role-check-hang` is never shipped.
 - An asset's QR content is exactly its asset tag. Old tags resolve through `assetTagAliases`.
 - Permanent asset delete is gated by the `catalog.softArchiveOnly` tenet, which is ON by default.
-- Before a PR, run typecheck plus tests: `pnpm --filter <convex|web> typecheck` and `test`. No lint script exists.
+- Before a PR, run typecheck plus tests: `pnpm --filter <convex|web> typecheck` and `test`, plus `pnpm lint` (oxlint) and `pnpm audit --prod --audit-level high`. CI runs all four.
 
 ## Where things live
 - `packages/convex/convex/`
@@ -79,6 +79,8 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `stripe.ts` + `lib/stripe.ts` with shared `stripe.ts`: Stripe checkout, plan changes, portal, webhook (`/stripe/webhook`, refetches the subscription), nonprofit coupon and tax-status reconcile, trial end (#98). `billingTax.ts`: support-only tax exemption with the certificate in R2, **off** (`TAX_EXEMPT_ENABLED`) while Checkout uses Managed Payments (Stripe is the seller of record). No pay-by-invoice. Nonprofit pricing is **off** too (`NONPROFIT_ENABLED` in shared `billing.ts`); grants stay. Env `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (live key only on prod). Prices by lookup key; `stripe:syncCatalog` creates them
   - `companyModules.ts` + `lib/features.ts`: per-company optional modules (Admin → Features, #86), all off by default; use `requireFeature` in every module function
   - `projects.ts` + `lib/projects.ts`: projects, links, tasks, costs (#87–#89, #94); `mileage.ts`, `timeEntries.ts`, `vehicles.ts`, `approvals.ts` with shared approvals in `lib/entries.ts` (#90–#93); shared helpers in `packages/shared/src/projects.ts`
+  - Modules from the Nov 2026 roadmap, each gated with `requireFeature`: `licenses.ts`, `contracts.ts` (renewals via the `renewals_due` alert rule), `lifecycle.ts` + `lib/lifecycle.ts` (checklists started by directory sync and SCIM), `maintenance.ts` (repairs, disposal certificates), `loaners.ts` (`loans_overdue` rule), `publicApi.ts` + `lib/webhooks.ts` (API keys, `/api/v1`, webhooks fed by `writeAudit`), `scim.ts` + `lib/scimModel.ts` (`/scim/v2`). Jamf/Kandji/Google discovery: `deviceSources.ts`, `lib/mdmSources.ts`, `lib/mdmFetch.ts`
+  - `lib/secretBox.ts`: integration, AI, TOTP and webhook secrets are sealed with `ITAM_SECRETS_KEY`; read them with `openSecret`, write with `sealSecret`
 - `apps/web/src/lib/docs.ts` + `components/marketing/docs.tsx`: the user guide at `nidus.sh/doc` (#102). Update its page when a feature or UI label changes.
 - `apps/web/src/routes/_app/`: app pages (assets, people, people.directory, discovery, inventory, admin/…). Workers config is in `apps/web/wrangler.jsonc`.
 - `DECISIONS.md`: decision log and deploy notes.
