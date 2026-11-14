@@ -963,7 +963,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "admin",
     title: "Plans and billing",
     summary:
-      "What each Nidus plan includes, how the soft asset limit and the user limit work, add-ons, nonprofit pricing, and where to see it all in Administration → Billing.",
+      "What each Nidus plan includes, soft asset and user limits, add-ons, paying by card, tax, and Administration → Billing.",
     sections: [
       {
         id: "plans",
@@ -1018,12 +1018,36 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
-        id: "nonprofit",
-        heading: "Nonprofit pricing",
+        id: "paying",
+        heading: "Paying and changing plan",
         blocks: [
           p(
-            "Nonprofit? [Contact us](/contact) with your registration details. Our team checks eligibility and turns it on for you; the discount applies from your next renewal and shows on the Billing page as **Nonprofit pricing**.",
+            "Owners and admins choose a plan under **Choose a plan** on the Billing page: pick Starter, Team, or Business, monthly or yearly, and any add-ons, then **Continue to payment**. You pay on a secure checkout page run by Link, Stripe's checkout service, and come back to Billing, where the new plan shows within a few seconds. During a trial you are not charged until the trial ends.",
           ),
+          p(
+            "Once you pay, **Change plan** upgrades, downgrades, switches between monthly and yearly, or changes add-ons straight away. Stripe credits the unused part of your old plan and charges the difference on your next invoice.",
+          ),
+          p(
+            "**Manage billing** opens Stripe's customer portal, where you update your card, download invoices, and cancel. After canceling you keep your plan until the end of the period you paid for, then move to the Free plan's limits.",
+          ),
+          p(
+            "Link (Stripe) is the seller of record for Nidus subscriptions. Receipts, invoices, and trial reminders come from Link, and the charge shows on your card statement as `LINK.COM* NIDUS`. You can also see your order and manage the subscription at [link.com](https://link.com), and Link support can help with payment questions.",
+          ),
+          list(
+            "A trial that ends with no plan chosen moves to the Free plan's limits. The owner gets an email three days before. Nothing is deleted.",
+            "If a payment fails, admins see a banner with a link to update the card. Everything keeps working while Stripe retries.",
+            "Enterprise terms are set by contract; talk to us to change them.",
+          ),
+        ],
+      },
+      {
+        id: "tax",
+        heading: "Sales tax and VAT",
+        blocks: [
+          p(
+            "Link (Stripe), as the seller of record, works out sales tax or VAT at checkout from your billing address, collects it, and pays it to the tax authorities. Prices may show in your local currency at checkout. Receipts and invoices show the tax lines.",
+          ),
+          note("Nidus can't apply tax exemption certificates for now, and plans are paid by card or another method at checkout, not by invoice."),
         ],
       },
     ],

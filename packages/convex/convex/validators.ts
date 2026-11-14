@@ -81,6 +81,7 @@ import {
   PROJECT_STATUSES,
   VEHICLE_OWNERSHIP,
 } from "@itam/shared";
+import { TAX_EXEMPT_KINDS } from "@itam/shared";
 import { EXPORT_FORMATS, EXPORT_KINDS, PERMISSIONS, REPORT_FREQUENCIES, ROLE_KEYS, type ExportKind, type Permission, type RoleKey } from "@itam/shared";
 import { v, type Infer, type Validator } from "convex/values";
 
@@ -147,6 +148,7 @@ export const planKey = literals(PLAN_KEYS);
 export const addonKey = literals(ADDON_KEYS);
 export const billingInterval = literals(BILLING_INTERVALS);
 export const billingStatus = literals(BILLING_STATUSES);
+export const taxExemptKind = literals(TAX_EXEMPT_KINDS);
 export const distanceUnit = literals(DISTANCE_UNITS);
 export const entryStatus = literals(ENTRY_STATUSES);
 export const projectStatus = literals(PROJECT_STATUSES);

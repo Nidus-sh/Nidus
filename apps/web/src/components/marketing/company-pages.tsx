@@ -61,10 +61,6 @@ export const pricingFaq = [
     a: "Yes. Yearly billing is ten months for twelve, on plans and add-ons.",
   },
   {
-    q: "Do you offer nonprofit pricing?",
-    a: "Yes. Contact us with your registration details; our team checks eligibility and sets it up for you. The discount applies from your next renewal.",
-  },
-  {
     q: "Is single sign-on required?",
     a: "No. Every company signs in with email and password by default. Microsoft Entra single sign-on comes with the Entra add-on or the Business plan.",
   },
@@ -176,13 +172,7 @@ export function PricingPage() {
           </div>
         </div>
 
-        <p className="mt-8 text-sm text-muted-foreground">
-          Nonprofit?{" "}
-          <Link to="/contact" className="font-medium text-primary hover:underline">
-            Contact us
-          </Link>{" "}
-          and we will set up nonprofit pricing for you. Prices are in US dollars.
-        </p>
+        <p className="mt-8 text-sm text-muted-foreground">Prices are in US dollars.</p>
       </Section>
 
       <Section muted eyebrow="Questions" title="Pricing FAQ">

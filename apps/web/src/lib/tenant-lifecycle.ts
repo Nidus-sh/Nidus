@@ -44,6 +44,16 @@ const AUDIT_LABELS: Record<string, string> = {
   "platform.nonprofit_enabled": "Nonprofit pricing on",
   "platform.nonprofit_updated": "Nonprofit pricing changed",
   "platform.nonprofit_removed": "Nonprofit pricing removed",
+  "platform.tax_exempt_set": "Marked tax exempt",
+  "platform.tax_exempt_updated": "Tax exemption changed",
+  "platform.tax_exempt_removed": "Tax exemption removed",
+  "platform.tax_exempt_expired": "Tax exemption expired",
+  "billing.subscription_synced": "Subscription updated by Stripe",
+  "billing.payment_failed": "Payment failed",
+  "billing.trial_ended": "Trial ended",
+  "billing.refunded": "Refund issued",
+  "billing.dispute_opened": "Payment disputed",
+  "billing.fraud_warning": "Fraud warning",
 };
 
 export function auditLabel(action: string) {

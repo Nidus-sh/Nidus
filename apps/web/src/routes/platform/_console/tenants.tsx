@@ -337,7 +337,7 @@ function ProvisionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                 </Field>
               </div>
               <CheckField id="prov-trial" label="Start with a 14-day trial" checked={trial} disabled={plan === "free"} onCheckedChange={setTrial} />
-              <p className="text-sm text-muted-foreground">Add-ons, grants and nonprofit pricing are on the tenant's Billing tab.</p>
+              <p className="text-sm text-muted-foreground">Add-ons and grants are on the tenant's Billing tab.</p>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" disabled={pending} onClick={close}>

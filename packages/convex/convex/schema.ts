@@ -4,6 +4,7 @@ import {
   addonKey,
   billingInterval,
   billingStatus,
+  taxExemptKind,
   planKey,
   companyFeature,
   distanceUnit,
@@ -1274,9 +1275,62 @@ export default defineSchema({
       }),
     ),
     updatedByOperatorId: v.optional(v.id("platformOperators")),
+    /**
+     * Stripe (#98). Once a subscription exists, Stripe is the source of truth
+     * for plan, interval, add-ons, status and dates: every webhook refetches
+     * the subscription and writes it here (`stripe.ts`).
+     */
+    stripeCustomerId: v.optional(v.string()),
+    stripeSubscriptionId: v.optional(v.string()),
+    /** Stripe's own status (`incomplete`, `unpaid`, …), kept for the console. */
+    stripeStatus: v.optional(v.string()),
+    /** Canceled in the portal; access lasts until `currentPeriodEnd`. */
+    cancelAtPeriodEnd: v.optional(v.boolean()),
+    stripeSyncedAt: v.optional(v.number()),
+    /** What Nidus last sent Stripe, so the daily reconcile only calls when something changed. */
+    stripeCouponPercent: v.optional(v.number()),
+    stripeTaxExempt: v.optional(v.string()),
+    /** The owner was emailed that a trial with no payment set up ends soon. */
+    trialReminderSentAt: v.optional(v.number()),
+    /**
+     * Set up by support only (#98): an operator records the certificate after
+     * checking it outside Nidus. The certificate file is in R2 (purpose `tax`).
+     * Removal or expiry clears this and sets the Stripe customer back to `none`.
+     */
+    taxExempt: v.optional(
+      v.object({
+        kind: taxExemptKind,
+        certificateNumber: v.string(),
+        /** State, province or country that issued it. */
+        region: v.string(),
+        expiresAt: v.optional(v.number()),
+        fileKey: v.optional(v.string()),
+        fileContentType: v.optional(v.string()),
+        fileName: v.optional(v.string()),
+        setAt: v.number(),
+        setByOperatorId: v.id("platformOperators"),
+      }),
+    ),
     createdAt: v.number(),
     updatedAt: v.number(),
-  }).index("by_tenant", ["tenantId"]),
+  })
+    .index("by_tenant", ["tenantId"])
+    .index("by_stripe_customer", ["stripeCustomerId"])
+    .index("by_status_and_trial", ["status", "trialEndsAt"])
+    .index("by_tax_exempt_expires", ["taxExempt.expiresAt"]),
+
+  /**
+   * Stripe webhook events already handled (#98), so a retry or a replay is a
+   * no-op. Pruned after 30 days; Stripe stops retrying after three.
+   */
+  stripeEvents: defineTable({
+    eventId: v.string(),
+    type: v.string(),
+    tenantId: v.optional(v.id("tenants")),
+    receivedAt: v.number(),
+  })
+    .index("by_event_id", ["eventId"])
+    .index("by_received", ["receivedAt"]),
 
   /**
    * An operator comp (#97): a plan or an add-on for free, until `endsAt` or

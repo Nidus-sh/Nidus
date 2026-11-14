@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { TriangleAlert, X } from "lucide-react";
+import { CreditCard, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { formatDate } from "~/components/page-kit";
 import { Button } from "~/components/ui/button";
@@ -72,6 +72,29 @@ export function CapBanner() {
           <X />
         </Button>
       ) : null}
+    </div>
+  );
+}
+
+/**
+ * A failed renewal (#98), for admins only. It stays until Stripe collects
+ * the payment; nothing stops working meanwhile.
+ */
+export function PaymentBanner() {
+  const notice = useQuery(api.billing.paymentNotice, {});
+  if (!notice) return null;
+  return (
+    <div
+      role="alert"
+      className="mb-3 flex items-start gap-3 rounded-lg border border-destructive/40 bg-destructive/5 px-3 py-2 text-sm text-destructive"
+    >
+      <CreditCard aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        Your last payment did not go through. Everything keeps working while Stripe retries.{" "}
+        <Link to="/admin/billing" className="font-medium underline underline-offset-2">
+          {notice.canManage ? "Update your card" : "Open billing"}
+        </Link>
+      </p>
     </div>
   );
 }

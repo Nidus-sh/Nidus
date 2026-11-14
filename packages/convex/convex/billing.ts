@@ -2,8 +2,8 @@
  * Plans, add-ons, soft caps, nonprofit pricing and operator comps (#97).
  * The catalog and the math live in `@itam/shared` (billing.ts); this file
  * stores state, answers Administration → Billing and the operator console,
- * and runs the usage and grant crons. No payment provider yet: an operator
- * sets the plan, and `priceQuote` is what a renewal will charge.
+ * and runs the usage and grant crons. Payments go through Stripe (#98,
+ * `stripe.ts`); once a company has a subscription, Stripe owns its plan.
  */
 import {
   ADDON_KEYS,
@@ -16,11 +16,14 @@ import {
   GRANT_REMINDER_DAYS,
   LOCAL_PREVIEW_SLUG,
   nextCapReachedAt,
+  NONPROFIT_ENABLED,
   NONPROFIT_PERCENT_MAX,
   NONPROFIT_PERCENT_MIN,
   paidPlan,
   PLANS,
   priceQuote,
+  stripeSubscriptionIsLive,
+  TAX_EXEMPT_ENABLED,
   type AddonKey,
   type PlanKey,
 } from "@itam/shared";
@@ -53,6 +56,8 @@ import { sendEmail } from "./lib/email/send";
 import { grantEndingEmail } from "./lib/email/templates";
 import { itamError } from "./lib/errors";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
+import { stripeConfig } from "./lib/stripe";
+import { taxExemptDetail } from "./billingTax";
 import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
 import { addonKey, billingInterval, billingStatus, planKey } from "./validators";
 
@@ -89,7 +94,7 @@ async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
   const quote = row
     ? priceQuote(billingState(row), grants.map(grantInput), { now, nonprofitDefaultPercent: defaultPercent })
     : null;
-  const nonprofit = row?.nonprofit
+  const nonprofit = NONPROFIT_ENABLED && row?.nonprofit
     ? {
         percent: row.nonprofit.percent ?? defaultPercent,
         usesDefault: row.nonprofit.percent === undefined,
@@ -120,6 +125,20 @@ async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
       canInvite: canAddUser(userCount, entitlements.userCap),
       quote,
       nonprofit,
+      payment: {
+        /** Stripe is set up on this deployment, so Admin → Billing can take payment. */
+        available: stripeConfig() !== null,
+        /** A live subscription: plan changes go to it instead of a new checkout. */
+        subscribed: Boolean(row?.stripeSubscriptionId && stripeSubscriptionIsLive(row.stripeStatus)),
+        /** The portal needs a Stripe customer. */
+        canManage: Boolean(row?.stripeCustomerId),
+        cancelAtPeriodEnd: row?.cancelAtPeriodEnd ?? false,
+        /** First payment still going through (3-D Secure and the like). */
+        incomplete: row?.stripeStatus === "incomplete",
+      },
+      taxExempt: TAX_EXEMPT_ENABLED && row?.taxExempt && (row.taxExempt.expiresAt === undefined || row.taxExempt.expiresAt > now)
+        ? { kind: row.taxExempt.kind, expiresAt: row.taxExempt.expiresAt ?? null }
+        : null,
       activeGrants: grants
         .filter((grant) => grantIsOpen(grant, now))
         .map((grant) => ({
@@ -168,6 +187,21 @@ export const capNotice = query({
   },
 });
 
+/**
+ * The app shell's payment banner (#98): a failed renewal, for the people who
+ * can fix it. Says only that payment is due and whether a portal exists.
+ */
+export const paymentNotice = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requireActor(ctx).catch(() => null);
+    if (!access || !access.permissions.includes("admin.access")) return null;
+    const row = await loadBillingRow(ctx, access.company._id);
+    if (!row || row.status !== "past_due") return null;
+    return { status: row.status, canManage: Boolean(row.stripeCustomerId) };
+  },
+});
+
 /* ------------------------------- operator views ------------------------------ */
 
 async function operatorCompany(ctx: Reader, slug: string) {
@@ -213,6 +247,7 @@ export const operatorView = query({
       customUserCap: row?.customUserCap ?? null,
       // A legacy company had the standalone SSO flag; offer it as the starting add-on.
       legacySso: view.legacy ? Boolean(company.ssoAddonEnabled ?? company.entraDirectoryId) : null,
+      nonprofitEnabled: NONPROFIT_ENABLED,
       nonprofitDefaultPercent: await nonprofitDefaultPercent(ctx),
       nonprofitDetail: row?.nonprofit
         ? {
@@ -223,6 +258,17 @@ export const operatorView = query({
           }
         : null,
       grants: history,
+      stripe: row?.stripeCustomerId
+        ? {
+            customerId: row.stripeCustomerId,
+            subscriptionId: row.stripeSubscriptionId ?? null,
+            status: row.stripeStatus ?? null,
+            syncedAt: row.stripeSyncedAt ?? null,
+            livemode: stripeConfig()?.livemode ?? false,
+          }
+        : null,
+      taxExemptEnabled: TAX_EXEMPT_ENABLED,
+      taxExemptDetail: row ? await taxExemptDetail(ctx, row) : null,
     };
   },
 });
@@ -241,6 +287,10 @@ function cleanTime(value: number | null, label: string) {
   if (value === null) return undefined;
   if (!Number.isFinite(value) || value <= 0) throw itamError("BAD_REQUEST", `${label} is not a valid date.`);
   return Math.floor(value);
+}
+
+function requireNonprofitOn() {
+  if (!NONPROFIT_ENABLED) throw itamError("BAD_REQUEST", "Nonprofit pricing is turned off.");
 }
 
 function cleanPercent(value: number | null) {
@@ -306,6 +356,8 @@ export const setPlan = mutation({
       addons,
       status: args.status,
       trialEndsAt,
+      // A new trial end gets its own reminder.
+      trialReminderSentAt: existing && existing.trialEndsAt === trialEndsAt ? existing.trialReminderSentAt : undefined,
       currentPeriodEnd: cleanTime(args.currentPeriodEnd, "Renewal date"),
       customAssetCap: enterprise ? cleanCap(args.customAssetCap, "The asset cap") : undefined,
       customUserCap: enterprise ? cleanCap(args.customUserCap, "The user cap") : undefined,
@@ -348,6 +400,7 @@ export const setNonprofit = mutation({
   },
   handler: async (ctx, args) => {
     const { operator } = await requireReadyOperator(ctx);
+    requireNonprofitOn();
     const company = await operatorCompany(ctx, args.slug);
     const row = await requireBillingRow(ctx, company);
     const note = args.note.trim();
@@ -374,6 +427,8 @@ export const setNonprofit = mutation({
       ...(row.nonprofit ? { beforeJson: JSON.stringify(nonprofitAudit(row.nonprofit)) } : {}),
       afterJson: JSON.stringify({ ...nonprofitAudit(nonprofit), slug: company.slug }),
     });
+    // The coupon on a Stripe subscription follows; it changes the next invoice, never the current term.
+    await ctx.scheduler.runAfter(0, internal.stripe.reconcile, { tenantId: company._id });
     return { slug: company.slug };
   },
 });
@@ -399,6 +454,7 @@ export const removeNonprofit = mutation({
       beforeJson: JSON.stringify(nonprofitAudit(row.nonprofit)),
       afterJson: JSON.stringify({ slug: company.slug }),
     });
+    await ctx.scheduler.runAfter(0, internal.stripe.reconcile, { tenantId: company._id });
     return { slug: company.slug };
   },
 });
@@ -407,6 +463,7 @@ export const setNonprofitDefault = mutation({
   args: { percent: v.number() },
   handler: async (ctx, args) => {
     const { operator } = await requireReadyOperator(ctx);
+    requireNonprofitOn();
     const percent = cleanPercent(args.percent) as number;
     const row = await ctx.db
       .query("platformSettings")

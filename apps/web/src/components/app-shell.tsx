@@ -53,7 +53,7 @@ import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search"
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
 import { apexFromEnv, resolveBrowserHost } from "~/lib/company-host";
-import { CapBanner } from "~/components/cap-banner";
+import { CapBanner, PaymentBanner } from "~/components/cap-banner";
 import { docSlugForAppPath, docsHref } from "~/lib/docs";
 
 export function AppShell({
@@ -185,6 +185,7 @@ export function AppShell({
         </div>
         <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
           <InstallBanner onInstall={() => void install()} />
+          <PaymentBanner />
           <CapBanner />
           <MyColorsContext.Provider value={myColors}>{children}</MyColorsContext.Provider>
         </div>

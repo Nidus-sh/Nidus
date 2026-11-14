@@ -363,3 +363,21 @@ export function grantEndingEmail(brand: EmailBrand, input: { what: string; endsO
     ],
   });
 }
+
+/** A trial with no payment set up ends soon (#98). Nothing is deleted when it does. */
+export function trialEndingEmail(brand: EmailBrand, input: { plan: string; endsOn: string; billingUrl: string | null }) {
+  return layout(brand, {
+    subject: `Your ${PRODUCT_NAME} ${input.plan} trial ends on ${input.endsOn}`,
+    preheader: `Add payment before ${input.endsOn} to keep the ${input.plan} plan.`,
+    heading: `Your ${input.plan} trial ends soon`,
+    blocks: [
+      { kind: "p", text: `${brand.name}'s ${input.plan} trial ends on ${input.endsOn}.` },
+      {
+        kind: "p",
+        text: `To keep the ${input.plan} plan, an admin can choose it and pay in Administration → Billing. Otherwise ${brand.name} moves to the Free plan's limits. Nothing is deleted; anything over those limits stays and you will see a reminder to upgrade.`,
+      },
+      ...(input.billingUrl ? [{ kind: "button" as const, label: "Open billing", href: input.billingUrl }] : []),
+      { kind: "note", text: "Questions? Reply to this email or contact Nidus support." },
+    ],
+  });
+}

@@ -61,6 +61,26 @@ http.route({
   }),
 });
 
+/**
+ * Stripe webhook (#98). The raw body and signature go to `stripe.receiveWebhook`,
+ * which checks the signature before reading anything. Stripe retries on 5xx.
+ */
+http.route({
+  path: "/stripe/webhook",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const payload = await request.text();
+    const result = await ctx.runAction(internal.stripe.receiveWebhook, {
+      payload,
+      signature: request.headers.get("stripe-signature"),
+    });
+    return new Response(JSON.stringify({ message: result.message }), {
+      status: result.status,
+      headers: { "content-type": "application/json" },
+    });
+  }),
+});
+
 const freshdeskCors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type, x-itam-freshdesk-token",

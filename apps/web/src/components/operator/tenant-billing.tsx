@@ -12,10 +12,13 @@ import {
   PLAN_KEYS,
   PLANS,
   readConvexError,
+  TAX_EXEMPT_KINDS,
+  TAX_EXEMPT_LABELS,
   type AddonKey,
   type BillingInterval,
   type BillingStatus,
   type PlanKey,
+  type TaxExemptKind,
 } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { useState, type ReactNode } from "react";
@@ -30,6 +33,7 @@ import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Textarea } from "~/components/ui/textarea";
+import { INVOICE_ACCEPT, invoiceFileError, postInvoiceFile } from "~/lib/invoice-file";
 
 const DAY = 24 * 60 * 60 * 1000;
 const STATUS_LABELS: Record<BillingStatus, string> = { trialing: "Trial", active: "Active", past_due: "Payment due", canceled: "Canceled" };
@@ -58,7 +62,7 @@ function readCap(text: string): number | null | "invalid" {
   return /^\d+$/.test(trimmed) && Number(trimmed) >= 1 ? Number(trimmed) : "invalid";
 }
 
-type Dialog = "plan" | "nonprofit" | "removeNonprofit" | "grant" | { removeGrant: Id<"billingGrants">; label: string } | null;
+type Dialog = "plan" | "nonprofit" | "removeNonprofit" | "grant" | "tax" | "removeTax" | { removeGrant: Id<"billingGrants">; label: string } | null;
 
 export function TenantBillingPanel({ slug, readOnly }: { slug: string; readOnly: boolean }) {
   const view = useQuery(api.billing.operatorView, { slug });
@@ -121,7 +125,7 @@ export function TenantBillingPanel({ slug, readOnly }: { slug: string; readOnly:
           )}
         </Panel>
 
-        <Panel title="Next renewal" description="List prices; grants are never charged and the nonprofit discount applies at renewal.">
+        <Panel title="Next renewal" description="List prices; grants are never charged.">
           {quote ? (
             <>
               {quote.lines.map((line) => (
@@ -139,38 +143,51 @@ export function TenantBillingPanel({ slug, readOnly }: { slug: string; readOnly:
           )}
         </Panel>
 
-        <Panel
-          title="Nonprofit pricing"
-          description={`Set by support after checking eligibility outside Nidus. Platform default ${view.nonprofitDefaultPercent}%.`}
-          action={
-            readOnly || view.legacy ? null : (
-              <div className="flex gap-2">
-                {view.nonprofit ? (
-                  <Button type="button" size="sm" variant="ghost" onClick={() => setDialog("removeNonprofit")}>
-                    Remove
-                  </Button>
-                ) : null}
-                <Button type="button" size="sm" variant="outline" onClick={() => setDialog("nonprofit")}>
-                  {view.nonprofit ? "Edit" : "Turn on"}
-                </Button>
-              </div>
-            )
-          }
-        >
-          {view.nonprofit && view.nonprofitDetail ? (
-            <>
-              <Row label="Discount" value={`${view.nonprofit.percent}%${view.nonprofit.usesDefault ? " (platform default)" : ""}`} />
-              <Row
-                label="Verified until"
-                value={view.nonprofit.expiresAt ? `${shortDate(view.nonprofit.expiresAt)}${view.nonprofit.expired ? " (expired)" : ""}` : "No expiry"}
-              />
-              <Row label="Note" value={view.nonprofitDetail.note} />
-              <Row label="Set" value={`${view.nonprofitDetail.setBy} · ${formatWhen(view.nonprofitDetail.setAt)}`} />
-            </>
-          ) : (
-            <p className="text-muted-foreground">{view.legacy ? "Choose a plan first." : "Off."}</p>
-          )}
-        </Panel>
+        {view.nonprofitEnabled || view.nonprofitDetail ? (
+          <Panel
+            title="Nonprofit pricing"
+            description={
+              view.nonprofitEnabled
+                ? `Set by support after checking eligibility outside Nidus. Platform default ${view.nonprofitDefaultPercent}%.`
+                : "Off. This old record prices nothing and is not sent to Stripe; remove it to clean up."
+            }
+            action={
+              readOnly || view.legacy ? null : (
+                <div className="flex gap-2">
+                  {view.nonprofitDetail ? (
+                    <Button type="button" size="sm" variant="ghost" onClick={() => setDialog("removeNonprofit")}>
+                      Remove
+                    </Button>
+                  ) : null}
+                  {view.nonprofitEnabled ? (
+                    <Button type="button" size="sm" variant="outline" onClick={() => setDialog("nonprofit")}>
+                      {view.nonprofit ? "Edit" : "Turn on"}
+                    </Button>
+                  ) : null}
+                </div>
+              )
+            }
+          >
+            {view.nonprofit && view.nonprofitDetail ? (
+              <>
+                <Row label="Discount" value={`${view.nonprofit.percent}%${view.nonprofit.usesDefault ? " (platform default)" : ""}`} />
+                <Row
+                  label="Verified until"
+                  value={view.nonprofit.expiresAt ? `${shortDate(view.nonprofit.expiresAt)}${view.nonprofit.expired ? " (expired)" : ""}` : "No expiry"}
+                />
+                <Row label="Note" value={view.nonprofitDetail.note} />
+                <Row label="Set" value={`${view.nonprofitDetail.setBy} · ${formatWhen(view.nonprofitDetail.setAt)}`} />
+              </>
+            ) : view.nonprofitDetail ? (
+              <>
+                <Row label="Note" value={view.nonprofitDetail.note} />
+                <Row label="Set" value={`${view.nonprofitDetail.setBy} · ${formatWhen(view.nonprofitDetail.setAt)}`} />
+              </>
+            ) : (
+              <p className="text-muted-foreground">{view.legacy ? "Choose a plan first." : "Off."}</p>
+            )}
+          </Panel>
+        ) : null}
 
         <Panel
           title="Grants"
@@ -211,8 +228,72 @@ export function TenantBillingPanel({ slug, readOnly }: { slug: string; readOnly:
             </ul>
           )}
         </Panel>
+
+        <Panel
+          title="Payments"
+          description={view.stripe ? "Stripe owns the plan once a company pays; its webhook updates this page." : "Not paying through Stripe."}
+        >
+          {view.stripe ? (
+            <>
+              <Row label="Customer" value={view.stripe.customerId} href={stripeLink(view.stripe.livemode, `customers/${view.stripe.customerId}`)} />
+              <Row
+                label="Subscription"
+                value={view.stripe.subscriptionId ? `${view.stripe.subscriptionId} · ${view.stripe.status ?? "unknown"}` : "None"}
+                href={view.stripe.subscriptionId ? stripeLink(view.stripe.livemode, `subscriptions/${view.stripe.subscriptionId}`) : undefined}
+              />
+              {view.payment.cancelAtPeriodEnd ? <Row label="Cancels" value={shortDate(view.currentPeriodEnd)} /> : null}
+              <Row label="Last sync" value={view.stripe.syncedAt ? formatWhen(view.stripe.syncedAt) : "Not yet"} />
+            </>
+          ) : (
+            <p className="text-muted-foreground">{view.legacy ? "Legacy terms." : "The company has not checked out yet."}</p>
+          )}
+        </Panel>
+
+        {view.taxExemptEnabled || view.taxExemptDetail ? (
+        <Panel
+          title="Tax exemption"
+          description={
+            view.taxExemptEnabled
+              ? "Support only. Record the certificate after checking it; Stripe then charges no tax. Removal or expiry puts tax back."
+              : "Off while Stripe is the seller of record (Managed Payments). This old record is not sent to Stripe; remove it to clean up."
+          }
+          action={
+            readOnly || view.legacy ? null : (
+              <div className="flex gap-2">
+                {view.taxExemptDetail ? (
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setDialog("removeTax")}>
+                    Remove
+                  </Button>
+                ) : null}
+                {view.taxExemptEnabled ? (
+                  <Button type="button" size="sm" variant="outline" onClick={() => setDialog("tax")}>
+                    {view.taxExemptDetail ? "Edit" : "Mark exempt"}
+                  </Button>
+                ) : null}
+              </div>
+            )
+          }
+        >
+          {view.taxExemptDetail ? (
+            <>
+              <Row label="Type" value={TAX_EXEMPT_LABELS[view.taxExemptDetail.kind]} />
+              <Row label="Certificate" value={`${view.taxExemptDetail.certificateNumber} · ${view.taxExemptDetail.region}`} />
+              <Row label="Expires" value={view.taxExemptDetail.expiresAt ? shortDate(view.taxExemptDetail.expiresAt) : "Does not expire"} />
+              <Row
+                label="File"
+                value={view.taxExemptDetail.fileUrl ? (view.taxExemptDetail.fileName ?? "Certificate") : "None attached"}
+                href={view.taxExemptDetail.fileUrl ?? undefined}
+              />
+              <Row label="Set" value={`${view.taxExemptDetail.setBy} · ${formatWhen(view.taxExemptDetail.setAt)}`} />
+            </>
+          ) : (
+            <p className="text-muted-foreground">{view.legacy ? "Choose a plan first." : "Not exempt. Tax is worked out by Stripe Tax."}</p>
+          )}
+        </Panel>
+        ) : null}
       </div>
 
+      {dialog === "tax" ? <TaxExemptDialog slug={slug} view={view} pending={pending} onClose={() => setDialog(null)} run={run} /> : null}
       {dialog === "plan" ? (
         <PlanDialog slug={slug} view={view} pending={pending} onClose={() => setDialog(null)} run={run} />
       ) : null}
@@ -353,6 +434,12 @@ function PlanDialog({ slug, view, pending, onClose, run }: DialogProps & { view:
           </Field>
         </div>
       ) : null}
+      {view.payment.subscribed ? (
+        <p className="text-sm text-amber-600 dark:text-amber-400">
+          This company pays through Stripe. The next Stripe update overwrites plan, add-ons and status; change the subscription in Stripe or
+          let the company change it in Billing.
+        </p>
+      ) : null}
       {losesSso ? (
         <p className="text-sm text-amber-600 dark:text-amber-400">
           Without the Entra add-on this company loses Microsoft sign-in, directory sync, and Intune. If SSO is configured, people go back to
@@ -490,6 +577,7 @@ function GrantDialog({ slug, pending, onClose, run }: DialogProps) {
 function RemoveDialogs({ slug, dialog, pending, onClose, run }: DialogProps & { dialog: Dialog }) {
   const removeNonprofit = useMutation(api.billing.removeNonprofit);
   const removeGrant = useMutation(api.billing.removeGrant);
+  const removeTax = useMutation(api.billingTax.removeTaxExempt);
   const grant = typeof dialog === "object" && dialog !== null ? dialog : null;
   return (
     <>
@@ -505,6 +593,21 @@ function RemoveDialogs({ slug, dialog, pending, onClose, run }: DialogProps & { 
           void run(async () => {
             await removeNonprofit({ slug });
             toast.success("Nonprofit pricing removed.");
+          })
+        }
+      />
+      <ConfirmDialog
+        open={dialog === "removeTax"}
+        title="Remove the tax exemption?"
+        description="Stripe charges tax again from the next invoice. The certificate file stays on record. Writes a platform audit event."
+        confirmLabel="Remove"
+        destructive
+        pending={pending}
+        onOpenChange={(open) => (open ? undefined : onClose())}
+        onConfirm={() =>
+          void run(async () => {
+            await removeTax({ slug });
+            toast.success("Tax exemption removed.");
           })
         }
       />
@@ -543,11 +646,92 @@ function Panel({ title, description, action, children }: { title: string; descri
   );
 }
 
-function Row({ label, value }: { label: string; value: string }) {
+function Row({ label, value, href }: { label: string; value: string; href?: string }) {
   return (
     <div className="flex items-start justify-between gap-3">
       <span className="text-muted-foreground">{label}</span>
-      <span className="text-right break-words">{value}</span>
+      {href ? (
+        <a href={href} target="_blank" rel="noopener noreferrer" className="min-w-0 text-right break-all text-primary hover:underline">
+          {value}
+        </a>
+      ) : (
+        <span className="text-right break-words">{value}</span>
+      )}
     </div>
+  );
+}
+
+function stripeLink(livemode: boolean, path: string) {
+  return `https://dashboard.stripe.com/${livemode ? "" : "test/"}${path}`;
+}
+
+function TaxExemptDialog({ slug, view, pending, onClose, run }: DialogProps & { view: View }) {
+  const setTaxExempt = useMutation(api.billingTax.setTaxExempt);
+  const uploadUrl = useMutation(api.billingTax.certificateUploadUrl);
+  const current = view.taxExemptDetail;
+  const [kind, setKind] = useState<TaxExemptKind>(current?.kind ?? "exempt");
+  const [number, setNumber] = useState(current?.certificateNumber ?? "");
+  const [region, setRegion] = useState(current?.region ?? "");
+  const [expires, setExpires] = useState(timeToDay(current?.expiresAt ?? null));
+  const [file, setFile] = useState<File | null>(null);
+  return (
+    <ConfirmDialog
+      open
+      title="Tax exemption"
+      description="Only after support has checked the certificate. Saving sets the Stripe customer to tax exempt; the company sees that it is exempt, never the certificate. Writes a platform audit event."
+      confirmLabel="Save"
+      pending={pending}
+      onOpenChange={(open) => (open ? undefined : onClose())}
+      onConfirm={() =>
+        void run(async () => {
+          let certificate: string | null = null;
+          if (file) {
+            const problem = invoiceFileError(file);
+            if (problem) throw new Error(problem.replace("Invoices", "Certificates").replace("That invoice", "That file"));
+            const { uploadUrl: url } = await uploadUrl({ slug });
+            certificate = await postInvoiceFile(file, url);
+          }
+          await setTaxExempt({
+            slug,
+            kind,
+            certificateNumber: number,
+            region,
+            expiresAt: expires ? dayToTime(expires) : null,
+            certificate,
+            fileName: file?.name,
+          });
+          toast.success("Tax exemption saved.");
+        })
+      }
+    >
+      <div className="grid gap-4 sm:grid-cols-2">
+        <Field>
+          <FieldLabel htmlFor="tax-kind">Type</FieldLabel>
+          <OptionSelect
+            id="tax-kind"
+            value={kind}
+            onValueChange={(next) => setKind(next as TaxExemptKind)}
+            options={TAX_EXEMPT_KINDS.map((key) => ({ value: key, label: TAX_EXEMPT_LABELS[key] }))}
+          />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="tax-number">Certificate number</FieldLabel>
+          <Input id="tax-number" value={number} onChange={(event) => setNumber(event.target.value)} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="tax-region">State or country</FieldLabel>
+          <Input id="tax-region" placeholder="Texas, Ontario, Germany…" value={region} onChange={(event) => setRegion(event.target.value)} />
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="tax-expires">Expires (optional)</FieldLabel>
+          <Input id="tax-expires" type="date" value={expires} onChange={(event) => setExpires(event.target.value)} />
+        </Field>
+      </div>
+      <Field>
+        <FieldLabel htmlFor="tax-file">Certificate file{current?.fileUrl ? " (replaces the one on file)" : ""}</FieldLabel>
+        <Input id="tax-file" type="file" accept={INVOICE_ACCEPT} onChange={(event) => setFile(event.target.files?.[0] ?? null)} />
+        <FieldDescription>PDF or image, up to 25 MB. Stored encrypted in R2.</FieldDescription>
+      </Field>
+    </ConfirmDialog>
   );
 }

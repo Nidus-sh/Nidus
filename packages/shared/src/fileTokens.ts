@@ -13,7 +13,7 @@
  */
 import { base64UrlToBytes, bytesToBase64Url } from "./base64url";
 
-export const FILE_PURPOSES = ["photo", "invoice", "branding"] as const;
+export const FILE_PURPOSES = ["photo", "invoice", "branding", "tax"] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 /** Content types the Worker accepts per purpose. Mutations apply their own, stricter checks. */
@@ -21,6 +21,8 @@ export const FILE_PURPOSE_TYPES: Record<FilePurpose, readonly string[]> = {
   photo: ["image/jpeg", "image/png", "image/webp", "image/gif", "image/heic", "image/heif", "image/avif"],
   invoice: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
   branding: ["image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon"],
+  /** Tax-exempt certificates an operator attaches (#98). */
+  tax: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
 };
 
 /** Upper bound per purpose; mutations may be stricter (favicons are 256 KB). */
@@ -28,6 +30,7 @@ export const FILE_PURPOSE_MAX_BYTES: Record<FilePurpose, number> = {
   photo: 25 * 1024 * 1024,
   invoice: 25 * 1024 * 1024,
   branding: 5 * 1024 * 1024,
+  tax: 25 * 1024 * 1024,
 };
 
 /** How long an upload ticket stays valid. */
@@ -38,7 +41,7 @@ export const FILE_RECEIPT_PREFIX = "r2.";
 
 export type FileReceipt = { key: string; size: number; sha256: string; contentType: string };
 
-const KEY_PATTERN = /^t\/[a-z0-9]{1,64}\/(photo|invoice|branding)\/[A-Za-z0-9-]{8,64}$/;
+const KEY_PATTERN = /^t\/[a-z0-9]{1,64}\/(photo|invoice|branding|tax)\/[A-Za-z0-9-]{8,64}$/;
 const PREFIX_PATTERN = /^t\/[a-z0-9]{1,64}\/$/;
 
 export function isFileKey(value: string): boolean {
