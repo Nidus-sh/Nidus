@@ -131,4 +131,29 @@ describe("recorded codes", () => {
     expect(await operator.query(api.clientErrors.get, { code: "6C3B0F2A" })).toMatchObject({ functionName: "assets:create" });
     expect(await operator.query(api.clientErrors.get, { code: "NX-FFFFFFFF" })).toBeNull();
   });
+
+  test("a signed-out flood does not block reports from signed-in users", async () => {
+    process.env.MICROSOFT_TENANT_ID = TENANT_A;
+    process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID = ADMIN_GROUP;
+    const t = convexTest(schema, modules);
+    await t.mutation(api.authz.ensureSystemRoles, {});
+    await t.mutation(internal.authz.applyDirectorySync, {
+      betterAuthUserId: "ba-admin",
+      entraObjectId: ADMIN_OID,
+      entraTenantId: TENANT_A,
+      displayName: "Ada Admin",
+      groupIds: [ADMIN_GROUP],
+      source: "graph",
+    });
+    const admin = t.withIdentity({ subject: "ba-admin" });
+    const operator = await readyOperator(t);
+    const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
+    for (let index = 0; index < 40; index += 1) {
+      await t.mutation(api.clientErrors.report, { code: `NX-${hex(index + 1)}` });
+    }
+    const anon = await t.run(async (ctx) => (await ctx.db.query("clientErrors").collect()).length);
+    expect(anon).toBe(20);
+    await admin.mutation(api.clientErrors.report, { code: "NX-ABCDEF01" });
+    expect(await operator.query(api.clientErrors.get, { code: "NX-ABCDEF01" })).not.toBeNull();
+  });
 });

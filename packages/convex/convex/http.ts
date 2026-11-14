@@ -6,7 +6,7 @@ import { createAuth } from "./auth";
 import { runWithCompanySlug } from "./lib/companyRequest";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { requestFromWorker } from "./lib/clientIp";
-import { bearerToken, tokenMatches } from "./lib/freshdeskAuth";
+import { bearerToken, sidebarTokenFor, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
 
 const http = httpRouter();
@@ -111,13 +111,17 @@ async function authorizeFreshdesk(
   ctx: { runQuery: (ref: typeof internal.support.webhookContext, args: { slug: string }) => Promise<WebhookContext> },
   request: Request,
   slug: string,
+  route: "webhook" | "sidebar",
 ): Promise<{ ok: false; response: Response } | { ok: true; context: Extract<WebhookContext, { ok: true }> }> {
   const context = await ctx.runQuery(internal.support.webhookContext, { slug });
   if (!context.ok) {
     return { ok: false, response: freshdeskJson({ error: "Freshdesk webhook was not found." }, 404) };
   }
   const token = bearerToken(request);
-  if (!(await tokenMatches(token, context.webhookSecret))) {
+  // The webhook secret works only on the webhook; the sidebar (in agents'
+  // browsers) has its own derived token that cannot create tickets.
+  const expected = route === "webhook" ? context.webhookSecret : await sidebarTokenFor(context.webhookSecret);
+  if (!(await tokenMatches(token, expected))) {
     return { ok: false, response: freshdeskJson({ error: "Unauthorized." }, 401) };
   }
   return { ok: true, context };
@@ -137,7 +141,7 @@ const freshdeskWebhook = httpAction(async (ctx, request): Promise<Response> => {
   if (!slug) {
     return freshdeskJson({ error: "Freshdesk webhook was not found." }, 404);
   }
-  const auth = await authorizeFreshdesk(ctx, request, slug);
+  const auth = await authorizeFreshdesk(ctx, request, slug, "webhook");
   if (!auth.ok) {
     return auth.response;
   }
@@ -187,7 +191,7 @@ const freshdeskSidebar = httpAction(async (ctx, request): Promise<Response> => {
   if (!slug) {
     return freshdeskJson({ error: "Freshdesk webhook was not found." }, 404);
   }
-  const auth = await authorizeFreshdesk(ctx, request, slug);
+  const auth = await authorizeFreshdesk(ctx, request, slug, "sidebar");
   if (!auth.ok) {
     return auth.response;
   }

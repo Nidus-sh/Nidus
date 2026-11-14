@@ -5,9 +5,11 @@
  * search for it on the platform console's Errors page.
  *
  * `report` is public and works signed out (a failure on the sign-in page has
- * a code too), so every field is length-capped, a code is stored once (later
- * reports only count), and the whole table takes at most REPORTS_PER_MINUTE
- * new rows a minute. Company and person come from the session, never from
+ * a code too), so every field is length-capped and a code is stored once
+ * (later reports only count). New rows are rationed per minute in separate
+ * budgets: signed-out reports share ANON_PER_MINUTE, each signed-in person gets
+ * PER_USER_PER_MINUTE, and signed-in reports together get REPORTS_PER_MINUTE.
+ * A signed-out flood therefore cannot crowd out reports from real users. Company and person come from the session, never from
  * the report. Rows are kept for RETENTION_MS.
  */
 
@@ -20,6 +22,8 @@ import { loadAccess } from "./lib/access";
 import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
 
 const REPORTS_PER_MINUTE = 120;
+const ANON_PER_MINUTE = 20;
+const PER_USER_PER_MINUTE = 20;
 const RETENTION_MS = 30 * 24 * 60 * 60 * 1000;
 const SCAN = 2000;
 const PAGE_SIZE = 25;
@@ -52,12 +56,6 @@ export const report = mutation({
       await ctx.db.patch(existing._id, { count: Math.min(existing.count + 1, 1_000_000), lastSeenAt: now });
       return null;
     }
-    const recent = await ctx.db
-      .query("clientErrors")
-      .withIndex("by_created", (q) => q.gte("createdAt", now - 60_000))
-      .take(REPORTS_PER_MINUTE);
-    if (recent.length >= REPORTS_PER_MINUTE) return null;
-
     let access = null;
     try {
       access = await loadAccess(ctx);
@@ -65,6 +63,17 @@ export const report = mutation({
       access = null;
     }
     const user = access?.user ?? null;
+    const recent = await ctx.db
+      .query("clientErrors")
+      .withIndex("by_created", (q) => q.gte("createdAt", now - 60_000))
+      .take(REPORTS_PER_MINUTE + ANON_PER_MINUTE);
+    if (user) {
+      const signedIn = recent.filter((row) => row.userId !== undefined);
+      if (signedIn.length >= REPORTS_PER_MINUTE) return null;
+      if (signedIn.filter((row) => row.userId === user._id).length >= PER_USER_PER_MINUTE) return null;
+    } else if (recent.filter((row) => row.userId === undefined).length >= ANON_PER_MINUTE) {
+      return null;
+    }
     await ctx.db.insert("clientErrors", {
       code: args.code,
       ...(user ? { tenantId: user.tenantId, userId: user._id } : {}),

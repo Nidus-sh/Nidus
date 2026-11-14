@@ -206,6 +206,24 @@ describe("R2 file uploads", () => {
     expect((await call(url.replace(/exp=\d+&/, ""))).status).toBe(403);
   });
 
+  test("a plain Convex storage id is refused outside tests", async () => {
+    useFilesEnv();
+    const { t, admin } = await boot();
+    const assetId = await makeAsset(admin, "R2-LEGACY");
+    const storageId = await t.run(async (ctx) => ctx.storage.store(new Blob(["x"], { type: "image/jpeg" })));
+    delete process.env.ITAM_ALLOW_LEGACY_UPLOADS;
+    await expect(
+      admin.mutation(api.attachments.record, {
+        ownerTable: "assets",
+        assetId,
+        storageId,
+        kind: "photo",
+        fileName: "old.jpg",
+        contentType: "image/jpeg",
+      }),
+    ).rejects.toThrow(/not valid/);
+  });
+
   test("two uploads racing on one ticket store the file once", async () => {
     useFilesEnv();
     const { admin } = await boot();

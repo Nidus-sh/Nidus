@@ -22,3 +22,18 @@ export function bearerToken(request: Request) {
   }
   return request.headers.get("x-itam-freshdesk-token")?.trim() ?? "";
 }
+
+/**
+ * Token for the Freshdesk sidebar app. The sidebar runs in agents' browsers,
+ * so it must not hold the webhook secret (which creates tickets). This token
+ * is derived from the webhook secret, works only on the sidebar routes, and
+ * changes when the webhook secret is rotated.
+ */
+export async function sidebarTokenFor(webhookSecret: string) {
+  const encode = new TextEncoder();
+  const key = await crypto.subtle.importKey("raw", encode.encode(webhookSecret), { name: "HMAC", hash: "SHA-256" }, false, ["sign"]);
+  const mac = new Uint8Array(await crypto.subtle.sign("HMAC", key, encode.encode("freshdesk-sidebar:v1")));
+  let binary = "";
+  for (const byte of mac) binary += String.fromCharCode(byte);
+  return `fds_${btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "")}`;
+}
