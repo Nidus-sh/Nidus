@@ -21,6 +21,16 @@ import {
   Users,
   Wrench,
 } from "lucide-react";
+import {
+  ADDON_KEYS,
+  ADDON_MONTHLY_MINOR,
+  ADDON_YEARLY_MINOR,
+  ADDONS,
+  formatPriceMinor,
+  planPriceMinor,
+  PLANS,
+  type PlanKey,
+} from "@itam/shared";
 import { useState, type FormEvent } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
@@ -35,93 +45,144 @@ import { CONTACT_EMAIL, TAGLINE } from "~/lib/seo";
 
 export const pricingFaq = [
   {
-    q: "Why is there no price list?",
-    a: "Nidus is onboarding early IT teams by invitation. We set up each company directly and agree terms based on your team and fleet. Get in touch and we will walk you through it.",
+    q: "What happens if we go over our asset limit?",
+    a: "Nothing stops working. You see a reminder from 90% of your plan's assets, you can go up to 10% over for 30 days, and after that we keep reminding you to upgrade. Nidus never blocks you from adding or editing assets.",
+  },
+  {
+    q: "What happens at the user limit?",
+    a: "Free includes one user and Starter five. At the limit, inviting another person asks you to upgrade. Everyone who already has access keeps it. Team and above have unlimited users.",
+  },
+  {
+    q: "What are add-ons?",
+    a: "Microsoft Entra (single sign-on, directory sync and Intune discovery, together), Datto RMM, and Freshdesk are $20 a month or $200 a year each on Free, Starter and Team. Business and Enterprise include all three.",
+  },
+  {
+    q: "Is there a discount for paying yearly?",
+    a: "Yes. Yearly billing is ten months for twelve, on plans and add-ons.",
+  },
+  {
+    q: "Do you offer nonprofit pricing?",
+    a: "Yes. Contact us with your registration details; our team checks eligibility and sets it up for you. The discount applies from your next renewal.",
   },
   {
     q: "Is single sign-on required?",
-    a: "No. Every company signs in with email and password by default. Microsoft Entra single sign-on is an optional paid add-on.",
-  },
-  {
-    q: "Do we get our own subdomain?",
-    a: "Yes. Every company runs on its own subdomain of nidus.sh, with its own name, logo, and colors.",
+    a: "No. Every company signs in with email and password by default. Microsoft Entra single sign-on comes with the Entra add-on or the Business plan.",
   },
 ];
 
+const PLAN_FEATURES: Record<Exclude<PlanKey, "enterprise">, string[]> = {
+  free: ["Assets, stock, locations, and categories", "Phone app for scanning and counts", "DYMO QR labels", "Custody and audit trail"],
+  starter: ["Everything in Free", "Reports, budgets, and the month-end report", "Your logo, colors, and tab icon", "Add-ons available"],
+  team: ["Everything in Starter", "Unlimited users", "Room for a growing fleet", "Add-ons available"],
+  business: ["Everything in Team", "Microsoft Entra SSO and Intune", "Datto RMM and Freshdesk", "Audit export"],
+};
+
 export function PricingPage() {
+  const [yearly, setYearly] = useState(false);
+  const interval = yearly ? "year" : "month";
+  const plans = (["free", "starter", "team", "business"] as const).map((key) => ({ key, ...PLANS[key] }));
   return (
     <MarketingLayout>
       <PageHero
         path="/pricing"
         eyebrow="Pricing"
-        title="Simple plans, set up with you"
-        lead="Nidus is in early access. There is no public price list yet: we onboard each company directly and agree terms that fit your team. Here is what every company gets."
+        title="Plans that grow with your fleet"
+        lead="Start free, then pay for the assets and people you track. Limits are soft: Nidus reminds you to upgrade and never stops your asset work."
       />
 
       <Section title="Plans">
-        <div className="grid gap-6 lg:grid-cols-2">
-          <div className="relative flex flex-col rounded-3xl border-2 border-primary/40 bg-card p-8 shadow-lg shadow-primary/5">
-            <span className="absolute -top-3 left-8 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground">
-              Early access
-            </span>
-            <h3 className="text-2xl font-semibold tracking-tight">Nidus platform</h3>
-            <p className="mt-2 text-muted-foreground">Everything in Nidus today, for your whole IT team.</p>
-            <p className="mt-6 text-3xl font-semibold tracking-tight">Contact us</p>
-            <p className="text-sm text-muted-foreground">Terms agreed during onboarding</p>
-            <ul className="mt-8 grid gap-3 text-sm">
-              {[
-                "Your company subdomain with white-label branding",
-                "Assets, stock, locations, categories, and invoices",
-                "Per-SKU reorder points and low-stock alerts",
-                "Installable phone app for scanning and counts",
-                "DYMO QR labels, printed straight to the LabelWriter",
-                "Custody, signed acknowledgments, and audit trail",
-                "CSV import, export center, and six report families",
-                "Alert inbox, email, and Microsoft Teams",
-                "Intune, Datto RMM, and Freshdesk integrations",
-                "Five roles, deny by default, location scopes",
-                "Email and password with two-step and passkeys",
-              ].map((item) => (
-                <li key={item} className="flex gap-3">
-                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-                  {item}
-                </li>
-              ))}
-            </ul>
-            <Button asChild size="lg" className="mt-10">
-              <Link to="/contact">
-                Request access <ArrowRight aria-hidden />
-              </Link>
+        <div className="mb-6 flex items-center gap-3 text-sm" role="group" aria-label="Billing period">
+          <Button type="button" size="sm" variant={yearly ? "outline" : "default"} aria-pressed={!yearly} onClick={() => setYearly(false)}>
+            Monthly
+          </Button>
+          <Button type="button" size="sm" variant={yearly ? "default" : "outline"} aria-pressed={yearly} onClick={() => setYearly(true)}>
+            Yearly
+          </Button>
+          <span className="text-muted-foreground">Yearly is ten months for twelve.</span>
+        </div>
+        <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
+          {plans.map((plan) => {
+            const featured = plan.key === "team";
+            const price = planPriceMinor(plan.key, interval);
+            return (
+              <div
+                key={plan.key}
+                className={
+                  featured
+                    ? "relative flex flex-col rounded-3xl border-2 border-primary/40 bg-card p-7 shadow-lg shadow-primary/5"
+                    : "flex flex-col rounded-3xl border bg-card p-7"
+                }
+              >
+                {featured ? (
+                  <span className="absolute -top-3 left-7 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground">
+                    Most teams
+                  </span>
+                ) : null}
+                <h3 className="text-xl font-semibold tracking-tight">{plan.label}</h3>
+                <p className="mt-1 text-sm text-muted-foreground">{plan.summary}</p>
+                <p className="mt-5 text-3xl font-semibold tracking-tight">
+                  {formatPriceMinor(price)}
+                  {price ? <span className="text-base font-normal text-muted-foreground">/{yearly ? "yr" : "mo"}</span> : null}
+                </p>
+                <p className="text-sm text-muted-foreground">
+                  {plan.assetCap?.toLocaleString("en-US")} assets · {plan.userCap === null ? "unlimited users" : `${plan.userCap} ${plan.userCap === 1 ? "user" : "users"}`}
+                </p>
+                <ul className="mt-6 grid gap-2.5 text-sm">
+                  {PLAN_FEATURES[plan.key].map((item) => (
+                    <li key={item} className="flex gap-3">
+                      <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+                      {item}
+                    </li>
+                  ))}
+                </ul>
+                <Button asChild variant={featured ? "default" : "outline"} className="mt-8">
+                  <Link to="/contact">
+                    Get started <ArrowRight aria-hidden />
+                  </Link>
+                </Button>
+              </div>
+            );
+          })}
+        </div>
+
+        <div className="mt-6 grid gap-6 lg:grid-cols-2">
+          <div className="flex flex-col rounded-3xl border bg-card p-7">
+            <h3 className="text-xl font-semibold tracking-tight">{PLANS.enterprise.label}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{PLANS.enterprise.summary}</p>
+            <p className="mt-5 text-3xl font-semibold tracking-tight">Custom</p>
+            <p className="text-sm text-muted-foreground">More than {PLANS.business.assetCap?.toLocaleString("en-US")} assets, several companies, or your own terms.</p>
+            <Button asChild variant="outline" className="mt-8 w-fit">
+              <Link to="/contact">Talk to us</Link>
             </Button>
           </div>
-
-          <div className="flex flex-col rounded-3xl border bg-card p-8">
+          <div className="flex flex-col rounded-3xl border bg-card p-7">
             <span className="inline-flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
               <Fingerprint aria-hidden className="size-5" />
             </span>
-            <h3 className="mt-5 text-2xl font-semibold tracking-tight">Microsoft Entra SSO</h3>
-            <p className="mt-2 text-muted-foreground">Paid add-on for companies that run on Microsoft 365.</p>
-            <p className="mt-6 text-3xl font-semibold tracking-tight">Add-on</p>
-            <p className="text-sm text-muted-foreground">Priced with your plan</p>
-            <ul className="mt-8 grid gap-3 text-sm">
-              {[
-                "Sign in with Microsoft for everyone in the company",
-                "Hourly people sync from your Entra directory",
-                "Assign devices to directory people with no Nidus login",
-                "Roles follow Entra security group mappings",
-                "Owner break-glass recovery stays available",
-              ].map((item) => (
-                <li key={item} className="flex gap-3">
+            <h3 className="mt-4 text-xl font-semibold tracking-tight">Add-ons</h3>
+            <p className="mt-1 text-sm text-muted-foreground">
+              {formatPriceMinor(ADDON_MONTHLY_MINOR)}/mo or {formatPriceMinor(ADDON_YEARLY_MINOR)}/yr each on Free, Starter and Team. Business and Enterprise include all three.
+            </p>
+            <ul className="mt-5 grid gap-2.5 text-sm">
+              {ADDON_KEYS.map((addon) => (
+                <li key={addon} className="flex gap-3">
                   <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-                  {item}
+                  <span>
+                    <span className="font-medium">{ADDONS[addon].label}:</span> {ADDONS[addon].description}
+                  </span>
                 </li>
               ))}
             </ul>
-            <Button asChild size="lg" variant="outline" className="mt-auto">
-              <Link to="/security">How sign-in works</Link>
-            </Button>
           </div>
         </div>
+
+        <p className="mt-8 text-sm text-muted-foreground">
+          Nonprofit?{" "}
+          <Link to="/contact" className="font-medium text-primary hover:underline">
+            Contact us
+          </Link>{" "}
+          and we will set up nonprofit pricing for you. Prices are in US dollars.
+        </p>
       </Section>
 
       <Section muted eyebrow="Questions" title="Pricing FAQ">

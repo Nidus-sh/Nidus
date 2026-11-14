@@ -120,7 +120,7 @@ describe("operator console", () => {
     });
   });
 
-  test("enforces limits, provisions when signup is closed, and transfers the owner", async () => {
+  test("keeps caps soft, provisions on a plan when signup is closed, and transfers the owner", async () => {
     await withEnv(async () => {
       openOperatorEnv();
       const t = convexTest(schema, modules);
@@ -146,9 +146,8 @@ describe("operator console", () => {
         slug: "contoso",
         ownerName: "Ada Owner",
         ownerEmail: "ada@contoso.example",
-        plan: "internal",
-        userLimit: 5,
-        assetLimit: 1,
+        plan: "starter",
+        interval: "year",
       });
       expect(created.slug).toBe("contoso");
       // No email provider in tests, so the temp password is shown once.
@@ -156,11 +155,19 @@ describe("operator console", () => {
       // The owner exists right away, so the company is not pending.
       expect((await operator.query(api.platformConsole.overview, {})).counts.pending).toBe(0);
 
-      await operator.mutation(api.platformConsole.setCompanyLimits, {
+      const contoso = await operator.query(api.billing.operatorView, { slug: "contoso" });
+      expect(contoso).toMatchObject({ legacy: false, plan: "starter", interval: "year", status: "active", userCap: 5, assetCap: 250 });
+
+      await operator.mutation(api.billing.setPlan, {
         slug: "northwind",
-        plan: "standard",
-        userLimit: null,
-        assetLimit: 1,
+        plan: "enterprise",
+        interval: "month",
+        addons: [],
+        status: "active",
+        trialEndsAt: null,
+        currentPeriodEnd: null,
+        customAssetCap: 1,
+        customUserCap: null,
       });
       const category = await admin.mutation(api.categories.create, { name: "Laptops", kind: "asset" });
       await admin.mutation(api.assets.create, {
@@ -172,17 +179,16 @@ describe("operator console", () => {
         serials: [],
         customFields: [],
       });
-      await expect(
-        admin.mutation(api.assets.create, {
-          assetTag: "LAP-2",
-          categoryId: category.categoryId,
-          name: "Second laptop",
-          condition: "good",
-          status: "in_stock",
-          serials: [],
-          customFields: [],
-        }),
-      ).rejects.toThrow(/asset limit/i);
+      // Asset caps never block (#97): the second asset goes over the custom cap of 1.
+      await admin.mutation(api.assets.create, {
+        assetTag: "LAP-2",
+        categoryId: category.categoryId,
+        name: "Second laptop",
+        condition: "good",
+        status: "in_stock",
+        serials: [],
+        customFields: [],
+      });
 
       const nextAdmin = await t.run(async (ctx) => {
         const company = await ctx.db

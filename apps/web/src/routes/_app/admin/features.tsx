@@ -68,7 +68,7 @@ function FeaturesForm({
   modules,
 }: {
   initial: Initial;
-  modules: Array<{ key: CompanyFeature; label: string; description: string; requires: CompanyFeature[]; requiresAny: CompanyFeature[]; group: "core" | "work" }>;
+  modules: Array<{ key: CompanyFeature; label: string; description: string; requires: CompanyFeature[]; requiresAny: CompanyFeature[]; group: "core" | "work"; planBlocked: boolean }>;
 }) {
   const save = useMutation(api.companyModules.save);
   const [enabled, setEnabled] = useState<Set<CompanyFeature>>(new Set(initial.enabled));
@@ -153,7 +153,15 @@ function FeaturesForm({
                       }
                     />
                     <p className="text-sm text-muted-foreground">{module.description}</p>
-                    {enabled.has(module.key) && blocked ? (
+                    {module.planBlocked ? (
+                      <p className="text-sm text-amber-600 dark:text-amber-400">
+                        Your plan does not include this; it stays off until you upgrade. See{" "}
+                        <Link to="/admin/billing" className="underline underline-offset-2">
+                          Billing
+                        </Link>
+                        .
+                      </p>
+                    ) : enabled.has(module.key) && blocked ? (
                       <p className="text-sm text-amber-600 dark:text-amber-400">{blocked}; it stays off until then.</p>
                     ) : null}
                   </div>

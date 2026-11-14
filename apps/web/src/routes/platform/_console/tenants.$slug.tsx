@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { LOCAL_PREVIEW_SLUG, readConvexError, type PlatformTenets } from "@itam/shared";
+import { LOCAL_PREVIEW_SLUG, PLANS, readConvexError, type PlatformTenets } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ChevronDown, ChevronLeft, KeyRound } from "lucide-react";
@@ -11,6 +11,7 @@ import { ConfirmDialog } from "~/components/operator/confirm-dialog";
 import { SsoSetupDialog } from "~/components/operator/sso-setup-dialog";
 import { TempPasswordResult, type TempPasswordOutcome } from "~/components/operator/temp-password-result";
 import { ceiling, formatWhen, StageBadge } from "~/components/operator/format";
+import { TenantBillingPanel } from "~/components/operator/tenant-billing";
 import { TenetFields } from "~/components/operator/tenet-fields";
 import { TenantLifecycleCard } from "~/components/operator/tenant-lifecycle";
 import { TenantUsersPanel } from "~/components/operator/tenant-users";
@@ -34,7 +35,6 @@ import {
   DropdownMenuTrigger,
 } from "~/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "~/components/ui/field";
-import { Input } from "~/components/ui/input";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
@@ -76,7 +76,6 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
   const isPreview = slug === LOCAL_PREVIEW_SLUG;
   const audit = useQuery(api.operatorTenantUsers.tenantAudit, skip || isPreview ? "skip" : { slug });
   const setStatus = useMutation(api.platform.setCompanyStatus);
-  const setLimits = useMutation(api.platformConsole.setCompanyLimits);
   const resetRecovery = useMutation(api.platformConsole.resetOwnerRecovery);
   const transfer = useMutation(api.platformConsole.transferOwner);
   const emailReset = useAction(api.platformNotice.emailOwnerRecoveryReset);
@@ -87,12 +86,9 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
   const clearCompany = useMutation(api.platform.clearCompanyTenets);
   const [draft, setDraft] = useState<PlatformTenets | null>(null);
   const [syncKey, setSyncKey] = useState("");
-  const [plan, setPlan] = useState<"standard" | "internal">("standard");
-  const [userLimit, setUserLimit] = useState("");
-  const [assetLimit, setAssetLimit] = useState("");
   const [ownerId, setOwnerId] = useState("");
   const [pending, setPending] = useState(false);
-  const [dialog, setDialog] = useState<"suspend" | "limits" | "reset" | "tempPassword" | "transfer" | "tenets" | "clear" | null>(null);
+  const [dialog, setDialog] = useState<"suspend" | "reset" | "tempPassword" | "transfer" | "tenets" | "clear" | null>(null);
 
   useEffect(() => {
     if (!tenets) {
@@ -104,15 +100,6 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
       setSyncKey(key);
     }
   }, [tenets, syncKey]);
-
-  useEffect(() => {
-    if (!detail) {
-      return;
-    }
-    setPlan(detail.plan);
-    setUserLimit(detail.userLimit === null ? "" : String(detail.userLimit));
-    setAssetLimit(detail.assetLimit === null ? "" : String(detail.assetLimit));
-  }, [detail]);
 
   if (detail === undefined) {
     return (
@@ -136,6 +123,7 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
   // Mirrors lib/sso.ts passwordSignInEnabled: password sign-in is off once the
   // SSO add-on is on and the Entra app is configured.
   const passwordSignIn = !(detail.ssoAddonEnabled && detail.entra.configured);
+  const planLabel = detail.legacyTerms ? "Legacy" : detail.plan ? PLANS[detail.plan].label : "—";
 
   async function run(work: () => Promise<void>) {
     setPending(true);
@@ -200,7 +188,6 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
                   </Button>
                 </DropdownMenuTrigger>
                 <DropdownMenuContent align="end" className="w-60">
-                  <DropdownMenuItem onSelect={() => setDialog("limits")}>Edit plan and ceilings</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setDialog("transfer")}>Transfer owner</DropdownMenuItem>
                   <DropdownMenuItem onSelect={() => setDialog("reset")}>Reset owner recovery</DropdownMenuItem>
                   <DropdownMenuItem
@@ -227,16 +214,16 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
         <StatTile
           label="Users"
           value={`${detail.userCount}${detail.userCountCapped ? "+" : ""}`}
-          hint={`Ceiling: ${ceiling(detail.userLimit)}`}
+          hint={`Limit: ${ceiling(detail.userLimit)}`}
           tone={detail.userLimit !== null && detail.userCount >= detail.userLimit ? "warn" : undefined}
         />
         <StatTile
           label="Assets"
           value={`${detail.assetCount}${detail.assetCountCapped ? "+" : ""}`}
-          hint={`Ceiling: ${ceiling(detail.assetLimit)}`}
+          hint={`Soft cap: ${ceiling(detail.assetLimit)}`}
           tone={detail.assetLimit !== null && detail.assetCount >= detail.assetLimit ? "warn" : undefined}
         />
-        <StatTile label="Plan" value={<span className="capitalize">{detail.plan}</span>} hint={`Created ${formatWhen(detail.createdAt)}`} />
+        <StatTile label="Plan" value={planLabel} hint={`Created ${formatWhen(detail.createdAt)}`} />
         <StatTile
           label="Owner recovery"
           value={
@@ -253,6 +240,7 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
       <Tabs defaultValue="profile">
         <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
           <TabsTrigger value="profile">Profile</TabsTrigger>
+          <TabsTrigger value="billing">Billing</TabsTrigger>
           <TabsTrigger value="people">People</TabsTrigger>
           <TabsTrigger value="tenets">Tenets</TabsTrigger>
           <TabsTrigger value="activity">Activity</TabsTrigger>
@@ -261,7 +249,7 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
           <div className="grid gap-4 lg:grid-cols-2">
             <Panel title="Company" description={`Created ${formatWhen(detail.createdAt)}`}>
               <Row label="Address" value={detail.url ?? (detail.stage === "preview" ? "Local preview" : "Not routed")} mono />
-              <Row label="Plan" value={detail.plan} />
+              <Row label="Plan" value={planLabel} />
               <Row label="Contact" value={detail.primaryContactName ?? "—"} />
               <Row label="Contact email" value={detail.primaryContactEmail ?? "—"} />
               <Row label="Directory" value={detail.entraDirectoryId ?? "—"} mono />
@@ -284,13 +272,13 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
               title={
                 <span className="flex items-center gap-2">
                   Single sign-on
-                  <Badge variant="outline">Paid add-on</Badge>
+                  <Badge variant="outline">Entra add-on</Badge>
                 </span>
               }
               description={
                 detail.ssoAddonEnabled
                   ? "Microsoft Entra app. The client secret is not shown. Last four characters only."
-                  : "Off. People sign in with email and password. Use Set up SSO to turn on Microsoft sign-in."
+                  : "Off. People sign in with email and password. Set up SSO adds the Entra add-on to a company on a plan."
               }
             >
               <div className="flex gap-2">
@@ -340,6 +328,13 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
               onSlugChange={goToSlug}
             />
           ) : null}
+        </TabsContent>
+        <TabsContent value="billing" className="mt-4 flex flex-col gap-4">
+          {detail.stage === "preview" ? (
+            <p className="text-sm text-muted-foreground">The localhost preview company is not managed from this screen.</p>
+          ) : (
+            <TenantBillingPanel slug={detail.slug} readOnly={!managed} />
+          )}
         </TabsContent>
         <TabsContent value="people" className="mt-4 flex flex-col gap-4">
           {detail.stage === "preview" ? (
@@ -415,47 +410,6 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
           })
         }
       />
-      <ConfirmDialog
-        open={dialog === "limits"}
-        title="Save plan and ceilings"
-        description="Unset ceilings mean no limit. A set ceiling blocks new assets or new directory users once it is reached. Existing records stay. This writes an audit event."
-        confirmLabel="Save ceilings"
-        pending={pending}
-        onOpenChange={(open) => setDialog(open ? "limits" : null)}
-        onConfirm={() =>
-          void run(async () => {
-            const users = parseCeiling(userLimit);
-            const assets = parseCeiling(assetLimit);
-            if (users === "invalid" || assets === "invalid") {
-              toast.error("Ceilings are empty or a whole number from 1 to 5000.");
-              return;
-            }
-            await setLimits({ slug: detail.slug, plan, userLimit: users, assetLimit: assets });
-            toast.success("Plan and ceilings saved.");
-          })
-        }
-      >
-        <Field>
-          <FieldLabel htmlFor="limit-plan">Plan label</FieldLabel>
-          <OptionSelect
-            id="limit-plan"
-            value={plan}
-            onValueChange={(next) => setPlan(next === "internal" ? "internal" : "standard")}
-            options={[
-              { value: "standard", label: "Standard" },
-              { value: "internal", label: "Internal" },
-            ]}
-          />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="limit-users">User ceiling</FieldLabel>
-          <Input id="limit-users" inputMode="numeric" value={userLimit} placeholder="Unlimited" onChange={(event) => setUserLimit(event.target.value)} />
-        </Field>
-        <Field>
-          <FieldLabel htmlFor="limit-assets">Asset ceiling</FieldLabel>
-          <Input id="limit-assets" inputMode="numeric" value={assetLimit} placeholder="Unlimited" onChange={(event) => setAssetLimit(event.target.value)} />
-        </Field>
-      </ConfirmDialog>
       <ConfirmDialog
         open={dialog === "reset"}
         title="Reset owner recovery?"
@@ -594,21 +548,6 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
       />
     </Page>
   );
-}
-
-function parseCeiling(raw: string): number | null | "invalid" {
-  const trimmed = raw.trim();
-  if (!trimmed) {
-    return null;
-  }
-  if (!/^\d+$/.test(trimmed)) {
-    return "invalid";
-  }
-  const value = Number(trimmed);
-  if (value < 1 || value > 5000) {
-    return "invalid";
-  }
-  return value;
 }
 
 /** A bordered block of label/value rows, like the side cards on the company dashboard. */

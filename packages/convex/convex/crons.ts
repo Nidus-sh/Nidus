@@ -14,5 +14,7 @@ crons.interval("scheduled reports", { minutes: 15 }, internal.reportSchedules.ru
 crons.interval("error code cleanup", { hours: 24 }, internal.clientErrors.prune, {});
 crons.interval("vehicle service reminders", { hours: 24 }, internal.vehicles.remindService, {});
 crons.interval("rate limit cleanup", { hours: 24 }, internal.mileageRoute.pruneRateLimits, {});
+crons.interval("billing usage recount", { hours: 1 }, internal.billing.refreshAllUsage, {});
+crons.interval("billing grant expiry and reminders", { hours: 1 }, internal.billing.processGrants, {});
 
 export default crons;

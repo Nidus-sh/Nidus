@@ -36,6 +36,14 @@ const AUDIT_LABELS: Record<string, string> = {
   "platform.company_slug_released": "Subdomain released",
   "platform.company_deletion_started": "Deletion started",
   "platform.company_deleted": "Company deleted",
+  "platform.billing_started": "Moved onto a plan",
+  "platform.billing_updated": "Plan changed",
+  "platform.billing_grant_added": "Grant added",
+  "platform.billing_grant_removed": "Grant removed",
+  "platform.billing_grant_expired": "Grant ended",
+  "platform.nonprofit_enabled": "Nonprofit pricing on",
+  "platform.nonprofit_updated": "Nonprofit pricing changed",
+  "platform.nonprofit_removed": "Nonprofit pricing removed",
 };
 
 export function auditLabel(action: string) {

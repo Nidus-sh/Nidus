@@ -1,0 +1,77 @@
+import { api } from "@itam/convex/api";
+import { Link } from "@tanstack/react-router";
+import { useQuery } from "convex/react";
+import { TriangleAlert, X } from "lucide-react";
+import { useState } from "react";
+import { formatDate } from "~/components/page-kit";
+import { Button } from "~/components/ui/button";
+
+const DISMISS_KEY = "itam-cap-banner-dismissed";
+
+function readDismissed() {
+  try {
+    return window.sessionStorage.getItem(DISMISS_KEY);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * The soft asset cap nudge (#97): from 90% of the plan's assets, through the
+ * 10% allowance, and after it. Nothing is blocked; this only says so. The
+ * 90% notice can be dismissed for the session; being over cannot.
+ */
+export function CapBanner() {
+  const notice = useQuery(api.billing.capNotice, {});
+  const [dismissed, setDismissed] = useState(() => (typeof window === "undefined" ? null : readDismissed()));
+  if (!notice || notice.cap === null) return null;
+  const key = `${notice.level}:${notice.cap}`;
+  if (notice.level === "near" && dismissed === key) return null;
+
+  const cap = notice.cap.toLocaleString();
+  const plan = notice.planLabel ?? "Your";
+  const message =
+    notice.level === "near"
+      ? `${notice.count.toLocaleString()} of ${cap} assets on the ${plan} plan.`
+      : notice.level === "grace"
+        ? `${notice.count.toLocaleString()} assets on a ${cap} limit. You can go up to ${notice.graceLimit?.toLocaleString()} until ${formatDate(notice.graceEndsAt)}; nothing stops working.`
+        : `${notice.count.toLocaleString()} assets on a ${cap} limit. Asset work carries on; please upgrade to stay within your plan.`;
+
+  return (
+    <div
+      role="status"
+      className="mb-3 flex items-start gap-3 rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-100"
+    >
+      <TriangleAlert aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        {message}{" "}
+        {notice.canManage ? (
+          <Link to="/admin/billing" className="font-medium underline underline-offset-2">
+            See plans
+          </Link>
+        ) : (
+          "An admin can upgrade."
+        )}
+      </p>
+      {notice.level === "near" ? (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="-my-1 size-7 shrink-0"
+          aria-label="Dismiss"
+          onClick={() => {
+            try {
+              window.sessionStorage.setItem(DISMISS_KEY, key);
+            } catch {
+              // The notice comes back next page load; that is fine.
+            }
+            setDismissed(key);
+          }}
+        >
+          <X />
+        </Button>
+      ) : null}
+    </div>
+  );
+}

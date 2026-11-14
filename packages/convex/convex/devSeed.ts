@@ -294,7 +294,7 @@ export const createDevCompanyWithHash = internalMutation({
         mustChangePassword: true,
         primaryContactName: args.ownerName,
         primaryContactEmail: args.ownerEmail,
-        plan: "internal",
+        // No billing: dev companies are legacy (unlimited), as the old "internal" label was.
       },
       { apexDomain: policy.apexDomain },
     );

@@ -75,6 +75,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `receipts.ts` with `lib/receipts.ts` and shared `receipt.ts`: staff receipts (#74), recipient-signed (signed in, or from an emailed link with no sign-in at public `/sign-receipt`), hash-verified; page `/receipts`
   - `clientErrors.ts` with shared `errors.ts`: UI error codes (NX-…) reported by the browser; operator console Errors page
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices
+  - `billing.ts` + `lib/billing.ts` with shared `billing.ts`: plans, add-ons, soft caps, nonprofit pricing, operator grants (#97). No billing row = legacy (unlimited). Gate with `requireEntitlement`; never block asset create on the cap. `tenants.ssoAddonEnabled` is a mirror on plan companies: change it only through `syncSsoMirror`
   - `companyModules.ts` + `lib/features.ts`: per-company optional modules (Admin → Features, #86), all off by default; use `requireFeature` in every module function
   - `projects.ts` + `lib/projects.ts`: projects, links, tasks, costs (#87–#89, #94); `mileage.ts`, `timeEntries.ts`, `vehicles.ts`, `approvals.ts` with shared approvals in `lib/entries.ts` (#90–#93); shared helpers in `packages/shared/src/projects.ts`
 - `apps/web/src/lib/docs.ts` + `components/marketing/docs.tsx`: the user guide at `nidus.sh/doc` (#102). Update its page when a feature or UI label changes.

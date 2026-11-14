@@ -70,6 +70,7 @@ import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
 import { Route as AppAdminAiRouteImport } from './routes/_app/admin/ai'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
 import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
+import { Route as AppAdminBillingRouteImport } from './routes/_app/admin/billing'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
 import { Route as AppAdminEntraRouteImport } from './routes/_app/admin/entra'
 import { Route as AppAdminFeatureRequestsRouteImport } from './routes/_app/admin/feature-requests'
@@ -409,6 +410,11 @@ const AppAdminAuditRoute = AppAdminAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
+const AppAdminBillingRoute = AppAdminBillingRouteImport.update({
+  id: '/billing',
+  path: '/billing',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminBrandingRoute = AppAdminBrandingRouteImport.update({
   id: '/branding',
   path: '/branding',
@@ -647,6 +653,7 @@ export interface FileRoutesByFullPath {
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/audit': typeof AppAdminAuditRoute
+  '/admin/billing': typeof AppAdminBillingRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
@@ -742,6 +749,7 @@ export interface FileRoutesByTo {
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/audit': typeof AppAdminAuditRoute
+  '/admin/billing': typeof AppAdminBillingRoute
   '/admin/branding': typeof AppAdminBrandingRoute
   '/admin/entra': typeof AppAdminEntraRoute
   '/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
@@ -840,6 +848,7 @@ export interface FileRoutesById {
   '/_app/admin/ai': typeof AppAdminAiRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
   '/_app/admin/audit': typeof AppAdminAuditRoute
+  '/_app/admin/billing': typeof AppAdminBillingRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
   '/_app/admin/entra': typeof AppAdminEntraRoute
   '/_app/admin/feature-requests': typeof AppAdminFeatureRequestsRoute
@@ -938,6 +947,7 @@ export interface FileRouteTypes {
     | '/admin/ai'
     | '/admin/alerts'
     | '/admin/audit'
+    | '/admin/billing'
     | '/admin/branding'
     | '/admin/entra'
     | '/admin/feature-requests'
@@ -1033,6 +1043,7 @@ export interface FileRouteTypes {
     | '/admin/ai'
     | '/admin/alerts'
     | '/admin/audit'
+    | '/admin/billing'
     | '/admin/branding'
     | '/admin/entra'
     | '/admin/feature-requests'
@@ -1130,6 +1141,7 @@ export interface FileRouteTypes {
     | '/_app/admin/ai'
     | '/_app/admin/alerts'
     | '/_app/admin/audit'
+    | '/_app/admin/billing'
     | '/_app/admin/branding'
     | '/_app/admin/entra'
     | '/_app/admin/feature-requests'
@@ -1634,6 +1646,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminAuditRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/billing': {
+      id: '/_app/admin/billing'
+      path: '/billing'
+      fullPath: '/admin/billing'
+      preLoaderRoute: typeof AppAdminBillingRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/branding': {
       id: '/_app/admin/branding'
       path: '/branding'
@@ -1891,6 +1910,7 @@ interface AppAdminRouteRouteChildren {
   AppAdminAiRoute: typeof AppAdminAiRoute
   AppAdminAlertsRoute: typeof AppAdminAlertsRoute
   AppAdminAuditRoute: typeof AppAdminAuditRoute
+  AppAdminBillingRoute: typeof AppAdminBillingRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
   AppAdminEntraRoute: typeof AppAdminEntraRoute
   AppAdminFeatureRequestsRoute: typeof AppAdminFeatureRequestsRoute
@@ -1906,6 +1926,7 @@ const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
   AppAdminAiRoute: AppAdminAiRoute,
   AppAdminAlertsRoute: AppAdminAlertsRoute,
   AppAdminAuditRoute: AppAdminAuditRoute,
+  AppAdminBillingRoute: AppAdminBillingRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
   AppAdminEntraRoute: AppAdminEntraRoute,
   AppAdminFeatureRequestsRoute: AppAdminFeatureRequestsRoute,

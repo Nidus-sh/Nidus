@@ -1,4 +1,8 @@
 import {
+  ADDON_KEYS,
+  BILLING_INTERVALS,
+  BILLING_STATUSES,
+  PLAN_KEYS,
   ACKNOWLEDGMENT_STATUSES,
   RECEIPT_STATUSES,
   RECEIPT_SIGNED_VIA,
@@ -139,6 +143,10 @@ export const membershipSource = literals(MEMBERSHIP_SOURCES);
 
 export const exportKind = literals(EXPORT_KINDS);
 export const companyFeature = literals(COMPANY_FEATURES);
+export const planKey = literals(PLAN_KEYS);
+export const addonKey = literals(ADDON_KEYS);
+export const billingInterval = literals(BILLING_INTERVALS);
+export const billingStatus = literals(BILLING_STATUSES);
 export const distanceUnit = literals(DISTANCE_UNITS);
 export const entryStatus = literals(ENTRY_STATUSES);
 export const projectStatus = literals(PROJECT_STATUSES);

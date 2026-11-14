@@ -24,7 +24,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
 import { assertInScope, denialFor, inScope, requireScoped, scopedAssets, type LocationScope } from "./lib/locationScope";
-import { assertUnderAssetLimit } from "./lib/companyLimits";
+import { noteAssetsCreated } from "./lib/billing";
 import { loadTenets } from "./lib/tenets";
 import { writeAudit } from "./lib/audit";
 import { holderLabel } from "./lib/assignees";
@@ -414,7 +414,6 @@ export const create = mutation({
     }
     const name = requireName(args.name);
     const extra = requireExtraFields(args.extraFields ?? []);
-    await assertUnderAssetLimit(ctx, access.company._id);
     const now = Date.now();
     const assetId = await ctx.db.insert("assets", {
       tenantId: access.company._id,
@@ -476,6 +475,7 @@ export const create = mutation({
       entityId: assetId,
       afterJson: JSON.stringify({ assetTag, name, status: args.status }),
     });
+    await noteAssetsCreated(ctx, access.company._id);
     return { assetId };
   },
 });

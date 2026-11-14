@@ -102,7 +102,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Pricing",
     title: "Pricing · Nidus",
     description:
-      "Nidus pricing is set per company. Every company gets the full asset and inventory platform on its own subdomain; Microsoft Entra single sign-on is a paid add-on.",
+      "Nidus plans: Free for 50 assets, Starter $49, Team $129, Business $299, and Enterprise. Soft limits that never block your asset work, with Entra, Datto and Freshdesk add-ons.",
     parent: "/",
     changefreq: "monthly",
     priority: 0.7,

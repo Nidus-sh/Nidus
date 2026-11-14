@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Car,
   Clock,
+  CreditCard,
   FolderKanban,
   Gauge,
   ToggleRight,
@@ -79,6 +80,7 @@ export type NavPath =
   | "/admin/alerts"
   | "/admin/finance"
   | "/admin/features"
+  | "/admin/billing"
   | "/admin/ai"
   | "/admin/audit"
   | "/admin/branding"
@@ -139,6 +141,13 @@ export const ADMIN_SECTIONS = [
     sectionLabel: "Features",
     description: "Turn optional modules on or off: projects, mileage, time, vehicles",
     icon: ToggleRight,
+  },
+  {
+    to: "/admin/billing",
+    label: "Billing",
+    sectionLabel: "Billing",
+    description: "Plan, add-ons, usage, and limits",
+    icon: CreditCard,
   },
   {
     to: "/admin/finance",

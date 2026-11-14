@@ -3,6 +3,7 @@ import {
   COMPANY_FEATURES,
   DEFAULT_DISTANCE_UNIT,
   effectiveFeatures,
+  featuresAllowedByPlan,
 } from "@itam/shared";
 import { v } from "convex/values";
 import { mutation, query } from "./_generated/server";
@@ -10,6 +11,7 @@ import { requireActor, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { loadModules } from "./lib/features";
+import { companyEntitlements } from "./lib/billing";
 import { companyFeature, distanceUnit } from "./validators";
 
 const CURRENCY = /^[A-Z]{3}$/;
@@ -40,6 +42,7 @@ export const settings = query({
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "admin.access");
     const modules = await loadModules(ctx, access.company._id);
+    const allowed = featuresAllowedByPlan(COMPANY_FEATURES, await companyEntitlements(ctx, access.company));
     // The switch shows what is on, defaults included.
     const enabled = new Set(
       COMPANY_FEATURES.filter((key) =>
@@ -58,6 +61,8 @@ export const settings = query({
         group: COMPANY_FEATURE_DETAILS[key].group,
         enabled: enabled.has(key),
         effective: modules.features.includes(key),
+        /** The plan leaves this module out (#97); the switch is kept for when it upgrades. */
+        planBlocked: !allowed.includes(key),
       })),
       distanceUnit: modules.distanceUnit,
       entriesNeedProject: modules.entriesNeedProject,

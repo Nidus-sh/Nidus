@@ -1,4 +1,9 @@
 import {
+  ADDON_KEYS,
+  addonsPurchasable,
+  type AddonKey,
+  type BillingInterval,
+  type PlanKey,
   DEFAULT_ACCENT_COLOR,
   DEFAULT_PRIMARY_COLOR,
   isOrganizationTenantId,
@@ -6,7 +11,7 @@ import {
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
-import { cleanCompanyLimit } from "./companyLimits";
+import { syncSsoMirror } from "./billing";
 import { companyByDirectory, companyBySlug, requireColor, requireSlug } from "./company";
 import { normalizeEntraWrite } from "./entraSettings";
 import { itamError } from "./errors";
@@ -36,9 +41,11 @@ export type ProvisionArgs = {
   accentColor?: string;
   primaryContactName?: string;
   primaryContactEmail?: string;
-  plan?: "standard" | "internal";
-  userLimit?: number | null;
-  assetLimit?: number | null;
+  /**
+   * The starting plan (#97). Omitted means a legacy company with no billing
+   * row: public signup until the signup issue picks its starting plan.
+   */
+  billing?: { plan: PlanKey; interval: BillingInterval; addons?: AddonKey[]; trialEndsAt?: number | null };
 };
 
 export async function provisionCompany(
@@ -57,8 +64,6 @@ export async function provisionCompany(
   const contact = contactFields(args.primaryContactName, args.primaryContactEmail);
   const ssoEnabled = args.ssoAddonEnabled ?? Boolean(args.entraDirectoryId?.trim());
   const now = Date.now();
-  const userLimit = cleanCompanyLimit(args.userLimit);
-  const assetLimit = cleanCompanyLimit(args.assetLimit);
 
   let entra: ReturnType<typeof normalizeEntraWrite> | null = null;
   if (ssoEnabled) {
@@ -104,9 +109,6 @@ export async function provisionCompany(
     primaryColor: requireColor(args.primaryColor, DEFAULT_PRIMARY_COLOR),
     accentColor: requireColor(args.accentColor, DEFAULT_ACCENT_COLOR),
     ...contact,
-    ...(args.plan ? { plan: args.plan } : {}),
-    ...(userLimit !== undefined ? { userLimit } : {}),
-    ...(assetLimit !== undefined ? { assetLimit } : {}),
     createdAt: now,
     updatedAt: now,
   });
@@ -121,6 +123,29 @@ export async function provisionCompany(
       secretValue: entra.clientSecret,
       updatedAt: now,
     });
+  }
+
+  if (args.billing) {
+    const plan = args.billing.plan;
+    const trialEndsAt = args.billing.trialEndsAt ?? null;
+    if (trialEndsAt !== null && (!Number.isFinite(trialEndsAt) || trialEndsAt <= now)) {
+      throw itamError("BAD_REQUEST", "The trial must end in the future.");
+    }
+    await ctx.db.insert("companyBilling", {
+      tenantId: companyId,
+      plan,
+      interval: args.billing.interval,
+      addons: addonsPurchasable(plan) ? ADDON_KEYS.filter((addon) => args.billing?.addons?.includes(addon)) : [],
+      status: trialEndsAt !== null ? "trialing" : "active",
+      ...(trialEndsAt !== null ? { trialEndsAt: Math.floor(trialEndsAt) } : {}),
+      ...(options.actorOperatorId ? { updatedByOperatorId: options.actorOperatorId } : {}),
+      assetCount: 0,
+      userCount: 0,
+      usageCheckedAt: now,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await syncSsoMirror(ctx, companyId, now);
   }
 
   let ownerUserId: Id<"users"> | undefined;
@@ -138,7 +163,7 @@ export async function provisionCompany(
     ssoAddonEnabled: ssoEnabled,
     ...(entra ? { entraDirectoryId: entra.tenantId, clientId: entra.clientId } : {}),
     ...contact,
-    ...(args.plan ? { plan: args.plan } : {}),
+    ...(args.billing ? { billing: args.billing } : {}),
     ...(ownerUserId ? { ownerUserId } : {}),
   };
   await writeAudit(ctx, {
@@ -153,7 +178,7 @@ export async function provisionCompany(
   return {
     slug,
     url: publicCompanyUrl(slug, options.apexDomain),
-    ssoAddonEnabled: ssoEnabled,
+    ssoAddonEnabled: (await ctx.db.get(companyId))?.ssoAddonEnabled ?? ssoEnabled,
     companyId,
     ownerUserId: ownerUserId ?? null,
   };

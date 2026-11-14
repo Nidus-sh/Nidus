@@ -2,6 +2,7 @@ import {
   COMPANY_FEATURE_DETAILS,
   DEFAULT_DISTANCE_UNIT,
   effectiveFeatures,
+  featuresAllowedByPlan,
   type CompanyFeature,
   type DistanceUnit,
   type Permission,
@@ -9,6 +10,7 @@ import {
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { requireActor, requireAnyPermission, requirePermission } from "./access";
+import { entitlementsForTenant } from "./billing";
 import { itamError } from "./errors";
 import { loadLocationScope } from "./locationScope";
 
@@ -32,9 +34,12 @@ export async function loadModules(ctx: Reader, tenantId: Id<"tenants">): Promise
     .query("companyModules")
     .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
     .unique();
+  // A module the plan does not include is off whatever the switch says (#97).
+  const entitlements = await entitlementsForTenant(ctx, tenantId);
+  const switched = effectiveFeatures(row?.enabled, row?.disabled);
   return {
     row,
-    features: effectiveFeatures(row?.enabled, row?.disabled),
+    features: entitlements ? featuresAllowedByPlan(switched, entitlements) : switched,
     distanceUnit: row?.distanceUnit ?? DEFAULT_DISTANCE_UNIT,
     entriesNeedProject: row?.entriesNeedProject ?? false,
     laborRateMinor: row?.laborRateMinor ?? null,

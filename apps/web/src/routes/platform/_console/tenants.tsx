@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import { PLAN_KEYS, PLANS, formatPriceMinor, readConvexError, type BillingInterval, type PlanKey } from "@itam/shared";
 import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useAction, useQuery } from "convex/react";
 import { ArrowDown, ArrowUp, ArrowUpDown, ChevronRight, Plus } from "lucide-react";
@@ -30,6 +30,7 @@ import {
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { OptionSelect } from "~/components/option-select";
+import { CheckField } from "~/components/check-field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
 type SortKey = "name" | "slug" | "created" | "status";
@@ -155,7 +156,7 @@ function TenantsList() {
                     <TableCell>
                       <StageBadge stage={company.stage} />
                     </TableCell>
-                    <TableCell className="hidden capitalize text-muted-foreground lg:table-cell">{company.plan}</TableCell>
+                    <TableCell className="hidden text-muted-foreground lg:table-cell">{company.plan ? PLANS[company.plan].label : "Legacy"}</TableCell>
                     <TableCell className="hidden tabular-nums sm:table-cell">{company.userCount}</TableCell>
                     <TableCell className="hidden tabular-nums sm:table-cell">{company.assetCount}</TableCell>
                     <TableCell className="hidden text-xs text-muted-foreground xl:table-cell">{formatWhen(company.createdAt)}</TableCell>
@@ -239,7 +240,9 @@ function ProvisionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
   const [slug, setSlug] = useState("");
   const [ownerName, setOwnerName] = useState("");
   const [ownerEmail, setOwnerEmail] = useState("");
-  const [plan, setPlan] = useState<"standard" | "internal">("standard");
+  const [plan, setPlan] = useState<PlanKey>("starter");
+  const [interval, setBillingInterval] = useState<BillingInterval>("month");
+  const [trial, setTrial] = useState(true);
   const [pending, setPending] = useState(false);
   const [result, setResult] = useState<(TempPasswordOutcome & { slug: string; url: string | null }) | null>(null);
 
@@ -307,18 +310,34 @@ function ProvisionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                   onChange={(event) => setOwnerEmail(event.target.value)}
                 />
               </Field>
-              <Field>
-                <FieldLabel htmlFor="prov-plan">Plan label</FieldLabel>
-                <OptionSelect
-                  id="prov-plan"
-                  value={plan}
-                  onValueChange={(next) => setPlan(next === "internal" ? "internal" : "standard")}
-                  options={[
-                    { value: "standard", label: "Standard" },
-                    { value: "internal", label: "Internal" },
-                  ]}
-                />
-              </Field>
+              <div className="grid gap-3 sm:grid-cols-2">
+                <Field>
+                  <FieldLabel htmlFor="prov-plan">Plan</FieldLabel>
+                  <OptionSelect
+                    id="prov-plan"
+                    value={plan}
+                    onValueChange={(next) => setPlan(next as PlanKey)}
+                    options={PLAN_KEYS.map((key) => ({
+                      value: key,
+                      label: `${PLANS[key].label} · ${formatPriceMinor(PLANS[key].monthlyMinor)}${PLANS[key].monthlyMinor ? "/mo" : ""}`,
+                    }))}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="prov-interval">Billing</FieldLabel>
+                  <OptionSelect
+                    id="prov-interval"
+                    value={interval}
+                    onValueChange={(next) => setBillingInterval(next as BillingInterval)}
+                    options={[
+                      { value: "month", label: "Monthly" },
+                      { value: "year", label: "Yearly" },
+                    ]}
+                  />
+                </Field>
+              </div>
+              <CheckField id="prov-trial" label="Start with a 14-day trial" checked={trial} disabled={plan === "free"} onCheckedChange={setTrial} />
+              <p className="text-sm text-muted-foreground">Add-ons, grants and nonprofit pricing are on the tenant's Billing tab.</p>
             </div>
             <DialogFooter>
               <Button type="button" variant="outline" disabled={pending} onClick={close}>
@@ -335,6 +354,8 @@ function ProvisionDialog({ open, onOpenChange }: { open: boolean; onOpenChange: 
                     ownerName: ownerName.trim(),
                     ownerEmail: ownerEmail.trim(),
                     plan,
+                    interval,
+                    trialEndsAt: trial && plan !== "free" ? Date.now() + 14 * 24 * 60 * 60 * 1000 : null,
                   })
                     .then((created) => {
                       toast.success(`Provisioned ${created.slug}.`);

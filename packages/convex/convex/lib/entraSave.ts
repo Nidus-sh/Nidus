@@ -1,6 +1,8 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { entitlementMissingMessage } from "@itam/shared";
 import { writeAudit } from "./audit";
+import { companyEntitlements, loadBillingRow } from "./billing";
 import { auditEntraSnapshot, normalizeEntraWrite, parseEntraRow } from "./entraSettings";
 import { itamError } from "./errors";
 
@@ -31,6 +33,12 @@ export async function saveCompanyEntraSettings(
   },
   actor: { actorUserId?: Id<"users">; actorOperatorId?: Id<"platformOperators"> },
 ) {
+  // On a plan (#97) SSO comes from the Entra add-on or Business; the save
+  // cannot turn it on. A legacy company keeps the old stamp below.
+  const onPlan = (await loadBillingRow(ctx, company._id)) !== null;
+  if (onPlan && !(await companyEntitlements(ctx, company)).has.sso) {
+    throw itamError("FORBIDDEN", entitlementMissingMessage("sso"));
+  }
   const rows = await entraRowsForCompany(ctx, company._id);
   const current = rows[0] ?? null;
   const existing = current ? parseEntraRow(current) : null;
@@ -81,7 +89,7 @@ export async function saveCompanyEntraSettings(
   }
   await ctx.db.patch(company._id, {
     entraDirectoryId: next.tenantId,
-    ssoAddonEnabled: true,
+    ...(onPlan ? {} : { ssoAddonEnabled: true }),
     updatedAt: now,
   });
 

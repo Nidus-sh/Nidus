@@ -9,7 +9,7 @@ import { revokeSessionsAfterCredentialChange } from "./lib/authCleanup";
 import { emailReady } from "./lib/email/send";
 import { emailOutbound } from "./lib/notifyMode";
 import { issueEmailToken } from "./lib/email/tokens";
-import { cleanCompanyLimit } from "./lib/companyLimits";
+import { companyEntitlements, loadBillingRow, syncSsoMirror } from "./lib/billing";
 import { requireDisplayName, writeBetterAuthName } from "./lib/displayName";
 import { itamError } from "./lib/errors";
 import { logoFileRef } from "./lib/company";
@@ -24,6 +24,7 @@ import { sendTemporaryPasswordEmail, type TempPasswordDelivery } from "./lib/tem
 import { normalizeCompanyEmail, validCompanyEmail } from "./companyUsers";
 import { loadCompanyOverride, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
+import { addonKey, billingInterval, planKey } from "./validators";
 
 const COMPANY_SCAN = 200;
 const GLOBAL_SCAN = 500;
@@ -280,7 +281,7 @@ export const listTenants = query({
         brandName: company.brandName,
         status: company.status,
         stage: stageOf(company, counts.userCount),
-        plan: company.plan ?? "standard",
+        plan: (await loadBillingRow(ctx, company._id))?.plan ?? null,
         primaryColor: company.primaryColor,
         accentColor: company.accentColor,
         createdAt: company.createdAt,
@@ -353,6 +354,7 @@ export const companyDetail = query({
     }
     const override = await loadCompanyOverride(ctx, company._id);
     const logoUrl = await storedFileUrl(ctx, logoFileRef(company));
+    const entitlements = await companyEntitlements(ctx, company);
     return {
       id: company._id,
       slug: company.slug,
@@ -360,9 +362,10 @@ export const companyDetail = query({
       brandName: company.brandName,
       status: company.status,
       stage: stageOf(company, counts.userCount),
-      plan: company.plan ?? ("standard" as const),
-      userLimit: company.userLimit ?? null,
-      assetLimit: company.assetLimit ?? null,
+      plan: entitlements.plan,
+      legacyTerms: entitlements.legacy,
+      userLimit: entitlements.userCap,
+      assetLimit: entitlements.assetCap,
       primaryColor: company.primaryColor,
       accentColor: company.accentColor,
       logoUrl,
@@ -428,9 +431,12 @@ export const provisionTenant = action({
     slug: v.string(),
     ownerName: v.string(),
     ownerEmail: v.string(),
-    plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
-    userLimit: v.optional(v.union(v.number(), v.null())),
-    assetLimit: v.optional(v.union(v.number(), v.null())),
+    /** Starting plan (#97). Omitted leaves a legacy company with no billing row. */
+    plan: v.optional(planKey),
+    interval: v.optional(billingInterval),
+    addons: v.optional(v.array(addonKey)),
+    /** Null or omitted starts the plan active; a time starts a trial ending then. */
+    trialEndsAt: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args): Promise<TempPasswordResult & { slug: string; url: string | null }> => {
     if (emailReady()) {
@@ -492,9 +498,12 @@ export const provisionTenantWithHash = internalMutation({
     ownerPasswordHash: v.string(),
     /** Email the owner an invite link instead of a temporary password. */
     invite: v.optional(v.boolean()),
-    plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
-    userLimit: v.optional(v.union(v.number(), v.null())),
-    assetLimit: v.optional(v.union(v.number(), v.null())),
+    /** Starting plan (#97). Omitted leaves a legacy company with no billing row. */
+    plan: v.optional(planKey),
+    interval: v.optional(billingInterval),
+    addons: v.optional(v.array(addonKey)),
+    /** Null or omitted starts the plan active; a time starts a trial ending then. */
+    trialEndsAt: v.optional(v.union(v.number(), v.null())),
   },
   handler: async (ctx, args) => {
     const { operator } = await requireReadyOperator(ctx);
@@ -518,9 +527,16 @@ export const provisionTenantWithHash = internalMutation({
         mustChangePassword: !invite,
         primaryContactName: ownerName,
         primaryContactEmail: ownerEmail,
-        ...(args.plan ? { plan: args.plan } : {}),
-        ...(args.userLimit !== undefined ? { userLimit: args.userLimit } : {}),
-        ...(args.assetLimit !== undefined ? { assetLimit: args.assetLimit } : {}),
+        ...(args.plan
+          ? {
+              billing: {
+                plan: args.plan,
+                interval: args.interval ?? "month",
+                addons: args.addons ?? [],
+                trialEndsAt: args.trialEndsAt ?? null,
+              },
+            }
+          : {}),
       },
       { apexDomain: policy.apexDomain, actorOperatorId: operator._id },
     );
@@ -709,6 +725,7 @@ export const configureSso = mutation({
     const { operator } = await requireReadyOperator(ctx);
     const company = await companyOrThrow(ctx, args.slug);
     rejectPreview(company);
+    await ensureSsoEntitlement(ctx, company, operator._id);
     const saved = await saveCompanyEntraSettings(
       ctx,
       company,
@@ -728,48 +745,28 @@ export const configureSso = mutation({
   },
 });
 
-export const setCompanyLimits = mutation({
-  args: {
-    slug: v.string(),
-    plan: v.union(v.literal("standard"), v.literal("internal")),
-    userLimit: v.union(v.number(), v.null()),
-    assetLimit: v.union(v.number(), v.null()),
-  },
-  handler: async (ctx, args) => {
-    const { operator } = await requireReadyOperator(ctx);
-    const company = await companyOrThrow(ctx, args.slug);
-    rejectPreview(company);
-    const userLimit = cleanCompanyLimit(args.userLimit);
-    const assetLimit = cleanCompanyLimit(args.assetLimit);
-    const before = {
-      plan: company.plan ?? "standard",
-      userLimit: company.userLimit ?? null,
-      assetLimit: company.assetLimit ?? null,
-    };
-    const now = Date.now();
-    await ctx.db.patch(company._id, {
-      plan: args.plan,
-      userLimit,
-      assetLimit,
-      updatedAt: now,
-    });
-    await writeAudit(ctx, {
-      tenantId: company._id,
-      actorOperatorId: operator._id,
-      action: "platform.company_limits_updated",
-      entityTable: "tenants",
-      entityId: company._id,
-      beforeJson: JSON.stringify(before),
-      afterJson: JSON.stringify({
-        plan: args.plan,
-        userLimit: userLimit ?? null,
-        assetLimit: assetLimit ?? null,
-        slug: company.slug,
-      }),
-    });
-    return { slug: company.slug, plan: args.plan, userLimit: userLimit ?? null, assetLimit: assetLimit ?? null };
-  },
-});
+/**
+ * "Turn on SSO" for a company on a plan without it adds the Entra add-on to
+ * its subscription (#97), so the console keeps one step. A legacy company
+ * keeps the old behavior: the Entra save stamps its standalone flag.
+ */
+async function ensureSsoEntitlement(ctx: MutationCtx, company: Doc<"tenants">, operatorId: Id<"platformOperators">) {
+  const row = await loadBillingRow(ctx, company._id);
+  if (!row || (await companyEntitlements(ctx, company)).has.sso) return;
+  const now = Date.now();
+  const addons = [...new Set([...row.addons, "entra" as const])];
+  await ctx.db.patch(row._id, { addons, updatedByOperatorId: operatorId, updatedAt: now });
+  await syncSsoMirror(ctx, company._id, now);
+  await writeAudit(ctx, {
+    tenantId: company._id,
+    actorOperatorId: operatorId,
+    action: "platform.billing_updated",
+    entityTable: "companyBilling",
+    entityId: row._id,
+    beforeJson: JSON.stringify({ addons: row.addons }),
+    afterJson: JSON.stringify({ addons, slug: company.slug, reason: "sso_setup" }),
+  });
+}
 
 export const resetOwnerRecovery = mutation({
   args: { slug: v.string() },

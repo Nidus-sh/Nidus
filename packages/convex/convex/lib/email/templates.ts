@@ -348,3 +348,18 @@ export function alertEmail(brand: EmailBrand, input: { title: string; body: stri
     ],
   });
 }
+
+/** A timed operator grant (#97) ends in a week. The company falls back to what it pays for; nothing is deleted. */
+export function grantEndingEmail(brand: EmailBrand, input: { what: string; endsOn: string; fallback: string; billingUrl: string | null }) {
+  return layout(brand, {
+    subject: `${input.what} from ${PRODUCT_NAME} ends on ${input.endsOn}`,
+    preheader: `Your free ${input.what} ends on ${input.endsOn}.`,
+    heading: `Your free ${input.what} ends soon`,
+    blocks: [
+      { kind: "p", text: `${PRODUCT_NAME} gave ${brand.name} ${input.what} for free. That ends on ${input.endsOn}.` },
+      { kind: "p", text: `After that, ${brand.name} goes back to ${input.fallback}. Nothing is deleted; anything over that plan's limits stays and you will see a reminder to upgrade.` },
+      ...(input.billingUrl ? [{ kind: "button" as const, label: "Open billing", href: input.billingUrl }] : []),
+      { kind: "note", text: "Questions? Reply to this email or contact Nidus support." },
+    ],
+  });
+}

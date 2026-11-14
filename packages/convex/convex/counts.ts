@@ -13,7 +13,7 @@ import type { Id } from "./_generated/dataModel";
 import type { MutationCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
 import { assertInScope, denialFor, inScope, requireAnyScoped } from "./lib/locationScope";
-import { assertUnderAssetLimit } from "./lib/companyLimits";
+import { noteAssetsCreated } from "./lib/billing";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
@@ -574,7 +574,6 @@ async function materializeUnknownCode(
   if (!custom.ok) {
     return null;
   }
-  await assertUnderAssetLimit(ctx, args.tenantId);
   const assetId = await ctx.db.insert("assets", {
     tenantId: args.tenantId,
     assetTag: tag,
@@ -597,6 +596,7 @@ async function materializeUnknownCode(
     entityId: assetId,
     afterJson: JSON.stringify({ assetTag: tag, source: "count_sync" }),
   });
+  await noteAssetsCreated(ctx, args.tenantId);
   return { kind: "asset", assetId, assetTag: tag, name: tag };
 }
 

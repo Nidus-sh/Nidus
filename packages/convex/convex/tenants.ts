@@ -15,6 +15,7 @@ import { internalMutation, internalQuery, mutation, query } from "./_generated/s
 import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { brandingFor, companyBySlug, faviconFileRef, logoFileRef, requireColor, requireLogoBackground } from "./lib/company";
+import { requireEntitlement } from "./lib/billing";
 import { itamError } from "./lib/errors";
 import { deleteStoredFile, discardUploaded, fileUploadUrl, resolveUpload, storedFileUrl, type UploadedFile } from "./lib/files";
 import { provisionCompany } from "./lib/provisionCompany";
@@ -62,6 +63,11 @@ export const updateBranding = mutation({
     }
     const primaryColor = requireColor(args.primaryColor, DEFAULT_PRIMARY_COLOR);
     const accentColor = requireColor(args.accentColor, DEFAULT_ACCENT_COLOR);
+    const company = access.company;
+    if (brandName !== company.brandName || primaryColor !== company.primaryColor || accentColor !== company.accentColor) {
+      // White-label branding is from Starter (#97); renaming the company is not.
+      await requireEntitlement(ctx, company, "branding");
+    }
     const now = Date.now();
     await ctx.db.patch(access.company._id, {
       name,
@@ -86,6 +92,7 @@ export const generateLogoUploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "admin.access");
+    await requireEntitlement(ctx, access.company, "branding");
     return await fileUploadUrl(access.company._id, "branding");
   },
 });
@@ -95,6 +102,7 @@ export const setLogo = mutation({
   args: { storageId: v.string() },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    await requireEntitlement(ctx, access.company, "branding");
     const file = await resolveUpload(ctx, access.company._id, args.storageId, "branding");
     if (!file) {
       throw itamError("BAD_REQUEST", "Upload the logo before saving it.");
@@ -140,6 +148,7 @@ export const setLogoBackground = mutation({
   returns: v.object({ logoBackgroundColor: v.union(v.string(), v.null()) }),
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    await requireEntitlement(ctx, access.company, "branding");
     const color = requireLogoBackground(args.color);
     const previous = access.company.logoBackgroundColor ?? null;
     if (color === previous) {
@@ -202,6 +211,7 @@ export const setFavicon = mutation({
   ),
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    await requireEntitlement(ctx, access.company, "branding");
     const file = await resolveUpload(ctx, access.company._id, args.storageId, "branding");
     if (!file) {
       return { ok: false as const, message: "That upload was not found. Try again." };
@@ -269,6 +279,7 @@ export const setFaviconOptions = mutation({
   returns: v.object({ faviconBackgroundColor: v.union(v.string(), v.null()), faviconUseLogo: v.boolean() }),
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    await requireEntitlement(ctx, access.company, "branding");
     const color = requireLogoBackground(args.backgroundColor, "Favicon background");
     const before = {
       faviconBackgroundColor: access.company.faviconBackgroundColor ?? null,

@@ -1,5 +1,6 @@
 import {
   effectiveFeatures,
+  featuresAllowedByPlan,
   permissionsForFeatures,
   isPermission,
   ROLE_DETAILS,
@@ -9,6 +10,7 @@ import {
 import type { Doc } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { sessionIsLive } from "./authCleanup";
+import { entitlementsForTenant } from "./billing";
 import { itamError } from "./errors";
 
 type AccessCtx = QueryCtx | MutationCtx;
@@ -84,7 +86,10 @@ export async function grantsForUser(ctx: AccessCtx, user: Doc<"users">) {
     .query("companyModules")
     .withIndex("by_tenant", (q) => q.eq("tenantId", user.tenantId))
     .unique();
-  const features = effectiveFeatures(modules?.enabled, modules?.disabled);
+  const switched = effectiveFeatures(modules?.enabled, modules?.disabled);
+  // Modules the plan leaves out take their permissions too (#97).
+  const entitlements = await entitlementsForTenant(ctx, user.tenantId);
+  const features = entitlements ? featuresAllowedByPlan(switched, entitlements) : switched;
   return { roles, permissions: permissionsForFeatures([...permissions], features) };
 }
 

@@ -17,7 +17,7 @@ import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } fr
 import { loadAccess, passwordChangeRequired, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { sessionIsLive } from "./lib/authCleanup";
-import { assertUnderUserLimit } from "./lib/companyLimits";
+import { assertCanAddUser } from "./lib/billing";
 import { itamError } from "./lib/errors";
 import { companyByDirectory, ensureDirectoryCompany, ensurePreviewCompany, brandingFor } from "./lib/company";
 import {
@@ -659,7 +659,7 @@ async function upsertDirectoryUser(
     return updated;
   }
 
-  await assertUnderUserLimit(ctx, tenantId);
+  await assertCanAddUser(ctx, tenantId);
   const userId = await ctx.db.insert("users", {
     ...profile,
     lifecycle: "active",

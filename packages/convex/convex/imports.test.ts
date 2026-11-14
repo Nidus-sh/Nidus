@@ -337,17 +337,28 @@ describe("asset import", () => {
     expect(recent.runs).toMatchObject([{ actorName: "tech", rowCount: 1, created: 1 }]);
   });
 
-  test("respects the company asset limit", async () => {
+  test("never refuses an import for the asset cap (#97)", async () => {
     const { t, admin } = await boot();
     await t.run(async (ctx) => {
       const user = (await ctx.db.query("users").collect()).find((row) => row.betterAuthUserId === "ba-admin")!;
-      await ctx.db.patch(user.tenantId, { assetLimit: 1 });
+      const now = Date.now();
+      await ctx.db.insert("companyBilling", {
+        tenantId: user.tenantId,
+        plan: "enterprise",
+        interval: "month",
+        addons: [],
+        status: "active",
+        customAssetCap: 1,
+        assetCount: 0,
+        createdAt: now,
+        updatedAt: now,
+      });
     });
     const result = await admin.mutation(api.imports.commitAssets, {
       csv: csv("asset_tag,name,category", "LT-1,One,Laptops", "LT-2,Two,Laptops"),
     });
-    expect(result.ok).toBe(false);
-    expect(result.issues[0]?.message).toContain("limit is 1");
+    expect(result.ok).toBe(true);
+    expect(result.created).toBe(2);
   });
 });
 

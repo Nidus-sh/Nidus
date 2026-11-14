@@ -1,6 +1,10 @@
 import { defineSchema, defineTable } from "convex/server";
 import { v } from "convex/values";
 import {
+  addonKey,
+  billingInterval,
+  billingStatus,
+  planKey,
   companyFeature,
   distanceUnit,
   entryStatus,
@@ -79,9 +83,11 @@ export default defineSchema({
     status: v.union(v.literal("active"), v.literal("suspended"), v.literal("archived")),
     entraDirectoryId: v.optional(v.string()),
     /**
-     * Paid Microsoft Entra SSO add-on entitlement. Optional for migration:
-     * undefined on a company that already has an Entra directory is treated
-     * as enabled (see lib/sso.ts), so existing SSO companies are not locked out.
+     * Whether the company may use Microsoft Entra SSO. For a company on a
+     * plan (#97) this mirrors its billing entitlement and only lib/billing.ts
+     * writes it. For a legacy company (no `companyBilling` row) it is the old
+     * standalone add-on flag. Optional for migration: undefined on a company
+     * that already has an Entra directory is treated as enabled (see lib/sso.ts).
      */
     ssoAddonEnabled: v.optional(v.boolean()),
     primaryColor: v.string(),
@@ -112,9 +118,11 @@ export default defineSchema({
      * an Admin when no owner exists. Not an authorization role by itself.
      */
     ownerUserId: v.optional(v.id("users")),
-    /** Operator label. Unset means standard. There is no public price list. */
+    /**
+     * Retired by plans (#97, `companyBilling`). Old rows may still hold the
+     * operator label and ceilings; nothing reads them.
+     */
     plan: v.optional(v.union(v.literal("standard"), v.literal("internal"))),
-    /** Unset means no ceiling. Enforced only when a whole number is stored. */
     userLimit: v.optional(v.number()),
     /** Stock reorder point for items without their own. Unset means 3. */
     defaultReorderPoint: v.optional(v.number()),
@@ -127,6 +135,7 @@ export default defineSchema({
      * month starts for the month-end report and when scheduled reports run.
      */
     timeZone: v.optional(v.string()),
+    /** Retired with `plan` (#97). */
     assetLimit: v.optional(v.number()),
     /** Lifecycle (all optional, so no migration). Set by tenantLifecycle.ts. */
     archivedAt: v.optional(v.number()),
@@ -1222,8 +1231,75 @@ export default defineSchema({
   platformSettings: defineTable({
     key: v.literal("global"),
     settingsJson: v.string(),
+    /** Nonprofit discount for companies without their own (#97). Unset means NONPROFIT_DEFAULT_PERCENT. */
+    nonprofitDiscountPercent: v.optional(v.number()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
+
+  /**
+   * A company's plan and subscription (#97). No row means a legacy company
+   * from before plans: unlimited, with the access it already had, until an
+   * operator moves it onto a plan. Payments are a later issue; until then an
+   * operator sets this from the console.
+   */
+  companyBilling: defineTable({
+    tenantId: v.id("tenants"),
+    plan: planKey,
+    interval: billingInterval,
+    /** Paid add-ons. Business and above include all of them anyway. */
+    addons: v.array(addonKey),
+    status: billingStatus,
+    trialEndsAt: v.optional(v.number()),
+    /** End of the current paid term; the next renewal is priced at this time. */
+    currentPeriodEnd: v.optional(v.number()),
+    /** Enterprise only. Unset means no cap. */
+    customAssetCap: v.optional(v.number()),
+    customUserCap: v.optional(v.number()),
+    /** Last recount of active assets and users (cron, and after creates near the cap). */
+    assetCount: v.optional(v.number()),
+    userCount: v.optional(v.number()),
+    usageCheckedAt: v.optional(v.number()),
+    /** When active assets first went over the cap; cleared once back under. Starts the 30-day allowance. */
+    capReachedAt: v.optional(v.number()),
+    /** Nonprofit pricing, set only by an operator after support checked eligibility. */
+    nonprofit: v.optional(
+      v.object({
+        /** Unset means the platform default. */
+        percent: v.optional(v.number()),
+        expiresAt: v.optional(v.number()),
+        /** Internal: registration number, how it was verified. Never shown to the company. */
+        note: v.string(),
+        setAt: v.number(),
+        setByOperatorId: v.id("platformOperators"),
+      }),
+    ),
+    updatedByOperatorId: v.optional(v.id("platformOperators")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_tenant", ["tenantId"]),
+
+  /**
+   * An operator comp (#97): a plan or an add-on for free, until `endsAt` or
+   * for good. It wins over the subscription while it lasts. `closedAt` is set
+   * when an operator removes it or the cron ends it; the row stays as history.
+   */
+  billingGrants: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("plan"), v.literal("addon")),
+    plan: v.optional(planKey),
+    addon: v.optional(addonKey),
+    /** Unset means permanent. */
+    endsAt: v.optional(v.number()),
+    reason: v.string(),
+    grantedByOperatorId: v.id("platformOperators"),
+    grantedAt: v.number(),
+    reminderSentAt: v.optional(v.number()),
+    closedAt: v.optional(v.number()),
+    closeReason: v.optional(v.union(v.literal("removed"), v.literal("expired"))),
+    closedByOperatorId: v.optional(v.id("platformOperators")),
+  })
+    .index("by_tenant", ["tenantId"])
+    .index("by_closed_and_ends", ["closedAt", "endsAt"]),
 
   /** Partial override. Signup stays global. */
   platformTenetOverrides: defineTable({

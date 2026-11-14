@@ -20,7 +20,7 @@ import {
 } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { assertUnscoped, assetOutOfScope, denialFor, loadLocationScope } from "./lib/locationScope";
-import { assertUnderAssetLimit } from "./lib/companyLimits";
+import { hasEntitlement, noteAssetsCreated, requireEntitlement } from "./lib/billing";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { loadTenets } from "./lib/tenets";
@@ -159,6 +159,9 @@ export const updateIntune = mutation({
   }),
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    if (args.enabled) {
+      await requireEntitlement(ctx, access.company, "intune");
+    }
     const rows = await providerRows(ctx, access.company._id, "intune");
     const current = rows[0] ?? null;
     const now = Date.now();
@@ -216,6 +219,9 @@ export const updateDatto = mutation({
   }),
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    if (args.enabled) {
+      await requireEntitlement(ctx, access.company, "datto");
+    }
     const rows = await providerRows(ctx, access.company._id, "datto");
     const current = rows[0] ?? null;
     const now = Date.now();
@@ -646,6 +652,7 @@ export const syncNow = mutation({
   args: { provider: providerValidator },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    await requireEntitlement(ctx, access.company, args.provider);
     const configured = await providerIsEnabled(ctx, access.company, args.provider);
     if (!configured) {
       throw itamError("BAD_REQUEST", `${providerLabel(args.provider)} is not enabled for this company.`);
@@ -761,7 +768,7 @@ export const listSyncTargets = internalQuery({
           continue;
         }
         const company = await ctx.db.get(row.tenantId);
-        if (company?.status === "active") {
+        if (company?.status === "active" && (await hasEntitlement(ctx, company, provider))) {
           targets.push({ tenantId: row.tenantId, provider });
         }
       }
@@ -1194,7 +1201,6 @@ async function createFromCandidate(
   if (!tenets.catalog.serialOptional && !device.serialNormalized) {
     throw itamError("BAD_REQUEST", "A serial number is required for this company.");
   }
-  await assertUnderAssetLimit(ctx, args.companyId);
   const assetId = await ctx.db.insert("assets", {
     tenantId: args.companyId,
     assetTag,
@@ -1232,6 +1238,7 @@ async function createFromCandidate(
       createdAt: args.now,
     });
   }
+  await noteAssetsCreated(ctx, args.companyId);
   return assetId;
 }
 
@@ -1461,6 +1468,10 @@ async function providerIsEnabled(ctx: Reader, company: Doc<"tenants">, provider:
 }
 
 async function resolveIntuneRuntime(ctx: Reader, company: Doc<"tenants">): Promise<IntuneRuntime | null> {
+  // Intune comes with the Entra add-on (#97). Without it nothing syncs; settings stay.
+  if (!(await hasEntitlement(ctx, company, "intune"))) {
+    return null;
+  }
   const row = await newestRow(ctx, company._id, "intune");
   if (row) {
     if (!row.enabled) {
@@ -1487,6 +1498,9 @@ async function resolveIntuneRuntime(ctx: Reader, company: Doc<"tenants">): Promi
 }
 
 async function resolveDattoRuntime(ctx: Reader, company: Doc<"tenants">): Promise<DattoRuntime | null> {
+  if (!(await hasEntitlement(ctx, company, "datto"))) {
+    return null;
+  }
   const row = await newestRow(ctx, company._id, "datto");
   if (row) {
     return dattoRuntimeFromRow(row);

@@ -32,6 +32,7 @@ import { writeAudit } from "./lib/audit";
 import { companyBySlug, requireCompanyDoc } from "./lib/company";
 import { assertSecretOmitted } from "./lib/discoverySettings";
 import { itamError } from "./lib/errors";
+import { hasEntitlement, requireEntitlement } from "./lib/billing";
 import {
   checkFreshdeskConnection,
   fetchFreshdeskTicket,
@@ -152,6 +153,10 @@ async function saveFreshdesk(
 }
 
 async function runtimeForCompany(ctx: Reader, company: Doc<"tenants">, now: number): Promise<FreshdeskRuntime | null> {
+  // Freshdesk is an add-on (#97): without it nothing syncs and webhooks are refused; settings stay.
+  if (!(await hasEntitlement(ctx, company, "freshdesk"))) {
+    return null;
+  }
   const rows = await providerRows(ctx, company._id);
   const row = rows[0] ?? null;
   if (row) {
@@ -286,6 +291,9 @@ export const updateSettings = mutation({
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
+    if (args.enabled) {
+      await requireEntitlement(ctx, access.company, "freshdesk");
+    }
     const rows = await providerRows(ctx, access.company._id);
     const current = rows[0] ?? null;
     const now = Date.now();
@@ -1048,7 +1056,7 @@ export const listSyncTargets = internalQuery({
         continue;
       }
       const company = await ctx.db.get(row.tenantId);
-      if (company?.status === "active") {
+      if (company?.status === "active" && (await hasEntitlement(ctx, company, "freshdesk"))) {
         targets.push(row.tenantId);
       }
     }

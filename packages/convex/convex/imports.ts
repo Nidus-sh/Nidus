@@ -42,6 +42,7 @@ import { requirePermission } from "./lib/access";
 import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScope";
 import { findAssetByTag } from "./lib/assetTags";
 import { writeAudit } from "./lib/audit";
+import { noteAssetsCreated } from "./lib/billing";
 import { loadTenets } from "./lib/tenets";
 import { assertModuleOn } from "./lib/features";
 import { applyStockMovement } from "./stock";
@@ -210,6 +211,11 @@ export const commitAssets = mutation({
           metadataJson,
         });
       }
+    }
+    const created = plan.steps.filter((step) => step.action === "create").length;
+    if (created > 0) {
+      // Asset caps are soft (#97): an import is never refused for the cap; the recount drives the nudge.
+      await noteAssetsCreated(ctx, tenantId, created);
     }
     return { ...preview, importRunId };
   },
@@ -827,13 +833,6 @@ async function planAssets(ctx: Reader, tenantId: TenantId, csv: string) {
     results.push({ row: row.row, key: assetTag, action: "update", changes });
   }
 
-  const creates = steps.filter((step) => step.action === "create").length;
-  if (creates > 0) {
-    const limitIssue = await assetLimitIssue(ctx, tenantId, creates);
-    if (limitIssue) {
-      issues.push(limitIssue);
-    }
-  }
   return { issues, results, steps, rowCount: table.rows.length };
 }
 
@@ -883,26 +882,6 @@ function sameCustomFields(a: CustomFieldDraft[], b: CustomFieldDraft[]) {
   }
   const byKey = new Map(a.map((value) => [value.key, value.valueJson]));
   return b.every((value) => byKey.get(value.key) === value.valueJson);
-}
-
-async function assetLimitIssue(ctx: Reader, tenantId: TenantId, creates: number): Promise<ImportIssue | null> {
-  const company = await ctx.db.get(tenantId);
-  const limit = company?.assetLimit;
-  if (limit === undefined) {
-    return null;
-  }
-  const active = await ctx.db
-    .query("assets")
-    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
-    .take(limit + 1);
-  if (active.length + creates <= limit) {
-    return null;
-  }
-  return {
-    row: null,
-    column: null,
-    message: `This import adds ${creates} assets, but the company limit is ${limit} and ${active.length} are in use.`,
-  };
 }
 
 // ------------------------------------------------------------------- stock

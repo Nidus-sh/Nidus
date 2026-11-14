@@ -918,7 +918,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Microsoft Entra sign-in and groups",
         blocks: [
           p(
-            "With the SSO add-on, enter your Microsoft tenant and app details on **Administration → Entra**. On **Groups**, map Entra security groups to Nidus roles; people get their roles from their groups each time they sign in.",
+            "With the Microsoft Entra add-on or the Business plan, enter your Microsoft tenant and app details on **Administration → Entra**. On **Groups**, map Entra security groups to Nidus roles; people get their roles from their groups each time they sign in.",
           ),
         ],
       },
@@ -927,7 +927,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Integrations",
         blocks: [
           p(
-            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, username, and secret), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown.",
+            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, username, and secret), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
           ),
         ],
       },
@@ -952,6 +952,77 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Audit**: every change, who made it, and when, plus a recovery check.",
             "**Owner recovery**: a way back in for the company owner if sign-in breaks.",
             "**Feature requests**: ask for features and upvote other companies' requests.",
+            "**Billing**: your plan, add-ons, usage, and limits. See [Plans and billing](/doc/billing).",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "billing",
+    group: "admin",
+    title: "Plans and billing",
+    summary:
+      "What each Nidus plan includes, how the soft asset limit and the user limit work, add-ons, nonprofit pricing, and where to see it all in Administration → Billing.",
+    sections: [
+      {
+        id: "plans",
+        heading: "Plans",
+        blocks: [
+          {
+            kind: "table",
+            head: ["Plan", "Price", "Assets", "Users", "Includes"],
+            rows: [
+              ["Free", "$0", "50", "1", "Assets, stock, scanning, labels, custody"],
+              ["Starter", "$49/mo", "250", "5", "Free, plus reports and your own branding"],
+              ["Team", "$129/mo", "1,000", "Unlimited", "Starter, with unlimited users"],
+              ["Business", "$299/mo", "3,000", "Unlimited", "Team, plus every add-on and audit export"],
+              ["Enterprise / MSP", "Custom", "Custom", "Unlimited", "Everything, on your terms"],
+            ],
+          },
+          p("Paying yearly costs ten months for twelve, on plans and add-ons."),
+        ],
+      },
+      {
+        id: "add-ons",
+        heading: "Add-ons",
+        blocks: [
+          p(
+            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Datto RMM**, and **Freshdesk** for $20 a month or $200 a year each. Business and Enterprise include all three.",
+          ),
+          note("Without an add-on its settings stay saved, but nothing syncs and its pages are hidden. Turn it back on and it picks up where it left off."),
+        ],
+      },
+      {
+        id: "limits",
+        heading: "Asset and user limits",
+        blocks: [
+          list(
+            "From 90% of your plan's assets you see a reminder at the top of the app.",
+            "You can go up to 10% over the limit for 30 days. After that the reminder stays until you upgrade or archive assets.",
+            "Nidus never stops you adding, editing, or scanning assets because of the limit.",
+            "Free includes one user and Starter five. At the limit, inviting someone new asks you to upgrade. People who already have access keep it.",
+          ),
+        ],
+      },
+      {
+        id: "billing-page",
+        heading: "Administration → Billing",
+        blocks: [
+          p(
+            "**Administration → Billing** shows your plan, assets and users against the limits, add-ons, what your plan includes, and what the next renewal costs. Anything Nidus granted you for free shows as **Granted by Nidus** with its end date, and is never charged.",
+          ),
+          p(
+            "Companies that joined before plans existed see **Early access terms**: no limits, and every integration they already use, until we move them onto a plan with them.",
+          ),
+        ],
+      },
+      {
+        id: "nonprofit",
+        heading: "Nonprofit pricing",
+        blocks: [
+          p(
+            "Nonprofit? [Contact us](/contact) with your registration details. Our team checks eligibility and turns it on for you; the discount applies from your next renewal and shows on the Billing page as **Nonprofit pricing**.",
           ),
         ],
       },
@@ -986,6 +1057,7 @@ export function docsByGroup(): { key: DocGroupKey; label: string; pages: DocPage
 
 /** App pages and the guide page that explains them, longest prefix first. */
 const APP_PATH_DOCS: readonly [string, string][] = [
+  ["/admin/billing", "billing"],
   ["/admin", "admin"],
   ["/assets", "assets"],
   ["/inventory", "inventory"],

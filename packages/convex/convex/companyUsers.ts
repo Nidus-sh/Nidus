@@ -9,7 +9,7 @@ import { writeAudit } from "./lib/audit";
 import { continueRevokingSessions, deleteOneSession, revokeSessionsAfterCredentialChange } from "./lib/authCleanup";
 import { companyBySlug } from "./lib/company";
 import { changeUserDisplayName } from "./lib/displayName";
-import { assertUnderUserLimit } from "./lib/companyLimits";
+import { assertCanAddUser } from "./lib/billing";
 import { normalizeClientIp } from "./lib/clientIp";
 import { itamError } from "./lib/errors";
 import { MAX_SCOPE_LOCATIONS, scopeRows } from "./lib/locationScope";
@@ -244,7 +244,7 @@ export const createUser = mutation({
     if (tenantUsers.some((u) => !u.isArchived && (u.email ?? "").toLowerCase() === email)) {
       throw itamError("BAD_REQUEST", "That email is already used in this company.");
     }
-    await assertUnderUserLimit(ctx, company._id);
+    await assertCanAddUser(ctx, company._id);
     await seedSystemRoles(ctx);
     const role = await roleByKey(ctx, args.roleKey);
     const now = Date.now();
