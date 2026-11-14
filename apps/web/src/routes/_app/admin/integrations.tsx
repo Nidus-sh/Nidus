@@ -5,6 +5,7 @@ import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
+import { MdmSourceForm } from "~/components/mdm-source-form";
 import { OptionSelect } from "~/components/option-select";
 import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -23,6 +24,7 @@ function IntegrationsPage() {
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const settings = useQuery(api.discovery.getSettings, allowed ? {} : "skip");
   const freshdesk = useQuery(api.support.getSettings, allowed ? {} : "skip");
+  const sources = useQuery(api.deviceSources.getSettings, allowed ? {} : "skip");
 
   if (access === undefined || (allowed && (settings === undefined || freshdesk === undefined))) {
     return <PageSkeleton variant="settings" label="Loading integrations…" />;
@@ -40,7 +42,7 @@ function IntegrationsPage() {
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Integrations"
-        description={<>Each company stores its own Intune, Datto, and Freshdesk connection. Secrets are write-only. Hourly discovery writes source devices only. Freshdesk imports new tickets and links them by asset tag. A person still approves every official asset.</>}
+        description={<>Each company stores its own Intune, Datto, Jamf, Kandji, Google Workspace and Freshdesk connection. Secrets are write-only. Hourly discovery writes source devices only. Freshdesk imports new tickets and links them by asset tag. A person still approves every official asset.</>}
       />
       <IntuneForm
         key={`intune:${settings.intune.updatedAt ?? "none"}:${settings.intune.clientSecretLast4 ?? "none"}`}
@@ -50,6 +52,9 @@ function IntegrationsPage() {
         key={`datto:${settings.datto.updatedAt ?? "none"}:${settings.datto.apiSecretLast4 ?? "none"}`}
         settings={settings.datto}
       />
+      {(sources?.settings ?? []).map((source) => (
+        <MdmSourceForm key={`${source.provider}:${source.updatedAt ?? "none"}:${source.secretLast4 ?? "none"}`} settings={source} />
+      ))}
       <FreshdeskForm
         key={`freshdesk:${freshdesk.updatedAt ?? "none"}:${freshdesk.apiKeyLast4 ?? "none"}:${freshdesk.webhookSecretLast4 ?? "none"}`}
         settings={freshdesk}

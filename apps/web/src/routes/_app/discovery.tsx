@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import { readConvexError, EXTERNAL_SOURCES, EXTERNAL_SOURCE_LABELS, MDM_SOURCES, type ExternalSource } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useRef, useState, type ReactNode } from "react";
@@ -60,7 +60,7 @@ const BUCKETS = [
 ] as const;
 
 type Bucket = (typeof BUCKETS)[number][0];
-type SourceFilter = "" | "intune" | "datto";
+type SourceFilter = "" | ExternalSource;
 
 type Filters = { search: string; source: SourceFilter; manufacturer: string };
 const NO_FILTERS: Filters = { search: "", source: "", manufacturer: "" };
@@ -147,7 +147,7 @@ function DiscoveryQueue({
   const manufacturerOptions = [
     ...new Set([...queue.manufacturers, ...(filters.manufacturer ? [filters.manufacturer] : [])]),
   ].map((value) => ({ value, label: value }));
-  const failures = [queue.health.intune, queue.health.datto].filter(
+  const failures = EXTERNAL_SOURCES.map((source) => queue.health[source]).filter(
     (provider) => provider.lastStatus === "failed" || provider.problem,
   );
 
@@ -181,6 +181,22 @@ function DiscoveryQueue({
           Sync Datto
         </Button>
       </Tip>
+      {MDM_SOURCES.filter((source) => queue.health[source].enabled && queue.health[source].configured).map((source) => (
+        <Tip key={source} label={`Fetch devices from ${EXTERNAL_SOURCE_LABELS[source]} now instead of waiting for the hourly sync`}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void syncNow({ provider: source })
+                .then(() => toast.success(`${EXTERNAL_SOURCE_LABELS[source]} sync started`))
+                .catch((error: unknown) => toast.error(readConvexError(error, `${EXTERNAL_SOURCE_LABELS[source]} sync was not started.`)));
+            }}
+          >
+            <RefreshCw />
+            Sync {EXTERNAL_SOURCE_LABELS[source]}
+          </Button>
+        </Tip>
+      ))}
     </>
   ) : null;
 
@@ -188,7 +204,7 @@ function DiscoveryQueue({
     <Page>
       <PageHeader
         title="Discovery"
-        description="Devices Intune and Datto report. Nothing becomes an official asset until someone approves it."
+        description="Devices your MDM and RMM tools report (Intune, Datto, Jamf, Kandji, Google Workspace). Nothing becomes an official asset until someone approves it."
         actions={
           <>
             {canApprove && queue.sampleSyncAllowed ? (
@@ -228,6 +244,9 @@ function DiscoveryQueue({
         />
         <HealthTile title="Intune" health={queue.health.intune} />
         <HealthTile title="Datto RMM" health={queue.health.datto} />
+        {MDM_SOURCES.filter((source) => queue.health[source].configured).map((source) => (
+          <HealthTile key={source} title={EXTERNAL_SOURCE_LABELS[source]} health={queue.health[source]} />
+        ))}
       </StatGrid>
 
       {failures.length > 0 ? (
@@ -273,11 +292,7 @@ function DiscoveryQueue({
             ariaLabel="Source"
             value={filters.source}
             onValueChange={(source) => onFilters({ ...filters, source: source as SourceFilter })}
-            options={[
-              { value: "", label: "Any source" },
-              { value: "intune", label: "Intune" },
-              { value: "datto", label: "Datto RMM" },
-            ]}
+            options={[{ value: "", label: "Any source" }, ...EXTERNAL_SOURCES.map((source) => ({ value: source, label: EXTERNAL_SOURCE_LABELS[source] }))]}
           />
           <FilterSelect
             ariaLabel="Manufacturer"
@@ -327,7 +342,7 @@ function DiscoveryQueue({
                     </TableCell>
                     <TableCell className="hidden font-mono text-xs md:table-cell">{candidate.serialRaw ?? "—"}</TableCell>
                     <TableCell className="hidden sm:table-cell">
-                      <ToneBadge>{candidate.source === "intune" ? "Intune" : "Datto"}</ToneBadge>
+                      <ToneBadge>{EXTERNAL_SOURCE_LABELS[candidate.source]}</ToneBadge>
                     </TableCell>
                     <TableCell>
                       <div className="flex flex-wrap gap-1">

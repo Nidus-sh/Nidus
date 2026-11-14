@@ -1,0 +1,247 @@
+/**
+ * Device lists from Jamf Pro, Kandji and Google Workspace (ChromeOS). Each
+ * fetcher returns at most DISCOVERY_DEVICE_CAP devices in the shape the
+ * discovery ingest already takes. Parsing is split out so it can be tested
+ * without the network.
+ */
+import { bytesToBase64Url } from "@itam/shared";
+import { DISCOVERY_DEVICE_CAP, DISCOVERY_PAGE_CAP, type SourceDevice } from "./discoveryModel";
+
+export type JamfRuntime = { provider: "jamf"; baseUrl: string; clientId: string; clientSecret: string };
+export type KandjiRuntime = { provider: "kandji"; apiUrl: string; apiToken: string };
+export type GoogleRuntime = {
+  provider: "google";
+  customerId: string;
+  adminEmail: string;
+  serviceAccountEmail: string;
+  privateKeyPem: string;
+};
+export type MdmRuntime = JamfRuntime | KandjiRuntime | GoogleRuntime;
+
+function record(value: unknown) {
+  return value && typeof value === "object" ? (value as Record<string, unknown>) : null;
+}
+
+function text(value: unknown) {
+  if (typeof value === "number" && Number.isFinite(value)) return String(value);
+  const trimmed = typeof value === "string" ? value.replace(/\s+/g, " ").trim() : "";
+  return trimmed || undefined;
+}
+
+async function failed(response: Response, label: string): Promise<never> {
+  throw new Error(`${label} failed (${response.status}).`);
+}
+
+/* ------------------------------------ Jamf ------------------------------------ */
+
+export function parseJamfComputers(body: unknown): { devices: SourceDevice[]; total: number } {
+  const page = record(body);
+  const rows = Array.isArray(page?.results) ? page.results : [];
+  const devices: SourceDevice[] = [];
+  for (const row of rows) {
+    const item = record(row);
+    const id = text(item?.id);
+    if (!item || !id) continue;
+    const general = record(item.general);
+    const hardware = record(item.hardware);
+    const os = record(item.operatingSystem);
+    const location = record(item.userAndLocation);
+    const name = text(general?.name);
+    devices.push({
+      externalId: `computer-${id}`,
+      name: name ?? ([text(hardware?.model), text(hardware?.serialNumber)].filter(Boolean).join(" ") || "Unnamed device"),
+      nameFromDevice: Boolean(name),
+      serialRaw: text(hardware?.serialNumber),
+      manufacturer: text(hardware?.make) ?? "Apple",
+      model: text(hardware?.model),
+      operatingSystem: [text(os?.name), text(os?.version)].filter(Boolean).join(" ") || undefined,
+      userPrincipalName: text(location?.email),
+    });
+  }
+  return { devices, total: typeof page?.totalCount === "number" ? page.totalCount : devices.length };
+}
+
+export function parseJamfMobileDevices(body: unknown): { devices: SourceDevice[]; total: number } {
+  const page = record(body);
+  const rows = Array.isArray(page?.results) ? page.results : [];
+  const devices: SourceDevice[] = [];
+  for (const row of rows) {
+    const item = record(row);
+    const id = text(item?.id) ?? text(item?.mobileDeviceId);
+    if (!item || !id) continue;
+    const name = text(item.name) ?? text(item.displayName);
+    devices.push({
+      externalId: `mobile-${id}`,
+      name: name ?? "Unnamed device",
+      nameFromDevice: Boolean(name),
+      serialRaw: text(item.serialNumber),
+      manufacturer: "Apple",
+      model: text(item.model) ?? text(item.modelIdentifier),
+      operatingSystem: [text(item.osType) ?? "iOS", text(item.osVersion)].filter(Boolean).join(" "),
+      userPrincipalName: text(item.emailAddress) ?? text(item.username),
+    });
+  }
+  return { devices, total: typeof page?.totalCount === "number" ? page.totalCount : devices.length };
+}
+
+export async function fetchJamfDevices(config: JamfRuntime, fetchImpl: typeof fetch = fetch) {
+  const token = await fetchImpl(`${config.baseUrl}/api/oauth/token`, {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({ grant_type: "client_credentials", client_id: config.clientId, client_secret: config.clientSecret }),
+  });
+  if (!token.ok) await failed(token, "Jamf token request");
+  const accessToken = text(record(await token.json())?.access_token);
+  if (!accessToken) throw new Error("Jamf token request failed (no token).");
+  const headers = { Authorization: `Bearer ${accessToken}`, Accept: "application/json" };
+  const devices: SourceDevice[] = [];
+  const lists: Array<[string, (body: unknown) => { devices: SourceDevice[]; total: number }]> = [
+    ["/api/v1/computers-inventory?section=GENERAL&section=HARDWARE&section=OPERATING_SYSTEM&section=USER_AND_LOCATION&page-size=100&page=", parseJamfComputers],
+    ["/api/v2/mobile-devices?page-size=100&page=", parseJamfMobileDevices],
+  ];
+  for (const [path, parse] of lists) {
+    for (let page = 0; page < DISCOVERY_PAGE_CAP && devices.length < DISCOVERY_DEVICE_CAP; page += 1) {
+      const response = await fetchImpl(`${config.baseUrl}${path}${page}`, { headers });
+      if (!response.ok) await failed(response, "Jamf device list");
+      const parsed = parse(await response.json());
+      devices.push(...parsed.devices);
+      if (parsed.devices.length === 0 || (page + 1) * 100 >= parsed.total) break;
+    }
+  }
+  return devices.slice(0, DISCOVERY_DEVICE_CAP);
+}
+
+/* ----------------------------------- Kandji ----------------------------------- */
+
+export function parseKandjiDevices(body: unknown): SourceDevice[] {
+  const rows = Array.isArray(body) ? body : [];
+  const devices: SourceDevice[] = [];
+  for (const row of rows) {
+    const item = record(row);
+    const id = text(item?.device_id);
+    if (!item || !id) continue;
+    const user = record(item.user);
+    const name = text(item.device_name);
+    devices.push({
+      externalId: id,
+      name: name ?? "Unnamed device",
+      nameFromDevice: Boolean(name),
+      serialRaw: text(item.serial_number),
+      manufacturer: "Apple",
+      model: text(item.model),
+      operatingSystem: [text(item.platform), text(item.os_version)].filter(Boolean).join(" ") || undefined,
+      userPrincipalName: text(user?.email),
+    });
+  }
+  return devices;
+}
+
+export async function fetchKandjiDevices(config: KandjiRuntime, fetchImpl: typeof fetch = fetch) {
+  const devices: SourceDevice[] = [];
+  const limit = 100;
+  for (let page = 0; page < DISCOVERY_PAGE_CAP && devices.length < DISCOVERY_DEVICE_CAP; page += 1) {
+    const response = await fetchImpl(`${config.apiUrl}/api/v1/devices?limit=${limit}&offset=${page * limit}`, {
+      headers: { Authorization: `Bearer ${config.apiToken}`, Accept: "application/json" },
+    });
+    if (!response.ok) await failed(response, "Kandji device list");
+    const parsed = parseKandjiDevices(await response.json());
+    devices.push(...parsed);
+    if (parsed.length < limit) break;
+  }
+  return devices.slice(0, DISCOVERY_DEVICE_CAP);
+}
+
+/* ------------------------------- Google Workspace ------------------------------ */
+
+export function parseGoogleChromeDevices(body: unknown): { devices: SourceDevice[]; nextPageToken: string | null } {
+  const page = record(body);
+  const rows = Array.isArray(page?.chromeosdevices) ? page.chromeosdevices : [];
+  const devices: SourceDevice[] = [];
+  for (const row of rows) {
+    const item = record(row);
+    const id = text(item?.deviceId);
+    if (!item || !id) continue;
+    const name = text(item.annotatedAssetId);
+    devices.push({
+      externalId: id,
+      name: name ?? ([text(item.model), text(item.serialNumber)].filter(Boolean).join(" ") || "Chromebook"),
+      nameFromDevice: Boolean(name),
+      serialRaw: text(item.serialNumber),
+      manufacturer: text(item.manufacturer),
+      model: text(item.model),
+      operatingSystem: text(item.osVersion) ? `ChromeOS ${text(item.osVersion)}` : "ChromeOS",
+      userPrincipalName: text(item.annotatedUser),
+    });
+  }
+  return { devices, nextPageToken: text(page?.nextPageToken) ?? null };
+}
+
+function pemToPkcs8(pem: string) {
+  const body = pem
+    .replace(/-----BEGIN PRIVATE KEY-----/, "")
+    .replace(/-----END PRIVATE KEY-----/, "")
+    .replace(/\s+/g, "");
+  const binary = atob(body);
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+/** A service-account JWT for Google's token endpoint (domain-wide delegation to `adminEmail`). */
+export async function googleAssertion(config: GoogleRuntime, nowSeconds: number) {
+  const header = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ alg: "RS256", typ: "JWT" })));
+  const claims = bytesToBase64Url(
+    new TextEncoder().encode(
+      JSON.stringify({
+        iss: config.serviceAccountEmail,
+        sub: config.adminEmail,
+        scope: "https://www.googleapis.com/auth/admin.directory.device.chromeos.readonly",
+        aud: "https://oauth2.googleapis.com/token",
+        iat: nowSeconds,
+        exp: nowSeconds + 3600,
+      }),
+    ),
+  );
+  const key = await crypto.subtle.importKey(
+    "pkcs8",
+    pemToPkcs8(config.privateKeyPem) as BufferSource,
+    { name: "RSASSA-PKCS1-v1_5", hash: "SHA-256" },
+    false,
+    ["sign"],
+  );
+  const signature = await crypto.subtle.sign("RSASSA-PKCS1-v1_5", key, new TextEncoder().encode(`${header}.${claims}`));
+  return `${header}.${claims}.${bytesToBase64Url(new Uint8Array(signature))}`;
+}
+
+export async function fetchGoogleDevices(config: GoogleRuntime, fetchImpl: typeof fetch = fetch) {
+  const token = await fetchImpl("https://oauth2.googleapis.com/token", {
+    method: "POST",
+    headers: { "Content-Type": "application/x-www-form-urlencoded" },
+    body: new URLSearchParams({
+      grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
+      assertion: await googleAssertion(config, Math.floor(Date.now() / 1000)),
+    }),
+  });
+  if (!token.ok) await failed(token, "Google token request");
+  const accessToken = text(record(await token.json())?.access_token);
+  if (!accessToken) throw new Error("Google token request failed (no token).");
+  const devices: SourceDevice[] = [];
+  let pageToken: string | null = null;
+  for (let page = 0; page < DISCOVERY_PAGE_CAP && devices.length < DISCOVERY_DEVICE_CAP; page += 1) {
+    const url = new URL(`https://admin.googleapis.com/admin/directory/v1/customer/${encodeURIComponent(config.customerId)}/devices/chromeos`);
+    url.searchParams.set("maxResults", "100");
+    url.searchParams.set("projection", "BASIC");
+    if (pageToken) url.searchParams.set("pageToken", pageToken);
+    const response = await fetchImpl(url.toString(), { headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" } });
+    if (!response.ok) await failed(response, "Google device list");
+    const parsed = parseGoogleChromeDevices(await response.json());
+    devices.push(...parsed.devices);
+    pageToken = parsed.nextPageToken;
+    if (!pageToken) break;
+  }
+  return devices.slice(0, DISCOVERY_DEVICE_CAP);
+}
+
+export async function fetchMdmDevices(config: MdmRuntime, fetchImpl: typeof fetch = fetch) {
+  if (config.provider === "jamf") return await fetchJamfDevices(config, fetchImpl);
+  if (config.provider === "kandji") return await fetchKandjiDevices(config, fetchImpl);
+  return await fetchGoogleDevices(config, fetchImpl);
+}

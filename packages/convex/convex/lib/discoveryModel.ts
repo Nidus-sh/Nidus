@@ -3,7 +3,9 @@ import { normalizeSerial } from "@itam/shared";
 export const DISCOVERY_DEVICE_CAP = 200;
 export const DISCOVERY_PAGE_CAP = 5;
 
-export type DiscoveryProvider = "intune" | "datto";
+import type { ExternalSource } from "@itam/shared";
+
+export type DiscoveryProvider = ExternalSource;
 
 export type SourceDevice = {
   externalId: string;
@@ -164,8 +166,10 @@ export function classifyOpenCandidate(input: {
   };
 }
 
+const TAG_PREFIX: Record<DiscoveryProvider, string> = { intune: "INT", datto: "DAT", jamf: "JMF", kandji: "KDJ", google: "GWS" };
+
 export function suggestAssetTag(source: DiscoveryProvider, device: NormalizedDevice, suffix: number) {
-  const prefix = source === "intune" ? "INT" : "DAT";
+  const prefix = TAG_PREFIX[source];
   const body = (device.serialNormalized || device.externalId).replace(/[^A-Za-z0-9]/g, "").slice(0, 20);
   const tail = suffix > 1 ? `-${suffix}` : "";
   return `${prefix}-${body || "DEVICE"}${tail}`.slice(0, 40);
@@ -206,6 +210,36 @@ export const SAMPLE_DEVICES: Record<DiscoveryProvider, SourceDevice[]> = {
       serialRaw: "SAMPLE-DATTO-001",
       manufacturer: "Dell",
       model: "OptiPlex",
+    },
+  ],
+  jamf: [
+    {
+      externalId: "computer-sample-1",
+      name: "SAMPLE-MACBOOK",
+      serialRaw: "SAMPLE-JAMF-001",
+      manufacturer: "Apple",
+      model: "MacBook Pro (14-inch, 2024)",
+      operatingSystem: "macOS 15.1",
+    },
+  ],
+  kandji: [
+    {
+      externalId: "sample-kandji-1",
+      name: "SAMPLE-IPAD",
+      serialRaw: "SAMPLE-KANDJI-001",
+      manufacturer: "Apple",
+      model: "iPad Air",
+      operatingSystem: "iPadOS 18.1",
+    },
+  ],
+  google: [
+    {
+      externalId: "sample-chromeos-1",
+      name: "SAMPLE-CHROMEBOOK",
+      serialRaw: "SAMPLE-GWS-001",
+      manufacturer: "Acer",
+      model: "Chromebook 314",
+      operatingSystem: "ChromeOS 130",
     },
   ],
 };

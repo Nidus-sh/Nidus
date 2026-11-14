@@ -68,6 +68,11 @@ import { itamError } from "./lib/errors";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { discoveryDecision } from "./validators";
 import { sealSecret } from "./lib/secretBox";
+import { EXTERNAL_SOURCES } from "@itam/shared";
+import { fetchMdmDevices } from "./lib/mdmFetch";
+import { describeMdmRow, mdmRow, mdmRuntimeFromRow } from "./lib/mdmSources";
+import { entitlementFor, isMdmSource } from "./lib/mdmEntitlement";
+import { externalSource } from "./validators";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -89,7 +94,7 @@ const deviceValidator = v.object({
   webRemoteUrl: v.optional(v.string()),
 });
 
-const providerValidator = v.union(v.literal("intune"), v.literal("datto"));
+const providerValidator = externalSource;
 
 const bucketValidator = v.union(
   v.literal("new"),
@@ -424,7 +429,7 @@ export const queue = query({
     bucket: bucketValidator,
     /** Matches device name, serial, make, model, or source id (case-insensitive). */
     search: v.optional(v.string()),
-    source: v.optional(v.union(v.literal("intune"), v.literal("datto"))),
+    source: v.optional(externalSource),
     /** Exact manufacturer, as listed in `manufacturers`. */
     manufacturer: v.optional(v.string()),
   },
@@ -466,6 +471,9 @@ export const queue = query({
       health: {
         intune: await providerHealth(ctx, access.company, "intune"),
         datto: await providerHealth(ctx, access.company, "datto"),
+        jamf: await providerHealth(ctx, access.company, "jamf"),
+        kandji: await providerHealth(ctx, access.company, "kandji"),
+        google: await providerHealth(ctx, access.company, "google"),
       },
       sampleSyncAllowed: localDevBypassEnabled(),
     };
@@ -653,7 +661,7 @@ export const syncNow = mutation({
   args: { provider: providerValidator },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "admin.access");
-    await requireEntitlement(ctx, access.company, args.provider);
+    await requireEntitlement(ctx, access.company, entitlementFor(args.provider));
     const configured = await providerIsEnabled(ctx, access.company, args.provider);
     if (!configured) {
       throw itamError("BAD_REQUEST", `${providerLabel(args.provider)} is not enabled for this company.`);
@@ -759,7 +767,7 @@ export const listSyncTargets = internalQuery({
   args: {},
   handler: async (ctx) => {
     const targets: Array<{ tenantId: Id<"tenants">; provider: DiscoveryProvider }> = [];
-    for (const provider of ["intune", "datto"] as const) {
+    for (const provider of EXTERNAL_SOURCES) {
       const rows = await ctx.db
         .query("integrationConfigs")
         .withIndex("by_provider", (q) => q.eq("provider", provider))
@@ -769,7 +777,7 @@ export const listSyncTargets = internalQuery({
           continue;
         }
         const company = await ctx.db.get(row.tenantId);
-        if (company?.status === "active" && (await hasEntitlement(ctx, company, provider))) {
+        if (company?.status === "active" && (await hasEntitlement(ctx, company, entitlementFor(provider)))) {
           targets.push({ tenantId: row.tenantId, provider });
         }
       }
@@ -787,6 +795,17 @@ export const loadRuntime = internalQuery({
     const company = await ctx.db.get(args.tenantId);
     if (!company || company.status !== "active") {
       return { ok: false as const, error: "Company was not found." };
+    }
+    if (isMdmSource(args.provider)) {
+      const row = await mdmRow(ctx, company._id, args.provider);
+      const runtime =
+        row && row.enabled && (await hasEntitlement(ctx, company, entitlementFor(args.provider)))
+          ? mdmRuntimeFromRow(args.provider, row)
+          : null;
+      if (!runtime) {
+        return { ok: false as const, error: `${providerLabel(args.provider)} credentials are not configured.` };
+      }
+      return { ok: true as const, provider: "mdm" as const, mdm: runtime };
     }
     if (args.provider === "intune") {
       const runtime = await resolveIntuneRuntime(ctx, company);
@@ -864,6 +883,9 @@ async function devicesForSync(
   if (!runtime.ok) {
     throw new Error(runtime.error);
   }
+  if (runtime.provider === "mdm") {
+    return await fetchMdmDevices(runtime.mdm);
+  }
   if (runtime.provider === "intune") {
     return await fetchIntuneDevices(runtime.intune);
   }
@@ -934,6 +956,26 @@ async function publicDatto(ctx: Reader, company: Doc<"tenants">): Promise<Public
 }
 
 async function providerHealth(ctx: Reader, company: Doc<"tenants">, provider: DiscoveryProvider) {
+  if (isMdmSource(provider)) {
+    const row = await mdmRow(ctx, company._id, provider);
+    const described = describeMdmRow(provider, row);
+    const runs = await ctx.db
+      .query("integrationSyncRuns")
+      .withIndex("by_company_provider_started", (q) => q.eq("tenantId", company._id).eq("provider", provider))
+      .order("desc")
+      .take(1);
+    const run = runs[0] ?? null;
+    return {
+      enabled: described.enabled,
+      configured: Boolean(row && mdmRuntimeFromRow(provider, row)),
+      source: row ? ("database" as const) : ("unconfigured" as const),
+      problem: described.problem,
+      lastStatus: run?.status ?? null,
+      lastStartedAt: run?.startedAt ?? null,
+      lastFinishedAt: run?.finishedAt ?? null,
+      lastError: run?.error ?? null,
+    };
+  }
   const intune = provider === "intune" ? await publicIntune(ctx, company) : null;
   const datto = provider === "datto" ? await publicDatto(ctx, company) : null;
   const settings = intune ?? datto;
@@ -1464,6 +1506,10 @@ async function saveProvider(
 }
 
 async function providerIsEnabled(ctx: Reader, company: Doc<"tenants">, provider: DiscoveryProvider) {
+  if (isMdmSource(provider)) {
+    const row = await mdmRow(ctx, company._id, provider);
+    return Boolean(row?.enabled && mdmRuntimeFromRow(provider, row));
+  }
   const settings = provider === "intune" ? await publicIntune(ctx, company) : await publicDatto(ctx, company);
   return settings.enabled && !settings.problem;
 }

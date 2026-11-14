@@ -631,16 +631,16 @@ export const DOC_PAGES: readonly DocPage[] = [
   {
     slug: "discovery",
     group: "data",
-    title: "Discovery: Intune and Datto",
+    title: "Discovery: Intune, Datto, Jamf, Kandji and Google",
     summary:
-      "Connect Microsoft Intune and Datto RMM, review the devices they report in the Discovery queue, and approve them as new assets or matches to existing ones.",
+      "Connect Intune, Datto, Jamf, Kandji or Google Workspace, review the devices they report, and approve them as new assets or matches to existing ones.",
     sections: [
       {
         id: "how",
         heading: "How Discovery works",
         blocks: [
           p(
-            "Once connected on **Administration → Integrations**, Intune and Datto sync every hour. They only suggest: each device lands in the **Discovery** queue, and nothing becomes an asset until someone with approval rights confirms it.",
+            "Once connected on **Administration → Integrations**, each source syncs every hour (Jamf Pro computers and mobile devices, Kandji devices, Google Workspace Chromebooks). Jamf, Kandji and Google Workspace come with the Datto add-on. They only suggest: each device lands in the **Discovery** queue, and nothing becomes an asset until someone with approval rights confirms it.",
           ),
           list(
             "A device whose serial matches one asset is offered as a link to it.",
@@ -1100,7 +1100,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Integrations",
         blocks: [
           p(
-            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, username, and secret), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
+            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, username, and secret), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
           ),
         ],
       },

@@ -3,6 +3,7 @@ import type { Doc } from "../_generated/dataModel";
 import { itamError } from "./errors";
 import type { DiscoveryProvider } from "./discoveryModel";
 import { openSecret } from "./secretBox";
+import { EXTERNAL_SOURCE_LABELS } from "@itam/shared";
 
 const MIN_SECRET = 8;
 const MAX_SECRET = 512;
@@ -458,5 +459,5 @@ export function dattoRuntimeFromRow(row: Doc<"integrationConfigs">): DattoRuntim
 }
 
 export function providerLabel(provider: DiscoveryProvider) {
-  return provider === "intune" ? "Intune" : "Datto RMM";
+  return EXTERNAL_SOURCE_LABELS[provider];
 }
