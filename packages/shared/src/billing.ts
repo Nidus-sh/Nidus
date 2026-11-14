@@ -206,6 +206,13 @@ export type BillingGrant = {
   closedAt?: number | null;
 };
 
+/**
+ * Nonprofit pricing is off (2026-11-14): no discount is priced, shown, or
+ * sent to Stripe, and operators cannot turn it on. Grants are unaffected.
+ * Stored nonprofit rows stay so it can come back.
+ */
+export const NONPROFIT_ENABLED = false;
+
 export const NONPROFIT_DEFAULT_PERCENT = 25;
 export const NONPROFIT_PERCENT_MIN = 1;
 export const NONPROFIT_PERCENT_MAX = 90;

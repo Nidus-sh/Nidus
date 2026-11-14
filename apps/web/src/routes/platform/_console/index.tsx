@@ -1,7 +1,8 @@
 import { api } from "@itam/convex/api";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { Building2, ChevronRight, Mail } from "lucide-react";
+import { TAX_EXEMPT_LABELS } from "@itam/shared";
+import { Building2, ChevronRight, FileWarning, Mail } from "lucide-react";
 import { formatWhen, StageBadge } from "~/components/operator/format";
 import { Page, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
 import { Button } from "~/components/ui/button";
@@ -129,6 +130,7 @@ function OverviewPage() {
 
         <aside className="flex flex-col gap-4">
           <EmailHealthCard />
+          <TaxCertificatesCard />
           <div className="rounded-lg border bg-card p-4">
             <div className="flex items-baseline justify-between gap-2">
               <h2 className="text-sm font-medium">Signups, last 7 days</h2>
@@ -252,6 +254,40 @@ function EmptyBox({ title, body }: { title: string; body: string }) {
     <div className="rounded-lg border border-dashed px-4 py-8 text-center">
       <p className="text-sm font-medium">{title}</p>
       <p className="mt-1 text-sm text-muted-foreground">{body}</p>
+    </div>
+  );
+}
+
+/** Tax-exempt certificates that expire within 30 days (#98). At expiry the exemption ends and Stripe charges tax again. */
+function TaxCertificatesCard() {
+  const expiring = useQuery(api.billingTax.expiring, {});
+  if (!expiring || expiring.length === 0) return null;
+  return (
+    <div className="rounded-lg border bg-card p-4">
+      <h2 className="flex items-center gap-2 text-sm font-medium">
+        <FileWarning className="size-4 text-amber-600 dark:text-amber-400" aria-hidden />
+        Tax certificates expiring
+      </h2>
+      <p className="text-xs text-muted-foreground">Within 30 days. Ask for a new certificate before tax comes back.</p>
+      <ul className="mt-2 grid text-sm">
+        {expiring.map((row) => (
+          <li key={row.slug}>
+            <Link
+              to="/platform/tenants/$slug"
+              params={{ slug: row.slug }}
+              className="-mx-2 flex items-center justify-between gap-2 rounded-md px-2 py-1.5 hover:bg-accent/50"
+            >
+              <span className="grid min-w-0 leading-tight">
+                <span className="truncate font-medium">{row.name}</span>
+                <span className="truncate text-xs text-muted-foreground">
+                  {TAX_EXEMPT_LABELS[row.kind]} · {row.region} · {row.certificateNumber}
+                </span>
+              </span>
+              <span className="shrink-0 text-xs text-muted-foreground">{new Intl.DateTimeFormat(undefined, { dateStyle: "medium" }).format(row.expiresAt)}</span>
+            </Link>
+          </li>
+        ))}
+      </ul>
     </div>
   );
 }

@@ -425,43 +425,30 @@ describe("asset cap", () => {
 });
 
 describe("nonprofit pricing", () => {
-  test("operator turns it on, changes it, lets it expire, and removes it", async () => {
+  test("is off: operators cannot turn it on, an old record prices nothing and shows nowhere, and it can be removed", async () => {
     const t = setup();
     const { admin } = await passwordCompany(t);
     const operator = await readyOperator(t);
-    await expect(
-      operator.mutation(api.billing.setNonprofit, { slug: "acme", percent: null, expiresAt: null, note: "EIN 12-3456789" }),
-    ).rejects.toThrow(/legacy terms/);
-    await operator.mutation(api.billing.setPlan, {
-      ...setPlanArgs("acme", { plan: "team" }),
-      currentPeriodEnd: Date.now() + 30 * DAY,
-    });
-    await operator.mutation(api.billing.setNonprofitDefault, { percent: 30 });
-    await operator.mutation(api.billing.setNonprofit, { slug: "acme", percent: null, expiresAt: null, note: "EIN 12-3456789, IRS letter" });
-    let mine = await admin.query(api.billing.mine, {});
-    expect(mine.nonprofit).toMatchObject({ percent: 30, usesDefault: true, expired: false });
-    expect(mine.quote).toMatchObject({ subtotalMinor: 12900, nonprofitPercent: 30, discountMinor: 3870, totalMinor: 9030 });
-    expect(JSON.stringify(mine)).not.toContain("IRS letter");
+    await operator.mutation(api.billing.setPlan, { ...setPlanArgs("acme", { plan: "team" }), currentPeriodEnd: Date.now() + 30 * DAY });
+    await expect(operator.mutation(api.billing.setNonprofit, { slug: "acme", percent: 30, expiresAt: null, note: "EIN" })).rejects.toThrow(/turned off/);
+    await expect(operator.mutation(api.billing.setNonprofitDefault, { percent: 30 })).rejects.toThrow(/turned off/);
 
-    await operator.mutation(api.billing.setNonprofit, { slug: "acme", percent: 50, expiresAt: Date.now() + 365 * DAY, note: "Renewed" });
-    mine = await admin.query(api.billing.mine, {});
-    expect(mine.quote?.totalMinor).toBe(6450);
-
-    // The verification expires before the next renewal: that renewal is full price.
     await t.run(async (ctx) => {
-      const row = (await ctx.db.query("companyBilling").collect())[0]!;
-      await ctx.db.patch(row._id, { nonprofit: { ...row.nonprofit!, expiresAt: Date.now() + 5 * DAY } });
+      const op = (await ctx.db.query("platformOperators").first())!;
+      const row = (await ctx.db.query("companyBilling").first())!;
+      await ctx.db.patch(row._id, { nonprofit: { percent: 50, note: "EIN, IRS letter", setAt: Date.now(), setByOperatorId: op._id } });
     });
-    mine = await admin.query(api.billing.mine, {});
-    expect(mine.quote).toMatchObject({ nonprofitPercent: null, totalMinor: 12900 });
+    const mine = await admin.query(api.billing.mine, {});
+    expect(mine.nonprofit).toBeNull();
+    expect(mine.quote).toMatchObject({ subtotalMinor: 12900, nonprofitPercent: null, discountMinor: null, totalMinor: 12900 });
+    expect(JSON.stringify(mine)).not.toContain("IRS letter");
+    const view = await operator.query(api.billing.operatorView, { slug: "acme" });
+    expect(view).toMatchObject({ nonprofitEnabled: false, nonprofit: null });
+    expect(view.nonprofitDetail).not.toBeNull();
 
     await operator.mutation(api.billing.removeNonprofit, { slug: "acme" });
-    expect((await admin.query(api.billing.mine, {})).nonprofit).toBeNull();
-    expect(await audits(t, "platform.nonprofit_enabled")).toHaveLength(1);
-    expect(await audits(t, "platform.nonprofit_updated")).toHaveLength(1);
+    expect((await operator.query(api.billing.operatorView, { slug: "acme" })).nonprofitDetail).toBeNull();
     expect(await audits(t, "platform.nonprofit_removed")).toHaveLength(1);
-    expect(await audits(t, "platform.nonprofit_default_set")).toHaveLength(1);
-    await expect(operator.mutation(api.billing.setNonprofit, { slug: "acme", percent: 95, expiresAt: null, note: "x" })).rejects.toThrow(/1 to 90/);
   });
 });
 

@@ -11,7 +11,9 @@ import {
 } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { Check, HeartHandshake, Gift, Minus } from "lucide-react";
+import { Check, Gift, Minus } from "lucide-react";
+import { BillingPlanPicker } from "~/components/billing-plan-picker";
+import { ManageBillingButton } from "~/components/manage-billing-button";
 import { PageSkeleton } from "~/components/loading";
 import { DetailList, formatDate, PageHeader, Section, StatGrid, StatTile } from "~/components/page-kit";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -19,10 +21,21 @@ import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { apexFromEnv } from "~/lib/company-host";
 
+type CheckoutResult = "success" | "canceled";
+
 export const Route = createFileRoute("/_app/admin/billing")({
   head: () => ({ meta: [{ title: "Billing · Nidus" }] }),
+  validateSearch: (search: Record<string, unknown>): { checkout?: CheckoutResult } =>
+    search.checkout === "success" || search.checkout === "canceled" ? { checkout: search.checkout } : {},
   component: BillingPage,
 });
+
+const DAY = 24 * 60 * 60 * 1000;
+
+function daysLeft(until: number) {
+  const days = Math.max(0, Math.ceil((until - Date.now()) / DAY));
+  return days === 1 ? "1 day left" : `${days} days left`;
+}
 
 const STATUS_LABELS = { trialing: "Trial", active: "Active", past_due: "Payment due", canceled: "Canceled" } as const;
 
@@ -49,6 +62,7 @@ function capTone(state: CapState | null) {
 }
 
 function BillingPage() {
+  const search = Route.useSearch();
   const access = useQuery(api.authz.getMyAccess, {});
   const allowed = access?.permissions.includes("admin.access") ?? false;
   const billing = useQuery(api.billing.mine, allowed ? {} : "skip");
@@ -88,7 +102,6 @@ function BillingPage() {
             .
           </AlertDescription>
         </Alert>
-        <NonprofitLine />
       </div>
     );
   }
@@ -99,14 +112,65 @@ function BillingPage() {
   const quote = billing.quote;
   const planGrant = billing.activeGrants.find((grant) => grant.kind === "plan");
   const perPeriod = interval === "year" ? "/ year" : "/ month";
+  const payment = billing.payment;
+  const canceled = billing.status === "canceled";
+  const enterprise = paidPlan === "enterprise" && !canceled;
+  const nonprofitPercent = billing.nonprofit && !billing.nonprofit.expired ? billing.nonprofit.percent : null;
 
   return (
     <div className="flex flex-col gap-6">
       <PageHeader
         title="Billing"
-        description="Your plan, add-ons, and limits. To change plan or add-ons, talk to Nidus; online checkout is coming."
-        actions={contact}
+        description="Your plan, add-ons, and limits."
+        actions={
+          <div className="flex flex-wrap gap-2">
+            {payment.available && payment.canManage ? <ManageBillingButton /> : null}
+            {contact}
+          </div>
+        }
       />
+
+      {search.checkout === "success" ? (
+        <Alert>
+          <AlertTitle>Thanks, payment is set up</AlertTitle>
+          <AlertDescription>Your plan updates on this page as soon as Stripe confirms it, usually within a few seconds.</AlertDescription>
+        </Alert>
+      ) : search.checkout === "canceled" ? (
+        <Alert>
+          <AlertTitle>Checkout canceled</AlertTitle>
+          <AlertDescription>Nothing was charged. Choose a plan below whenever you are ready.</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {billing.status === "past_due" ? (
+        <Alert variant="destructive">
+          <AlertTitle>Payment failed</AlertTitle>
+          <AlertDescription>
+            <p>Your last payment did not go through. Everything keeps working while Stripe retries; update your card to keep your plan.</p>
+            {payment.canManage && payment.available ? (
+              <div className="mt-2">
+                <ManageBillingButton variant="default" />
+              </div>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {payment.incomplete ? (
+        <Alert>
+          <AlertTitle>Payment needs attention</AlertTitle>
+          <AlertDescription>Your first payment has not gone through yet. Open Manage billing to finish it.</AlertDescription>
+        </Alert>
+      ) : null}
+
+      {payment.cancelAtPeriodEnd && billing.currentPeriodEnd ? (
+        <Alert>
+          <AlertTitle>Your subscription ends on {formatDate(billing.currentPeriodEnd)}</AlertTitle>
+          <AlertDescription>
+            After that this company moves to the Free plan's limits. Nothing is deleted. To keep your plan, renew it in Manage billing.
+          </AlertDescription>
+        </Alert>
+      ) : null}
 
       {billing.assets && (billing.assets.level === "grace" || billing.assets.level === "over") ? (
         <Alert>
@@ -126,9 +190,11 @@ function BillingPage() {
           hint={
             planGrant
               ? `Granted by Nidus, ${planGrant.endsAt ? `until ${formatDate(planGrant.endsAt)}` : "no end date"}`
-              : billing.status
-                ? STATUS_LABELS[billing.status]
-                : undefined
+              : billing.status === "trialing" && billing.trialEndsAt
+                ? `Trial, ${daysLeft(billing.trialEndsAt)}`
+                : billing.status
+                  ? STATUS_LABELS[billing.status]
+                  : undefined
           }
         />
         <StatTile
@@ -161,8 +227,34 @@ function BillingPage() {
         />
       </Section>
 
+      {payment.available && !enterprise ? (
+        <Section
+          title={payment.subscribed ? "Change plan" : "Choose a plan"}
+          description={
+            payment.subscribed
+              ? "Upgrade, downgrade, switch between monthly and yearly, or change add-ons. To move to Free, cancel in Manage billing; you keep your plan until the end of the period you paid for."
+              : billing.status === "trialing"
+                ? "Choose the plan to keep when your trial ends. You are not charged before the trial ends."
+                : "Pay by card on a secure Stripe page."
+          }
+        >
+          <BillingPlanPicker
+            current={{
+              plan: billing.plan,
+              interval: billing.interval,
+              paidAddons: billing.paidAddons,
+              subscribed: payment.subscribed,
+              canceled,
+              nonprofitPercent,
+            }}
+          />
+        </Section>
+      ) : !payment.available && !enterprise ? (
+        <p className="text-sm text-muted-foreground">To change plan or add-ons, talk to Nidus.</p>
+      ) : null}
+
       {quote ? (
-        <Section title="Next renewal" description="What the next renewal costs. Anything Nidus granted is never charged.">
+        <Section title="Next renewal" description="What the next renewal costs before any sales tax or VAT. Anything Nidus granted is never charged.">
           <div className="flex flex-col divide-y rounded-lg border text-sm">
             {quote.lines.map((line) => (
               <div key={line.key} className="flex items-center justify-between gap-3 p-3">
@@ -257,31 +349,6 @@ function BillingPage() {
           </ul>
         </Section>
       ) : null}
-
-      {billing.nonprofit ? (
-        <Section title="Nonprofit pricing">
-          <p className="flex items-center gap-2 text-sm">
-            <HeartHandshake aria-hidden className="size-4 text-primary" />
-            {billing.nonprofit.expired
-              ? "Nonprofit pricing has expired. Contact Nidus to verify again before your next renewal."
-              : `Nonprofit pricing: ${billing.nonprofit.percent}% off${billing.nonprofit.expiresAt ? `, verified until ${formatDate(billing.nonprofit.expiresAt)}` : ""}.`}
-          </p>
-        </Section>
-      ) : (
-        <NonprofitLine />
-      )}
     </div>
-  );
-}
-
-function NonprofitLine() {
-  return (
-    <p className="text-sm text-muted-foreground">
-      Nonprofit?{" "}
-      <a href={apexHref("/contact")} target="_blank" rel="noopener" className="text-primary hover:underline">
-        Contact us
-      </a>{" "}
-      and we will set up nonprofit pricing.
-    </p>
   );
 }

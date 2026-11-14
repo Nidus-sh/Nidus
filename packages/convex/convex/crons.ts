@@ -16,5 +16,7 @@ crons.interval("vehicle service reminders", { hours: 24 }, internal.vehicles.rem
 crons.interval("rate limit cleanup", { hours: 24 }, internal.mileageRoute.pruneRateLimits, {});
 crons.interval("billing usage recount", { hours: 1 }, internal.billing.refreshAllUsage, {});
 crons.interval("billing grant expiry and reminders", { hours: 1 }, internal.billing.processGrants, {});
+crons.interval("billing trial end and reminders", { hours: 1 }, internal.stripe.processTrials, {});
+crons.interval("stripe reconcile and tax exempt expiry", { hours: 24 }, internal.stripe.dailyPass, {});
 
 export default crons;

@@ -4,6 +4,7 @@ import {
   entitlementsFor,
   legacyEntitlements,
   NONPROFIT_DEFAULT_PERCENT,
+  NONPROFIT_ENABLED,
   userCapMessage,
   type BillingGrant,
   type BillingState,
@@ -50,7 +51,7 @@ export function billingState(row: Doc<"companyBilling">): BillingState {
     currentPeriodEnd: row.currentPeriodEnd ?? null,
     customAssetCap: row.customAssetCap ?? null,
     customUserCap: row.customUserCap ?? null,
-    nonprofit: row.nonprofit
+    nonprofit: NONPROFIT_ENABLED && row.nonprofit
       ? { percent: row.nonprofit.percent ?? null, expiresAt: row.nonprofit.expiresAt ?? null }
       : null,
   };

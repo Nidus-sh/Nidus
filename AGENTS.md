@@ -46,7 +46,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 ## Rules
 - Never push, open a PR, merge or deploy without Jonathen's explicit approval. Merge with `gh pr merge N --squash --delete-branch`.
 - Deploy Convex before web.
-- Never print or commit secrets: `BETTER_AUTH_SECRET`, `ITAM_FILES_SECRET`, `ITAM_FILES_ENCRYPTION_KEY`, deploy keys, APNs keys, API tokens, Entra client secrets, company AI keys (`aiSettings.apiKey`).
+- Never print or commit secrets: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `ITAM_FILES_SECRET`, `ITAM_FILES_ENCRYPTION_KEY`, deploy keys, APNs keys, API tokens, Entra client secrets, company AI keys (`aiSettings.apiKey`).
 - Never store uploaded images or invoices in Convex file storage (`ctx.storage.generateUploadUrl`/`store`). Use `lib/files.ts` (R2).
 - Do not set `ITAM_SIGNUP_ENABLED` on prod. Company signup is closed.
 - Keep the operator session on the shared cookie, as it works today.
@@ -76,6 +76,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `clientErrors.ts` with shared `errors.ts`: UI error codes (NX-…) reported by the browser; operator console Errors page
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices
   - `billing.ts` + `lib/billing.ts` with shared `billing.ts`: plans, add-ons, soft caps, nonprofit pricing, operator grants (#97). No billing row = legacy (unlimited). Gate with `requireEntitlement`; never block asset create on the cap. `tenants.ssoAddonEnabled` is a mirror on plan companies: change it only through `syncSsoMirror`
+  - `stripe.ts` + `lib/stripe.ts` with shared `stripe.ts`: Stripe checkout, plan changes, portal, webhook (`/stripe/webhook`, refetches the subscription), nonprofit coupon and tax-status reconcile, trial end (#98). `billingTax.ts`: support-only tax exemption with the certificate in R2, **off** (`TAX_EXEMPT_ENABLED`) while Checkout uses Managed Payments (Stripe is the seller of record). No pay-by-invoice. Nonprofit pricing is **off** too (`NONPROFIT_ENABLED` in shared `billing.ts`); grants stay. Env `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET` (live key only on prod). Prices by lookup key; `stripe:syncCatalog` creates them
   - `companyModules.ts` + `lib/features.ts`: per-company optional modules (Admin → Features, #86), all off by default; use `requireFeature` in every module function
   - `projects.ts` + `lib/projects.ts`: projects, links, tasks, costs (#87–#89, #94); `mileage.ts`, `timeEntries.ts`, `vehicles.ts`, `approvals.ts` with shared approvals in `lib/entries.ts` (#90–#93); shared helpers in `packages/shared/src/projects.ts`
 - `apps/web/src/lib/docs.ts` + `components/marketing/docs.tsx`: the user guide at `nidus.sh/doc` (#102). Update its page when a feature or UI label changes.
