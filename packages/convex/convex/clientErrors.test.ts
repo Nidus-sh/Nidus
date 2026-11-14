@@ -157,3 +157,20 @@ describe("recorded codes", () => {
     expect(await operator.query(api.clientErrors.get, { code: "NX-ABCDEF01" })).not.toBeNull();
   });
 });
+
+describe("security events", () => {
+  test("operators see lockouts and 2FA changes; others cannot", async () => {
+    const t = convexTest(schema, modules);
+    const operator = await readyOperator(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("auditEvents", { action: "auth.company_sign_in_locked", entityTable: "users", entityId: "x", createdAt: 2 });
+      await ctx.db.insert("auditEvents", { action: "auth.company_totp_disabled", entityTable: "users", entityId: "y", createdAt: 3 });
+      await ctx.db.insert("auditEvents", { action: "asset.created", entityTable: "assets", entityId: "z", createdAt: 4 });
+    });
+    const { events } = await operator.query(api.clientErrors.securityEvents, {});
+    // The operator's own enrollment is a security event too; the asset change is not.
+    expect(events.map((event) => event.action)).toEqual(["platform.totp_enrolled", "auth.company_totp_disabled", "auth.company_sign_in_locked"]);
+    expect(events[2]!.label).toMatch(/slowed/);
+    await expect(t.query(api.clientErrors.securityEvents, {})).rejects.toThrow();
+  });
+});

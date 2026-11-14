@@ -229,3 +229,21 @@ describe("session revocation after a password change", () => {
     });
   });
 });
+
+describe("sign out of other devices", () => {
+  test("a company user keeps this session and ends the rest", async () => {
+    await withEnv(async () => {
+      const { t, ids, baUserId } = await setup();
+      const current = await addSession(t, baUserId, "this-laptop");
+      await addSession(t, baUserId, "phone");
+      await addSession(t, baUserId, "stolen");
+      const me = t.withIdentity({ subject: baUserId, email: OWNER_EMAIL, sessionId: current });
+      expect(await me.mutation(api.account.signOutOtherSessions, {})).toEqual({ ended: 2 });
+      expect(await sessionIds(t, baUserId)).toEqual([current]);
+      const audit = await t.run(async (ctx) =>
+        (await ctx.db.query("auditEvents").collect()).find((row) => row.action === "auth.other_sessions_ended"),
+      );
+      expect(audit?.entityId).toBe(ids.userId);
+    });
+  });
+});

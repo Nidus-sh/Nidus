@@ -34,6 +34,7 @@ function OperatorsPage() {
   const listed = useQuery(api.platformConsole.listOperators, {});
   const invite = useMutation(api.platformConsole.inviteOperator);
   const revoke = useMutation(api.platformConsole.revokeOperator);
+  const signOutOthers = useMutation(api.platform.signOutOtherSessions);
   const resendInvite = useMutation(api.passwordReset.resendOperatorInvite);
   const emailStatus = useQuery(api.emails.emailStatus, {});
   const emailReady = emailStatus?.ready === true;
@@ -186,6 +187,30 @@ function OperatorsPage() {
               </div>
             </div>
           ) : null}
+        </Section>
+
+        <Section
+          title="Your other sessions"
+          description="Sign out every other browser or device that is signed in as you. They also need a new two-factor code to open the console again."
+        >
+          <div className="rounded-lg border bg-card p-4">
+            <Button
+              type="button"
+              variant="outline"
+              disabled={pending}
+              onClick={() => {
+                setPending(true);
+                void signOutOthers({})
+                  .then((result) =>
+                    toast.success(result.ended === 1 ? "Signed out 1 other session." : `Signed out ${result.ended} other sessions.`),
+                  )
+                  .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not sign out other sessions.")))
+                  .finally(() => setPending(false));
+              }}
+            >
+              Sign out other sessions
+            </Button>
+          </div>
         </Section>
       </div>
 

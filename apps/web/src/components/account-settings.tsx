@@ -823,6 +823,7 @@ function toMs(value: Date | string) {
 }
 
 export function SessionsSection() {
+  const signOutOthers = useMutation(api.account.signOutOtherSessions);
   const [sessions, setSessions] = useState<SessionRow[] | null>(null);
   const [currentToken, setCurrentToken] = useState<string | null>(null);
   const [error, setError] = useState<string | null>(null);
@@ -914,12 +915,13 @@ export function SessionsSection() {
           disabled={pending}
           onClick={() => {
             setPending(true);
-            void authClient
-              .revokeOtherSessions()
+            // Server-side, so it is written to the audit log.
+            void signOutOthers({})
               .then(() => {
                 toast.success("Signed out every other device.");
                 return load();
               })
+              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not sign out other devices.")))
               .finally(() => setPending(false));
           }}
         >
@@ -943,6 +945,7 @@ const ACTIVITY_LABELS: Record<string, string> = {
   "auth.company_recovery_codes_regenerated": "New recovery codes made",
   "auth.company_passkey_added": "Passkey added",
   "auth.company_passkey_removed": "Passkey removed",
+  "auth.other_sessions_ended": "Signed out of other devices",
 };
 
 const METHOD_LABELS: Record<string, string> = {

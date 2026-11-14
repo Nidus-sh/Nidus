@@ -4,6 +4,7 @@ import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
 import { hashPassword } from "./lib/password";
+import { endOtherSessions } from "./lib/authCleanup";
 import { queueSecurityNotice } from "./lib/email/notices";
 import { itamError } from "./lib/errors";
 import { bytesToBase64Url, resolvePasskeyCeremony } from "@itam/shared";
@@ -1031,3 +1032,33 @@ export async function companyBySlugUnsafe(ctx: QueryCtx | MutationCtx, slug: str
     .withIndex("by_slug", (q) => q.eq("slug", normalized))
     .unique();
 }
+
+/** Signs this operator out everywhere except the current session, and locks the console on them. */
+export const signOutOtherSessions = mutation({
+  args: {},
+  returns: v.object({ ended: v.number() }),
+  handler: async (ctx) => {
+    const { operator, sessionId } = await requireReadyOperator(ctx);
+    if (!sessionId || !operator.betterAuthUserId) {
+      throw itamError("BAD_REQUEST", "Sign in again, then try once more.");
+    }
+    const result = await endOtherSessions(ctx, operator.betterAuthUserId, sessionId);
+    const factors = await ctx.db
+      .query("operatorSessionFactors")
+      .withIndex("by_operator", (q) => q.eq("operatorId", operator._id))
+      .take(200);
+    for (const factor of factors) {
+      if (factor.sessionId !== sessionId) {
+        await ctx.db.delete(factor._id);
+      }
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.other_sessions_ended",
+      entityTable: "platformOperators",
+      entityId: operator._id,
+      afterJson: JSON.stringify({ ended: result.ended, complete: result.complete }),
+    });
+    return { ended: result.ended };
+  },
+});

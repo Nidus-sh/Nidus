@@ -4,7 +4,7 @@ import { useQuery } from "convex/react";
 import { useState } from "react";
 import { TableSkeleton } from "~/components/loading";
 import { formatWhen } from "~/components/operator/format";
-import { Page, PageHeader, SearchInput, TableFrame, TableMessage, Toolbar } from "~/components/page-kit";
+import { Page, PageHeader, SearchInput, Section, TableFrame, TableMessage, Toolbar } from "~/components/page-kit";
 import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
@@ -108,6 +108,50 @@ function ErrorsPage() {
           </div>
         ) : null}
       </div>
+      <SecurityEvents />
     </Page>
+  );
+}
+
+/** Lockouts, two-step and passkey changes, and session revocations across every company. */
+function SecurityEvents() {
+  const result = useQuery(api.clientErrors.securityEvents, {});
+  return (
+    <Section
+      title="Security events"
+      description="The 50 most recent account security events across all companies and operators, from the audit log."
+    >
+      <TableFrame>
+        <Table>
+          <TableHeader>
+            <TableRow>
+              <TableHead>When</TableHead>
+              <TableHead>Event</TableHead>
+              <TableHead className="hidden sm:table-cell">Company</TableHead>
+              <TableHead className="hidden md:table-cell">Who</TableHead>
+            </TableRow>
+          </TableHeader>
+          <TableBody>
+            {result === undefined ? (
+              <TableSkeleton colSpan={4} label="Loading security events…" />
+            ) : result.events.length === 0 ? (
+              <TableMessage colSpan={4}>No security events yet.</TableMessage>
+            ) : (
+              result.events.map((event) => (
+                <TableRow key={event.id}>
+                  <TableCell className="text-xs whitespace-nowrap text-muted-foreground">{formatWhen(event.createdAt)}</TableCell>
+                  <TableCell className="text-sm">
+                    {event.label}
+                    <span className="ml-2 hidden font-mono text-xs text-muted-foreground lg:inline">{event.action}</span>
+                  </TableCell>
+                  <TableCell className="hidden font-mono text-xs sm:table-cell">{event.company?.slug ?? "—"}</TableCell>
+                  <TableCell className="hidden text-xs md:table-cell">{event.who ?? "—"}</TableCell>
+                </TableRow>
+              ))
+            )}
+          </TableBody>
+        </Table>
+      </TableFrame>
+    </Section>
   );
 }

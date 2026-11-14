@@ -14,6 +14,8 @@ import { signupPolicy } from "./lib/tenets";
 import { generateTotpSecret, otpauthUrl, totpCounterFresh, totpMatchCounter } from "./lib/totp";
 import { decodeBounded, readClientData, verifyAssertion, verifyRegistration } from "./lib/webauthn";
 import { openSecret, sealSecret } from "./lib/secretBox";
+import { endOtherSessions } from "./lib/authCleanup";
+import { identitySessionId } from "./lib/platformAuth";
 
 /**
  * Self-service account security for company password users: two-step
@@ -188,6 +190,7 @@ const ACTIVITY_ACTIONS = new Set([
   "auth.company_recovery_codes_regenerated",
   "auth.company_passkey_added",
   "auth.company_passkey_removed",
+  "auth.other_sessions_ended",
   "auth.password_reset_completed",
   "auth.invite_accepted",
   "auth.email_verified",
@@ -406,6 +409,15 @@ export const verifySignInSecondFactor = internalMutation({
     const matched = await matchSecondFactor(ctx, cred, args.code, now);
     if (!matched) {
       const noted = await noteAllowedFailure(ctx, key, now);
+      if (noted.shouldAudit) {
+        await writeAudit(ctx, {
+          tenantId: cred.tenantId,
+          action: "auth.company_sign_in_locked",
+          entityTable: "users",
+          entityId: cred.userId,
+          metadataJson: JSON.stringify({ step: "second_factor", retryAt: noted.until ?? null }),
+        });
+      }
       return { status: "mismatch" as const, retryAt: noted.until ?? null, method: null };
     }
     await clearAttemptWindow(ctx, key);
@@ -753,5 +765,32 @@ export const consumePasskeyAssertion = internalMutation({
       metadataJson: JSON.stringify({ method: "passkey" }),
     });
     return { betterAuthUserId: user.betterAuthUserId, mustChangePassword: cred.mustChangePassword === true };
+  },
+});
+
+/**
+ * Signs this person out everywhere except the device making the request
+ * (Profile → Security). Works for Microsoft and password users alike: it ends
+ * Nidus sessions, not the Microsoft account.
+ */
+export const signOutOtherSessions = mutation({
+  args: {},
+  returns: v.object({ ended: v.number() }),
+  handler: async (ctx) => {
+    const actor = await requireActor(ctx);
+    const current = identitySessionId(await ctx.auth.getUserIdentity());
+    if (!current) {
+      throw itamError("BAD_REQUEST", "Sign in again, then try once more.");
+    }
+    const result = await endOtherSessions(ctx, actor.user.betterAuthUserId, current);
+    await writeAudit(ctx, {
+      tenantId: actor.company._id,
+      actorUserId: actor.user._id,
+      action: "auth.other_sessions_ended",
+      entityTable: "users",
+      entityId: actor.user._id,
+      metadataJson: JSON.stringify({ ended: result.ended, complete: result.complete }),
+    });
+    return { ended: result.ended };
   },
 });

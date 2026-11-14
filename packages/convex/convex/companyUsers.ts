@@ -452,7 +452,20 @@ export const commitSignIn = internalMutation({
     }
     if (!args.matched) {
       let retryAt: number | null = null;
-      for (const k of keys) { const r = await noteAllowedFailure(ctx, k, now); if (r.until) retryAt = r.until; }
+      let reachedTier = false;
+      for (const k of keys) {
+        const r = await noteAllowedFailure(ctx, k, now);
+        if (r.until) retryAt = r.until;
+        // Record only the account (email) key crossing a tier, so one lockout is one audit row.
+        if (r.shouldAudit && k.includes(":email:")) reachedTier = true;
+      }
+      if (reachedTier) {
+        await writeAudit(ctx, {
+          tenantId: company._id, action: "auth.company_sign_in_locked",
+          entityTable: "users", entityId: found.user._id,
+          metadataJson: JSON.stringify({ step: "password", retryAt }),
+        });
+      }
       return { status: "mismatch" as const, betterAuthUserId: null, email: null, displayName: null, userId: null, retryAt };
     }
     for (const k of keys) await clearAttemptWindow(ctx, k);
