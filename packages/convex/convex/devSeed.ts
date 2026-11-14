@@ -26,6 +26,7 @@ import { provisionCompany } from "./lib/provisionCompany";
 import { generateTemporaryPassword } from "./lib/tempPassword";
 import { signupPolicy } from "./lib/tenets";
 import { purgeAuthUser } from "./lib/authCleanup";
+import { releaseSlug } from "./tenantLifecycle";
 import { fakeDirectory } from "./lib/directoryFake";
 import { internal } from "./_generated/api";
 
@@ -243,6 +244,38 @@ export const createDevCompany = internalAction({
       ownerPasswordHash: await hashPassword(temporaryPassword),
     });
     return { ...created, temporaryPassword };
+  },
+});
+
+/**
+ * Dev only: permanently deletes a company the same way the operator console
+ * does (archive, release the subdomain, then `tenantLifecycle.deleteBatch` a
+ * batch at a time), without an operator session. `confirmSlug` must repeat
+ * the slug.
+ *
+ *   pnpm exec convex run devSeed:deleteDevCompany '{"slug":"demo","confirmSlug":"demo"}'
+ */
+export const deleteDevCompany = internalMutation({
+  args: { slug: v.string(), confirmSlug: v.string() },
+  handler: async (ctx, args) => {
+    if (!localDevBypassEnabled()) {
+      throw new Error("deleteDevCompany only runs on a dev deployment (ITAM_LOCAL_DEV_BYPASS and a localhost SITE_URL).");
+    }
+    const slug = args.slug.trim().toLowerCase();
+    if (args.confirmSlug.trim().toLowerCase() !== slug) throw new Error(`Type "${slug}" again as confirmSlug.`);
+    const company = await ctx.db
+      .query("tenants")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (!company) throw new Error(`No company "${slug}".`);
+    const now = Date.now();
+    if (company.status !== "archived") {
+      await ctx.db.patch(company._id, { status: "archived", archivedAt: now, archivedFromStatus: company.status, updatedAt: now });
+    }
+    await releaseSlug(ctx, { ...company, status: "archived" }, now);
+    await ctx.db.patch(company._id, { deletionStartedAt: company.deletionStartedAt ?? now, deletionDeletedRows: company.deletionDeletedRows ?? 0, updatedAt: now });
+    await ctx.scheduler.runAfter(0, internal.tenantLifecycle.deleteBatch, { tenantId: company._id });
+    return { started: true, slug, name: company.name };
   },
 });
 

@@ -58,6 +58,14 @@ struct AccountView: View {
                 }
 
                 Section {
+                    Link(destination: URL(string: "https://nidus.sh/doc")!) {
+                        Label("Help & docs", systemImage: "questionmark.circle")
+                    }
+                } footer: {
+                    Text("How to use Nidus, on nidus.sh.")
+                }
+
+                Section {
                     LabeledContent("Backend", value: store.backend.label)
                     LabeledContent("Convex", value: store.backend.deployment)
                     LabeledContent("Version", value: Bundle.main.versionString)

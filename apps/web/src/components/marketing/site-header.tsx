@@ -25,6 +25,7 @@ import { TAGLINE } from "~/lib/seo";
 type NavItem = { to: string; label: string };
 
 const primaryNav: NavItem[] = [
+  { to: "/doc", label: "Docs" },
   { to: "/security", label: "Security" },
   { to: "/pricing", label: "Pricing" },
   { to: "/about", label: "About" },
@@ -203,6 +204,7 @@ export function MarketingFooter() {
           </div>
           <FooterColumn title="Product">
             <FooterLink to="/features">All features</FooterLink>
+            <FooterLink to="/doc">Docs: how to use Nidus</FooterLink>
             {featureNav.map((item) => (
               <FooterLink key={item.to} to={item.to}>
                 {item.label}

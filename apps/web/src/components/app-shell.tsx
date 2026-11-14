@@ -2,7 +2,7 @@ import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
-import { ChevronDown, ChevronLeft, ChevronsUpDown, Ellipsis, LogOut, UserRound } from "lucide-react";
+import { ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useScoped } from "~/components/scope-notice";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
@@ -52,6 +52,8 @@ import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
+import { apexFromEnv, resolveBrowserHost } from "~/lib/company-host";
+import { docSlugForAppPath, docsHref } from "~/lib/docs";
 
 export function AppShell({
   displayName,
@@ -163,7 +165,7 @@ export function AppShell({
           ))}
         </SidebarContent>
         <SidebarFooter>
-          <UserMenu displayName={displayName} email={email} roles={roles} onInstall={() => void install()} />
+          <UserMenu displayName={displayName} email={email} roles={roles} pathname={pathname} onInstall={() => void install()} />
         </SidebarFooter>
       </Sidebar>
       <CloseMobileNavOnNavigate pathname={pathname} />
@@ -442,11 +444,13 @@ function UserMenu({
   displayName,
   email,
   roles,
+  pathname,
   onInstall,
 }: {
   displayName: string;
   email: string | null;
   roles: string[];
+  pathname: string;
   onInstall: () => void;
 }) {
   const { choice, setChoice } = useThemeChoice();
@@ -487,6 +491,7 @@ function UserMenu({
                 Profile
               </Link>
             </DropdownMenuItem>
+            <HelpMenuItem pathname={pathname} />
             <InstallAppMenuItem onInstall={onInstall} />
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />
@@ -509,5 +514,30 @@ function UserMenu({
         </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
+  );
+}
+
+/**
+ * Opens the user guide (nidus.sh/doc, #102) at the page for the current
+ * section, in a new tab. The guide lives on the apex, so a company host
+ * links there by absolute URL. The menu renders only on the client.
+ */
+function HelpMenuItem({ pathname }: { pathname: string }) {
+  const href =
+    typeof window === "undefined"
+      ? docsHref({ protocol: "https:", port: "" }, "company", apexFromEnv(), docSlugForAppPath(pathname))
+      : docsHref(
+          window.location,
+          resolveBrowserHost(window.location.host, window.location.search).kind,
+          apexFromEnv(),
+          docSlugForAppPath(pathname),
+        );
+  return (
+    <DropdownMenuItem asChild>
+      <a href={href} target="_blank" rel="noopener">
+        <CircleHelp />
+        Help &amp; docs
+      </a>
+    </DropdownMenuItem>
   );
 }

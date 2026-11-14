@@ -6,6 +6,8 @@
  * the operator console, and app routes are never indexable.
  */
 
+import { DOC_PAGES, docPath } from "./docs.ts";
+
 export const SITE_NAME = "Nidus";
 export const TAGLINE = "Built by IT, for IT";
 export const DEFAULT_ORIGIN = "https://nidus.sh";
@@ -135,6 +137,27 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     changefreq: "yearly",
     priority: 0.6,
   },
+  {
+    path: "/doc",
+    name: "Docs",
+    title: "Nidus docs · How to use Nidus",
+    description:
+      "The Nidus user guide: sign in, track assets and stock, scan and print labels, assign devices, connect Intune, Datto, and Freshdesk, and run your company.",
+    parent: "/",
+    changefreq: "weekly",
+    priority: 0.7,
+  },
+  ...DOC_PAGES.map(
+    (page): MarketingPage => ({
+      path: docPath(page.slug),
+      name: page.title,
+      title: `${page.title} · Nidus docs`,
+      description: page.summary,
+      parent: "/doc",
+      changefreq: "monthly",
+      priority: 0.6,
+    }),
+  ),
 ];
 
 const PAGE_BY_PATH = new Map(MARKETING_PAGES.map((page) => [page.path, page]));

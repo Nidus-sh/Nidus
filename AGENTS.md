@@ -13,6 +13,10 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 ## Clients: web/PWA and native iOS
 - Expo (`apps/mobile`) was removed on 2026-11-08. Do not reintroduce Expo or React Native.
 - The phone app is native SwiftUI in `apps/ios/` (`apps/ios/Nidus.xcodeproj`). The same target runs on iPhone, iPad, iPhone Duo and Mac (Mac Catalyst, with Mac entitlements in `apps/ios/Nidus-macOS.entitlements`). Layout follows the window's size, never the device idiom: tabs when compact, and a sidebar with a side-by-side list and record when wide (`Views/Shell/WideShell.swift`). Link to records with `RouteLink`, not `NavigationLink(value:)`. It is not in the pnpm workspace and CI does not build it. App icon: the web nest mark, rendered by `apps/ios/scripts/render-app-icon.swift`.
+- Every change to the iOS app bumps its version in `apps/ios/Nidus.xcodeproj/project.xcproj` (target build settings, set once for all configs):
+  - `CURRENT_PROJECT_VERSION` (build number): add 1 on every change, fix or feature.
+  - `MARKETING_VERSION`: a new feature bumps the minor version and drops the patch (`1.0` → `1.1`, `1.1.2` → `1.2`). A bug fix only bumps the patch (`1.1` → `1.1.1` → `1.1.2`).
+  - A change with both features and fixes counts as a feature. Bump once per change set, not once per file.
 - iOS signs in with a Better Auth bearer token (`bearer` plugin plus `lib/mobileAuthPlugin.ts` for Microsoft). Release builds can reach only prod Convex; Debug builds can pick dev.
 - iOS has no push provider yet; the `push` alert channel records `not_configured` until APNs is added.
 - Platform-operator features are **web only**.
@@ -73,6 +77,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `emails.ts`, `passwordReset.ts`, `lib/email/*`, `lib/emailLinksPlugin.ts`: Resend email, reset/invite/confirm links, security notices
   - `companyModules.ts` + `lib/features.ts`: per-company optional modules (Admin → Features, #86), all off by default; use `requireFeature` in every module function
   - `projects.ts` + `lib/projects.ts`: projects, links, tasks, costs (#87–#89, #94); `mileage.ts`, `timeEntries.ts`, `vehicles.ts`, `approvals.ts` with shared approvals in `lib/entries.ts` (#90–#93); shared helpers in `packages/shared/src/projects.ts`
+- `apps/web/src/lib/docs.ts` + `components/marketing/docs.tsx`: the user guide at `nidus.sh/doc` (#102). Update its page when a feature or UI label changes.
 - `apps/web/src/routes/_app/`: app pages (assets, people, people.directory, discovery, inventory, admin/…). Workers config is in `apps/web/wrangler.jsonc`.
 - `DECISIONS.md`: decision log and deploy notes.
 

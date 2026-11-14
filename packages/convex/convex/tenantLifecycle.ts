@@ -73,7 +73,7 @@ async function clearSlugKeyedRows(ctx: MutationCtx, slug: string) {
   }
 }
 
-async function releaseSlug(ctx: MutationCtx, company: Doc<"tenants">, now: number) {
+export async function releaseSlug(ctx: MutationCtx, company: Doc<"tenants">, now: number) {
   if (company.slugReleasedAt) {
     return company.originalSlug ?? company.slug;
   }

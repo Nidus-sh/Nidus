@@ -14,6 +14,7 @@ import { Route as AppRouteImport } from './routes/_app'
 import { Route as AboutRouteImport } from './routes/about'
 import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
+import { Route as AuthErrorRouteImport } from './routes/auth-error'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as ManifestDotwebmanifestRouteImport } from './routes/manifest[.]webmanifest'
@@ -53,6 +54,8 @@ import { Route as AppTimeRouteImport } from './routes/_app/time'
 import { Route as AppVehiclesRouteImport } from './routes/_app/vehicles'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
 import { Route as CompanyIconSlugRouteImport } from './routes/company-icon.$slug'
+import { Route as DocIndexRouteImport } from './routes/doc.index'
+import { Route as DocSlugRouteImport } from './routes/doc.$slug'
 import { Route as FeaturesIndexRouteImport } from './routes/features.index'
 import { Route as FeaturesAssetInventoryRouteImport } from './routes/features.asset-inventory'
 import { Route as FeaturesCustodyAuditRouteImport } from './routes/features.custody-audit'
@@ -124,6 +127,11 @@ const AcceptInviteRoute = AcceptInviteRouteImport.update({
 const AccessDeniedRoute = AccessDeniedRouteImport.update({
   id: '/access-denied',
   path: '/access-denied',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const AuthErrorRoute = AuthErrorRouteImport.update({
+  id: '/auth-error',
+  path: '/auth-error',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ContactRoute = ContactRouteImport.update({
@@ -319,6 +327,16 @@ const ApiContactRoute = ApiContactRouteImport.update({
 const CompanyIconSlugRoute = CompanyIconSlugRouteImport.update({
   id: '/company-icon/$slug',
   path: '/company-icon/$slug',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocIndexRoute = DocIndexRouteImport.update({
+  id: '/doc/',
+  path: '/doc/',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DocSlugRoute = DocSlugRouteImport.update({
+  id: '/doc/$slug',
+  path: '/doc/$slug',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FeaturesIndexRoute = FeaturesIndexRouteImport.update({
@@ -573,6 +591,7 @@ export interface FileRoutesByFullPath {
   '/about': typeof AboutRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
+  '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -612,6 +631,7 @@ export interface FileRoutesByFullPath {
   '/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
+  '/doc/$slug': typeof DocSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -622,6 +642,7 @@ export interface FileRoutesByFullPath {
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/doc/': typeof DocIndexRoute
   '/features/': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
@@ -666,6 +687,7 @@ export interface FileRoutesByTo {
   '/about': typeof AboutRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
+  '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -705,6 +727,7 @@ export interface FileRoutesByTo {
   '/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
+  '/doc/$slug': typeof DocSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -714,6 +737,7 @@ export interface FileRoutesByTo {
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/doc': typeof DocIndexRoute
   '/features': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
@@ -760,6 +784,7 @@ export interface FileRoutesById {
   '/about': typeof AboutRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
+  '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -799,6 +824,7 @@ export interface FileRoutesById {
   '/_app/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
+  '/doc/$slug': typeof DocSlugRoute
   '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
   '/features/custody-audit': typeof FeaturesCustodyAuditRoute
   '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
@@ -809,6 +835,7 @@ export interface FileRoutesById {
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/doc/': typeof DocIndexRoute
   '/features/': typeof FeaturesIndexRoute
   '/_app/admin/ai': typeof AppAdminAiRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
@@ -855,6 +882,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/accept-invite'
     | '/access-denied'
+    | '/auth-error'
     | '/contact'
     | '/forgot-password'
     | '/manifest.webmanifest'
@@ -894,6 +922,7 @@ export interface FileRouteTypes {
     | '/vehicles'
     | '/api/contact'
     | '/company-icon/$slug'
+    | '/doc/$slug'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -904,6 +933,7 @@ export interface FileRouteTypes {
     | '/platform/forgot-password'
     | '/platform/reset-password'
     | '/platform/sign-in'
+    | '/doc/'
     | '/features/'
     | '/admin/ai'
     | '/admin/alerts'
@@ -948,6 +978,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/accept-invite'
     | '/access-denied'
+    | '/auth-error'
     | '/contact'
     | '/forgot-password'
     | '/manifest.webmanifest'
@@ -987,6 +1018,7 @@ export interface FileRouteTypes {
     | '/vehicles'
     | '/api/contact'
     | '/company-icon/$slug'
+    | '/doc/$slug'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -996,6 +1028,7 @@ export interface FileRouteTypes {
     | '/platform/forgot-password'
     | '/platform/reset-password'
     | '/platform/sign-in'
+    | '/doc'
     | '/features'
     | '/admin/ai'
     | '/admin/alerts'
@@ -1041,6 +1074,7 @@ export interface FileRouteTypes {
     | '/about'
     | '/accept-invite'
     | '/access-denied'
+    | '/auth-error'
     | '/contact'
     | '/forgot-password'
     | '/manifest.webmanifest'
@@ -1080,6 +1114,7 @@ export interface FileRouteTypes {
     | '/_app/vehicles'
     | '/api/contact'
     | '/company-icon/$slug'
+    | '/doc/$slug'
     | '/features/asset-inventory'
     | '/features/custody-audit'
     | '/features/mobile-scanning'
@@ -1090,6 +1125,7 @@ export interface FileRouteTypes {
     | '/platform/forgot-password'
     | '/platform/reset-password'
     | '/platform/sign-in'
+    | '/doc/'
     | '/features/'
     | '/_app/admin/ai'
     | '/_app/admin/alerts'
@@ -1136,6 +1172,7 @@ export interface RootRouteChildren {
   AboutRoute: typeof AboutRoute
   AcceptInviteRoute: typeof AcceptInviteRoute
   AccessDeniedRoute: typeof AccessDeniedRoute
+  AuthErrorRoute: typeof AuthErrorRoute
   ContactRoute: typeof ContactRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   ManifestDotwebmanifestRoute: typeof ManifestDotwebmanifestRoute
@@ -1152,6 +1189,7 @@ export interface RootRouteChildren {
   VerifyEmailRoute: typeof VerifyEmailRoute
   ApiContactRoute: typeof ApiContactRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
+  DocSlugRoute: typeof DocSlugRoute
   FeaturesAssetInventoryRoute: typeof FeaturesAssetInventoryRoute
   FeaturesCustodyAuditRoute: typeof FeaturesCustodyAuditRoute
   FeaturesMobileScanningRoute: typeof FeaturesMobileScanningRoute
@@ -1162,6 +1200,7 @@ export interface RootRouteChildren {
   PlatformForgotPasswordRoute: typeof PlatformForgotPasswordRoute
   PlatformResetPasswordRoute: typeof PlatformResetPasswordRoute
   PlatformSignInRoute: typeof PlatformSignInRoute
+  DocIndexRoute: typeof DocIndexRoute
   FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
 }
@@ -1201,6 +1240,13 @@ declare module '@tanstack/react-router' {
       path: '/access-denied'
       fullPath: '/access-denied'
       preLoaderRoute: typeof AccessDeniedRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/auth-error': {
+      id: '/auth-error'
+      path: '/auth-error'
+      fullPath: '/auth-error'
+      preLoaderRoute: typeof AuthErrorRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/contact': {
@@ -1474,6 +1520,20 @@ declare module '@tanstack/react-router' {
       path: '/company-icon/$slug'
       fullPath: '/company-icon/$slug'
       preLoaderRoute: typeof CompanyIconSlugRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/doc/': {
+      id: '/doc/'
+      path: '/doc'
+      fullPath: '/doc/'
+      preLoaderRoute: typeof DocIndexRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/doc/$slug': {
+      id: '/doc/$slug'
+      path: '/doc/$slug'
+      fullPath: '/doc/$slug'
+      preLoaderRoute: typeof DocSlugRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/features/': {
@@ -2059,6 +2119,7 @@ const rootRouteChildren: RootRouteChildren = {
   AboutRoute: AboutRoute,
   AcceptInviteRoute: AcceptInviteRoute,
   AccessDeniedRoute: AccessDeniedRoute,
+  AuthErrorRoute: AuthErrorRoute,
   ContactRoute: ContactRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   ManifestDotwebmanifestRoute: ManifestDotwebmanifestRoute,
@@ -2075,6 +2136,7 @@ const rootRouteChildren: RootRouteChildren = {
   VerifyEmailRoute: VerifyEmailRoute,
   ApiContactRoute: ApiContactRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
+  DocSlugRoute: DocSlugRoute,
   FeaturesAssetInventoryRoute: FeaturesAssetInventoryRoute,
   FeaturesCustodyAuditRoute: FeaturesCustodyAuditRoute,
   FeaturesMobileScanningRoute: FeaturesMobileScanningRoute,
@@ -2085,6 +2147,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformForgotPasswordRoute: PlatformForgotPasswordRoute,
   PlatformResetPasswordRoute: PlatformResetPasswordRoute,
   PlatformSignInRoute: PlatformSignInRoute,
+  DocIndexRoute: DocIndexRoute,
   FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
 }
