@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Car,
   Clock,
+  ClipboardCheck,
   CreditCard,
   FolderKanban,
   Gauge,
@@ -70,6 +71,7 @@ export type NavPath =
   | "/vehicles"
   | "/licenses"
   | "/contracts"
+  | "/lifecycle"
   | "/approvals"
   | "/support"
   | "/reports"
@@ -325,6 +327,14 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "people.read",
   },
   {
+    to: "/lifecycle",
+    label: "Onboarding",
+    description: "Onboarding and offboarding checklists",
+    icon: ClipboardCheck,
+    permission: "people.read",
+    feature: "lifecycle",
+  },
+  {
     to: "/receipts",
     label: "Receipts",
     description: "Signed receipts for equipment and stock handed to staff",
@@ -526,6 +536,7 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/discovery": "operations",
   "/people": "operations",
   "/receipts": "operations",
+  "/lifecycle": "operations",
   "/projects": "work",
   "/mileage": "work",
   "/time": "work",

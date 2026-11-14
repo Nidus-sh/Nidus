@@ -1942,6 +1942,47 @@ export default defineSchema({
     .index("by_contract", ["contractId"])
     .index("by_company_and_asset", ["tenantId", "assetId"]),
 
+  /** Onboarding or offboarding steps (module `lifecycle`). `autoStart` templates start when directory sync sees a join or leave. */
+  lifecycleTemplates: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("onboarding"), v.literal("offboarding")),
+    name: v.string(),
+    steps: v.array(v.object({ title: v.string(), description: v.optional(v.string()) })),
+    autoStart: v.boolean(),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_kind", ["tenantId", "kind"]),
+
+  /** One onboarding or offboarding run for one directory person. */
+  lifecycleChecklists: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("onboarding"), v.literal("offboarding")),
+    personId: v.id("directoryPeople"),
+    personName: v.string(),
+    templateId: v.optional(v.id("lifecycleTemplates")),
+    status: v.union(v.literal("open"), v.literal("done"), v.literal("cancelled")),
+    trigger: v.union(v.literal("directory"), v.literal("manual")),
+    ownerUserId: v.optional(v.id("users")),
+    dueDay: v.optional(v.string()),
+    startedAt: v.number(),
+    closedAt: v.optional(v.number()),
+    createdByUserId: v.optional(v.id("users")),
+  })
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_person", ["personId"]),
+
+  lifecycleTasks: defineTable({
+    tenantId: v.id("tenants"),
+    checklistId: v.id("lifecycleChecklists"),
+    order: v.number(),
+    kind: v.union(v.literal("manual"), v.literal("return_assets"), v.literal("free_licenses")),
+    title: v.string(),
+    description: v.optional(v.string()),
+    doneAt: v.optional(v.number()),
+    doneByUserId: v.optional(v.id("users")),
+  }).index("by_checklist", ["checklistId"]),
+
   /** One seat of a license, held by a person (account or directory-only) or a device. */
   licenseSeats: defineTable({
     tenantId: v.id("tenants"),

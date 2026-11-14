@@ -46,6 +46,7 @@ import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
 import { Route as AppInvoicesRouteImport } from './routes/_app/invoices'
 import { Route as AppLicensesRouteImport } from './routes/_app/licenses'
+import { Route as AppLifecycleRouteImport } from './routes/_app/lifecycle'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppMileageRouteImport } from './routes/_app/mileage'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
@@ -92,6 +93,7 @@ import { Route as AppContractsContractIdRouteImport } from './routes/_app/contra
 import { Route as AppInventoryItemIdRouteImport } from './routes/_app/inventory.$itemId'
 import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
 import { Route as AppLicensesLicenseIdRouteImport } from './routes/_app/licenses_.$licenseId'
+import { Route as AppLifecycleChecklistIdRouteImport } from './routes/_app/lifecycle_.$checklistId'
 import { Route as AppLocationsLocationIdRouteImport } from './routes/_app/locations.$locationId'
 import { Route as AppMileageTripIdRouteImport } from './routes/_app/mileage_.$tripId'
 import { Route as AppMileageStatementRouteImport } from './routes/_app/mileage_.statement'
@@ -295,6 +297,11 @@ const AppInvoicesRoute = AppInvoicesRouteImport.update({
 const AppLicensesRoute = AppLicensesRouteImport.update({
   id: '/licenses',
   path: '/licenses',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppLifecycleRoute = AppLifecycleRouteImport.update({
+  id: '/lifecycle',
+  path: '/lifecycle',
   getParentRoute: () => AppRoute,
 } as any)
 const AppLocationsRoute = AppLocationsRouteImport.update({
@@ -527,6 +534,11 @@ const AppLicensesLicenseIdRoute = AppLicensesLicenseIdRouteImport.update({
   path: '/licenses/$licenseId',
   getParentRoute: () => AppRoute,
 } as any)
+const AppLifecycleChecklistIdRoute = AppLifecycleChecklistIdRouteImport.update({
+  id: '/lifecycle_/$checklistId',
+  path: '/lifecycle/$checklistId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppLocationsLocationIdRoute = AppLocationsLocationIdRouteImport.update({
   id: '/$locationId',
   path: '/$locationId',
@@ -671,6 +683,7 @@ export interface FileRoutesByFullPath {
   '/inventory': typeof AppInventoryRouteWithChildren
   '/invoices': typeof AppInvoicesRouteWithChildren
   '/licenses': typeof AppLicensesRoute
+  '/lifecycle': typeof AppLifecycleRoute
   '/locations': typeof AppLocationsRouteWithChildren
   '/mileage': typeof AppMileageRoute
   '/people': typeof AppPeopleRouteWithChildren
@@ -717,6 +730,7 @@ export interface FileRoutesByFullPath {
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/licenses/$licenseId': typeof AppLicensesLicenseIdRoute
+  '/lifecycle/$checklistId': typeof AppLifecycleChecklistIdRoute
   '/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/mileage/$tripId': typeof AppMileageTripIdRoute
   '/mileage/statement': typeof AppMileageStatementRoute
@@ -775,6 +789,7 @@ export interface FileRoutesByTo {
   '/inventory': typeof AppInventoryRouteWithChildren
   '/invoices': typeof AppInvoicesRouteWithChildren
   '/licenses': typeof AppLicensesRoute
+  '/lifecycle': typeof AppLifecycleRoute
   '/locations': typeof AppLocationsRouteWithChildren
   '/mileage': typeof AppMileageRoute
   '/people': typeof AppPeopleRouteWithChildren
@@ -820,6 +835,7 @@ export interface FileRoutesByTo {
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/licenses/$licenseId': typeof AppLicensesLicenseIdRoute
+  '/lifecycle/$checklistId': typeof AppLifecycleChecklistIdRoute
   '/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/mileage/$tripId': typeof AppMileageTripIdRoute
   '/mileage/statement': typeof AppMileageStatementRoute
@@ -880,6 +896,7 @@ export interface FileRoutesById {
   '/_app/inventory': typeof AppInventoryRouteWithChildren
   '/_app/invoices': typeof AppInvoicesRouteWithChildren
   '/_app/licenses': typeof AppLicensesRoute
+  '/_app/lifecycle': typeof AppLifecycleRoute
   '/_app/locations': typeof AppLocationsRouteWithChildren
   '/_app/mileage': typeof AppMileageRoute
   '/_app/people': typeof AppPeopleRouteWithChildren
@@ -926,6 +943,7 @@ export interface FileRoutesById {
   '/_app/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/_app/licenses_/$licenseId': typeof AppLicensesLicenseIdRoute
+  '/_app/lifecycle_/$checklistId': typeof AppLifecycleChecklistIdRoute
   '/_app/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/_app/mileage_/$tripId': typeof AppMileageTripIdRoute
   '/_app/mileage_/statement': typeof AppMileageStatementRoute
@@ -986,6 +1004,7 @@ export interface FileRouteTypes {
     | '/inventory'
     | '/invoices'
     | '/licenses'
+    | '/lifecycle'
     | '/locations'
     | '/mileage'
     | '/people'
@@ -1032,6 +1051,7 @@ export interface FileRouteTypes {
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
     | '/licenses/$licenseId'
+    | '/lifecycle/$checklistId'
     | '/locations/$locationId'
     | '/mileage/$tripId'
     | '/mileage/statement'
@@ -1090,6 +1110,7 @@ export interface FileRouteTypes {
     | '/inventory'
     | '/invoices'
     | '/licenses'
+    | '/lifecycle'
     | '/locations'
     | '/mileage'
     | '/people'
@@ -1135,6 +1156,7 @@ export interface FileRouteTypes {
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
     | '/licenses/$licenseId'
+    | '/lifecycle/$checklistId'
     | '/locations/$locationId'
     | '/mileage/$tripId'
     | '/mileage/statement'
@@ -1194,6 +1216,7 @@ export interface FileRouteTypes {
     | '/_app/inventory'
     | '/_app/invoices'
     | '/_app/licenses'
+    | '/_app/lifecycle'
     | '/_app/locations'
     | '/_app/mileage'
     | '/_app/people'
@@ -1240,6 +1263,7 @@ export interface FileRouteTypes {
     | '/_app/inventory/$itemId'
     | '/_app/invoices/$invoiceId'
     | '/_app/licenses_/$licenseId'
+    | '/_app/lifecycle_/$checklistId'
     | '/_app/locations/$locationId'
     | '/_app/mileage_/$tripId'
     | '/_app/mileage_/statement'
@@ -1565,6 +1589,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppLicensesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/lifecycle': {
+      id: '/_app/lifecycle'
+      path: '/lifecycle'
+      fullPath: '/lifecycle'
+      preLoaderRoute: typeof AppLifecycleRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/locations': {
       id: '/_app/locations'
       path: '/locations'
@@ -1887,6 +1918,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppLicensesLicenseIdRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/lifecycle_/$checklistId': {
+      id: '/_app/lifecycle_/$checklistId'
+      path: '/lifecycle/$checklistId'
+      fullPath: '/lifecycle/$checklistId'
+      preLoaderRoute: typeof AppLifecycleChecklistIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/locations/$locationId': {
       id: '/_app/locations/$locationId'
       path: '/$locationId'
@@ -2181,6 +2219,7 @@ interface AppRouteChildren {
   AppInventoryRoute: typeof AppInventoryRouteWithChildren
   AppInvoicesRoute: typeof AppInvoicesRouteWithChildren
   AppLicensesRoute: typeof AppLicensesRoute
+  AppLifecycleRoute: typeof AppLifecycleRoute
   AppLocationsRoute: typeof AppLocationsRouteWithChildren
   AppMileageRoute: typeof AppMileageRoute
   AppPeopleRoute: typeof AppPeopleRouteWithChildren
@@ -2194,6 +2233,7 @@ interface AppRouteChildren {
   AppVehiclesRoute: typeof AppVehiclesRoute
   AppContractsContractIdRoute: typeof AppContractsContractIdRoute
   AppLicensesLicenseIdRoute: typeof AppLicensesLicenseIdRoute
+  AppLifecycleChecklistIdRoute: typeof AppLifecycleChecklistIdRoute
   AppMileageTripIdRoute: typeof AppMileageTripIdRoute
   AppMileageStatementRoute: typeof AppMileageStatementRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
@@ -2215,6 +2255,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppInventoryRoute: AppInventoryRouteWithChildren,
   AppInvoicesRoute: AppInvoicesRouteWithChildren,
   AppLicensesRoute: AppLicensesRoute,
+  AppLifecycleRoute: AppLifecycleRoute,
   AppLocationsRoute: AppLocationsRouteWithChildren,
   AppMileageRoute: AppMileageRoute,
   AppPeopleRoute: AppPeopleRouteWithChildren,
@@ -2228,6 +2269,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppVehiclesRoute: AppVehiclesRoute,
   AppContractsContractIdRoute: AppContractsContractIdRoute,
   AppLicensesLicenseIdRoute: AppLicensesLicenseIdRoute,
+  AppLifecycleChecklistIdRoute: AppLifecycleChecklistIdRoute,
   AppMileageTripIdRoute: AppMileageTripIdRoute,
   AppMileageStatementRoute: AppMileageStatementRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,

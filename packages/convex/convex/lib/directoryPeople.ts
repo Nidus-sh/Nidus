@@ -6,6 +6,7 @@ import { writeAudit } from "./audit";
 import type { DirectoryUser } from "./directoryGraph";
 import { loadEntraAuthMaterialForCompany } from "./entraSettings";
 import { ssoAddonEnabled, ssoConfigured } from "./sso";
+import { startFromDirectory } from "./lifecycle";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -140,6 +141,8 @@ async function recordExit(
     beforeJson: JSON.stringify({ status: person.status }),
     afterJson: JSON.stringify({ status, activeAssignments: held }),
   });
+  // Offboarding checklist, when the company has an auto-start template.
+  await startFromDirectory(ctx, person, "offboarding", now);
 }
 
 export async function markDeparted(ctx: MutationCtx, person: Doc<"directoryPeople">, now: number) {
@@ -261,6 +264,10 @@ export async function upsertDirectoryPerson(
     }
   } else {
     personId = await ctx.db.insert("directoryPeople", { ...fields, searchText, status, createdAt: now });
+    // Someone new after the first full sync (a delta run) is a joiner, not part of the initial import.
+    const run = await ctx.db.get(runId);
+    const created = status === "active" && run?.mode === "delta" ? await ctx.db.get(personId) : null;
+    if (created) await startFromDirectory(ctx, created, "onboarding", now);
   }
   // Direct reports synced before their manager get linked now.
   const reports = await ctx.db

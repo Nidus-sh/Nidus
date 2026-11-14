@@ -591,6 +591,44 @@ export const DOC_PAGES: readonly DocPage[] = [
 
   // ---------------------------------------------------------------- data
   {
+    slug: "onboarding",
+    group: "data",
+    title: "Onboarding and offboarding",
+    summary:
+      "Checklists for people joining and leaving your company, started by Microsoft directory sync, with asset collection and license clean-up built in.",
+    sections: [
+      {
+        id: "templates",
+        heading: "Templates",
+        blocks: [
+          p(
+            "An admin turns on **Onboarding and offboarding** in **Administration → Features**. On **Onboarding**, people who can edit people create templates: a name and one step per line. Mark one template of each kind **Start automatically from directory sync**.",
+          ),
+        ],
+      },
+      {
+        id: "automatic",
+        heading: "What starts automatically",
+        blocks: [
+          list(
+            "When directory sync sees someone disabled or removed, it starts an offboarding checklist from the auto-start offboarding template.",
+            "When someone new appears after your first full sync, it starts an onboarding checklist from the auto-start onboarding template. The first import never starts checklists.",
+            "A person never has two open checklists of the same kind. You can also start one by hand with **Start checklist**.",
+          ),
+        ],
+      },
+      {
+        id: "offboarding",
+        heading: "Offboarding tasks that track themselves",
+        blocks: [
+          p(
+            "Every offboarding checklist starts with **Collect every asset they hold**, which lists what the person still has and ticks itself when nothing is left, and, with Software licenses on, **Free their license seats**, with a button that frees them all. Mark the checklist **Done** when every task is ticked, or **Cancel** it.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
     slug: "discovery",
     group: "data",
     title: "Discovery: Intune and Datto",
@@ -1166,6 +1204,7 @@ const APP_PATH_DOCS: readonly [string, string][] = [
   ["/invoices", "invoices"],
   ["/licenses", "licenses"],
   ["/contracts", "contracts"],
+  ["/lifecycle", "onboarding"],
   ["/import", "import-export"],
   ["/exports", "import-export"],
   ["/reports", "reports"],

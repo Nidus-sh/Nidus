@@ -610,3 +610,14 @@ export {
   type ContractKind,
   type ContractState,
 } from "./contracts";
+export {
+  LIFECYCLE_KINDS,
+  LIFECYCLE_KIND_LABELS,
+  LIFECYCLE_STEP_MAX,
+  LIFECYCLE_TASK_KINDS,
+  LIFECYCLE_TITLE_MAX,
+  builtInOffboardingTasks,
+  checklistProgress,
+  type LifecycleKind,
+  type LifecycleTaskKind,
+} from "./lifecycle";
