@@ -26,6 +26,7 @@ export const COMPANY_FEATURES = [
   "contracts",
   "lifecycle",
   "maintenance",
+  "loaners",
 ] as const;
 export type CompanyFeature = (typeof COMPANY_FEATURES)[number];
 
@@ -155,6 +156,12 @@ export const COMPANY_FEATURE_DETAILS: Record<
   maintenance: {
     label: "Repairs and disposal",
     description: "Repair and maintenance history per asset, and disposal records with data-wipe and e-waste certificates.",
+    requires: [],
+    group: "core",
+  },
+  loaners: {
+    label: "Loaners and reservations",
+    description: "A pool of loaner devices people can reserve, checked out and back in at the IT desk or on a shared iPad.",
     requires: [],
     group: "core",
   },

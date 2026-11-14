@@ -635,3 +635,13 @@ export {
   type MaintenanceStatus,
   type WipeMethod,
 } from "./maintenance";
+export {
+  LOAN_BOOK_AHEAD_DAYS,
+  LOAN_MAX_DAYS,
+  LOAN_STATUSES,
+  LOAN_STATUS_LABELS,
+  isLoanActive,
+  loanOverdue,
+  windowsOverlap,
+  type LoanStatus,
+} from "./loaners";

@@ -19,6 +19,7 @@ import {
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { hasFeature, loadModules } from "./features";
+import { overdueLoans } from "../loaners";
 import { notifyUsers } from "./notifyFanout";
 import { loadTenets } from "./tenets";
 
@@ -41,6 +42,7 @@ const AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
   integration_failed: "admin.access",
   low_stock: "inventory.read",
   renewals_due: "assets.write",
+  loans_overdue: "assets.assign",
 };
 
 async function loadRules(ctx: MutationCtx, tenantId: Id<"tenants">): Promise<RuleState[]> {
@@ -203,6 +205,21 @@ async function renewalsDue(ctx: MutationCtx, tenantId: Id<"tenants">, now: numbe
 
 async function summaryFor(ctx: MutationCtx, tenantId: Id<"tenants">, key: AlertRuleKey, now: number) {
   const date = utcDateKey(now);
+  if (key === "loans_overdue") {
+    if (!hasFeature(await loadModules(ctx, tenantId), "loaners")) {
+      return null;
+    }
+    const overdue = await overdueLoans(ctx, tenantId, now);
+    if (overdue.length === 0) {
+      return null;
+    }
+    return {
+      title: overdue.length === 1 ? "A loaner is overdue" : `${overdue.length} loaners are overdue`,
+      body: `Still checked out past their return time: ${summarizeLabels(overdue.map((loan) => `${loan.assetTag} (${loan.borrowerName})`))}.`,
+      href: "/loaners",
+      digestKey: `loans_overdue:${date}`,
+    };
+  }
   if (key === "renewals_due") {
     const due = await renewalsDue(ctx, tenantId, now);
     if (due.length === 0) {

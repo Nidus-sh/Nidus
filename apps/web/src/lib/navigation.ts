@@ -21,6 +21,7 @@ import {
   Lightbulb,
   LockKeyhole,
   LayoutDashboard,
+  Laptop,
   LifeBuoy,
   MapPin,
   Palette,
@@ -74,6 +75,7 @@ export type NavPath =
   | "/contracts"
   | "/lifecycle"
   | "/repairs"
+  | "/loaners"
   | "/approvals"
   | "/support"
   | "/reports"
@@ -337,6 +339,13 @@ export const NAV_ITEMS: NavItem[] = [
     permission: "people.read",
   },
   {
+    to: "/loaners",
+    label: "Loaners",
+    description: "Reserve, check out, and check in loaner devices",
+    icon: Laptop,
+    feature: "loaners",
+  },
+  {
     to: "/lifecycle",
     label: "Onboarding",
     description: "Onboarding and offboarding checklists",
@@ -548,6 +557,7 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/people": "operations",
   "/receipts": "operations",
   "/lifecycle": "operations",
+  "/loaners": "operations",
   "/projects": "work",
   "/mileage": "work",
   "/time": "work",

@@ -51,6 +51,7 @@ export const ALERT_RULE_KEYS = [
   "integration_failed",
   "low_stock",
   "renewals_due",
+  "loans_overdue",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
 
@@ -132,6 +133,15 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     key: "renewals_due",
     label: "Renewals due",
     description: "Weekly summary of contracts that need a decision and licenses that renew within 30 days.",
+    severity: "info",
+    email: true,
+    teams: false,
+    push: false,
+  },
+  {
+    key: "loans_overdue",
+    label: "Loans overdue",
+    description: "Daily summary of loaner devices that were due back and are still checked out.",
     severity: "info",
     email: true,
     teams: false,

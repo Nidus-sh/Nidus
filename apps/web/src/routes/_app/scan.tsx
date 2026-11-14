@@ -170,7 +170,7 @@ function MatchLink({ match }: { match: Match }) {
  * (or right away when permission was already granted), stops when the page
  * is hidden or left, and never records or uploads frames.
  */
-function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
+export function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
   const videoRef = useRef<HTMLVideoElement>(null);
   const streamRef = useRef<MediaStream | null>(null);
   const decoderRef = useRef<FrameDecoder | null>(null);

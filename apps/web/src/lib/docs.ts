@@ -816,6 +816,42 @@ export const DOC_PAGES: readonly DocPage[] = [
     ],
   },
   {
+    slug: "loaners",
+    group: "data",
+    title: "Loaners and reservations",
+    summary: "Keep a pool of loaner devices that people can reserve, and check them out and back in at the IT desk or on a shared iPad.",
+    sections: [
+      {
+        id: "pool",
+        heading: "The loaner pool",
+        blocks: [
+          p(
+            "An admin turns on **Loaners and reservations** in **Administration → Features**. People who can edit assets add devices to the pool on **Loaners**. A loan does not change who holds the asset in custody; the pool shows who has each loaner.",
+          ),
+        ],
+      },
+      {
+        id: "reserve",
+        heading: "Reserving",
+        blocks: [
+          p(
+            "Anyone signed in can **Reserve** a loaner for themselves for up to 90 days, up to a year ahead. People who can assign assets can reserve for someone else. Two reservations for one loaner never overlap.",
+          ),
+        ],
+      },
+      {
+        id: "desk",
+        heading: "The desk (shared iPad)",
+        blocks: [
+          p(
+            "**Desk mode** is made for a shared iPad or desk computer signed in as IT. Scan or type the tag: if the loaner is out, **Check in**; if someone reserved it, **Hand over**; otherwise pick a person and a return time and **Check out**.",
+          ),
+          p("The **Loans overdue** alert rule sends a daily summary of loaners still out past their return time."),
+        ],
+      },
+    ],
+  },
+  {
     slug: "import-export",
     group: "data",
     title: "CSV import and export",
@@ -1234,6 +1270,7 @@ const APP_PATH_DOCS: readonly [string, string][] = [
   ["/contracts", "contracts"],
   ["/lifecycle", "onboarding"],
   ["/repairs", "repairs-disposal"],
+  ["/loaners", "loaners"],
   ["/import", "import-export"],
   ["/exports", "import-export"],
   ["/reports", "reports"],

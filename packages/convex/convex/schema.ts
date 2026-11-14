@@ -2035,6 +2035,39 @@ export default defineSchema({
     .index("by_asset", ["assetId"])
     .index("by_company_and_day", ["tenantId", "disposedDay"]),
 
+  /** Assets in the loaner pool (module `loaners`). */
+  loanerAssets: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    notes: v.optional(v.string()),
+    addedAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_asset", ["assetId"]),
+
+  /** A reservation or loan of one loaner asset. Active ones never overlap on one asset. */
+  loans: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    userId: v.optional(v.id("users")),
+    personId: v.optional(v.id("directoryPeople")),
+    borrowerName: v.string(),
+    startAt: v.number(),
+    endAt: v.number(),
+    status: v.union(v.literal("reserved"), v.literal("checked_out"), v.literal("returned"), v.literal("cancelled")),
+    purpose: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    checkedOutAt: v.optional(v.number()),
+    checkedOutByUserId: v.optional(v.id("users")),
+    returnedAt: v.optional(v.number()),
+    returnedByUserId: v.optional(v.id("users")),
+    returnNotes: v.optional(v.string()),
+  })
+    .index("by_asset_and_start", ["assetId", "startAt"])
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_company_and_user", ["tenantId", "userId"]),
+
   /** One seat of a license, held by a person (account or directory-only) or a device. */
   licenseSeats: defineTable({
     tenantId: v.id("tenants"),
