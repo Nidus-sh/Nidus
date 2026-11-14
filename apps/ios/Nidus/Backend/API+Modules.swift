@@ -705,9 +705,10 @@ extension ConvexClient {
         return r.locations
     }
 
-    func saveLocation(id: ConvexID?, name: String, kind: String, kindLabel: String?, parentId: ConvexID?, code: String?, extraFields: [ExtraField]) async throws {
-        struct A: Encodable { let locationId: ConvexID?; let name: String; let kind: String; let kindLabel: String?; let parentId: ConvexID?; let code: String?; let extraFields: [ExtraField] }
-        let args = A(locationId: id, name: name, kind: kind, kindLabel: kindLabel, parentId: parentId, code: code, extraFields: extraFields)
+    /// `address`: nil keeps it, "" clears it.
+    func saveLocation(id: ConvexID?, name: String, kind: String, kindLabel: String?, parentId: ConvexID?, code: String?, extraFields: [ExtraField], address: String?) async throws {
+        struct A: Encodable { let locationId: ConvexID?; let name: String; let kind: String; let kindLabel: String?; let parentId: ConvexID?; let code: String?; let extraFields: [ExtraField]; let address: String? }
+        let args = A(locationId: id, name: name, kind: kind, kindLabel: kindLabel, parentId: parentId, code: code, extraFields: extraFields, address: address)
         let _: Ignored = try await mutation(id == nil ? "locations:create" : "locations:update", args)
     }
 

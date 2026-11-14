@@ -281,6 +281,8 @@ struct LocationFormSheet: View {
     @State private var code = ""
     @State private var parent: ConvexID?
     @State private var extras: [ExtraRow] = []
+    @State private var address = ""
+    @State private var searchingAddress = false
     @State private var locations: [Location] = []
     @State private var runner = FormRunner()
 
@@ -302,7 +304,25 @@ struct LocationFormSheet: View {
             } footer: {
                 Text("Codes use letters, numbers, - and _. A location label scans as LOC:CODE.")
             }
+            Section {
+                HStack {
+                    TextField("Street address", text: $address, axis: .vertical)
+                        .textContentType(.fullStreetAddress)
+                    Button { searchingAddress = true } label: { Image(systemName: "magnifyingglass") }
+                        .buttonStyle(.borderless)
+                        .accessibilityLabel("Search Apple Maps for the address")
+                }
+            } header: {
+                Text("Address")
+            } footer: {
+                Text("Used to work out driving distance for mileage trips.")
+            }
             ExtraFieldsEditor(rows: $extras)
+        }
+        .sheet(isPresented: $searchingAddress) {
+            PlaceSearchSheet(title: "Address", current: address.nilIfBlank.map(PlaceDraft.typed)) { picked in
+                address = picked?.address ?? ""
+            }
         }
         .task {
             if let existing, name.isEmpty {
@@ -312,6 +332,7 @@ struct LocationFormSheet: View {
                 kind = Self.kinds.first { $0.capitalized == existing.kindName } ?? "other"
                 if kind == "other" { kindLabel = existing.kindName }
                 extras = existing.extraFields.map { ExtraRow(label: $0.label, value: $0.value) }
+                address = existing.address ?? ""
             } else if existing == nil {
                 parent = parentId
             }
@@ -328,7 +349,8 @@ struct LocationFormSheet: View {
                 kindLabel: kind == "other" ? kindLabel.trimmingCharacters(in: .whitespaces) : (existing == nil ? nil : ""),
                 parentId: parent,
                 code: code.nilIfBlank?.uppercased() ?? (existing == nil ? nil : ""),
-                extraFields: extras.compactMap { row in row.label.nilIfBlank.map { ExtraField(label: $0, value: row.value) } }
+                extraFields: extras.compactMap { row in row.label.nilIfBlank.map { ExtraField(label: $0, value: row.value) } },
+                address: address.nilIfBlank?.trimmingCharacters(in: .whitespacesAndNewlines) ?? (existing == nil ? nil : "")
             )
         }
         if ok { done() }

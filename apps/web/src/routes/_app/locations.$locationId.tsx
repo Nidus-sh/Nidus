@@ -3,7 +3,7 @@ import { LOCATION_KIND_LABELS, locationLabelPayload } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { ChevronRight, MoreHorizontal, Pencil } from "lucide-react";
-import { useMemo, useState } from "react";
+import { useMemo, useState, type ReactNode } from "react";
 import { extraFieldRows } from "~/components/extra-fields-editor";
 import { PageSkeleton } from "~/components/loading";
 import { LocationForm } from "~/components/location-form";
@@ -101,10 +101,29 @@ function LocationPage() {
             />
           </div>
         </Section>
-      ) : (current.extraFields ?? []).length > 0 ? (
+      ) : current.address || (current.extraFields ?? []).length > 0 ? (
         <Section title="Details">
           <div className="rounded-lg border p-4">
-            <DetailList items={extraFieldRows(current.extraFields ?? [])} />
+            <DetailList
+              items={[
+                ...(current.address
+                  ? [
+                      [
+                        "Address",
+                        <a
+                          href={`https://maps.apple.com/?q=${encodeURIComponent(current.address)}`}
+                          target="_blank"
+                          rel="noreferrer"
+                          className="hover:underline"
+                        >
+                          {current.address}
+                        </a>,
+                      ] as [string, ReactNode],
+                    ]
+                  : []),
+                ...extraFieldRows(current.extraFields ?? []),
+              ]}
+            />
           </div>
         </Section>
       ) : null}

@@ -536,6 +536,9 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "Locations nest: a site holds rooms, a room holds shelves, a shelf holds bins. Give each a short **code** for its `LOC:` label. Open a location to see everything in it and below it, and print its label.",
           ),
+          p(
+            "Give a site its street **address**. The address opens in Maps, and trips to that location use it to work out the driving distance.",
+          ),
         ],
       },
       {
@@ -854,6 +857,8 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Tick **Round trip** to double it.",
             "Add tolls or parking, and photos of receipts or the odometer.",
             "On the iPhone app, **GPS** counts the distance while you drive. Only the distance and place names are saved.",
+            "On the iPhone app, tap From, To, or a stop to pick a company location or type an address (Apple Maps suggests matches). Once every place is set, the driving distance is filled in for you; **Calculate driving distance** works it out again.",
+            "On the web, pick company locations or type addresses, then choose **Calculate driving distance**. Apple Maps fills in each leg. Either way, the trip notes say when the distance came from Apple Maps.",
           ),
           p(
             "Each trip uses the rate in force on its day, so changing rates later never changes saved trips. **Statement** prints a reimbursement statement for one person and date range.",

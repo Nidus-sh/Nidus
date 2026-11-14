@@ -1,8 +1,8 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { DISTANCE_UNIT_LABELS, readConvexError, TRIP_STOPS_MAX, tripDistance, type DistanceUnit } from "@itam/shared";
-import { Plus, X } from "lucide-react";
-import { useMutation, useQuery } from "convex/react";
+import { convertDistance, DISTANCE_UNIT_LABELS, readConvexError, roundDistance, TRIP_STOPS_MAX, tripDistance, type DistanceUnit } from "@itam/shared";
+import { Car, Loader2, Plus, X } from "lucide-react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
@@ -109,15 +109,18 @@ function number(text: string) {
  */
 export function TripForm({ initial, onDone }: { initial: TripDraft; onDone: (tripId: Id<"mileageTrips">) => void }) {
   const config = useQuery(api.mileage.config, {});
-  const access = useQuery(api.authz.getMyAccess, {});
-  const canReadLocations = access?.permissions.some((p) => p === "assets.read" || p === "inventory.read") ?? false;
-  const locations = useQuery(api.locations.list, canReadLocations ? {} : "skip");
+  // Company locations, also for people without asset or inventory access (#103).
+  const places = useQuery(api.mileage.places, {});
   const vehicles = useQuery(api.vehicles.list, config?.vehicles ? {} : "skip");
   const create = useMutation(api.mileage.create);
   const update = useMutation(api.mileage.update);
   const [draft, setDraft] = useState(initial);
   const [expense, setExpense] = useState(() => moneyDraft(initial.expenseMinor, initial.expenseCurrency));
   const [busy, setBusy] = useState(false);
+  const routeDistance = useAction(api.mileageRoute.drivingDistance);
+  const [calculating, setCalculating] = useState(false);
+  /** The distance fields as Apple Maps filled them, to tell approvers when they were not changed (#103). */
+  const [calculated, setCalculated] = useState<string[] | null>(null);
   const set = <K extends keyof TripDraft>(key: K, value: TripDraft[K]) => setDraft((current) => ({ ...current, [key]: value }));
 
   if (config === undefined) return <p className="text-sm text-muted-foreground">Loading…</p>;
@@ -135,11 +138,43 @@ export function TripForm({ initial, onDone }: { initial: TripDraft; onDone: (tri
   });
   const setStop = (index: number, patch: Partial<TripDraft["stops"][number]>) =>
     setDraft((current) => ({ ...current, stops: current.stops.map((stop, at) => (at === index ? { ...stop, ...patch } : stop)) }));
-  const locationByName = new Map((locations?.locations ?? []).map((row) => [row.name.toLowerCase(), row.id]));
+  const locationByName = new Map((places?.places ?? []).map((row) => [row.name.toLowerCase(), row.id]));
   const place = (text: string) => {
     const id = locationByName.get(text.trim().toLowerCase());
     return id ? { locationId: id as Id<"locations"> } : text.trim() ? { text: text.trim() } : {};
   };
+  const routePlaces = [draft.from, ...draft.stops.map((stop) => stop.name), draft.to];
+  const routeReady = routePlaces.every((text) => text.trim());
+  const distanceFields = perLeg ? [...draft.stops.map((stop) => stop.leg), draft.lastLeg] : [draft.distance];
+  const calculatedUnchanged =
+    draft.mode === "distance" && calculated !== null && calculated.join("|") === distanceFields.join("|");
+
+  /** Driving distance for every leg from Apple Maps (#103), into the distance fields. */
+  async function calculate() {
+    setCalculating(true);
+    try {
+      const result = await routeDistance({ places: routePlaces.map(place) });
+      if (!result.ok) {
+        toast.error(result.message);
+        return;
+      }
+      const text = result.legs.map((value) => String(roundDistance(convertDistance(value, result.unit, unit))));
+      if (draft.stops.length > 0) {
+        setDraft((current) => ({
+          ...current,
+          stops: current.stops.map((stop, index) => ({ ...stop, leg: text[index] ?? "" })),
+          lastLeg: text[current.stops.length] ?? "",
+        }));
+      } else {
+        set("distance", text[0] ?? "");
+      }
+      setCalculated(text);
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not work out the driving distance."));
+    } finally {
+      setCalculating(false);
+    }
+  }
 
   async function save(submit: boolean) {
     if (!preview.ok) {
@@ -158,6 +193,7 @@ export function TripForm({ initial, onDone }: { initial: TripDraft; onDone: (tri
     const from = place(draft.from);
     const to = place(draft.to);
     const stops = draft.stops.map((stop) => place(stop.name));
+    const notes = [draft.notes.trim(), calculatedUnchanged && !draft.notes.includes("Driving distance from Apple Maps.") ? "Driving distance from Apple Maps." : ""].filter(Boolean).join("\n");
     const args = {
       day: draft.day,
       ...(draft.driver?.userId ? { driverUserId: draft.driver.userId } : {}),
@@ -175,7 +211,7 @@ export function TripForm({ initial, onDone }: { initial: TripDraft; onDone: (tri
       roundTrip: draft.roundTrip,
       unit,
       purpose: draft.purpose,
-      ...(draft.notes.trim() ? { notes: draft.notes.trim() } : {}),
+      ...(notes ? { notes } : {}),
       ...(money.value && money.value.minor > 0 ? { expenseMinor: money.value.minor, expenseCurrency: money.value.currency } : {}),
       submit,
     };
@@ -313,8 +349,10 @@ export function TripForm({ initial, onDone }: { initial: TripDraft; onDone: (tri
           </Button>
         ) : null}
         <datalist id="trip-places">
-          {(locations?.locations ?? []).map((row) => (
-            <option key={row.id} value={row.name} />
+          {(places?.places ?? []).map((row) => (
+            <option key={row.id} value={row.name}>
+              {row.address ?? undefined}
+            </option>
           ))}
         </datalist>
       </div>
@@ -349,6 +387,21 @@ export function TripForm({ initial, onDone }: { initial: TripDraft; onDone: (tri
             </Field>
           </div>
         )}
+        {draft.mode === "distance" && config.drivingDistance ? (
+          <div className="flex flex-wrap items-center gap-3">
+            <Button type="button" variant="outline" size="sm" disabled={!routeReady || calculating} onClick={() => void calculate()}>
+              {calculating ? <Loader2 className="animate-spin" /> : <Car />}
+              Calculate driving distance
+            </Button>
+            <span className="text-sm text-muted-foreground">
+              {calculatedUnchanged
+                ? "Driving distance from Apple Maps. Check it before you save."
+                : routeReady
+                  ? "Apple Maps works out each leg from the places above."
+                  : "Fill in every place to calculate the driving distance."}
+            </span>
+          </div>
+        ) : null}
         <SwitchField id="trip-round" label="Round trip (counts the distance twice)" checked={draft.roundTrip} onCheckedChange={(value) => set("roundTrip", value)} />
         <p className="text-sm text-muted-foreground">
           {preview.ok ? `Counts ${formatDistance(preview.total, unit)}.` : perLeg ? "Enter a distance for every leg." : "Enter a distance or both odometer readings."}

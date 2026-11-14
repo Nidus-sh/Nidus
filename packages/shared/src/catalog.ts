@@ -268,6 +268,18 @@ export function cleanExtraFields(rows: ExtraField[]) {
 /** Longest custom name for a location of kind "other" (e.g. "Cabinet"). */
 export const LOCATION_KIND_LABEL_MAX = 40;
 
+/** A location's street address (#103), used to plan trips. */
+export const LOCATION_ADDRESS_MAX = 300;
+
+/** Trims an address and folds line breaks and runs of spaces into ", " and " ". */
+export function cleanLocationAddress(raw: string | undefined | null): string {
+  return (raw ?? "")
+    .split(/\r?\n/)
+    .map((line) => line.trim().replace(/\s+/g, " "))
+    .filter(Boolean)
+    .join(", ");
+}
+
 /** What an asset's `searchText` is built from. */
 export type AssetSearchFields = {
   assetTag: string;

@@ -343,6 +343,8 @@ export default defineSchema({
     path: v.string(),
     /** Free-form fields, e.g. "Floor: 3" or "Door code: on the badge". */
     extraFields: v.optional(v.array(extraField)),
+    /** Street address (#103), one line; trips use it to calculate driving distance. */
+    address: v.optional(v.string()),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdAt: v.number(),
@@ -1830,4 +1832,16 @@ export default defineSchema({
     .index("by_company_person_day", ["tenantId", "personId", "day"])
     .index("by_company_status_day", ["tenantId", "status", "day"])
     .index("by_project_and_day", ["projectId", "day"]),
+
+  /**
+   * Fixed-window counters for rate limits (lib/rateLimit.ts). One row per
+   * key and window, e.g. "maps:user:<id>" for one hour. Pruned daily.
+   */
+  rateLimitBuckets: defineTable({
+    key: v.string(),
+    windowStart: v.number(),
+    count: v.number(),
+  })
+    .index("by_key_and_window", ["key", "windowStart"])
+    .index("by_window", ["windowStart"]),
 });

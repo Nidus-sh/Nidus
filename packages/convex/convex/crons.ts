@@ -13,5 +13,6 @@ crons.interval("export file cleanup", { hours: 24 }, internal.dataExports.pruneE
 crons.interval("scheduled reports", { minutes: 15 }, internal.reportSchedules.runDue, {});
 crons.interval("error code cleanup", { hours: 24 }, internal.clientErrors.prune, {});
 crons.interval("vehicle service reminders", { hours: 24 }, internal.vehicles.remindService, {});
+crons.interval("rate limit cleanup", { hours: 24 }, internal.mileageRoute.pruneRateLimits, {});
 
 export default crons;

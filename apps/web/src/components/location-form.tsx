@@ -1,5 +1,6 @@
 import { api } from "@itam/convex/api";
 import {
+  LOCATION_ADDRESS_MAX,
   LOCATION_KIND_LABEL_MAX,
   LOCATION_KIND_LABELS,
   LOCATION_KINDS,
@@ -44,6 +45,7 @@ export function LocationForm({
   const [kind, setKind] = useState<LocationKind>(location?.kind ?? "room");
   const [kindLabel, setKindLabel] = useState(location?.kindLabel ?? "");
   const [extra, setExtra] = useState<ExtraField[]>(location?.extraFields ?? []);
+  const [address, setAddress] = useState(location?.address ?? "");
   const [busy, setBusy] = useState(false);
   const editing = Boolean(location);
 
@@ -67,6 +69,7 @@ export function LocationForm({
           kind,
           kindLabel: kind === "other" ? kindLabel.trim() : "",
           extraFields: extraFields.values,
+          address: address.trim(),
           ...(code.trim() ? { code } : {}),
           ...(parentId ? { parentId: parentId as never } : {}),
         };
@@ -127,6 +130,18 @@ export function LocationForm({
           />
         </Field>
       </div>
+      <Field>
+        <FieldLabel htmlFor="location-address">Address (optional)</FieldLabel>
+        <Input
+          id="location-address"
+          value={address}
+          onChange={(event) => setAddress(event.target.value)}
+          placeholder="200 W Madison St, Chicago, IL 60606"
+          maxLength={LOCATION_ADDRESS_MAX}
+          autoComplete="street-address"
+        />
+        <FieldDescription>The street address. Mileage trips to this location use it to work out the driving distance.</FieldDescription>
+      </Field>
       {kind === "other" ? (
         <Field>
           <FieldLabel htmlFor="location-kind-label">What kind of place is it?</FieldLabel>

@@ -1,7 +1,9 @@
 import {
   LIST_CAP,
+  LOCATION_ADDRESS_MAX,
   LOCATION_KIND_LABEL_MAX,
   cleanExtraFields,
+  cleanLocationAddress,
   locationKindLabel,
   slugifyName,
   type ExtraField,
@@ -56,10 +58,13 @@ export const create = mutation({
     parentId: v.optional(v.id("locations")),
     code: v.optional(v.string()),
     extraFields: v.optional(v.array(extraField)),
+    /** Street address (#103). */
+    address: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write"]);
     const name = cleanName(args.name);
+    const address = cleanAddress(args.address);
     const code = cleanCode(args.code);
     const kindLabel = cleanKindLabel(args.kind, args.kindLabel);
     const extra = requireExtraFields(args.extraFields ?? []);
@@ -77,6 +82,7 @@ export const create = mutation({
       ...(kindLabel ? { kindLabel } : {}),
       ...(extra.length > 0 ? { extraFields: extra } : {}),
       ...(code ? { code } : {}),
+      ...(address ? { address } : {}),
       ...(parent ? { parentId: parent._id } : {}),
       isArchived: false,
       createdAt: now,
@@ -88,7 +94,7 @@ export const create = mutation({
       action: "catalog.location_created",
       entityTable: "locations",
       entityId: locationId,
-      afterJson: JSON.stringify({ name, kind: args.kind, kindLabel, path, code }),
+      afterJson: JSON.stringify({ name, kind: args.kind, kindLabel, path, code, address }),
     });
     return { locationId };
   },
@@ -105,6 +111,8 @@ export const update = mutation({
     code: v.optional(v.string()),
     /** Omit to keep the location's custom fields as they are. */
     extraFields: v.optional(v.array(extraField)),
+    /** Street address (#103). Omit to keep it; send "" to clear it. */
+    address: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requireAnyScoped(ctx, ["assets.write", "inventory.write"]);
@@ -122,6 +130,7 @@ export const update = mutation({
     const kindLabel = cleanKindLabel(args.kind, args.kindLabel ?? location.kindLabel);
     const extra =
       args.extraFields === undefined ? (location.extraFields ?? []) : requireExtraFields(args.extraFields);
+    const address = args.address === undefined ? location.address : cleanAddress(args.address);
     const parent = await parentOrNull(ctx, access.company._id, args.parentId);
     if (parent?._id !== location.parentId) {
       assertInScope(access.scope, parent?._id, denialFor(access, "catalog.location_updated"), SCOPE_PARENT_MESSAGE);
@@ -137,6 +146,7 @@ export const update = mutation({
       kind: args.kind,
       kindLabel,
       extraFields: extra.length > 0 ? extra : undefined,
+      address,
       path,
       code: code ?? undefined,
       parentId: parent?._id,
@@ -149,8 +159,8 @@ export const update = mutation({
       action: "catalog.location_updated",
       entityTable: "locations",
       entityId: location._id,
-      beforeJson: JSON.stringify({ name: location.name, path: location.path, kind: location.kind, kindLabel: location.kindLabel }),
-      afterJson: JSON.stringify({ name, path, kind: args.kind, kindLabel }),
+      beforeJson: JSON.stringify({ name: location.name, path: location.path, kind: location.kind, kindLabel: location.kindLabel, address: location.address }),
+      afterJson: JSON.stringify({ name, path, kind: args.kind, kindLabel, address }),
     });
     return { locationId: location._id };
   },
@@ -218,6 +228,8 @@ function summarize(location: Doc<"locations">) {
     /** What the kind reads as: the custom name for "other", else the standard label. */
     kindName: locationKindLabel(location.kind, location.kindLabel),
     extraFields: location.extraFields ?? [],
+    /** Street address, or null. */
+    address: location.address ?? null,
     parentId: location.parentId ?? null,
     path: location.path,
     isArchived: location.isArchived,
@@ -242,6 +254,14 @@ function cleanKindLabel(kind: LocationKind, raw: string | undefined) {
     throw itamError("BAD_REQUEST", `The kind name must be ${LOCATION_KIND_LABEL_MAX} characters or fewer.`);
   }
   return label || undefined;
+}
+
+function cleanAddress(raw: string | undefined) {
+  const address = cleanLocationAddress(raw);
+  if (address.length > LOCATION_ADDRESS_MAX) {
+    throw itamError("BAD_REQUEST", `The address must be ${LOCATION_ADDRESS_MAX} characters or fewer.`);
+  }
+  return address || undefined;
 }
 
 function requireExtraFields(rows: ExtraField[]) {

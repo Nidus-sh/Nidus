@@ -24,6 +24,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { appleMapsConfig } from "./lib/appleMaps";
 import { writeAudit } from "./lib/audit";
 import {
   applyDecision,
@@ -78,6 +79,8 @@ export const config = query({
       projects: hasFeature(access.modules, "projects"),
       canManage: canManageEntries(access),
       canEditRates: access.permissions.includes("admin.access"),
+      /** Whether the web can ask Apple Maps for driving distance (#103). */
+      drivingDistance: appleMapsConfig() !== null,
       me: { userId: access.user._id, name: access.user.displayName },
       rates: rates
         .map((rate) => ({
@@ -88,6 +91,30 @@ export const config = query({
           effectiveFrom: rate.effectiveFrom,
         }))
         .sort((left, right) => right.effectiveFrom.localeCompare(left.effectiveFrom)),
+    };
+  },
+});
+
+const PLACES_LIMIT = 500;
+
+/**
+ * Company locations to pick as trip places (#103), with their addresses so
+ * the phone can calculate driving distance. Anyone who may log trips sees
+ * them, also without asset or inventory access, and location scope does not
+ * narrow them: a trip may go to any company location.
+ */
+export const places = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requireMileage(ctx);
+    const rows = await ctx.db
+      .query("locations")
+      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", access.company._id).eq("isArchived", false))
+      .take(PLACES_LIMIT);
+    return {
+      places: rows
+        .map((row) => ({ id: row._id, name: row.name, path: row.path, address: row.address ?? null }))
+        .sort((left, right) => left.path.localeCompare(right.path)),
     };
   },
 });

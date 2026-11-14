@@ -274,6 +274,8 @@ export {
   EXTRA_FIELD_LABEL_MAX,
   EXTRA_FIELD_VALUE_MAX,
   EXTRA_FIELDS_MAX,
+  cleanLocationAddress,
+  LOCATION_ADDRESS_MAX,
   LOCATION_KIND_LABEL_MAX,
   readConvexError,
   slugifyName,

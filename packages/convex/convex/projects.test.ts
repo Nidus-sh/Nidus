@@ -3,6 +3,7 @@ import { DEFAULT_FEATURES, formatMinutes, parseDuration, rateOn, reimbursementMi
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import { ROUTE_LIMITS } from "./mileageRoute";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -402,6 +403,81 @@ describe("mileage and approvals (#90, #91, #93)", () => {
     expect(second.warning).toMatch(/below the last reading/);
     expect((await tech.query(api.vehicles.get, { vehicleId })).vehicle.odometer).toBe(5030);
     await expect(tech.mutation(api.vehicles.save, { name: "Van", ownership: "company" })).rejects.toThrow(/approvers/);
+  });
+
+  test("location addresses and trip places (#103)", async () => {
+    const { admin, tech } = await boot();
+    const { locationId } = await admin.mutation(api.locations.create, {
+      name: "Chicago office",
+      kind: "office",
+      address: "  200 W Madison St\n Chicago,   IL 60606 ",
+    });
+    const listed = (await admin.query(api.locations.list, {})).locations.find((row) => row.id === locationId);
+    expect(listed?.address).toBe("200 W Madison St, Chicago, IL 60606");
+    // Omitting the address keeps it (older phones); "" clears it.
+    await admin.mutation(api.locations.update, { locationId, name: "Chicago HQ", kind: "office" });
+    expect((await admin.query(api.locations.list, {})).locations.find((row) => row.id === locationId)?.address).toBe(
+      "200 W Madison St, Chicago, IL 60606",
+    );
+    await expect(admin.mutation(api.locations.update, { locationId, name: "Chicago HQ", kind: "office", address: "x".repeat(301) })).rejects.toThrow(
+      /300 characters/,
+    );
+    await expect(tech.query(api.mileage.places, {})).rejects.toThrow(/turned off/);
+    await enable(admin);
+    const { places } = await tech.query(api.mileage.places, {});
+    expect(places.find((row) => row.id === locationId)).toMatchObject({ name: "Chicago HQ", address: "200 W Madison St, Chicago, IL 60606" });
+    await admin.mutation(api.locations.update, { locationId, name: "Chicago HQ", kind: "office", address: "" });
+    expect((await tech.query(api.mileage.places, {})).places.find((row) => row.id === locationId)?.address).toBeNull();
+  });
+
+  test("driving distance from Apple Maps (#103)", async () => {
+    const { t, admin, tech, manager } = await boot();
+    const { locationId } = await admin.mutation(api.locations.create, { name: "HQ", kind: "office", address: "200 W Madison St, Chicago" });
+    const places = [{ locationId }, { text: "  O'Hare   Airport " }];
+    await expect(tech.action(api.mileageRoute.drivingDistance, { places })).rejects.toThrow(/turned off/);
+    await enable(admin);
+    for (const key of ["ITAM_APPLE_MAPS_TEAM_ID", "ITAM_APPLE_MAPS_KEY_ID", "ITAM_APPLE_MAPS_PRIVATE_KEY"]) delete process.env[key];
+    expect((await tech.query(api.mileage.config, {})).drivingDistance).toBe(false);
+    expect(await tech.action(api.mileageRoute.drivingDistance, { places })).toMatchObject({ ok: false, reason: "not_configured" });
+    await expect(tech.action(api.mileageRoute.drivingDistance, { places: [{ locationId }] })).rejects.toThrow(/start, an end/);
+    await expect(tech.action(api.mileageRoute.drivingDistance, { places: [{ locationId }, { text: " " }] })).rejects.toThrow(/every place/);
+
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const der = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+    process.env.ITAM_APPLE_MAPS_TEAM_ID = "TEAM123456";
+    process.env.ITAM_APPLE_MAPS_KEY_ID = "KEY1234567";
+    process.env.ITAM_APPLE_MAPS_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----\\n${btoa(String.fromCharCode(...der))}\\n-----END PRIVATE KEY-----`;
+    const asked: Array<[string | null, string | null]> = [];
+    const realFetch = globalThis.fetch;
+    globalThis.fetch = (async (input: RequestInfo | URL) => {
+      const url = new URL(String(input));
+      if (url.pathname === "/v1/token") return Response.json({ accessToken: "access", expiresInSeconds: 1800 });
+      asked.push([url.searchParams.get("origin"), url.searchParams.get("destination")]);
+      return Response.json({ routes: [{ distanceMeters: 27_358.848 }] });
+    }) as typeof fetch;
+    try {
+      expect((await tech.query(api.mileage.config, {})).drivingDistance).toBe(true);
+      expect(await tech.action(api.mileageRoute.drivingDistance, { places })).toEqual({ ok: true, unit: "mi", legs: [17] });
+      // A location sends its address, typed text is tidied.
+      expect(asked).toEqual([["200 W Madison St, Chicago", "O'Hare Airport"]]);
+
+      // Rate limits count Apple calls (legs) per person per hour; a refused request counts nothing and calls nothing.
+      const techAccess = await tech.query(api.authz.getMyAccess, {});
+      const userId = techAccess!.user.id as never;
+      const tenantId = techAccess!.company!.id as never;
+      expect(await t.mutation(internal.mileageRoute.spendRouteBudget, { userId, tenantId, calls: ROUTE_LIMITS.userPerHour - 3 })).toEqual({ ok: true }); // 1 used above
+      expect(await tech.action(api.mileageRoute.drivingDistance, { places })).toMatchObject({ ok: true });
+      const limited = await tech.action(api.mileageRoute.drivingDistance, { places: [places[0]!, places[1]!, places[0]!] });
+      expect(limited).toMatchObject({ ok: false, reason: "rate_limited" });
+      expect(asked).toHaveLength(2);
+      expect(await tech.action(api.mileageRoute.drivingDistance, { places })).toMatchObject({ ok: true });
+      expect(await tech.action(api.mileageRoute.drivingDistance, { places })).toMatchObject({ ok: false, reason: "rate_limited" });
+      // Another person still has their own hour.
+      expect(await manager.action(api.mileageRoute.drivingDistance, { places })).toMatchObject({ ok: true });
+    } finally {
+      globalThis.fetch = realFetch;
+      for (const key of ["ITAM_APPLE_MAPS_TEAM_ID", "ITAM_APPLE_MAPS_KEY_ID", "ITAM_APPLE_MAPS_PRIVATE_KEY"]) delete process.env[key];
+    }
   });
 
   test("exports need the module and timesheets.approve", async () => {

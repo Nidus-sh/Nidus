@@ -76,6 +76,14 @@ struct LocationDetailView: View {
                             LabeledContent("Code") { Text(code).monospaced().textSelection(.enabled) }
                             LabeledContent("Label", value: "LOC:\(code)")
                         }
+                        if let address = location.address?.nilIfBlank {
+                            LabeledContent("Address") {
+                                Text(address).textSelection(.enabled)
+                            }
+                            if let url = Self.mapsURL(address) {
+                                Link(destination: url) { Label("Open in Maps", systemImage: "map") }
+                            }
+                        }
                         LabeledContent("Path", value: location.path)
                         if let parent {
                             RouteLink(Route.location(parent.id)) {
@@ -130,6 +138,12 @@ struct LocationDetailView: View {
         }
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+    }
+
+    private static func mapsURL(_ address: String) -> URL? {
+        var components = URLComponents(string: "https://maps.apple.com/")
+        components?.queryItems = [URLQueryItem(name: "q", value: address)]
+        return components?.url
     }
 
     private func load() async {

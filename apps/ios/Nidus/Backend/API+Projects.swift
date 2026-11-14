@@ -246,7 +246,9 @@ nonisolated struct TripInput: Codable {
     var day: String
     var projectId: ConvexID?
     var vehicleId: ConvexID?
+    var fromLocationId: ConvexID?
     var fromText: String?
+    var toLocationId: ConvexID?
     var toText: String?
     /// Places between from and to, in order.
     var stops: [StopInput]?
@@ -263,8 +265,17 @@ nonisolated struct TripInput: Codable {
     var submit: Bool?
 
     struct StopInput: Codable {
-        var text: String
+        var locationId: ConvexID?
+        var text: String?
     }
+}
+
+/// A company location to pick as a trip place (#103).
+nonisolated struct TripPlace: Decodable, Identifiable, Hashable {
+    let id: ConvexID
+    let name: String
+    let path: String
+    let address: String?
 }
 
 nonisolated struct TimeConfig: Decodable {
@@ -433,6 +444,13 @@ extension ConvexClient {
     // Mileage
     func mileageConfig() async throws -> MileageConfig {
         try await query("mileage:config")
+    }
+
+    /// Company locations for trip places, with addresses (#103).
+    func tripPlaces() async throws -> [TripPlace] {
+        struct R: Decodable { let places: [TripPlace] }
+        let r: R = try await query("mileage:places")
+        return r.places
     }
 
     func myTrips(from: String?, to: String?, projectId: ConvexID? = nil) async throws -> TripList {

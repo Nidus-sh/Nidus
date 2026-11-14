@@ -205,9 +205,15 @@ struct TripFormView: View {
     @State private var day = Date()
     @State private var project: ConvexID?
     @State private var vehicle: ConvexID?
-    @State private var from = ""
-    @State private var to = ""
+    @State private var from = PlaceDraft()
+    @State private var to = PlaceDraft()
     @State private var stops: [StopDraft] = []
+    /// Company locations to pick from (#103).
+    @State private var places: [TripPlace] = []
+    @State private var picking: PlaceSlot?
+    @State private var calculating = false
+    /// The distance fields as Apple Maps filled them, to tell approvers when they were not changed.
+    @State private var calculated: [String]?
     /// Distance of the last leg (last stop → to), when typed per leg.
     @State private var lastLeg = ""
     @State private var measure: Measure = .distance
@@ -231,6 +237,12 @@ struct TripFormView: View {
     enum Measure: Hashable { case distance, odometer, gps }
     enum RouteEnd { case from, to }
 
+    /// Which route row the place picker fills.
+    enum PlaceSlot: Identifiable, Hashable {
+        case from, to, stop(UUID)
+        var id: Self { self }
+    }
+
     private var useOdometer: Bool { measure == .odometer }
 
     /// The GPS distance once tracking stopped, in the form's unit, to 0.1.
@@ -242,8 +254,19 @@ struct TripFormView: View {
 
     struct StopDraft: Identifiable {
         let id = UUID()
-        var name = ""
+        var place = PlaceDraft()
         var leg = ""
+    }
+
+    /// Every place in order, once each is filled in.
+    private var route: [PlaceDraft]? {
+        let all = [from] + stops.map(\.place) + [to]
+        return all.allSatisfy { !$0.isEmpty } ? all : nil
+    }
+
+    /// The distance fields Apple Maps fills: each leg, or the one distance.
+    private var distanceFields: [String] {
+        perLeg ? stops.map(\.leg) + [lastLeg] : [distance]
     }
 
     /// With stops, distance mode asks for each leg and adds them up.
@@ -301,16 +324,16 @@ struct TripFormView: View {
                 Section {
                     HStack {
                         RouteMarker(systemImage: "circle.circle", label: "From")
-                        TextField("From", text: $from)
+                        PlaceButton(place: from, placeholder: "From") { picking = .from }
                         currentPlaceButton(.from)
                     }
                     ForEach(Array($stops.enumerated()), id: \.element.wrappedValue.id) { index, stop in
-                        StopRow(index: index, stop: stop, unit: unit, showsLeg: perLeg)
+                        StopRow(index: index, stop: stop, unit: unit, showsLeg: perLeg) { picking = .stop(stop.wrappedValue.id) }
                     }
                     .onDelete { stops.remove(atOffsets: $0) }
                     HStack {
                         RouteMarker(systemImage: "flag.checkered", label: "To")
-                        TextField("To", text: $to)
+                        PlaceButton(place: to, placeholder: "To") { picking = .to }
                         if perLeg { legField($lastLeg) } else { currentPlaceButton(.to) }
                     }
                     if stops.count < 10 {
@@ -345,10 +368,22 @@ struct TripFormView: View {
                     } else {
                         TextField("Distance one way (\(unit))", text: $distance).keyboardType(.decimalPad)
                     }
+                    if measure == .distance {
+                        Button { Task { await calculate() } } label: {
+                            HStack {
+                                Label("Calculate driving distance", systemImage: "car")
+                                if calculating { Spacer(); ProgressView() }
+                            }
+                        }
+                        .disabled(route == nil || calculating)
+                    }
                     Toggle("Round trip", isOn: $roundTrip)
                 } footer: {
                     VStack(alignment: .leading, spacing: 4) {
                         if let counted { Text("Counts \(counted.formatted(.number.precision(.fractionLength(0...1)))) \(unit).") }
+                        if measure == .distance {
+                            Text(calculatedUnchanged ? "Driving distance from Apple Maps. Check it before you save." : "Pick every place to calculate the driving distance with Apple Maps.")
+                        }
                         if measure == .gps { Text("GPS counts the whole drive. Turn on Round trip only if you tracked one way.") }
                     }
                 }
@@ -392,6 +427,17 @@ struct TripFormView: View {
                 project = projectId
                 config = try? await store.convex.mileageConfig()
                 if config?.vehicles == true { vehicles = (try? await store.convex.vehicles()) ?? [] }
+                places = (try? await store.convex.tripPlaces()) ?? []
+            }
+            // Fills the distance on its own once every place is picked, unless one was typed.
+            .task(id: route) {
+                guard route != nil, measure == .distance, distanceFields.allSatisfy({ $0.nilIfBlank == nil }) else { return }
+                await calculate()
+            }
+            .sheet(item: $picking) { slot in
+                PlaceSearchSheet(title: title(of: slot), places: places, current: place(in: slot)) { picked in
+                    setPlace(picked ?? PlaceDraft(), in: slot)
+                }
             }
             .fullScreenCover(isPresented: $takingPhoto) {
                 PhotoCaptureView(title: "Odometer or receipt", limit: 4) { images in photos.append(contentsOf: images) }
@@ -406,7 +452,59 @@ struct TripFormView: View {
     }
 
     private var canSave: Bool {
-        purpose.nilIfBlank != nil && counted != nil && !runner.busy && !tracker.isRunning && stops.allSatisfy { $0.name.nilIfBlank != nil }
+        purpose.nilIfBlank != nil && counted != nil && !runner.busy && !tracker.isRunning && stops.allSatisfy { !$0.place.isEmpty }
+    }
+
+    private var calculatedUnchanged: Bool {
+        measure == .distance && calculated != nil && calculated == distanceFields
+    }
+
+    private func title(of slot: PlaceSlot) -> String {
+        switch slot {
+        case .from: "From"
+        case .to: "To"
+        case .stop(let id): "Stop \((stops.firstIndex { $0.id == id } ?? 0) + 1)"
+        }
+    }
+
+    private func place(in slot: PlaceSlot) -> PlaceDraft? {
+        switch slot {
+        case .from: from
+        case .to: to
+        case .stop(let id): stops.first { $0.id == id }?.place
+        }
+    }
+
+    private func setPlace(_ place: PlaceDraft, in slot: PlaceSlot) {
+        switch slot {
+        case .from: from = place
+        case .to: to = place
+        case .stop(let id):
+            if let index = stops.firstIndex(where: { $0.id == id }) { stops[index].place = place }
+        }
+    }
+
+    /// Driving distance for every leg from Apple Maps (#103), into the distance fields.
+    private func calculate() async {
+        guard let route, !calculating else { return }
+        calculating = true
+        defer { calculating = false }
+        do {
+            let values = try await RouteDistance.legs(route, unit: unit)
+            // The places may have changed while Apple Maps answered.
+            guard route == self.route, measure == .distance else { return }
+            let text = values.map { $0.formatted(.number.precision(.fractionLength(0...1)).grouping(.never)) }
+            if perLeg {
+                for index in stops.indices { stops[index].leg = text[index] }
+                lastLeg = text[stops.count]
+            } else {
+                distance = text[0]
+            }
+            calculated = distanceFields
+            runner.error = nil
+        } catch {
+            runner.error = error.localizedDescription
+        }
     }
 
     /// A button that fills From or To with where the phone is now.
@@ -419,7 +517,7 @@ struct TripFormView: View {
                     runner.error = "Could not find where you are. Type the place instead."
                     return
                 }
-                if end == .from { from = name } else { to = name }
+                if end == .from { from = .typed(name) } else { to = .typed(name) }
             }
         } label: {
             if locating == end { ProgressView() } else { Image(systemName: "location") }
@@ -431,8 +529,8 @@ struct TripFormView: View {
 
     /// After a tracked drive, names the start and end places when From and To are empty.
     private func nameTrackedEnds() async {
-        if from.nilIfBlank == nil, let first = tracker.firstLocation, let name = await TripTracker.placeName(first) { from = name }
-        if to.nilIfBlank == nil, let last = tracker.lastLocation, let name = await TripTracker.placeName(last) { to = name }
+        if from.isEmpty, let first = tracker.firstLocation, let name = await TripTracker.placeName(first) { from = .typed(name) }
+        if to.isEmpty, let last = tracker.lastLocation, let name = await TripTracker.placeName(last) { to = .typed(name) }
     }
 
     private func legField(_ text: Binding<String>) -> some View {
@@ -445,16 +543,22 @@ struct TripFormView: View {
             day: Day.string(day),
             projectId: project,
             vehicleId: vehicle,
-            fromText: from.nilIfBlank,
-            toText: to.nilIfBlank,
-            stops: stops.isEmpty ? nil : stops.map { TripInput.StopInput(text: $0.name.trimmingCharacters(in: .whitespaces)) },
+            fromLocationId: from.locationId,
+            fromText: from.locationId == nil ? from.savedText : nil,
+            toLocationId: to.locationId,
+            toText: to.locationId == nil ? to.savedText : nil,
+            stops: stops.isEmpty ? nil : stops.map { TripInput.StopInput(locationId: $0.place.locationId, text: $0.place.locationId == nil ? $0.place.savedText : nil) },
             legDistances: perLeg ? legs : nil,
             distance: measure == .gps ? tracked : useOdometer || perLeg ? nil : number(distance),
             odometerStart: useOdometer ? Double(odometerStart) : nil,
             odometerEnd: useOdometer ? Double(odometerEnd) : nil,
             roundTrip: roundTrip,
             purpose: purpose,
-            notes: measure == .gps ? [notes.nilIfBlank, "Distance tracked by GPS."].compactMap { $0 }.joined(separator: "\n") : notes.nilIfBlank,
+            notes: measure == .gps
+                ? [notes.nilIfBlank, "Distance tracked by GPS."].compactMap { $0 }.joined(separator: "\n")
+                : calculatedUnchanged
+                    ? [notes.nilIfBlank, "Driving distance from Apple Maps."].compactMap { $0 }.joined(separator: "\n")
+                    : notes.nilIfBlank,
             expenseMinor: tollsMinor.flatMap { $0 > 0 ? $0 : nil },
             expenseCurrency: nil,
             submit: submit ? true : nil
@@ -490,13 +594,41 @@ private struct StopRow: View {
     @Binding var stop: TripFormView.StopDraft
     let unit: String
     let showsLeg: Bool
+    var pick: () -> Void
 
     var body: some View {
         HStack {
             RouteMarker(systemImage: "mappin.circle", label: "Stop \(index + 1)")
-            TextField("Stop \(index + 1)", text: $stop.name)
+            PlaceButton(place: stop.place, placeholder: "Stop \(index + 1)", pick: pick)
             if showsLeg { LegField(text: $stop.leg, unit: unit) }
         }
+    }
+}
+
+/// A route row's place: a company location or an address. Tapping it opens the place picker (#103).
+private struct PlaceButton: View {
+    let place: PlaceDraft
+    let placeholder: String
+    var pick: () -> Void
+
+    var body: some View {
+        Button(action: pick) {
+            VStack(alignment: .leading, spacing: 2) {
+                if place.isEmpty {
+                    Text(placeholder).foregroundStyle(.tertiary)
+                } else {
+                    Text(place.name).foregroundStyle(.primary)
+                    if let address = place.address?.nilIfBlank, address != place.name {
+                        Text(address).font(.caption).foregroundStyle(.secondary).lineLimit(1)
+                    }
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .contentShape(.rect)
+        }
+        .buttonStyle(.plain)
+        .accessibilityLabel(place.isEmpty ? placeholder : "\(placeholder): \(place.name)")
+        .accessibilityHint("Pick a location or type an address")
     }
 }
 

@@ -430,6 +430,8 @@ nonisolated struct Location: Decodable, Identifiable, Hashable {
     let code: String?
     let kindName: String
     let extraFields: [ExtraField]
+    /// Street address (#103); missing from older servers.
+    let address: String?
     let parentId: ConvexID?
     let path: String
     let isArchived: Bool

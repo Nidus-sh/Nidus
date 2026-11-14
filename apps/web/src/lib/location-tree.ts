@@ -10,6 +10,8 @@ export type LocationRow = {
   /** What the kind reads as (the custom name for "other"). */
   kindName?: string;
   extraFields?: ExtraField[];
+  /** Street address (#103), or null. */
+  address?: string | null;
   parentId: string | null;
   path: string;
 };
