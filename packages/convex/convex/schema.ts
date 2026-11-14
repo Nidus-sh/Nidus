@@ -2116,6 +2116,21 @@ export default defineSchema({
     .index("by_endpoint_and_created", ["endpointId", "createdAt"])
     .index("by_created", ["createdAt"]),
 
+  /** iOS devices that can receive push notifications for a signed-in user (APNs). */
+  pushDevices: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    /** APNs device token, lowercase hex. */
+    token: v.string(),
+    environment: v.union(v.literal("production"), v.literal("sandbox")),
+    createdAt: v.number(),
+    lastSeenAt: v.number(),
+    /** Set when APNs answers that the token is no longer valid. */
+    disabledAt: v.optional(v.number()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_token", ["token"]),
+
   /** One seat of a license, held by a person (account or directory-only) or a device. */
   licenseSeats: defineTable({
     tenantId: v.id("tenants"),

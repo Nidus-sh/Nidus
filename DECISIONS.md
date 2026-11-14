@@ -1198,3 +1198,9 @@ From the 14 November 2026 code review.
 Jamf Pro (computers and mobile devices), Kandji (all devices) and Google Workspace (ChromeOS devices) join Intune and Datto as discovery sources. They share one settings and sync path (`deviceSources.ts`, `lib/mdmSources.ts`, `lib/mdmFetch.ts`) and feed the same Discovery queue, with the same rule that a person approves every official asset. Each keeps one secret in `integrationConfigs.secretValue` (Jamf client secret, Kandji API token, Google service-account private key), write-only like the others. Saved URLs must be public https names (no IP literals, localhost or internal names); Kandji must be `*.api.kandji.io` or `*.api.eu.kandji.io`.
 
 **Assumption to confirm:** the three new sources use the existing **Datto add-on** entitlement (`entitlementFor` in `lib/mdmEntitlement.ts`), so billing needs no new product. Change that function if they should be priced separately.
+
+## Push notifications through APNs (2026-11-14)
+
+The `push` alert channel now sends to the native iOS app. The app asks for notification permission once after sign-in and registers its APNs token with `push:registerDevice` (sandbox for Debug builds, production for Release); signing out unregisters it. A token belongs to whoever signed in on that device last. `alertsDispatch.dispatchDeliveries` hands push deliveries to `pushNode.sendApns`, a Node action, because APNs requires HTTP/2. It uses token-based auth (ES256 provider token, cached 45 minutes). Tokens APNs reports as `Unregistered` or `BadDeviceToken` (or 410) are disabled.
+
+Set on the Convex deployment: `APNS_KEY_ID`, `APNS_TEAM_ID` (5NGS826ZP7), `APNS_PRIVATE_KEY` (the .p8 contents; `\n` escapes are accepted) and `APNS_BUNDLE_ID` (`sh.nidus.app.prod` on prod, `sh.nidus.app.devbuild` on dev). Never print the key. The app target needs the Push Notifications capability on both bundle IDs in the Apple Developer account; `Nidus.entitlements` carries `aps-environment`.

@@ -17,7 +17,16 @@ export const dispatchDeliveries = internalAction({
       if (delivery.status !== "queued") {
         continue;
       }
-      const next = await sendChannel(bundle, delivery.channel);
+      const next =
+        delivery.channel === "push"
+          ? await ctx.runAction(internal.pushNode.sendApns, {
+              devices: bundle.pushDevices,
+              title: bundle.title,
+              body: bundle.body,
+              href: bundle.href,
+              notificationId: bundle.notificationId,
+            })
+          : await sendChannel(bundle, delivery.channel);
       await ctx.runMutation(internal.alerts.recordDelivery, {
         deliveryId: delivery.id,
         status: next.status,
@@ -48,7 +57,8 @@ async function sendChannel(
   if (channel === "teams") {
     return await sendTeams(bundle);
   }
-  return sendPush();
+  // Push goes through pushNode.sendApns (HTTP/2, Node runtime) in dispatchDeliveries.
+  return { status: "skipped" as const, detail: "push" };
 }
 
 async function sendEmail(bundle: { notificationId: string; title: string; body: string; email: string | null; href: string | null; brand: EmailBrand | null; baseUrl: string | null }) {
@@ -95,7 +105,3 @@ async function sendTeams(bundle: { title: string; body: string; teamsWebhook: st
   }
 }
 
-// Push has no provider until the native iOS app sends through APNs.
-function sendPush() {
-  return { status: "not_configured" as const, detail: "push" };
-}

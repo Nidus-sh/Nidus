@@ -269,8 +269,15 @@ export const deliveryBundle = internalQuery({
       .withIndex("by_notification", (q) => q.eq("notificationId", notification._id))
       .take(10);
     const company = await ctx.db.get(notification.tenantId);
+    const devices = await ctx.db
+      .query("pushDevices")
+      .withIndex("by_user", (q) => q.eq("userId", user._id))
+      .take(10);
     return {
       notificationId: notification._id as string,
+      pushDevices: devices
+        .filter((row) => row.tenantId === notification.tenantId && !row.disabledAt)
+        .map((row) => ({ token: row.token, environment: row.environment })),
       href: notification.href ?? null,
       title: notification.title,
       body: notification.body,

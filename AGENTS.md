@@ -18,7 +18,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `MARKETING_VERSION`: a new feature bumps the minor version and drops the patch (`1.0` → `1.1`, `1.1.2` → `1.2`). A bug fix only bumps the patch (`1.1` → `1.1.1` → `1.1.2`).
   - A change with both features and fixes counts as a feature. Bump once per change set, not once per file.
 - iOS signs in with a Better Auth bearer token (`bearer` plugin plus `lib/mobileAuthPlugin.ts` for Microsoft). Release builds can reach only prod Convex; Debug builds can pick dev.
-- iOS has no push provider yet; the `push` alert channel records `not_configured` until APNs is added.
+- Push alerts go to iOS through APNs (`push.ts`, `pushNode.ts` over HTTP/2, `lib/apns.ts`). Without `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` and `APNS_BUNDLE_ID` on Convex, the `push` channel records `not_configured`. The app registers its token after sign-in (`Push/PushRegistration.swift`).
 - Platform-operator features are **web only**.
 
 ## Deployments
