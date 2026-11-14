@@ -28,6 +28,7 @@ import { PwaRoot } from "~/components/pwa";
 import { PWA_BACKGROUND_DARK, PWA_BACKGROUND_LIGHT } from "~/lib/pwa-manifest";
 import { THEME_COLOR_META_ID } from "~/lib/pwa-client";
 import { SITE_NAME, shouldIndex } from "~/lib/seo";
+import { securityHeaders } from "~/lib/security-headers";
 import appCss from "~/styles/app.css?url";
 
 const getAuth = createServerFn({ method: "GET" }).handler(async () => {
@@ -59,6 +60,9 @@ const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<Hos
   // and every app route ask crawlers to stay out.
   if (!shouldIndex(resolved.kind, url.pathname)) {
     setResponseHeader("X-Robots-Tag", "noindex, nofollow");
+  }
+  for (const [name, value] of Object.entries(securityHeaders(url.protocol))) {
+    setResponseHeader(name, value);
   }
   return resolved;
 });
