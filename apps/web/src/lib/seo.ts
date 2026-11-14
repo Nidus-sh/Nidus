@@ -138,6 +138,36 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     priority: 0.6,
   },
   {
+    path: "/help",
+    name: "Support",
+    title: "Support · Nidus",
+    description:
+      "Get help with Nidus: the user guide, sign-in and account help, billing questions, security reports, and how to email support with what we need to answer fast.",
+    parent: "/",
+    changefreq: "monthly",
+    priority: 0.6,
+  },
+  {
+    path: "/privacy",
+    name: "Privacy policy",
+    title: "Privacy policy · Nidus",
+    description:
+      "How Nidus handles personal information: what we collect, why, the providers that help run the service, how long we keep it, and the choices you have.",
+    parent: "/",
+    changefreq: "yearly",
+    priority: 0.3,
+  },
+  {
+    path: "/terms",
+    name: "Terms of Service",
+    title: "Terms of Service · Nidus",
+    description:
+      "The terms for using Nidus: accounts and company workspaces, acceptable use, your data, plans and billing through Link, cancellation, and liability.",
+    parent: "/",
+    changefreq: "yearly",
+    priority: 0.3,
+  },
+  {
     path: "/doc",
     name: "Docs",
     title: "Nidus docs · How to use Nidus",

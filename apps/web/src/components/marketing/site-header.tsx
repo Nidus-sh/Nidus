@@ -216,6 +216,7 @@ export function MarketingFooter() {
             <FooterLink to="/security">Security</FooterLink>
             <FooterLink to="/pricing">Pricing</FooterLink>
             <FooterLink to="/contact">Contact</FooterLink>
+            <FooterLink to="/help">Support</FooterLink>
           </FooterColumn>
           <FooterColumn title="Sign in">
             <li>
@@ -231,7 +232,20 @@ export function MarketingFooter() {
           </FooterColumn>
         </div>
         <div className="flex flex-col gap-2 border-t px-6 py-5 text-xs text-muted-foreground sm:flex-row sm:items-center sm:justify-between sm:px-8">
-          <p>© {year} Nidus. All rights reserved.</p>
+          <div className="flex flex-wrap items-center gap-x-5 gap-y-2">
+            <p>© {year} Nidus. All rights reserved.</p>
+            <nav aria-label="Legal" className="flex flex-wrap gap-x-5 gap-y-2">
+              <Link to="/privacy" className="hover:text-foreground">
+                Privacy
+              </Link>
+              <Link to="/terms" className="hover:text-foreground">
+                Terms
+              </Link>
+              <Link to="/help" className="hover:text-foreground">
+                Support
+              </Link>
+            </nav>
+          </div>
           <p>Marketing pages use the Nidus brand. Each company subdomain uses that company’s own branding.</p>
         </div>
       </div>

@@ -1170,3 +1170,11 @@ Keys and environments:
 
 - Convex env only: `STRIPE_SECRET_KEY` (`sk_test_…` or a restricted `rk_…` key on dev; `sk_live_…` only on prod) and `STRIPE_WEBHOOK_SECRET` (`whsec_…`, one per webhook endpoint). Never print or commit them. A live key on any deployment other than `tangible-hummingbird-508` counts as not configured (`stripeKeyAllowed` checks `CONVEX_CLOUD_URL`), and then the Billing page hides checkout and says to talk to Nidus. Errors return a generic message; only Stripe's error code is logged.
 - Dev: Stripe test mode, webhook endpoint on `flippant-puma-801.convex.site`. Prod: live mode on `tangible-hummingbird-508.convex.site`.
+
+## Support, privacy policy, and terms pages (2026-11-14)
+
+- Three new apex marketing pages in `apps/web/src/components/marketing/legal-pages.tsx`: **`/help`** (support), **`/privacy`**, and **`/terms`**. They are in `MARKETING_PAGES` (sitemap, canonical, breadcrumbs) and linked from the footer. These are the URLs to give the App Store (support URL, privacy policy URL).
+- Support lives at `/help` because `/support` is the in-app Freshdesk route on company hosts.
+- Support contact is `CONTACT_EMAIL` (`hello@nidus.sh`), "usually within one business day", the same promise as the contact page.
+- The privacy policy states only what the code does today: PostHog's allow-listed events, the iOS camera/photos/location strings, the subprocessor list (Convex, Cloudflare, Resend, Stripe/Link, PostHog, Apple Maps), AI only through the company's own key, 7-day export retention. Update it when any of those change, and bump `LEGAL_UPDATED`.
+- New commitments in the terms: 30 days after an account ends to request an export, 30 days' notice of price increases and material term changes, 15-day cure period before suspension for breach, liability capped at 12 months' fees or US $100. Governing law is not yet a named state; set it once the legal entity is settled.
