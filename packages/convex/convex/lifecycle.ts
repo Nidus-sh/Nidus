@@ -10,16 +10,21 @@
 import {
   LIFECYCLE_STEP_MAX,
   LIFECYCLE_TITLE_MAX,
+  RETURN_RECEIPT_LOOKBACK_MS,
   checklistProgress,
   isDay,
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
+import { companyEmailBrand } from "./lib/email/brand";
+import { sendEmail } from "./lib/email/send";
+import { returnReceiptEmail } from "./lib/email/templates";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { hasFeature, requireFeature } from "./lib/features";
-import { heldAssets, heldSeats, openChecklistFor, startChecklist } from "./lib/lifecycle";
+import { heldAssets, heldSeats, openChecklistFor, returnedAssetsSince, startChecklist } from "./lib/lifecycle";
 import { releaseSeatsForPerson } from "./licenses";
 
 type Reader = QueryCtx | MutationCtx;
@@ -51,8 +56,16 @@ async function presentTasks(ctx: Reader, checklist: Doc<"lifecycleChecklists">, 
   const rows = await tasksOf(ctx, checklist._id);
   const assets = person && rows.some((row) => row.kind === "return_assets") ? await heldAssets(ctx, person) : [];
   const seats = person && rows.some((row) => row.kind === "free_licenses") ? await heldSeats(ctx, person) : [];
+  const receipts = rows.some((row) => row.kind === "return_receipt") ? await receiptsOf(ctx, checklist._id) : [];
   return rows.map((row) => {
-    const live = row.kind === "return_assets" ? assets.length === 0 : row.kind === "free_licenses" ? seats.length === 0 : false;
+    const live =
+      row.kind === "return_assets"
+        ? assets.length === 0
+        : row.kind === "free_licenses"
+          ? seats.length === 0
+          : row.kind === "return_receipt"
+            ? receipts.length > 0
+            : false;
     return {
       id: row._id,
       kind: row.kind,
@@ -64,6 +77,14 @@ async function presentTasks(ctx: Reader, checklist: Doc<"lifecycleChecklists">, 
       heldSeats: row.kind === "free_licenses" ? seats.length : 0,
     };
   });
+}
+
+async function receiptsOf(ctx: Reader, checklistId: Id<"lifecycleChecklists">) {
+  return await ctx.db
+    .query("returnReceipts")
+    .withIndex("by_checklist", (q) => q.eq("checklistId", checklistId))
+    .order("desc")
+    .take(20);
 }
 
 /* --------------------------------- templates --------------------------------- */
@@ -222,6 +243,18 @@ export const get = query({
       },
       tasks,
       progress: checklistProgress(tasks),
+      receipts: (await receiptsOf(ctx, checklist._id)).map((row) => ({
+        id: row._id,
+        number: row.number,
+        items: row.items,
+        issuedAt: row.issuedAt,
+        issuedByName: row.issuedByName,
+        email: row.email ?? null,
+        emailStatus: row.emailStatus,
+      })),
+      returnable: own
+        ? (await returnedAssetsSince(ctx, own, checklist.startedAt - RETURN_RECEIPT_LOOKBACK_MS)).length
+        : 0,
       licensesOn: hasFeature(access.modules, "licenses"),
       canManage: access.permissions.includes("people.write"),
     };
@@ -349,5 +382,92 @@ export const close = mutation({
       entityId: checklist._id,
     });
     return { ok: true };
+  },
+});
+
+/**
+ * IT's receipt for what a leaver handed back: every asset they returned from
+ * 30 days before the checklist started until now. Emailed to them when they
+ * have an address, and kept on the checklist to print.
+ */
+export const issueReturnReceipt = mutation({
+  args: { checklistId: v.id("lifecycleChecklists"), sendEmail: v.boolean() },
+  handler: async (ctx, args) => {
+    const access = await requireFeature(ctx, "lifecycle", "people.write");
+    const tenantId = access.company._id;
+    const checklist = await loadChecklist(ctx, tenantId, args.checklistId);
+    if (checklist.kind !== "offboarding") throw itamError("BAD_REQUEST", "Return receipts are for offboarding.");
+    const person = await ctx.db.get(checklist.personId);
+    if (!person || person.tenantId !== tenantId) throw itamError("NOT_FOUND", "That person is not in this company.");
+    const items = await returnedAssetsSince(ctx, person, checklist.startedAt - RETURN_RECEIPT_LOOKBACK_MS);
+    if (items.length === 0) throw itamError("BAD_REQUEST", "Nothing has been returned yet. Return the assets first.");
+    const bytes = new Uint8Array(4);
+    crypto.getRandomValues(bytes);
+    const number = `RR-${[...bytes].map((byte) => byte.toString(16).padStart(2, "0")).join("").toUpperCase()}`;
+    const email = args.sendEmail ? (person.mail ?? person.userPrincipalName ?? undefined) : undefined;
+    const receiptId = await ctx.db.insert("returnReceipts", {
+      tenantId,
+      checklistId: checklist._id,
+      personId: person._id,
+      personName: person.displayName,
+      number,
+      items,
+      issuedAt: Date.now(),
+      issuedByUserId: access.user._id,
+      issuedByName: access.user.displayName,
+      ...(email ? { email } : {}),
+      emailStatus: "not_sent",
+    });
+    if (email) await ctx.scheduler.runAfter(0, internal.lifecycle.sendReturnReceipt, { receiptId });
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "lifecycle.return_receipt_issued",
+      entityTable: "lifecycleChecklists",
+      entityId: checklist._id,
+      afterJson: JSON.stringify({ number, items: items.map((item) => item.assetTag), emailed: Boolean(email) }),
+    });
+    return { receiptId, number, emailed: Boolean(email) };
+  },
+});
+
+export const receiptForEmail = internalQuery({
+  args: { receiptId: v.id("returnReceipts") },
+  handler: async (ctx, args) => {
+    const receipt = await ctx.db.get(args.receiptId);
+    if (!receipt || !receipt.email) return null;
+    const company = await ctx.db.get(receipt.tenantId);
+    if (!company) return null;
+    return { receipt, brand: await companyEmailBrand(ctx, company) };
+  },
+});
+
+export const recordReceiptEmail = internalMutation({
+  args: { receiptId: v.id("returnReceipts"), status: v.union(v.literal("sent"), v.literal("failed"), v.literal("not_configured")) },
+  handler: async (ctx, args) => {
+    await ctx.db.patch(args.receiptId, { emailStatus: args.status });
+    return null;
+  },
+});
+
+export const sendReturnReceipt = internalAction({
+  args: { receiptId: v.id("returnReceipts") },
+  handler: async (ctx, args) => {
+    const loaded = await ctx.runQuery(internal.lifecycle.receiptForEmail, args);
+    if (!loaded) return null;
+    const { receipt, brand } = loaded;
+    const rendered = returnReceiptEmail(brand, {
+      number: receipt.number,
+      personName: receipt.personName,
+      issuedByName: receipt.issuedByName,
+      issuedAt: receipt.issuedAt,
+      items: receipt.items,
+    });
+    const result = await sendEmail({ to: receipt.email!, ...rendered, category: "return_receipt", idempotencyKey: `return-receipt:${receipt._id}` });
+    await ctx.runMutation(internal.lifecycle.recordReceiptEmail, {
+      receiptId: args.receiptId,
+      status: result.status === "sent" ? "sent" : result.status === "skipped" && result.reason === "not_configured" ? "not_configured" : "failed",
+    });
+    return null;
   },
 });

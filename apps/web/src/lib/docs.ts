@@ -622,7 +622,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Offboarding tasks that track themselves",
         blocks: [
           p(
-            "Every offboarding checklist starts with **Collect every asset they hold**, which lists what the person still has and ticks itself when nothing is left, and, with Software licenses on, **Free their license seats**, with a button that frees them all. Mark the checklist **Done** when every task is ticked, or **Cancel** it.",
+            "Every offboarding checklist starts with **Collect every asset they hold**, which lists what the person still has and ticks itself when nothing is left; **Give them a return receipt**, which ticks itself once you choose **Issue return receipt** (it lists what they handed back, is emailed to their directory address and can be printed); and, with Software licenses on, **Free their license seats**, with a button that frees them all. Mark the checklist **Done** when every task is ticked, or **Cancel** it.",
           ),
         ],
       },

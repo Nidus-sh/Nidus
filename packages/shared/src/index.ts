@@ -619,6 +619,7 @@ export {
   LIFECYCLE_STEP_MAX,
   LIFECYCLE_TASK_KINDS,
   LIFECYCLE_TITLE_MAX,
+  RETURN_RECEIPT_LOOKBACK_MS,
   builtInOffboardingTasks,
   checklistProgress,
   type LifecycleKind,

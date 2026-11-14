@@ -1972,11 +1972,34 @@ export default defineSchema({
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_person", ["personId"]),
 
+  /** IT's receipt to a leaver for the assets they handed back (offboarding). */
+  returnReceipts: defineTable({
+    tenantId: v.id("tenants"),
+    checklistId: v.id("lifecycleChecklists"),
+    personId: v.id("directoryPeople"),
+    personName: v.string(),
+    number: v.string(),
+    items: v.array(
+      v.object({
+        assetId: v.id("assets"),
+        assetTag: v.string(),
+        name: v.string(),
+        returnedAt: v.number(),
+        condition: v.optional(v.string()),
+      }),
+    ),
+    issuedAt: v.number(),
+    issuedByUserId: v.id("users"),
+    issuedByName: v.string(),
+    email: v.optional(v.string()),
+    emailStatus: v.union(v.literal("not_sent"), v.literal("sent"), v.literal("failed"), v.literal("not_configured")),
+  }).index("by_checklist", ["checklistId"]),
+
   lifecycleTasks: defineTable({
     tenantId: v.id("tenants"),
     checklistId: v.id("lifecycleChecklists"),
     order: v.number(),
-    kind: v.union(v.literal("manual"), v.literal("return_assets"), v.literal("free_licenses")),
+    kind: v.union(v.literal("manual"), v.literal("return_assets"), v.literal("return_receipt"), v.literal("free_licenses")),
     title: v.string(),
     description: v.optional(v.string()),
     doneAt: v.optional(v.number()),

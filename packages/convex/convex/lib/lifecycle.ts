@@ -35,6 +35,42 @@ export async function heldAssets(ctx: Reader, person: Doc<"directoryPeople">) {
   return assets.sort((left, right) => left.assetTag.localeCompare(right.assetTag));
 }
 
+/** Custody the person returned since `since`, newest first, each asset once. */
+export async function returnedAssetsSince(ctx: Reader, person: Doc<"directoryPeople">, since: number) {
+  const rows: Doc<"custodyAssignments">[] = [];
+  if (person.userId) {
+    const userId = person.userId;
+    rows.push(
+      ...(await ctx.db
+        .query("custodyAssignments")
+        .withIndex("by_company_and_assignee", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId))
+        .take(500)),
+    );
+  }
+  rows.push(
+    ...(await ctx.db
+      .query("custodyAssignments")
+      .withIndex("by_company_and_assignee_person", (q) => q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id))
+      .take(500)),
+  );
+  const items: Array<{ assetId: Id<"assets">; assetTag: string; name: string; returnedAt: number; condition?: string }> = [];
+  const seen = new Set<string>();
+  for (const row of rows.sort((left, right) => (right.returnedAt ?? 0) - (left.returnedAt ?? 0))) {
+    if (row.status !== "returned" || !row.returnedAt || row.returnedAt < since || seen.has(row.assetId)) continue;
+    seen.add(row.assetId);
+    const asset = await ctx.db.get(row.assetId);
+    if (!asset || asset.tenantId !== person.tenantId) continue;
+    items.push({
+      assetId: asset._id,
+      assetTag: asset.assetTag,
+      name: asset.name,
+      returnedAt: row.returnedAt,
+      ...(row.returnCondition ? { condition: row.returnCondition } : {}),
+    });
+  }
+  return items;
+}
+
 /** License seats held by the person's account or directory id. */
 export async function heldSeats(ctx: Reader, person: Doc<"directoryPeople">) {
   const seats = await ctx.db

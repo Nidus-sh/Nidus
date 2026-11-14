@@ -50,23 +50,31 @@ describe("onboarding and offboarding", () => {
     });
     const open = await viewer.query(api.lifecycle.list, {});
     expect(open.checklists).toHaveLength(1);
-    expect(open.checklists[0]).toMatchObject({ kind: "offboarding", personName: "Lee Leaver", trigger: "directory", progress: { done: 0, total: 4 } });
+    expect(open.checklists[0]).toMatchObject({ kind: "offboarding", personName: "Lee Leaver", trigger: "directory", progress: { done: 0, total: 5 } });
 
     const checklistId = open.checklists[0]!.id;
     const detail = await admin.query(api.lifecycle.get, { checklistId });
-    expect(detail.tasks.map((task) => task.kind)).toEqual(["return_assets", "free_licenses", "manual", "manual"]);
+    expect(detail.tasks.map((task) => task.kind)).toEqual(["return_assets", "return_receipt", "free_licenses", "manual", "manual"]);
     expect(detail.tasks[0]!.heldAssets.map((asset) => asset.assetTag)).toEqual(["OFF-1"]);
-    expect(detail.tasks[1]!.heldSeats).toBe(1);
+    expect(detail.tasks[2]!.heldSeats).toBe(1);
     await expect(admin.mutation(api.lifecycle.close, { checklistId, outcome: "done" })).rejects.toThrow(/Finish every task/);
 
     // Returning the asset and freeing seats tick the built-in tasks.
+    await expect(admin.mutation(api.lifecycle.issueReturnReceipt, { checklistId, sendEmail: false })).rejects.toThrow(/Nothing has been returned/);
     await admin.mutation(api.custody.returnToStock, { assetId });
+    const receipt = await admin.mutation(api.lifecycle.issueReturnReceipt, { checklistId, sendEmail: true });
+    expect(receipt.number).toMatch(/^RR-[0-9A-F]{8}$/);
+    // The leaver has no email address on file, so nothing is sent.
+    expect(receipt.emailed).toBe(false);
+    const withReceipt = await admin.query(api.lifecycle.get, { checklistId });
+    expect(withReceipt.receipts[0]!.items.map((item) => item.assetTag)).toEqual(["OFF-1"]);
+    expect(withReceipt.tasks.find((task) => task.kind === "return_receipt")!.done).toBe(true);
     expect(await admin.mutation(api.lifecycle.freeSeats, { checklistId })).toEqual({ freed: 1 });
     for (const task of (await admin.query(api.lifecycle.get, { checklistId })).tasks.filter((row) => row.kind === "manual")) {
       await admin.mutation(api.lifecycle.setTaskDone, { taskId: task.id, done: true });
     }
     const finished = await admin.query(api.lifecycle.get, { checklistId });
-    expect(finished.progress).toMatchObject({ done: 4, total: 4, complete: true });
+    expect(finished.progress).toMatchObject({ done: 5, total: 5, complete: true });
     await admin.mutation(api.lifecycle.close, { checklistId, outcome: "done" });
     expect((await admin.query(api.lifecycle.list, {})).checklists).toHaveLength(0);
     expect((await admin.query(api.lifecycle.list, { status: "done" })).checklists).toHaveLength(1);

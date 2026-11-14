@@ -12,6 +12,7 @@ import { ModuleOff, formatDay } from "~/components/projects-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Checkbox } from "~/components/ui/checkbox";
+import { Dialog, DialogContent, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Input } from "~/components/ui/input";
 import { useFeature } from "~/lib/features";
 
@@ -35,7 +36,9 @@ function ChecklistDetail() {
   const addTask = useMutation(api.lifecycle.addTask);
   const freeSeats = useMutation(api.lifecycle.freeSeats);
   const close = useMutation(api.lifecycle.close);
+  const issueReceipt = useMutation(api.lifecycle.issueReturnReceipt);
   const [newTask, setNewTask] = useState("");
+  const [printing, setPrinting] = useState<string | null>(null);
 
   if (data === undefined) return <PageSkeleton variant="detail" label="Loading checklist…" />;
   const { checklist, tasks, progress, canManage } = data;
@@ -173,6 +176,101 @@ function ChecklistDetail() {
           </form>
         ) : null}
       </Section>
+      {checklist.kind === "offboarding" ? (
+        <Section
+          title="Return receipts"
+          description="A receipt for everything they handed back, emailed to them and kept here to print."
+          actions={
+            editable && data.returnable > 0 ? (
+              <Button
+                type="button"
+                size="sm"
+                variant="outline"
+                onClick={() =>
+                  void issueReceipt({ checklistId: id, sendEmail: true })
+                    .then((result) => toast.success(result.emailed ? `Receipt ${result.number} issued and emailed.` : `Receipt ${result.number} issued. No email address on file.`))
+                    .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not issue the receipt.")))
+                }
+              >
+                Issue return receipt
+              </Button>
+            ) : null
+          }
+        >
+          {data.receipts.length === 0 ? (
+            <p className="text-sm text-muted-foreground">
+              {data.returnable > 0 ? `${data.returnable} returned asset${data.returnable === 1 ? "" : "s"} can go on a receipt.` : "Nothing returned yet."}
+            </p>
+          ) : (
+            <ul className="flex flex-col divide-y rounded-lg border text-sm">
+              {data.receipts.map((receipt) => (
+                <li key={receipt.id} className="flex flex-wrap items-center justify-between gap-2 px-3 py-2">
+                  <span>
+                    <span className="font-mono">{receipt.number}</span> · {receipt.items.length} item{receipt.items.length === 1 ? "" : "s"} ·{" "}
+                    {formatWhen(receipt.issuedAt)}
+                    <span className="ml-2 text-xs text-muted-foreground">
+                      {receipt.email
+                        ? receipt.emailStatus === "sent"
+                          ? `Emailed to ${receipt.email}`
+                          : receipt.emailStatus === "not_sent"
+                            ? "Sending…"
+                            : receipt.emailStatus === "not_configured"
+                              ? "Email is not set up"
+                              : "Email failed"
+                        : "Not emailed"}
+                    </span>
+                  </span>
+                  <Button type="button" size="sm" variant="ghost" onClick={() => setPrinting(receipt.id)}>
+                    View and print
+                  </Button>
+                </li>
+              ))}
+            </ul>
+          )}
+        </Section>
+      ) : null}
+      <Dialog open={printing !== null} onOpenChange={(open) => !open && setPrinting(null)}>
+        <DialogContent className="sm:max-w-xl">
+          {(() => {
+            const receipt = data.receipts.find((row) => row.id === printing);
+            if (!receipt) return null;
+            return (
+              <div className="flex flex-col gap-4" id="return-receipt">
+                <DialogHeader>
+                  <DialogTitle>Return receipt {receipt.number}</DialogTitle>
+                </DialogHeader>
+                <p className="text-sm">IT confirms it received these items back from {checklist.personName}.</p>
+                <table className="w-full text-sm">
+                  <thead>
+                    <tr className="text-left text-muted-foreground">
+                      <th className="py-1 font-medium">Asset</th>
+                      <th className="py-1 font-medium">Name</th>
+                      <th className="py-1 font-medium">Returned</th>
+                    </tr>
+                  </thead>
+                  <tbody>
+                    {receipt.items.map((item) => (
+                      <tr key={item.assetId} className="border-t">
+                        <td className="py-1 font-mono">{item.assetTag}</td>
+                        <td className="py-1">{item.name}</td>
+                        <td className="py-1">{formatDay(new Date(item.returnedAt).toISOString().slice(0, 10))}</td>
+                      </tr>
+                    ))}
+                  </tbody>
+                </table>
+                <p className="text-xs text-muted-foreground">
+                  Issued by {receipt.issuedByName} on {formatWhen(receipt.issuedAt)}.
+                </p>
+                <div className="flex justify-end print:hidden">
+                  <Button type="button" onClick={() => window.print()}>
+                    Print
+                  </Button>
+                </div>
+              </div>
+            );
+          })()}
+        </DialogContent>
+      </Dialog>
       <Section title="Details">
         <DetailList
           items={[

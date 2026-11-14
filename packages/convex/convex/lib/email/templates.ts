@@ -381,3 +381,22 @@ export function trialEndingEmail(brand: EmailBrand, input: { plan: string; endsO
     ],
   });
 }
+
+/** IT's receipt to a leaver for the assets they handed back (offboarding). */
+export function returnReceiptEmail(
+  brand: EmailBrand,
+  input: { number: string; personName: string; issuedByName: string; issuedAt: number; items: Array<{ assetTag: string; name: string; returnedAt: number }> },
+) {
+  const day = (ms: number) => new Date(ms).toISOString().slice(0, 10);
+  return layout(brand, {
+    subject: `Return receipt ${input.number}`,
+    preheader: `${brand.name} received ${input.items.length} item${input.items.length === 1 ? "" : "s"} back from you.`,
+    heading: "Your return receipt",
+    blocks: [
+      { kind: "p", text: `${input.personName}, ${brand.name} IT confirms it received these items back from you.` },
+      { kind: "facts", rows: input.items.map((item) => [item.assetTag, `${item.name} · returned ${day(item.returnedAt)}`] as [string, string]) },
+      { kind: "facts", rows: [["Receipt", input.number], ["Issued by", input.issuedByName], ["Issued", day(input.issuedAt)]] },
+      { kind: "note", text: "Keep this email as your record. Reply to your IT team if anything is missing or wrong." },
+    ],
+  });
+}

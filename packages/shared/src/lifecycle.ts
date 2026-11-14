@@ -12,7 +12,7 @@ export const LIFECYCLE_KIND_LABELS: Record<LifecycleKind, string> = {
   offboarding: "Offboarding",
 };
 
-export const LIFECYCLE_TASK_KINDS = ["manual", "return_assets", "free_licenses"] as const;
+export const LIFECYCLE_TASK_KINDS = ["manual", "return_assets", "return_receipt", "free_licenses"] as const;
 export type LifecycleTaskKind = (typeof LIFECYCLE_TASK_KINDS)[number];
 
 export const LIFECYCLE_STEP_MAX = 40;
@@ -22,6 +22,7 @@ export const LIFECYCLE_TITLE_MAX = 160;
 export function builtInOffboardingTasks(licensesOn: boolean): Array<{ kind: LifecycleTaskKind; title: string }> {
   return [
     { kind: "return_assets", title: "Collect every asset they hold" },
+    { kind: "return_receipt", title: "Give them a return receipt" },
     ...(licensesOn ? [{ kind: "free_licenses" as const, title: "Free their license seats" }] : []),
   ];
 }
@@ -30,3 +31,6 @@ export function checklistProgress(tasks: ReadonlyArray<{ done: boolean }>) {
   const done = tasks.filter((task) => task.done).length;
   return { done, total: tasks.length, complete: tasks.length > 0 && done === tasks.length };
 }
+
+/** How far before an offboarding checklist started a return still counts for its receipt. */
+export const RETURN_RECEIPT_LOOKBACK_MS = 30 * 86_400_000;
