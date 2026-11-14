@@ -8,10 +8,10 @@ import { clientIpFromRequest } from "./clientIp";
 import { currentCompanySlug } from "./companyRequest";
 import {
   acceptableRecoveryPassword,
-  recoveryCredentialsMatch,
+  recoveryCredentialsCounter,
 } from "./ownerRecoveryVerify";
 import { hashPassword } from "./password";
-import { totpMatches } from "./totp";
+import { totpMatchCounter } from "./totp";
 
 const MAX_EMAIL = 120;
 const MAX_PASSWORD = 128;
@@ -126,14 +126,15 @@ export function ownerRecoveryPlugin(ctx: GenericCtx<DataModel>) {
               passwordHash: string | null;
               totpSecret: string | null;
             };
-            const matched =
-              material.ready &&
-              (await recoveryCredentialsMatch(material, { email, password, code, nowMs }));
+            const counter = material.ready
+              ? await recoveryCredentialsCounter(material, { email, password, code, nowMs })
+              : null;
             const verified = (await caller.runMutation(internal.ownerRecovery.commitSignIn, {
               slug,
               email,
               clientIp,
-              matched,
+              matched: counter !== null,
+              ...(counter !== null ? { counter } : {}),
               nowMs,
             })) as SignInCommit;
             if (verified.status !== "ok" || !verified.betterAuthUserId || !verified.email) {
@@ -230,14 +231,14 @@ export function ownerRecoveryPlugin(ctx: GenericCtx<DataModel>) {
               slug,
               betterAuthUserId: session.user.id,
             })) as { pending: boolean; totpSecret: string | null };
-            const matched = Boolean(
-              material.pending && material.totpSecret && (await totpMatches(material.totpSecret, code, nowMs)),
-            );
+            const counter =
+              material.pending && material.totpSecret ? await totpMatchCounter(material.totpSecret, code, nowMs) : null;
             const result = (await caller.runMutation(internal.ownerRecovery.commitEnrollment, {
               slug,
               betterAuthUserId: session.user.id,
               clientIp,
-              matched,
+              matched: counter !== null,
+              ...(counter !== null ? { counter } : {}),
               nowMs,
             })) as { status: "ok" | "mismatch" | "unavailable" | "locked" };
             if (result.status !== "ok") {

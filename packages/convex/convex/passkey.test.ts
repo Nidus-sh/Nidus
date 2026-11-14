@@ -178,10 +178,11 @@ class SoftwarePasskey {
 
 async function readyOperator(t: ReturnType<typeof convexTest>) {
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
-  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen" });
+  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
   const started = await operator.mutation(api.platform.beginTotpEnrollment, {});
-  await operator.mutation(api.platform.confirmTotp, { code: await totpCode(started.secret, Date.now()) });
+  // Previous time step, so the test can still use the current code once later.
+  await operator.mutation(api.platform.confirmTotp, { code: await totpCode(started.secret, Date.now() - 30_000) });
   return { operator, secret: started.secret };
 }
 
@@ -261,6 +262,9 @@ describe("platform operator passkeys", () => {
       await t.run(async (ctx) => {
         const row = await ctx.db.query("platformOperators").take(1);
         await ctx.db.patch(row[0]!._id, { totpVerifiedAt: undefined, passkeyVerifiedAt: undefined });
+        for (const factor of await ctx.db.query("operatorSessionFactors").take(20)) {
+          await ctx.db.delete(factor._id);
+        }
       });
       expect((await operator.query(api.platform.session, {})).state).toBe("needs_totp");
       await expect(operator.query(api.platform.getTenets, {})).rejects.toThrow(/two-factor/i);
@@ -275,7 +279,15 @@ describe("platform operator passkeys", () => {
       ).rejects.toThrow(/passkey sign-in failed/i);
       const signedIn = await t.mutation(internal.platform.consumePasskeyAssertion, assertion);
       expect(signedIn).toEqual({ betterAuthUserId: "op-1", email: OPERATOR });
+      // The assertion unlocks only the session the passkey route creates next.
+      expect((await operator.query(api.platform.session, {})).state).toBe("needs_totp");
+      expect(
+        await t.mutation(internal.platform.recordPasskeySession, { betterAuthUserId: "op-1", sessionId: "sess-op-1" }),
+      ).toEqual({ recorded: true });
       expect((await operator.query(api.platform.session, {})).state).toBe("ready");
+      const otherDevice = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-other" });
+      expect((await otherDevice.query(api.platform.session, {})).state).toBe("needs_totp");
+      await expect(otherDevice.query(api.platform.getTenets, {})).rejects.toThrow(/two-factor/i);
       expect(await operator.query(api.platform.getTenets, {})).toMatchObject({ tenets: defaultTenets() });
       await expect(t.mutation(internal.platform.consumePasskeyAssertion, assertion)).rejects.toThrow(/passkey sign-in failed/i);
 
@@ -298,8 +310,13 @@ describe("platform operator passkeys", () => {
       });
       expect((await operator.query(api.platform.session, {})).state).toBe("needs_totp");
       await expect(operator.query(api.platform.listCompanies, {})).rejects.toThrow(/two-factor/i);
-      await operator.mutation(api.platform.verifyTotp, { code: await totpCode(secret, Date.now()) });
+      const currentCode = await totpCode(secret, Date.now());
+      await operator.mutation(api.platform.verifyTotp, { code: currentCode });
       expect((await operator.query(api.platform.session, {})).state).toBe("ready");
+      // A code that already unlocked a session cannot unlock another one.
+      const stolen = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-stolen" });
+      expect((await stolen.mutation(api.platform.verifyTotp, { code: currentCode })).verified).toBe(false);
+      expect((await stolen.query(api.platform.session, {})).state).toBe("needs_totp");
 
       const passkeyId = listed.passkeys[0]!.id;
       await operator.mutation(api.platform.renamePasskey, { passkeyId, nickname: "Travel laptop" });

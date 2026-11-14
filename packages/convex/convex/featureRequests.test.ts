@@ -35,7 +35,7 @@ async function setup() {
   const t = convexTest(schema, modules);
   await t.mutation(api.authz.ensureSystemRoles, {});
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
-  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen" });
+  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
   const started = await operator.mutation(api.platform.beginTotpEnrollment, {});
   await operator.mutation(api.platform.confirmTotp, { code: await totpCode(started.secret, Date.now()) });

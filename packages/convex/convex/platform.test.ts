@@ -75,7 +75,7 @@ function openOperatorEnv() {
 
 async function readyOperator(t: ReturnType<typeof convexTest>) {
   await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
-  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen" });
+  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   expect(await operator.mutation(api.platform.linkSession, {})).toEqual({
     linked: true,
     companyUser: false,

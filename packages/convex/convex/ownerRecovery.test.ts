@@ -6,9 +6,9 @@ import { createAuth } from "./auth";
 import { emailCredentialRejection } from "./lib/platformAuth";
 import { ATTEMPT_WINDOW_MS, backoffMs, lockedUntil } from "./lib/attemptWindow";
 import { normalizeClientIp } from "./lib/clientIp";
-import { recoveryCredentialsMatch } from "./lib/ownerRecoveryVerify";
+import { recoveryCredentialsCounter } from "./lib/ownerRecoveryVerify";
 import { hashPassword, verifyPassword } from "./lib/password";
-import { totpCode, totpMatches } from "./lib/totp";
+import { totpCode, totpMatchCounter } from "./lib/totp";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -139,12 +139,13 @@ async function confirmEnrollment(
     slug: args.slug,
     betterAuthUserId: args.betterAuthUserId,
   });
-  const matched = Boolean(material.totpSecret && (await totpMatches(material.totpSecret, args.code, nowMs)));
+  const counter = material.totpSecret ? await totpMatchCounter(material.totpSecret, args.code, nowMs) : null;
   return await t.mutation(internal.ownerRecovery.commitEnrollment, {
     slug: args.slug,
     betterAuthUserId: args.betterAuthUserId,
     clientIp: args.clientIp,
-    matched,
+    matched: counter !== null,
+    ...(counter !== null ? { counter } : {}),
     nowMs,
   });
 }
@@ -159,7 +160,8 @@ async function enroll(
   const confirmed = await confirmEnrollment(t, {
     slug: args.slug,
     betterAuthUserId: args.betterAuthUserId,
-    code: await totpCode(started.secret, Date.now()),
+    // Previous time step: accepted, and leaves the current step for sign-in.
+    code: await totpCode(started.secret, Date.now() - 30_000),
   });
   expect(confirmed.status).toBe("ok");
   return started.secret as string;
@@ -183,7 +185,7 @@ async function attemptSignIn(
     slug: args.slug,
     email: args.email,
   });
-  const matched = await recoveryCredentialsMatch(material, {
+  const counter = await recoveryCredentialsCounter(material, {
     email: args.email,
     password: args.password,
     code: args.code,
@@ -193,7 +195,8 @@ async function attemptSignIn(
     slug: args.slug,
     email: args.email,
     clientIp: args.clientIp,
-    matched,
+    matched: counter !== null,
+    ...(counter !== null ? { counter } : {}),
     nowMs,
   });
 }
@@ -358,6 +361,13 @@ describe("company owner recovery", () => {
         code: await totpCode(secretA, Date.now()),
       });
       expect(signedIn).toMatchObject({ status: "ok", betterAuthUserId: "ba-ada", email: EMAIL });
+      const replayed = await attemptSignIn(t, {
+        slug: "northwind",
+        email: EMAIL,
+        password: PASSWORD_A,
+        code: await totpCode(secretA, Date.now()),
+      });
+      expect(replayed.status).toBe("mismatch");
       const otherCompany = await attemptSignIn(t, {
         slug: "contoso",
         email: EMAIL,

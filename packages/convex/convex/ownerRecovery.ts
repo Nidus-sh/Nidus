@@ -11,6 +11,7 @@ import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./li
 import { normalizeClientIp } from "./lib/clientIp";
 import { isStoredPasswordHash } from "./lib/password";
 import { normalizeRecoveryEmail } from "./lib/ownerRecoveryVerify";
+import { totpCounterFresh } from "./lib/totp";
 import { generateTotpSecret, otpauthUrl } from "./lib/totp";
 
 const recoveryState = v.object({
@@ -368,6 +369,7 @@ async function savePasswordHash(
       passwordHash,
       passwordSetAt: now,
       totpSecret: undefined,
+      totpLastCounter: undefined,
       totpEnrolled: false,
       totpVerifiedAt: undefined,
       disabledAt: undefined,
@@ -435,6 +437,7 @@ export const beginTotpEnrollment = mutation({
     const secret = generateTotpSecret();
     await ctx.db.patch(row._id, {
       totpSecret: secret,
+      totpLastCounter: undefined,
       totpVerifiedAt: undefined,
       updatedAt: Date.now(),
     });
@@ -503,6 +506,7 @@ export const commitEnrollment = internalMutation({
     betterAuthUserId: v.string(),
     clientIp: v.optional(v.string()),
     matched: v.boolean(),
+    counter: v.optional(v.number()),
     nowMs: v.optional(v.number()),
   },
   returns: enrollmentResult,
@@ -524,11 +528,11 @@ export const commitEnrollment = internalMutation({
     if (!pending || !row) {
       return { status: "unavailable" as const, retryAt: null };
     }
-    if (!args.matched) {
+    if (!args.matched || !totpCounterFresh(args.counter, row.totpLastCounter)) {
       const retryAt = await recordFailures(ctx, keys, found.company._id, found.user._id, "enrollment", now);
       return { status: "mismatch" as const, retryAt };
     }
-    await ctx.db.patch(row._id, { totpEnrolled: true, totpVerifiedAt: now, updatedAt: now });
+    await ctx.db.patch(row._id, { totpEnrolled: true, totpVerifiedAt: now, totpLastCounter: args.counter, updatedAt: now });
     await clearKeys(ctx, keys);
     const secret = row.totpSecret ?? "";
     await auditOwner(
@@ -624,6 +628,7 @@ export const commitSignIn = internalMutation({
   args: {
     ...attemptKeyArgs,
     matched: v.boolean(),
+    counter: v.optional(v.number()),
   },
   returns: signInResult,
   handler: async (ctx, args) => {
@@ -653,11 +658,15 @@ export const commitSignIn = internalMutation({
       }
       return { status: "unavailable" as const, betterAuthUserId: null, email: null, retryAt: null };
     }
-    if (!args.matched || attemptEmail(args.email) !== loaded.row.email) {
+    if (
+      !args.matched ||
+      attemptEmail(args.email) !== loaded.row.email ||
+      !totpCounterFresh(args.counter, loaded.row.totpLastCounter)
+    ) {
       const retryAt = await recordFailures(ctx, keys, loaded.company._id, loaded.user._id, "sign_in", now);
       return { status: "mismatch" as const, betterAuthUserId: null, email: null, retryAt };
     }
-    await ctx.db.patch(loaded.row._id, { totpVerifiedAt: now, updatedAt: now });
+    await ctx.db.patch(loaded.row._id, { totpVerifiedAt: now, totpLastCounter: args.counter, updatedAt: now });
     await clearKeys(ctx, keys);
     await auditOwner(
       ctx,
@@ -749,6 +758,7 @@ async function clearRecovery(ctx: MutationCtx, row: Doc<"ownerRecovery">, now: n
     passwordHash: undefined,
     passwordSetAt: undefined,
     totpSecret: undefined,
+    totpLastCounter: undefined,
     totpEnrolled: false,
     totpVerifiedAt: undefined,
     disabledAt: now,

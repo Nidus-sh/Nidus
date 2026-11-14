@@ -976,6 +976,8 @@ export default defineSchema({
      */
     totpSecret: v.optional(v.string()),
     totpEnrolledAt: v.optional(v.number()),
+    /** Last accepted TOTP time-step counter. A code at or below it is a replay. */
+    totpLastCounter: v.optional(v.number()),
     /** SHA-256 hashes of unused one-time recovery codes. Write-only. */
     recoveryCodeHashes: v.optional(v.array(v.string())),
     /**
@@ -1085,9 +1087,12 @@ export default defineSchema({
     betterAuthUserId: v.optional(v.string()),
     totpSecret: v.optional(v.string()),
     totpEnrolled: v.boolean(),
+    /** Last TOTP check on any session. Informational: the console gate reads `operatorSessionFactors`. */
     totpVerifiedAt: v.optional(v.number()),
-    /** Set by a successful passkey assertion. Satisfies the console gate without a TOTP code. */
+    /** Last passkey assertion on any session. Informational, like `totpVerifiedAt`. */
     passkeyVerifiedAt: v.optional(v.number()),
+    /** Last accepted TOTP time-step counter. A code at or below it is a replay. */
+    totpLastCounter: v.optional(v.number()),
     disabledAt: v.optional(v.number()),
     /**
      * PBKDF2 hash of a one-time setup code. Present until the invited operator
@@ -1099,6 +1104,20 @@ export default defineSchema({
   })
     .index("by_email", ["email"])
     .index("by_better_auth_user", ["betterAuthUserId"]),
+
+  /**
+   * Second factor satisfied on one Better Auth session (the JWT `sessionId`).
+   * The console gate trusts only this row, so a code entered on one device
+   * does not unlock another session for the same operator.
+   */
+  operatorSessionFactors: defineTable({
+    operatorId: v.id("platformOperators"),
+    sessionId: v.string(),
+    method: v.union(v.literal("totp"), v.literal("passkey")),
+    verifiedAt: v.number(),
+  })
+    .index("by_session", ["sessionId"])
+    .index("by_operator", ["operatorId"]),
 
   /**
    * Public COSE key only. Queries that serve the console must not return
@@ -1145,6 +1164,8 @@ export default defineSchema({
     totpSecret: v.optional(v.string()),
     totpEnrolled: v.boolean(),
     totpVerifiedAt: v.optional(v.number()),
+    /** Last accepted TOTP time-step counter. A code at or below it is a replay. */
+    totpLastCounter: v.optional(v.number()),
     disabledAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),

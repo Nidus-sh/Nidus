@@ -11,7 +11,7 @@ import { itamError } from "./lib/errors";
 import { generateRecoveryCodes, hashRecoveryCode, hashRecoveryCodes, looksLikeRecoveryCode } from "./lib/recoveryCodes";
 import { passwordSignInEnabled } from "./lib/sso";
 import { signupPolicy } from "./lib/tenets";
-import { generateTotpSecret, otpauthUrl, totpMatches } from "./lib/totp";
+import { generateTotpSecret, otpauthUrl, totpCounterFresh, totpMatchCounter } from "./lib/totp";
 import { decodeBounded, readClientData, verifyAssertion, verifyRegistration } from "./lib/webauthn";
 
 /**
@@ -80,7 +80,13 @@ async function matchSecondFactor(ctx: MutationCtx, cred: Doc<"companyCredentials
     await ctx.db.patch(cred._id, { recoveryCodeHashes: hashes.filter((value) => value !== hash), updatedAt: now });
     return "recovery" as const;
   }
-  return (await totpMatches(cred.totpSecret, trimmed, now)) ? ("totp" as const) : null;
+  const counter = await totpMatchCounter(cred.totpSecret, trimmed, now);
+  // Each code works once: a code at or below the last accepted step is a replay.
+  if (!totpCounterFresh(counter, cred.totpLastCounter)) {
+    return null;
+  }
+  await ctx.db.patch(cred._id, { totpLastCounter: counter ?? undefined, updatedAt: now });
+  return "totp" as const;
 }
 
 const codeResult = v.object({
@@ -281,7 +287,8 @@ export const confirmTotpEnrollment = mutation({
     if (locked) {
       return { status: "locked" as const, retryAt: locked, recoveryCodes: [] };
     }
-    if (!(await totpMatches(cred.totpSecret, args.code, now))) {
+    const counter = await totpMatchCounter(cred.totpSecret, args.code, now);
+    if (counter === null) {
       const noted = await noteAllowedFailure(ctx, key, now);
       return { status: "mismatch" as const, retryAt: noted.until ?? null, recoveryCodes: [] };
     }
@@ -289,6 +296,7 @@ export const confirmTotpEnrollment = mutation({
     const codes = generateRecoveryCodes();
     await ctx.db.patch(cred._id, {
       totpEnrolledAt: now,
+      totpLastCounter: counter,
       recoveryCodeHashes: await hashRecoveryCodes(codes),
       updatedAt: now,
     });
@@ -320,6 +328,7 @@ export const disableTotp = mutation({
     await ctx.db.patch(cred._id, {
       totpSecret: undefined,
       totpEnrolledAt: undefined,
+      totpLastCounter: undefined,
       recoveryCodeHashes: undefined,
       updatedAt: now,
     });

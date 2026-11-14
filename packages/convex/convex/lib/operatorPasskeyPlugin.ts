@@ -9,15 +9,7 @@ const MAX_FIELD = 12_000;
 type ConsumeResult = { betterAuthUserId: string; email: string };
 
 type PasskeyCaller = {
-  runMutation: (
-    ref: typeof internal.platform.consumePasskeyAssertion,
-    args: {
-      credentialId: string;
-      clientDataJSON: string;
-      authenticatorData: string;
-      signature: string;
-    },
-  ) => Promise<ConsumeResult>;
+  runMutation: (ref: unknown, args: unknown) => Promise<unknown>;
 };
 
 function passkeyCaller(ctx: GenericCtx<DataModel>) {
@@ -68,12 +60,12 @@ export function operatorPasskeyPlugin(ctx: GenericCtx<DataModel>) {
           }
           let verified: ConsumeResult;
           try {
-            verified = await caller.runMutation(internal.platform.consumePasskeyAssertion, {
+            verified = (await caller.runMutation(internal.platform.consumePasskeyAssertion, {
               credentialId,
               clientDataJSON,
               authenticatorData,
               signature,
-            });
+            })) as ConsumeResult;
           } catch {
             throw passkeyFailure("UNAUTHORIZED");
           }
@@ -83,6 +75,14 @@ export function operatorPasskeyPlugin(ctx: GenericCtx<DataModel>) {
           }
           const session = await authCtx.context.internalAdapter.createSession(user.id);
           if (!session) {
+            throw passkeyFailure("UNAUTHORIZED");
+          }
+          // The passkey unlocks the console only on this new session.
+          const recorded = (await caller.runMutation(internal.platform.recordPasskeySession, {
+            betterAuthUserId: user.id,
+            sessionId: session.id,
+          })) as { recorded: boolean };
+          if (!recorded.recorded) {
             throw passkeyFailure("UNAUTHORIZED");
           }
           await setSessionCookie(authCtx, { session, user });

@@ -20,7 +20,7 @@ import {
 } from "./lib/email/tokens";
 import { itamError } from "./lib/errors";
 import { isStoredPasswordHash } from "./lib/password";
-import { operatorByEmail } from "./lib/platformAuth";
+import { operatorByEmail, revokeOperatorSessionFactors } from "./lib/platformAuth";
 import { requireReadyOperator } from "./platform";
 import { passwordSignInEnabled } from "./lib/sso";
 
@@ -274,6 +274,7 @@ export const commitOperatorToken = internalMutation({
       passkeyVerifiedAt: undefined,
       updatedAt: now,
     });
+    await revokeOperatorSessionFactors(ctx, operator._id);
     await revokeAuthSessions(ctx, args.betterAuthUserId);
     await clearAttemptWindow(ctx, `operator-sign-in:email:${operator.email}`);
     const invite = row.purpose === "operator_invite";
