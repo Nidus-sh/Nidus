@@ -5,6 +5,7 @@ import { httpAction } from "./_generated/server";
 import { createAuth } from "./auth";
 import { runWithCompanySlug } from "./lib/companyRequest";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
+import { requestFromWorker } from "./lib/clientIp";
 import { bearerToken, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
 
@@ -261,6 +262,86 @@ http.route({
   pathPrefix: "/freshdesk/sidebar/",
   method: "OPTIONS",
   handler: httpAction(async () => new Response(null, { status: 204, headers: freshdeskCors })),
+});
+
+/**
+ * Contact form, called only by the web Worker's `/api/contact` route after its
+ * per-IP limit and honeypot. Requests without the Worker's proof are refused.
+ */
+const CONTACT_BODY_MAX = 16 * 1024;
+
+function contactJson(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+async function readContactBody(request: Request) {
+  if (!(await requestFromWorker(request))) {
+    return { error: contactJson(403, { ok: false, message: "Not allowed." }) };
+  }
+  const raw = await request.text();
+  if (raw.length > CONTACT_BODY_MAX) {
+    return { error: contactJson(413, { ok: false, message: "That message is too long." }) };
+  }
+  try {
+    const body = JSON.parse(raw) as unknown;
+    if (!body || typeof body !== "object") throw new Error("not an object");
+    return { body: body as Record<string, unknown> };
+  } catch {
+    return { error: contactJson(400, { ok: false, message: "Bad request." }) };
+  }
+}
+
+const optionalString = (value: unknown) => (typeof value === "string" ? value : undefined);
+
+http.route({
+  path: "/contact/submit",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const read = await readContactBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
+    try {
+      const stored = await ctx.runMutation(internal.contact.submit, {
+        name: optionalString(body.name) ?? "",
+        email: optionalString(body.email) ?? "",
+        company: optionalString(body.company) ?? "",
+        teamSize: optionalString(body.teamSize),
+        message: optionalString(body.message),
+        ssoInterest: typeof body.ssoInterest === "boolean" ? body.ssoInterest : undefined,
+      });
+      return contactJson(200, { ok: true, id: stored.id, deliveryToken: stored.deliveryToken });
+    } catch (error) {
+      const data = (error as { data?: unknown }).data;
+      const message =
+        data && typeof data === "object" && "message" in data && typeof data.message === "string"
+          ? data.message
+          : "Something went wrong. Please try again.";
+      return contactJson(400, { ok: false, message });
+    }
+  }),
+});
+
+http.route({
+  path: "/contact/delivery",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const read = await readContactBody(request);
+    if (read.error) return read.error;
+    const body = read.body;
+    if (typeof body.id !== "string" || typeof body.deliveryToken !== "string" || typeof body.sent !== "boolean") {
+      return contactJson(400, { ok: false, message: "Bad request." });
+    }
+    const result = await ctx.runMutation(internal.contact.recordDelivery, {
+      id: body.id,
+      deliveryToken: body.deliveryToken,
+      sent: body.sent,
+      error: optionalString(body.error),
+    });
+    return contactJson(200, { ok: true, ...result });
+  }),
 });
 
 export default http;

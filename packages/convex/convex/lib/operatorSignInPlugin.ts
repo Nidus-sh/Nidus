@@ -112,7 +112,7 @@ export function operatorSignInPlugin(ctx: GenericCtx<DataModel>) {
             throw failure();
           }
           const nowMs = Date.now();
-          const clientIp = clientIpFromRequest(authCtx.request) ?? undefined;
+          const clientIp = (await clientIpFromRequest(authCtx.request)) ?? undefined;
           try {
             const gate = (await bridge.runQuery(internal.operatorSignIn.signInGate, {
               email,
@@ -166,7 +166,7 @@ function totpEndpoint(ctx: GenericCtx<DataModel>, path: string, purpose: "enroll
       throw failure();
     }
     const nowMs = Date.now();
-    const clientIp = clientIpFromRequest(authCtx.request) ?? undefined;
+    const clientIp = (await clientIpFromRequest(authCtx.request)) ?? undefined;
     try {
       const gate = (await bridge.runQuery(internal.operatorSignIn.totpGate, {
         betterAuthUserId: session.user.id,

@@ -2,7 +2,7 @@ import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
 import { queueSecurityNotice } from "./email/notices";
-import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./attemptWindow";
+import { clearAttemptWindow, lockedUntilForKeys, noteAllowedFailure } from "./attemptWindow";
 import { normalizeClientIp } from "./clientIp";
 import {
   operatorByEmail,
@@ -49,13 +49,7 @@ export function totpAttemptKeys(operatorId: string, clientIp: string | null) {
 }
 
 export async function gateForKeys(ctx: DbCtx, keys: string[], now: number) {
-  let retryAt: number | null = null;
-  for (const key of keys) {
-    const until = await attemptLockedUntil(ctx, key, now);
-    if (until !== null && (retryAt === null || until > retryAt)) {
-      retryAt = until;
-    }
-  }
+  const retryAt = await lockedUntilForKeys(ctx, keys, now);
   return { allowed: retryAt === null, retryAt };
 }
 

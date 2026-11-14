@@ -61,6 +61,40 @@ export async function attemptLockedUntil(ctx: DbCtx, key: string, now: number) {
 }
 
 /**
+ * Longest wait an account (email) key imposes when the request also carries a
+ * verified client IP. The IP key still escalates to the full window, so one
+ * attacker is slowed down hard while a person signing in from elsewhere waits
+ * at most this long. That keeps the per-email limit from becoming a way to
+ * lock someone out on purpose.
+ */
+export const ACCOUNT_KEY_CAP_WITH_IP_MS = 2 * 60 * 1000;
+
+function isIpKey(key: string) {
+  return key.includes(":ip:");
+}
+
+/** The latest `lockedUntil` across a set of keys (account keys capped when an IP key is present). */
+export async function lockedUntilForKeys(ctx: DbCtx, keys: string[], now: number) {
+  const hasIp = keys.some(isIpKey);
+  let retryAt: number | null = null;
+  for (const key of keys) {
+    const row = await windowRow(ctx, key);
+    const failures = activeFailures(row?.failures ?? [], now);
+    let until = lockedUntil(failures, now);
+    // Only password (email) keys are capped. Second-factor keys keep the full
+    // backoff: they already need a password or session to reach.
+    if (until !== null && hasIp && key.includes(":email:")) {
+      const capped = failures[failures.length - 1]! + ACCOUNT_KEY_CAP_WITH_IP_MS;
+      until = capped > now ? Math.min(until, capped) : null;
+    }
+    if (until !== null && (retryAt === null || until > retryAt)) {
+      retryAt = until;
+    }
+  }
+  return retryAt;
+}
+
+/**
  * Records one allowed failure. Requests that are already inside a backoff must
  * not call this, or an attacker could keep sliding the window forward.
  */

@@ -79,8 +79,8 @@ function bodyOf(body: unknown) {
   return body && typeof body === "object" ? (body as Record<string, unknown>) : null;
 }
 
-function optionalIp(request: Request | undefined) {
-  return clientIpFromRequest(request) ?? undefined;
+async function optionalIp(request: Request | undefined) {
+  return (await clientIpFromRequest(request)) ?? undefined;
 }
 
 /**
@@ -106,7 +106,7 @@ export function ownerRecoveryPlugin(ctx: GenericCtx<DataModel>) {
             throw recoveryFailure();
           }
           const nowMs = Date.now();
-          const clientIp = optionalIp(authCtx.request);
+          const clientIp = await optionalIp(authCtx.request);
           try {
             const gate = (await caller.runQuery(internal.ownerRecovery.signInGate, {
               slug,
@@ -216,7 +216,7 @@ export function ownerRecoveryPlugin(ctx: GenericCtx<DataModel>) {
             throw APIError.from("BAD_REQUEST", { code: "OWNER_RECOVERY_REJECTED", message: CODE_MISMATCH });
           }
           const nowMs = Date.now();
-          const clientIp = optionalIp(authCtx.request);
+          const clientIp = await optionalIp(authCtx.request);
           try {
             const gate = (await caller.runQuery(internal.ownerRecovery.enrollmentGate, {
               slug,

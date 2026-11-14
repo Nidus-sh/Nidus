@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { requirePermission } from "./lib/access";
-import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./lib/attemptWindow";
+import { attemptLockedUntil, clearAttemptWindow, lockedUntilForKeys, noteAllowedFailure } from "./lib/attemptWindow";
 import { writeAudit } from "./lib/audit";
 import { continueRevokingSessions, deleteOneSession, revokeSessionsAfterCredentialChange } from "./lib/authCleanup";
 import { companyBySlug } from "./lib/company";
@@ -382,12 +382,7 @@ function signInKeys(slug: string, email: string, clientIp: string | null) {
   return keys;
 }
 async function lockedFor(ctx: Ctx, keys: string[], now: number) {
-  let retryAt: number | null = null;
-  for (const k of keys) {
-    const until = await attemptLockedUntil(ctx, k, now);
-    if (until && (!retryAt || until > retryAt)) retryAt = until;
-  }
-  return retryAt;
+  return await lockedUntilForKeys(ctx, keys, now);
 }
 async function credentialFor(ctx: Ctx, company: Doc<"tenants">, email: string) {
   const cred = await ctx.db.query("companyCredentials").withIndex("by_company_and_email", (q) => q.eq("tenantId", company._id).eq("email", email)).unique();

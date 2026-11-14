@@ -3,7 +3,9 @@
  * Worker), so uploaded images never sit in Convex file storage.
  *
  * Convex and the Worker share one secret (`ITAM_FILES_SECRET`):
- * - Convex signs short-lived upload tickets and permanent read URLs.
+ * - Convex signs short-lived upload tickets and read URLs. Read URLs for
+ *   photos, invoices and tax files expire (12–24 hours); company branding
+ *   (logos, favicons) is public anyway, so its links stay permanent.
  * - The Worker checks those, stores bytes in R2, and hands the client a signed
  *   receipt (key, size, sha256, type) that Convex verifies before recording it.
  * - Convex signs delete requests the Worker runs against R2.
@@ -101,18 +103,75 @@ async function verify(secret: string, message: string, signature: string): Promi
   return await crypto.subtle.verify("HMAC", await hmacKey(secret), bytes as BufferSource, encoder.encode(message));
 }
 
-const readMessage = (key: string) => `get\n${key}`;
+const readMessage = (key: string, expiresAt?: number) =>
+  expiresAt === undefined ? `get\n${key}` : `get\n${key}\n${expiresAt}`;
 const uploadMessage = (key: string, maxBytes: number, expiresAt: number) => `put\n${key}\n${maxBytes}\n${expiresAt}`;
 const receiptMessage = (payload: string) => `receipt\n${payload}`;
 const deleteMessage = (body: string) => `delete\n${body}`;
 
-/** Permanent read URL. Keys are random and never reused, so the link is a capability like a Convex storage URL. */
-export async function signedFileUrl(origin: string, secret: string, key: string): Promise<string> {
-  return `${origin.replace(/\/+$/, "")}/files/${key}?sig=${await sign(secret, readMessage(key))}`;
+/**
+ * Read links for private files expire at a 12-hour boundary at least 12 hours
+ * away, so a link is valid for 12–24 hours and stays the same (cacheable) for
+ * 12 hours at a time. Branding links are permanent: logos go into emails.
+ */
+export const FILE_READ_BUCKET_MS = 12 * 60 * 60 * 1000;
+
+export function fileReadExpiry(now: number): number {
+  return (Math.floor(now / FILE_READ_BUCKET_MS) + 2) * FILE_READ_BUCKET_MS;
 }
 
-export async function verifyFileRead(secret: string, key: string, signature: string): Promise<boolean> {
-  return isFileKey(key) && (await verify(secret, readMessage(key), signature));
+function permanentReadPurpose(key: string) {
+  return filePurposeOf(key) === "branding";
+}
+
+export async function signedFileUrl(origin: string, secret: string, key: string, now = Date.now()): Promise<string> {
+  const base = `${origin.replace(/\/+$/, "")}/files/${key}`;
+  if (permanentReadPurpose(key)) {
+    return `${base}?sig=${await sign(secret, readMessage(key))}`;
+  }
+  const expiresAt = fileReadExpiry(now);
+  return `${base}?exp=${expiresAt}&sig=${await sign(secret, readMessage(key, expiresAt))}`;
+}
+
+/**
+ * Checks a read link. Returns the expiry (null for a permanent branding link),
+ * or false when the link is invalid or has expired.
+ */
+export async function verifyFileRead(
+  secret: string,
+  key: string,
+  signature: string,
+  expires: string | null = null,
+  now = Date.now(),
+): Promise<number | null | false> {
+  if (!isFileKey(key)) {
+    return false;
+  }
+  if (expires === null || expires === "") {
+    return permanentReadPurpose(key) && (await verify(secret, readMessage(key), signature)) ? null : false;
+  }
+  const expiresAt = Number(expires);
+  if (!Number.isSafeInteger(expiresAt) || expiresAt < now || expiresAt > now + 3 * FILE_READ_BUCKET_MS) {
+    return false;
+  }
+  return (await verify(secret, readMessage(key, expiresAt), signature)) ? expiresAt : false;
+}
+
+/**
+ * Proof that a request to Convex came through the web Worker. Derived from the
+ * shared files secret, so no extra secret has to be deployed. The Worker sends
+ * it as `x-itam-worker`; Convex trusts forwarded client IPs and runs the
+ * contact form only when it matches.
+ */
+export async function workerProxyToken(secret: string): Promise<string> {
+  return await sign(secret, "worker-proxy\nv1");
+}
+
+export async function verifyWorkerProxyToken(secret: string, token: string | null | undefined): Promise<boolean> {
+  if (!token || token.length > 200) {
+    return false;
+  }
+  return await verify(secret, "worker-proxy\nv1", token);
 }
 
 export async function signedUploadUrl(

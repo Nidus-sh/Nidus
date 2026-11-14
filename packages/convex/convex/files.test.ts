@@ -77,7 +77,10 @@ function fakeBucket() {
         : null;
     },
     put: async (key, value, options) => {
+      // R2 returns null when the `onlyIf` precondition fails.
+      if (options.onlyIf?.etagDoesNotMatch === "*" && objects.has(key)) return null;
       objects.set(key, { bytes: value, contentType: options.httpMetadata.contentType });
+      return {};
     },
     delete: async (keys) => {
       for (const key of Array.isArray(keys) ? keys : [keys]) objects.delete(key);
@@ -190,6 +193,32 @@ describe("R2 file uploads", () => {
     expect(reuse.status).toBe(409);
     // A tampered signature is refused.
     expect((await call(url.replace(/sig=.*/, "sig=AAAA"))).status).toBe(403);
+
+    // Photo links expire: a day later the same link is refused, and the
+    // expiry cannot be pushed out without breaking the signature.
+    expect(url).toMatch(/[?&]exp=\d+&sig=/);
+    expect(read.headers.get("cache-control")).not.toContain("immutable");
+    const later = worker(bucket, () => Date.now() + 25 * 60 * 60 * 1000);
+    expect((await later(url)).status).toBe(403);
+    const pushed = url.replace(/exp=(\d+)/, (_, exp) => `exp=${Number(exp) + 12 * 60 * 60 * 1000}`);
+    expect((await call(pushed)).status).toBe(403);
+    // Without an expiry a private file link is refused.
+    expect((await call(url.replace(/exp=\d+&/, ""))).status).toBe(403);
+  });
+
+  test("two uploads racing on one ticket store the file once", async () => {
+    useFilesEnv();
+    const { admin } = await boot();
+    const { bucket, objects } = fakeBucket();
+    // Both requests pass the head() fast path before either writes.
+    const racing: FileBucket = { ...bucket, head: async () => null };
+    const call = worker(racing);
+    const { uploadUrl } = await admin.mutation(api.attachments.generateUploadUrl, {});
+    const first = await call(uploadUrl, { method: "POST", headers: { "content-type": "image/jpeg" }, body: "one" });
+    const second = await call(uploadUrl, { method: "POST", headers: { "content-type": "image/jpeg" }, body: "two" });
+    expect(first.status).toBe(200);
+    expect(second.status).toBe(409);
+    expect(objects.size).toBe(1);
   });
 
   test("an upload for one company cannot be recorded by another", async () => {

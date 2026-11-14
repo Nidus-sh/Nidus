@@ -1,8 +1,5 @@
-import { api } from "@itam/convex/api";
-import type { Id } from "@itam/convex/dataModel";
 import { validateContact } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { ConvexHttpClient } from "convex/browser";
 import {
   CONTACT_BODY_MAX_BYTES,
   DEFAULT_CONTACT_FROM,
@@ -10,6 +7,7 @@ import {
   handleContact,
   type ContactMail,
 } from "~/lib/contact-request";
+import { WORKER_PROOF_HEADER, workerProof } from "~/lib/worker-proxy";
 
 type MailBinding = { send: (message: ContactMail) => Promise<unknown> };
 type RateLimitBinding = { limit: (options: { key: string }) => Promise<{ success: boolean }> };
@@ -42,6 +40,33 @@ function sameHost(origin: string, url: string) {
   }
 }
 
+/**
+ * Calls the Convex contact route. It accepts only requests with this Worker's
+ * proof, so the per-IP limit and honeypot here cannot be skipped by calling
+ * Convex directly. A refusal with a message is thrown in the shape
+ * `convexBadRequest` reads, so the visitor sees it.
+ */
+async function callConvexContact(path: string, payload: unknown) {
+  const siteUrl = import.meta.env.VITE_CONVEX_SITE_URL;
+  const proof = await workerProof();
+  if (!siteUrl || !proof) {
+    throw new Error("Contact storage is not configured (VITE_CONVEX_SITE_URL or ITAM_FILES_SECRET missing).");
+  }
+  const response = await fetch(`${siteUrl.replace(/\/+$/, "")}${path}`, {
+    method: "POST",
+    headers: { "content-type": "application/json", [WORKER_PROOF_HEADER]: proof },
+    body: JSON.stringify(payload),
+  });
+  const body = (await response.json().catch(() => null)) as { ok?: boolean; message?: string } & Record<string, unknown> | null;
+  if (response.status === 400 && body?.message) {
+    throw Object.assign(new Error(body.message), { data: { code: "BAD_REQUEST", message: body.message } });
+  }
+  if (!response.ok || !body?.ok) {
+    throw new Error(`Convex contact route answered ${response.status}`);
+  }
+  return body;
+}
+
 async function post(request: Request) {
   const origin = request.headers.get("origin");
   if (origin && !sameHost(origin, request.url)) {
@@ -65,23 +90,17 @@ async function post(request: Request) {
   const env = await workerEnv();
   const mailer = env.CONTACT_MAILER as MailBinding | undefined;
   const limiter = env.CONTACT_RATE_LIMITER as RateLimitBinding | undefined;
-  const convex = new ConvexHttpClient(import.meta.env.VITE_CONVEX_URL);
   const ip = request.headers.get("cf-connecting-ip")?.trim() || "unknown";
 
   const { status, result } = await handleContact(body, `contact:${ip}`, {
     validate: validateContact,
     allow: async (key) => (limiter ? (await limiter.limit({ key })).success : true),
     store: async (value) => {
-      const stored = await convex.mutation(api.contact.submit, value);
-      return { id: stored.id, deliveryToken: stored.deliveryToken };
+      const stored = await callConvexContact("/contact/submit", value);
+      return { id: String(stored.id), deliveryToken: String(stored.deliveryToken) };
     },
     recordDelivery: async (id, deliveryToken, sent, error) => {
-      await convex.mutation(api.contact.recordDelivery, {
-        id: id as Id<"contactSubmissions">,
-        deliveryToken,
-        sent,
-        ...(error ? { error } : {}),
-      });
+      await callConvexContact("/contact/delivery", { id, deliveryToken, sent, ...(error ? { error } : {}) });
     },
     send: mailer && typeof mailer.send === "function" ? async (mail) => void (await mailer.send(mail)) : null,
     to: stringVar(env.CONTACT_TO_EMAIL, DEFAULT_CONTACT_TO),

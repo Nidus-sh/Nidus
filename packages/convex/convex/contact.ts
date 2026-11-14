@@ -6,7 +6,7 @@ import {
   validateContact,
 } from "@itam/shared";
 import { v } from "convex/values";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, query } from "./_generated/server";
 import { itamError } from "./lib/errors";
 import { requireReadyOperator } from "./platform";
 
@@ -20,11 +20,13 @@ function newDeliveryToken() {
 }
 
 /**
- * Stores one contact form submission. Public, so it validates everything and
- * caps submissions per address and site-wide per hour. The web Worker adds a
- * per-IP limit and a honeypot in front of this.
+ * Stores one contact form submission. Internal: only the `/contact/submit`
+ * HTTP route runs it, and that route accepts only requests carrying the web
+ * Worker's proof, so the Worker's per-IP limit and honeypot cannot be skipped.
+ * It still validates everything and caps submissions per address and
+ * site-wide per hour.
  */
-export const submit = mutation({
+export const submit = internalMutation({
   args: {
     name: v.string(),
     email: v.string(),
@@ -69,19 +71,23 @@ export const submit = mutation({
  * Records whether the notification email went out. Only the holder of the
  * row's one-time token can call it, and only once.
  */
-export const recordDelivery = mutation({
+export const recordDelivery = internalMutation({
   args: {
-    id: v.id("contactSubmissions"),
+    id: v.string(),
     deliveryToken: v.string(),
     sent: v.boolean(),
     error: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const row = await ctx.db.get(args.id);
+    const id = ctx.db.normalizeId("contactSubmissions", args.id);
+    const row = id ? await ctx.db.get(id) : null;
+    if (!id) {
+      return { updated: false };
+    }
     if (!row || !row.deliveryToken || row.deliveryToken !== args.deliveryToken || row.emailStatus !== "pending") {
       return { updated: false };
     }
-    await ctx.db.patch(args.id, {
+    await ctx.db.patch(id, {
       emailStatus: args.sent ? "sent" : "failed",
       emailError: args.sent ? undefined : (args.error ?? "Unknown error").slice(0, ERROR_MAX),
       deliveryToken: undefined,

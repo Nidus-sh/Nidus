@@ -7,7 +7,7 @@ import { requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { companyBySlug } from "./lib/company";
 import { itamError } from "./lib/errors";
-import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./lib/attemptWindow";
+import { clearAttemptWindow, lockedUntilForKeys, noteAllowedFailure } from "./lib/attemptWindow";
 import { normalizeClientIp } from "./lib/clientIp";
 import { isStoredPasswordHash } from "./lib/password";
 import { normalizeRecoveryEmail } from "./lib/ownerRecoveryVerify";
@@ -705,13 +705,7 @@ async function readyRecovery(ctx: AccessCtx, slug: string) {
 }
 
 async function gateForKeys(ctx: AccessCtx, keys: string[], now: number) {
-  let retryAt: number | null = null;
-  for (const key of keys) {
-    const until = await attemptLockedUntil(ctx, key, now);
-    if (until !== null && (retryAt === null || until > retryAt)) {
-      retryAt = until;
-    }
-  }
+  const retryAt = await lockedUntilForKeys(ctx, keys, now);
   return { allowed: retryAt === null, retryAt };
 }
 
