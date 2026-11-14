@@ -1876,6 +1876,50 @@ export default defineSchema({
   }).index("by_company_and_from", ["tenantId", "effectiveFrom"]),
 
   /** A company or personal vehicle used for trips (#93). */
+  /**
+   * Software licenses and SaaS subscriptions (module `licenses`). `seats`
+   * absent means unlimited. Cost is minor units per `billing` period.
+   */
+  softwareLicenses: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    vendor: v.optional(v.string()),
+    kind: v.union(v.literal("subscription"), v.literal("perpetual"), v.literal("saas")),
+    seats: v.optional(v.number()),
+    costMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    billing: v.optional(v.union(v.literal("monthly"), v.literal("yearly"), v.literal("one_time"))),
+    /** YYYY-MM-DD the subscription renews or the contract ends. */
+    renewalDay: v.optional(v.string()),
+    autoRenews: v.boolean(),
+    ownerUserId: v.optional(v.id("users")),
+    notes: v.optional(v.string()),
+    /** Last renewal day a reminder went out for, so each renewal is reminded once. */
+    remindedForDay: v.optional(v.string()),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_archived", ["tenantId", "isArchived"])
+    .index("by_renewal", ["isArchived", "renewalDay"]),
+
+  /** One seat of a license, held by a person (account or directory-only) or a device. */
+  licenseSeats: defineTable({
+    tenantId: v.id("tenants"),
+    licenseId: v.id("softwareLicenses"),
+    userId: v.optional(v.id("users")),
+    personId: v.optional(v.id("directoryPeople")),
+    assetId: v.optional(v.id("assets")),
+    holderName: v.string(),
+    note: v.optional(v.string()),
+    assignedAt: v.number(),
+    assignedByUserId: v.optional(v.id("users")),
+  })
+    .index("by_license", ["licenseId"])
+    .index("by_company_and_user", ["tenantId", "userId"])
+    .index("by_company_and_person", ["tenantId", "personId"])
+    .index("by_company_and_asset", ["tenantId", "assetId"]),
+
   vehicles: defineTable({
     tenantId: v.id("tenants"),
     name: v.string(),

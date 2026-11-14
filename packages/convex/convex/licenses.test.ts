@@ -1,0 +1,79 @@
+import { annualCostMinor, renewalState, seatUsage } from "@itam/shared";
+import { describe, expect, test } from "vitest";
+import { bootTwoCompanies, makeAsset } from "../test/kit";
+import { api, internal } from "./_generated/api";
+
+function addDays(days: number) {
+  return new Date(Date.now() + days * 86_400_000).toISOString().slice(0, 10);
+}
+
+describe("license helpers", () => {
+  test("renewal state, annual cost and seat usage", () => {
+    expect(renewalState(null, "2026-11-14")).toBe("none");
+    expect(renewalState("2026-11-01", "2026-11-14")).toBe("overdue");
+    expect(renewalState("2026-12-01", "2026-11-14")).toBe("soon");
+    expect(renewalState("2027-06-01", "2026-11-14")).toBe("ok");
+    expect(annualCostMinor(1000, "monthly")).toBe(12000);
+    expect(annualCostMinor(1000, "one_time")).toBe(0);
+    expect(seatUsage(12, 10)).toEqual({ used: 12, total: 10, free: 0, over: true });
+    expect(seatUsage(3, null).free).toBeNull();
+  });
+});
+
+describe("software licenses", () => {
+  test("off until the module is on", async () => {
+    const { admin } = await bootTwoCompanies();
+    await expect(admin.query(api.licenses.list, {})).rejects.toThrow(/turned off/i);
+  });
+
+  test("seats for people and devices, the cap, and company isolation", async () => {
+    const { t, admin, tech, viewer, other, userId } = await bootTwoCompanies(["licenses"]);
+    const { licenseId } = await admin.mutation(api.licenses.create, {
+      name: "Adobe Creative Cloud",
+      vendor: "Adobe",
+      kind: "saas",
+      seats: 2,
+      costMinor: 5999,
+      currency: "usd",
+      billing: "monthly",
+      renewalDay: addDays(20),
+      autoRenews: true,
+    });
+    await expect(viewer.mutation(api.licenses.create, { name: "X", kind: "saas", autoRenews: false })).rejects.toThrow();
+    await tech.mutation(api.licenses.assignSeat, { licenseId, userId: await userId("ba-tech") });
+    await expect(tech.mutation(api.licenses.assignSeat, { licenseId, userId: await userId("ba-tech") })).rejects.toThrow(/already has a seat/);
+    const assetId = await makeAsset(admin, "LIC-1");
+    await admin.mutation(api.licenses.assignSeat, { licenseId, assetId });
+    await expect(admin.mutation(api.licenses.assignSeat, { licenseId, userId: await userId("ba-viewer") })).rejects.toThrow(/Every seat is taken/);
+
+    const listed = await viewer.query(api.licenses.list, {});
+    expect(listed.licenses[0]).toMatchObject({ seatsUsed: 2, seatsFree: 0, renewalState: "soon", annualCostMinor: 71988, currency: "USD" });
+    expect(listed.totals).toMatchObject({ count: 1, renewingSoon: 1, annualCostMinor: 71988, annualCurrency: "USD" });
+    expect(listed.canManage).toBe(false);
+
+    const detail = await admin.query(api.licenses.get, { licenseId });
+    expect(detail.seats.map((seat) => seat.holderName)).toEqual(["LIC-1 · Laptop LIC-1", "Tim Tech"]);
+    expect((await admin.query(api.licenses.forHolder, { userId: await userId("ba-tech") })).licenses).toHaveLength(1);
+
+    // Another company sees nothing and cannot touch the license.
+    await expect(other.query(api.licenses.get, { licenseId })).rejects.toThrow();
+    await expect(other.mutation(api.licenses.assignSeat, { licenseId, userId: await userId("ba-other") })).rejects.toThrow();
+
+    await admin.mutation(api.licenses.releaseSeat, { seatId: detail.seats[1]!.id });
+    expect((await admin.query(api.licenses.get, { licenseId })).seats).toHaveLength(1);
+
+    // One renewal reminder per renewal day.
+    expect(await t.mutation(internal.licenses.remindRenewals, {})).toEqual({ reminded: 1 });
+    expect(await t.mutation(internal.licenses.remindRenewals, {})).toEqual({ reminded: 0 });
+    const notes = await t.run(async (ctx) => (await ctx.db.query("notifications").collect()).filter((row) => row.title.includes("Adobe")));
+    expect(notes.length).toBeGreaterThan(0);
+  });
+
+  test("validation", async () => {
+    const { admin } = await bootTwoCompanies(["licenses"]);
+    await expect(admin.mutation(api.licenses.create, { name: " ", kind: "saas", autoRenews: false })).rejects.toThrow(/name/);
+    await expect(admin.mutation(api.licenses.create, { name: "A", kind: "saas", seats: 1.5, autoRenews: false })).rejects.toThrow(/whole number/);
+    await expect(admin.mutation(api.licenses.create, { name: "A", kind: "saas", costMinor: 100, autoRenews: false })).rejects.toThrow(/currency/);
+    await expect(admin.mutation(api.licenses.create, { name: "A", kind: "saas", renewalDay: "soon", autoRenews: false })).rejects.toThrow(/date/);
+  });
+});

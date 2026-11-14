@@ -583,3 +583,19 @@ export {
 } from "./personalReport";
 export * from "./billing";
 export * from "./stripe";
+export {
+  LICENSE_BILLING,
+  LICENSE_BILLING_LABELS,
+  LICENSE_KINDS,
+  LICENSE_KIND_LABELS,
+  LICENSE_NAME_MAX,
+  LICENSE_SEATS_MAX,
+  RENEWAL_SOON_DAYS,
+  annualCostMinor,
+  daysUntil,
+  renewalState,
+  seatUsage,
+  type LicenseBilling,
+  type LicenseKind,
+  type RenewalState,
+} from "./licenses";

@@ -22,6 +22,7 @@ export const COMPANY_FEATURES = [
   "timeLog",
   "approvals",
   "vehicles",
+  "licenses",
 ] as const;
 export type CompanyFeature = (typeof COMPANY_FEATURES)[number];
 
@@ -135,6 +136,12 @@ export const COMPANY_FEATURE_DETAILS: Record<
     description: "Company and personal vehicles for trips, with odometer readings and service reminders.",
     requires: ["mileage"],
     group: "work",
+  },
+  licenses: {
+    label: "Software licenses",
+    description: "Software licenses and SaaS subscriptions: seat counts, renewals, cost, and who holds each seat.",
+    requires: [],
+    group: "core",
   },
 };
 

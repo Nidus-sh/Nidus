@@ -68,6 +68,7 @@ export type NavPath =
   | "/mileage"
   | "/time"
   | "/vehicles"
+  | "/licenses"
   | "/approvals"
   | "/support"
   | "/reports"
@@ -268,6 +269,14 @@ export const NAV_ITEMS: NavItem[] = [
     icon: Receipt,
     anyPermission: ["assets.read", "inventory.read"],
     feature: "invoices",
+  },
+  {
+    to: "/licenses",
+    label: "Licenses",
+    description: "Software licenses, SaaS seats, and renewals",
+    icon: KeyRound,
+    permission: "assets.read",
+    feature: "licenses",
   },
   {
     to: "/categories",
@@ -501,6 +510,7 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/assets": "catalog",
   "/inventory": "catalog",
   "/invoices": "catalog",
+  "/licenses": "catalog",
   "/locations": "catalog",
   "/categories": "catalog",
   "/discovery": "operations",

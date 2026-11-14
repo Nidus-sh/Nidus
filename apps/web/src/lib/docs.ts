@@ -682,6 +682,47 @@ export const DOC_PAGES: readonly DocPage[] = [
     ],
   },
   {
+    slug: "licenses",
+    group: "data",
+    title: "Software licenses",
+    summary:
+      "Track software licenses and SaaS subscriptions: how many seats you pay for, who or which device holds each seat, what they cost, and when they renew.",
+    sections: [
+      {
+        id: "turn-on",
+        heading: "Turning it on",
+        blocks: [
+          p(
+            "An admin turns on **Software licenses** in **Administration → Features**. Anyone who can see assets can see licenses; people who can edit assets add licenses and give out seats.",
+          ),
+        ],
+      },
+      {
+        id: "seats",
+        heading: "Seats",
+        blocks: [
+          p(
+            "Open a license and choose **Assign seat** to give a seat to a person (including people who only exist in your Microsoft directory) or to a device for device-based licenses. Leave **Seats** blank for an unlimited license.",
+          ),
+          list(
+            "When every seat is taken, Nidus will not assign another until you free one or raise the seat count.",
+            "**Free seat** gives a seat back, for example when someone leaves.",
+            "A license with more seats in use than it allows is marked **Over**.",
+          ),
+        ],
+      },
+      {
+        id: "renewals",
+        heading: "Renewals and cost",
+        blocks: [
+          p(
+            "Set **Renews or ends on** and Nidus reminds the license owner and everyone who can edit assets 30 days before, once per renewal date. The list shows what renews in the next 30 days and a yearly cost: monthly prices count twelve times, one-time purchases are left out.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
     slug: "import-export",
     group: "data",
     title: "CSV import and export",
@@ -1096,6 +1137,7 @@ const APP_PATH_DOCS: readonly [string, string][] = [
   ["/discovery", "discovery"],
   ["/support", "support"],
   ["/invoices", "invoices"],
+  ["/licenses", "licenses"],
   ["/import", "import-export"],
   ["/exports", "import-export"],
   ["/reports", "reports"],
