@@ -10,9 +10,15 @@ import {
   summarizeLabels,
   utcDateKey,
   warrantyIsExpiring,
+  RENEWAL_ALERT_DAYS,
+  contractDecisionDay,
+  contractState,
+  isoWeekKey,
+  renewalState,
 } from "@itam/shared";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { hasFeature, loadModules } from "./features";
 import { notifyUsers } from "./notifyFanout";
 import { loadTenets } from "./tenets";
 
@@ -34,6 +40,7 @@ const AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
   source_absent: "discovery.read",
   integration_failed: "admin.access",
   low_stock: "inventory.read",
+  renewals_due: "assets.write",
 };
 
 async function loadRules(ctx: MutationCtx, tenantId: Id<"tenants">): Promise<RuleState[]> {
@@ -161,8 +168,54 @@ export async function runEvaluation(ctx: MutationCtx, tenantId: Id<"tenants">, n
   return { created };
 }
 
+/**
+ * Contracts whose decision day (end minus notice) is within RENEWAL_ALERT_DAYS
+ * and licenses that renew within it. Only for modules the company has on.
+ */
+async function renewalsDue(ctx: MutationCtx, tenantId: Id<"tenants">, now: number) {
+  const modules = await loadModules(ctx, tenantId);
+  const day = utcDateKey(now);
+  const labels: string[] = [];
+  if (hasFeature(modules, "contracts")) {
+    const contracts = await ctx.db
+      .query("contracts")
+      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+      .take(1000);
+    for (const contract of contracts) {
+      if (contractState(contract, day, RENEWAL_ALERT_DAYS) === "decide_soon") {
+        labels.push(`${contract.name} (decide by ${contractDecisionDay(contract.endDay!, contract.noticeDays)})`);
+      }
+    }
+  }
+  if (hasFeature(modules, "licenses")) {
+    const licenses = await ctx.db
+      .query("softwareLicenses")
+      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+      .take(1000);
+    for (const license of licenses) {
+      if (renewalState(license.renewalDay, day, RENEWAL_ALERT_DAYS) === "soon") {
+        labels.push(`${license.name} (${license.autoRenews ? "renews" : "ends"} ${license.renewalDay})`);
+      }
+    }
+  }
+  return labels;
+}
+
 async function summaryFor(ctx: MutationCtx, tenantId: Id<"tenants">, key: AlertRuleKey, now: number) {
   const date = utcDateKey(now);
+  if (key === "renewals_due") {
+    const due = await renewalsDue(ctx, tenantId, now);
+    if (due.length === 0) {
+      return null;
+    }
+    return {
+      title: due.length === 1 ? "A renewal needs a decision" : `${due.length} renewals need a decision`,
+      body: `Within ${RENEWAL_ALERT_DAYS} days: ${summarizeLabels(due)}.`,
+      href: "/contracts",
+      // At most once a week while anything is due.
+      digestKey: `renewals:${isoWeekKey(now)}`,
+    };
+  }
   if (key === "warranty_expiring") {
     const expiring = (await activeAssets(ctx, tenantId)).filter(
       (asset) =>

@@ -62,10 +62,9 @@ describe("software licenses", () => {
     await admin.mutation(api.licenses.releaseSeat, { seatId: detail.seats[1]!.id });
     expect((await admin.query(api.licenses.get, { licenseId })).seats).toHaveLength(1);
 
-    // One renewal reminder per renewal day.
-    expect(await t.mutation(internal.licenses.remindRenewals, {})).toEqual({ reminded: 1 });
-    expect(await t.mutation(internal.licenses.remindRenewals, {})).toEqual({ reminded: 0 });
-    const notes = await t.run(async (ctx) => (await ctx.db.query("notifications").collect()).filter((row) => row.title.includes("Adobe")));
+    // Renewal alerts come from the renewals_due rule.
+    await t.mutation(internal.alerts.evaluateCompany, { tenantId: (await t.run(async (ctx) => (await ctx.db.get(licenseId))!.tenantId)), now: Date.now() });
+    const notes = await t.run(async (ctx) => (await ctx.db.query("notifications").collect()).filter((row) => row.body.includes("Adobe Creative Cloud")));
     expect(notes.length).toBeGreaterThan(0);
   });
 

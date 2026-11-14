@@ -1894,14 +1894,53 @@ export default defineSchema({
     autoRenews: v.boolean(),
     ownerUserId: v.optional(v.id("users")),
     notes: v.optional(v.string()),
-    /** Last renewal day a reminder went out for, so each renewal is reminded once. */
-    remindedForDay: v.optional(v.string()),
     isArchived: v.boolean(),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
-    .index("by_company_and_archived", ["tenantId", "isArchived"])
-    .index("by_renewal", ["isArchived", "renewalDay"]),
+    .index("by_company_and_archived", ["tenantId", "isArchived"]),
+
+  /**
+   * Contracts (module `contracts`): support, maintenance, lease, extended
+   * warranty and service agreements. `noticeDays` before `endDay` is the day a
+   * decision is due, which the `renewals_due` alert rule uses.
+   */
+  contracts: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    vendor: v.optional(v.string()),
+    kind: v.union(
+      v.literal("support"),
+      v.literal("maintenance"),
+      v.literal("lease"),
+      v.literal("warranty"),
+      v.literal("service"),
+      v.literal("other"),
+    ),
+    reference: v.optional(v.string()),
+    startDay: v.optional(v.string()),
+    endDay: v.optional(v.string()),
+    noticeDays: v.optional(v.number()),
+    autoRenews: v.boolean(),
+    costMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    billing: v.optional(v.union(v.literal("monthly"), v.literal("yearly"), v.literal("one_time"))),
+    ownerUserId: v.optional(v.id("users")),
+    notes: v.optional(v.string()),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+
+  /** An asset covered by a contract. */
+  contractAssets: defineTable({
+    tenantId: v.id("tenants"),
+    contractId: v.id("contracts"),
+    assetId: v.id("assets"),
+    addedAt: v.number(),
+  })
+    .index("by_contract", ["contractId"])
+    .index("by_company_and_asset", ["tenantId", "assetId"]),
 
   /** One seat of a license, held by a person (account or directory-only) or a device. */
   licenseSeats: defineTable({

@@ -23,6 +23,7 @@ export const COMPANY_FEATURES = [
   "approvals",
   "vehicles",
   "licenses",
+  "contracts",
 ] as const;
 export type CompanyFeature = (typeof COMPANY_FEATURES)[number];
 
@@ -140,6 +141,12 @@ export const COMPANY_FEATURE_DETAILS: Record<
   licenses: {
     label: "Software licenses",
     description: "Software licenses and SaaS subscriptions: seat counts, renewals, cost, and who holds each seat.",
+    requires: [],
+    group: "core",
+  },
+  contracts: {
+    label: "Contracts",
+    description: "Support, maintenance, lease and extended warranty contracts, the assets they cover, and renewal alerts.",
     requires: [],
     group: "core",
   },

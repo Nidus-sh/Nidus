@@ -37,6 +37,7 @@ import { Route as AppApprovalsRouteImport } from './routes/_app/approvals'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
 import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
 import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
+import { Route as AppContractsRouteImport } from './routes/_app/contracts'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
 import { Route as AppExportsRouteImport } from './routes/_app/exports'
@@ -87,6 +88,7 @@ import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppAssetsNewRouteImport } from './routes/_app/assets.new'
 import { Route as AppCategoriesCategoryIdRouteImport } from './routes/_app/categories.$categoryId'
+import { Route as AppContractsContractIdRouteImport } from './routes/_app/contracts_.$contractId'
 import { Route as AppInventoryItemIdRouteImport } from './routes/_app/inventory.$itemId'
 import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
 import { Route as AppLicensesLicenseIdRouteImport } from './routes/_app/licenses_.$licenseId'
@@ -248,6 +250,11 @@ const AppBudgetsRoute = AppBudgetsRouteImport.update({
 const AppCategoriesRoute = AppCategoriesRouteImport.update({
   id: '/categories',
   path: '/categories',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppContractsRoute = AppContractsRouteImport.update({
+  id: '/contracts',
+  path: '/contracts',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDashboardRoute = AppDashboardRouteImport.update({
@@ -500,6 +507,11 @@ const AppCategoriesCategoryIdRoute = AppCategoriesCategoryIdRouteImport.update({
   path: '/$categoryId',
   getParentRoute: () => AppCategoriesRoute,
 } as any)
+const AppContractsContractIdRoute = AppContractsContractIdRouteImport.update({
+  id: '/contracts_/$contractId',
+  path: '/contracts/$contractId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppInventoryItemIdRoute = AppInventoryItemIdRouteImport.update({
   id: '/$itemId',
   path: '/$itemId',
@@ -650,6 +662,7 @@ export interface FileRoutesByFullPath {
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
+  '/contracts': typeof AppContractsRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/exports': typeof AppExportsRoute
@@ -700,6 +713,7 @@ export interface FileRoutesByFullPath {
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/contracts/$contractId': typeof AppContractsContractIdRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/licenses/$licenseId': typeof AppLicensesLicenseIdRoute
@@ -752,6 +766,7 @@ export interface FileRoutesByTo {
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
+  '/contracts': typeof AppContractsRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/exports': typeof AppExportsRoute
@@ -801,6 +816,7 @@ export interface FileRoutesByTo {
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/contracts/$contractId': typeof AppContractsContractIdRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/licenses/$licenseId': typeof AppLicensesLicenseIdRoute
@@ -855,6 +871,7 @@ export interface FileRoutesById {
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/budgets': typeof AppBudgetsRoute
   '/_app/categories': typeof AppCategoriesRouteWithChildren
+  '/_app/contracts': typeof AppContractsRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
   '/_app/exports': typeof AppExportsRoute
@@ -905,6 +922,7 @@ export interface FileRoutesById {
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/assets/new': typeof AppAssetsNewRoute
   '/_app/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/_app/contracts_/$contractId': typeof AppContractsContractIdRoute
   '/_app/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
   '/_app/licenses_/$licenseId': typeof AppLicensesLicenseIdRoute
@@ -959,6 +977,7 @@ export interface FileRouteTypes {
     | '/assets'
     | '/budgets'
     | '/categories'
+    | '/contracts'
     | '/dashboard'
     | '/discovery'
     | '/exports'
@@ -1009,6 +1028,7 @@ export interface FileRouteTypes {
     | '/assets/$assetId'
     | '/assets/new'
     | '/categories/$categoryId'
+    | '/contracts/$contractId'
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
     | '/licenses/$licenseId'
@@ -1061,6 +1081,7 @@ export interface FileRouteTypes {
     | '/assets'
     | '/budgets'
     | '/categories'
+    | '/contracts'
     | '/dashboard'
     | '/discovery'
     | '/exports'
@@ -1110,6 +1131,7 @@ export interface FileRouteTypes {
     | '/assets/$assetId'
     | '/assets/new'
     | '/categories/$categoryId'
+    | '/contracts/$contractId'
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
     | '/licenses/$licenseId'
@@ -1163,6 +1185,7 @@ export interface FileRouteTypes {
     | '/_app/assets'
     | '/_app/budgets'
     | '/_app/categories'
+    | '/_app/contracts'
     | '/_app/dashboard'
     | '/_app/discovery'
     | '/_app/exports'
@@ -1213,6 +1236,7 @@ export interface FileRouteTypes {
     | '/_app/assets/$assetId'
     | '/_app/assets/new'
     | '/_app/categories/$categoryId'
+    | '/_app/contracts_/$contractId'
     | '/_app/inventory/$itemId'
     | '/_app/invoices/$invoiceId'
     | '/_app/licenses_/$licenseId'
@@ -1476,6 +1500,13 @@ declare module '@tanstack/react-router' {
       path: '/categories'
       fullPath: '/categories'
       preLoaderRoute: typeof AppCategoriesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/contracts': {
+      id: '/_app/contracts'
+      path: '/contracts'
+      fullPath: '/contracts'
+      preLoaderRoute: typeof AppContractsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/dashboard': {
@@ -1828,6 +1859,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCategoriesCategoryIdRouteImport
       parentRoute: typeof AppCategoriesRoute
     }
+    '/_app/contracts_/$contractId': {
+      id: '/_app/contracts_/$contractId'
+      path: '/contracts/$contractId'
+      fullPath: '/contracts/$contractId'
+      preLoaderRoute: typeof AppContractsContractIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/inventory/$itemId': {
       id: '/_app/inventory/$itemId'
       path: '/$itemId'
@@ -2134,6 +2172,7 @@ interface AppRouteChildren {
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
   AppBudgetsRoute: typeof AppBudgetsRoute
   AppCategoriesRoute: typeof AppCategoriesRouteWithChildren
+  AppContractsRoute: typeof AppContractsRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
   AppExportsRoute: typeof AppExportsRoute
@@ -2153,6 +2192,7 @@ interface AppRouteChildren {
   AppSupportRoute: typeof AppSupportRoute
   AppTimeRoute: typeof AppTimeRoute
   AppVehiclesRoute: typeof AppVehiclesRoute
+  AppContractsContractIdRoute: typeof AppContractsContractIdRoute
   AppLicensesLicenseIdRoute: typeof AppLicensesLicenseIdRoute
   AppMileageTripIdRoute: typeof AppMileageTripIdRoute
   AppMileageStatementRoute: typeof AppMileageStatementRoute
@@ -2166,6 +2206,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAssetsRoute: AppAssetsRouteWithChildren,
   AppBudgetsRoute: AppBudgetsRoute,
   AppCategoriesRoute: AppCategoriesRouteWithChildren,
+  AppContractsRoute: AppContractsRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,
   AppExportsRoute: AppExportsRoute,
@@ -2185,6 +2226,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSupportRoute: AppSupportRoute,
   AppTimeRoute: AppTimeRoute,
   AppVehiclesRoute: AppVehiclesRoute,
+  AppContractsContractIdRoute: AppContractsContractIdRoute,
   AppLicensesLicenseIdRoute: AppLicensesLicenseIdRoute,
   AppMileageTripIdRoute: AppMileageTripIdRoute,
   AppMileageStatementRoute: AppMileageStatementRoute,

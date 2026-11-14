@@ -66,6 +66,7 @@ import {
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { AssetCoverage } from "~/components/asset-coverage";
 
 export const Route = createFileRoute("/_app/assets/$assetId")({
   component: AssetDetailPage,
@@ -564,6 +565,7 @@ function AssetDetailPage() {
                   )}
                 </div>
               </Section>
+              <AssetCoverage assetId={asset.id} />
               <Section title="Label">
                 <div className="rounded-lg border p-4">
                   <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />

@@ -2,8 +2,8 @@
  * Software licenses and SaaS seats (module `licenses`). Each license has a
  * seat count (absent = unlimited), a cost per billing period, and a renewal
  * day. Seats are held by a person (account or directory-only, #65) or by a
- * device. A daily cron reminds people who can edit assets once per renewal,
- * RENEWAL_SOON_DAYS before it.
+ * device. Renewal alerts come from the `renewals_due` alert rule
+ * (lib/alertEval.ts), together with contracts.
  *
  * Read needs `assets.read`, changes need `assets.write`.
  */
@@ -11,7 +11,6 @@ import {
   LICENSE_NAME_MAX,
   LICENSE_SEATS_MAX,
   NOTES_MAX,
-  RENEWAL_SOON_DAYS,
   annualCostMinor,
   daysUntil,
   isDay,
@@ -20,13 +19,11 @@ import {
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { resolveHolder } from "./lib/assignees";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
-import { hasFeature, loadModules, requireFeature } from "./lib/features";
-import { notifyUsers } from "./lib/notifyFanout";
-import { usersWithPermission } from "./lib/permissionHolders";
+import { requireFeature } from "./lib/features";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -306,12 +303,7 @@ export const update = mutation({
     const license = await loadLicense(ctx, tenantId, args.licenseId);
     const { licenseId, ...input } = args;
     const clean = await cleanLicense(ctx, tenantId, input);
-    await ctx.db.patch(license._id, {
-      ...clean,
-      // A new renewal day gets its own reminder.
-      ...(clean.renewalDay !== license.renewalDay ? { remindedForDay: undefined } : {}),
-      updatedAt: Date.now(),
-    });
+    await ctx.db.patch(license._id, { ...clean, updatedAt: Date.now() });
     await writeAudit(ctx, {
       tenantId,
       actorUserId: access.user._id,
@@ -443,48 +435,3 @@ export async function releaseSeatsForPerson(
   for (const seat of rows) await ctx.db.delete(seat._id);
   return rows.length;
 }
-
-/** Daily: one reminder per renewal, RENEWAL_SOON_DAYS ahead, to people who can edit assets and the owner. */
-export const remindRenewals = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const day = today();
-    const until = new Date(Date.parse(`${day}T00:00:00Z`) + RENEWAL_SOON_DAYS * 86_400_000).toISOString().slice(0, 10);
-    const due = await ctx.db
-      .query("softwareLicenses")
-      .withIndex("by_renewal", (q) => q.eq("isArchived", false).gte("renewalDay", day).lte("renewalDay", until))
-      .take(2000);
-    const now = Date.now();
-    const companyOn = new Map<string, boolean>();
-    let reminded = 0;
-    for (const license of due) {
-      if (!license.renewalDay || license.remindedForDay === license.renewalDay) continue;
-      let on = companyOn.get(license.tenantId);
-      if (on === undefined) {
-        on = hasFeature(await loadModules(ctx, license.tenantId), "licenses");
-        companyOn.set(license.tenantId, on);
-      }
-      if (!on) continue;
-      const userIds = await usersWithPermission(ctx, license.tenantId, "assets.write");
-      if (license.ownerUserId) userIds.push(license.ownerUserId);
-      const days = daysUntil(license.renewalDay, day) ?? 0;
-      if (userIds.length > 0) {
-        await notifyUsers(ctx, {
-          tenantId: license.tenantId,
-          userIds,
-          severity: "info",
-          title: `${license.name} ${license.autoRenews ? "renews" : "expires"} ${days === 0 ? "today" : `in ${days} day${days === 1 ? "" : "s"}`}`,
-          body: `${license.name}${license.vendor ? ` (${license.vendor})` : ""} ${license.autoRenews ? "renews" : "ends"} on ${license.renewalDay}. Check the seat count before then.`,
-          href: `/licenses/${license._id}`,
-          digestKey: `license_renewal:${license._id}:${license.renewalDay}`,
-          ruleKey: "license_renewal",
-          channels: ["email"],
-          now,
-        });
-      }
-      await ctx.db.patch(license._id, { remindedForDay: license.renewalDay });
-      reminded += 1;
-    }
-    return { reminded };
-  },
-});

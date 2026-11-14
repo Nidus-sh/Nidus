@@ -716,7 +716,34 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Renewals and cost",
         blocks: [
           p(
-            "Set **Renews or ends on** and Nidus reminds the license owner and everyone who can edit assets 30 days before, once per renewal date. The list shows what renews in the next 30 days and a yearly cost: monthly prices count twelve times, one-time purchases are left out.",
+            "Set **Renews or ends on** and the weekly **Renewals due** alert lists the license during the 30 days before (see [Contracts and renewals](/doc/contracts#renewals)). The list shows what renews in the next 30 days and a yearly cost: monthly prices count twelve times, one-time purchases are left out.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "contracts",
+    group: "data",
+    title: "Contracts and renewals",
+    summary:
+      "Keep support, maintenance, lease and extended warranty contracts with the assets they cover, and get a heads-up before you have to decide on renewal.",
+    sections: [
+      {
+        id: "contracts",
+        heading: "Contracts",
+        blocks: [
+          p(
+            "An admin turns on **Contracts** in **Administration → Features**. People who can edit assets add a contract with its dates, cost and **notice period**: how long before the end you must cancel or renegotiate. Add the assets it covers from the contract page; each asset's page lists its contracts and license seats.",
+          ),
+        ],
+      },
+      {
+        id: "renewals",
+        heading: "Renewal alerts",
+        blocks: [
+          p(
+            "The **Renewals due** alert rule sends a weekly summary of contracts whose notice deadline is within 30 days and licenses that renew within 30 days, to people who can edit assets. Turn it off or change its channels in **Administration → Alerts**. Asset warranty dates keep their own **Warranty expiring** rule.",
           ),
         ],
       },
@@ -1138,6 +1165,7 @@ const APP_PATH_DOCS: readonly [string, string][] = [
   ["/support", "support"],
   ["/invoices", "invoices"],
   ["/licenses", "licenses"],
+  ["/contracts", "contracts"],
   ["/import", "import-export"],
   ["/exports", "import-export"],
   ["/reports", "reports"],

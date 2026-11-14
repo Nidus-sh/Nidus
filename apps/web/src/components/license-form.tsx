@@ -156,7 +156,7 @@ export function LicenseForm({
         <Field>
           <FieldLabel htmlFor="license-renewal">Renews or ends on</FieldLabel>
           <Input id="license-renewal" type="date" value={draft.renewalDay} onChange={(event) => set("renewalDay", event.target.value)} />
-          <FieldDescription>People who can edit assets get a reminder 30 days before.</FieldDescription>
+          <FieldDescription>Listed in the weekly Renewals due alert during the 30 days before.</FieldDescription>
         </Field>
         <div className="flex items-end pb-2">
           <CheckField id="license-auto" label="Renews automatically" checked={draft.autoRenews} onCheckedChange={(value) => set("autoRenews", value)} />

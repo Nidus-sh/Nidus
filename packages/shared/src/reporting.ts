@@ -50,6 +50,7 @@ export const ALERT_RULE_KEYS = [
   "source_absent",
   "integration_failed",
   "low_stock",
+  "renewals_due",
 ] as const;
 export type AlertRuleKey = (typeof ALERT_RULE_KEYS)[number];
 
@@ -122,6 +123,15 @@ export const ALERT_RULE_DEFAULTS: readonly AlertRuleDefault[] = [
     key: "low_stock",
     label: "Low stock",
     description: "Daily summary when stock items are out or at or below their reorder point.",
+    severity: "info",
+    email: true,
+    teams: false,
+    push: false,
+  },
+  {
+    key: "renewals_due",
+    label: "Renewals due",
+    description: "Weekly summary of contracts that need a decision and licenses that renew within 30 days.",
     severity: "info",
     email: true,
     teams: false,
