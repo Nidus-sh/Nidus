@@ -788,6 +788,34 @@ export const DOC_PAGES: readonly DocPage[] = [
     ],
   },
   {
+    slug: "repairs-disposal",
+    group: "data",
+    title: "Repairs and disposal",
+    summary:
+      "Keep each asset's repair and maintenance history, and record how it left the company with data-wipe and e-waste certificates.",
+    sections: [
+      {
+        id: "repairs",
+        heading: "Repairs and maintenance",
+        blocks: [
+          p(
+            "An admin turns on **Repairs and disposal** in **Administration → Features**. On an asset's **Repairs** tab, people who can edit assets choose **Log repair or service** with the vendor and case number. If nobody holds the asset, you can mark it **In repair** until the record is closed; closing it puts back the status it had. **Repairs** in the menu lists everything still open.",
+          ),
+        ],
+      },
+      {
+        id: "disposal",
+        heading: "Disposal and certificates",
+        blocks: [
+          p(
+            "People who can archive assets choose **Record disposal**: how it left (recycled, resold, donated, destroyed or returned), the data wipe (NIST 800-88 Clear or Purge, physical destruction, or none), the wipe and e-waste certificate numbers, and the certificate file. The asset becomes **Retired**. A disposal without a wipe needs a note saying why. **Undo disposal** removes a record entered by mistake.",
+          ),
+          p("The **Repairs** page counts disposals that claim a wipe but have no certificate number or file, so audit gaps stand out."),
+        ],
+      },
+    ],
+  },
+  {
     slug: "import-export",
     group: "data",
     title: "CSV import and export",
@@ -1205,6 +1233,7 @@ const APP_PATH_DOCS: readonly [string, string][] = [
   ["/licenses", "licenses"],
   ["/contracts", "contracts"],
   ["/lifecycle", "onboarding"],
+  ["/repairs", "repairs-disposal"],
   ["/import", "import-export"],
   ["/exports", "import-export"],
   ["/reports", "reports"],

@@ -1983,6 +1983,58 @@ export default defineSchema({
     doneByUserId: v.optional(v.id("users")),
   }).index("by_checklist", ["checklistId"]),
 
+  /** One repair, service, upgrade or inspection of one asset (module `maintenance`). */
+  maintenanceRecords: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    kind: v.union(v.literal("repair"), v.literal("maintenance"), v.literal("upgrade"), v.literal("inspection")),
+    status: v.union(v.literal("open"), v.literal("done"), v.literal("cancelled")),
+    title: v.string(),
+    vendor: v.optional(v.string()),
+    reference: v.optional(v.string()),
+    costMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    /** Asset status before this record set it to in_repair; restored on close. */
+    previousStatus: v.optional(v.string()),
+    resolution: v.optional(v.string()),
+    openedAt: v.number(),
+    openedByUserId: v.id("users"),
+    closedAt: v.optional(v.number()),
+    closedByUserId: v.optional(v.id("users")),
+  })
+    .index("by_asset", ["assetId"])
+    .index("by_company_and_status", ["tenantId", "status"]),
+
+  /** How an asset left the company, with data-wipe and e-waste evidence. One per asset. */
+  assetDisposals: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    method: v.union(v.literal("recycled"), v.literal("resold"), v.literal("donated"), v.literal("destroyed"), v.literal("returned")),
+    disposedDay: v.string(),
+    vendor: v.optional(v.string()),
+    wipeMethod: v.union(
+      v.literal("nist_clear"),
+      v.literal("nist_purge"),
+      v.literal("physical"),
+      v.literal("none"),
+      v.literal("not_applicable"),
+    ),
+    wipeCertificateRef: v.optional(v.string()),
+    ewasteCertificateRef: v.optional(v.string()),
+    /** Certificate file in R2 (invoice purpose: PDF or image). */
+    certificateFileKey: v.optional(v.string()),
+    certificateFileName: v.optional(v.string()),
+    proceedsMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    /** Asset status before disposal, so an undo can restore it. */
+    previousStatus: v.string(),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_asset", ["assetId"])
+    .index("by_company_and_day", ["tenantId", "disposedDay"]),
+
   /** One seat of a license, held by a person (account or directory-only) or a device. */
   licenseSeats: defineTable({
     tenantId: v.id("tenants"),

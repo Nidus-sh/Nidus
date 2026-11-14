@@ -67,6 +67,8 @@ import { Field, FieldLabel } from "~/components/ui/field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { AssetCoverage } from "~/components/asset-coverage";
+import { AssetMaintenance } from "~/components/asset-maintenance";
+import { useFeature } from "~/lib/features";
 
 export const Route = createFileRoute("/_app/assets/$assetId")({
   component: AssetDetailPage,
@@ -150,6 +152,7 @@ function AssetDetailPage() {
     ["assets.write", "inventory.write", "assets.assign"].includes(permission),
   );
   const canReadSupport = access?.permissions.includes("support.read") ?? false;
+  const maintenanceOn = useFeature("maintenance");
   const canWriteSupport = access?.permissions.includes("support.write") ?? false;
   const support = useQuery(
     api.support.forAsset,
@@ -340,6 +343,7 @@ function AssetDetailPage() {
           <TabsTrigger value="overview">Overview</TabsTrigger>
           <TabsTrigger value="history">History</TabsTrigger>
           <TabsTrigger value="files">Photos and invoices</TabsTrigger>
+          {maintenanceOn ? <TabsTrigger value="repairs">Repairs</TabsTrigger> : null}
           {canReadSupport ? (
             <TabsTrigger value="support">
               Support
@@ -630,6 +634,8 @@ function AssetDetailPage() {
           <AssetInvoices assetId={asset.id} canWrite={canTransfer} />
           <RecordProjects kind="asset" targetId={asset.id} />
         </TabsContent>
+
+        <TabsContent value="repairs">{maintenanceOn && asset ? <AssetMaintenance assetId={asset.id} /> : null}</TabsContent>
 
         {canReadSupport ? (
           <TabsContent value="support" className="flex flex-col gap-3">

@@ -24,6 +24,7 @@ import { resolveHolder } from "./lib/assignees";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
+import { inScope } from "./lib/locationScope";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -356,7 +357,9 @@ export const assignSeat = mutation({
     if (args.assetId) {
       if (args.userId || args.personId) throw itamError("BAD_REQUEST", "Assign a seat to a person or a device, not both.");
       const asset = await ctx.db.get(args.assetId);
-      if (!asset || asset.tenantId !== tenantId) throw itamError("NOT_FOUND", "That device is not in this company.");
+      if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) {
+        throw itamError("NOT_FOUND", "That device is not in this company.");
+      }
       if (seats.some((seat) => seat.assetId === asset._id)) throw itamError("BAD_REQUEST", "That device already has a seat.");
       holder = { assetId: asset._id, holderName: `${asset.assetTag} · ${asset.name}` };
     } else {

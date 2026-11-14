@@ -53,6 +53,7 @@ import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
 import { Route as AppProjectsRouteImport } from './routes/_app/projects'
 import { Route as AppReceiptsRouteImport } from './routes/_app/receipts'
+import { Route as AppRepairsRouteImport } from './routes/_app/repairs'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppScanRouteImport } from './routes/_app/scan'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
@@ -332,6 +333,11 @@ const AppProjectsRoute = AppProjectsRouteImport.update({
 const AppReceiptsRoute = AppReceiptsRouteImport.update({
   id: '/receipts',
   path: '/receipts',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRepairsRoute = AppRepairsRouteImport.update({
+  id: '/repairs',
+  path: '/repairs',
   getParentRoute: () => AppRoute,
 } as any)
 const AppReportsRoute = AppReportsRouteImport.update({
@@ -690,6 +696,7 @@ export interface FileRoutesByFullPath {
   '/profile': typeof AppProfileRoute
   '/projects': typeof AppProjectsRoute
   '/receipts': typeof AppReceiptsRouteWithChildren
+  '/repairs': typeof AppRepairsRoute
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
@@ -796,6 +803,7 @@ export interface FileRoutesByTo {
   '/profile': typeof AppProfileRoute
   '/projects': typeof AppProjectsRoute
   '/receipts': typeof AppReceiptsRouteWithChildren
+  '/repairs': typeof AppRepairsRoute
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
@@ -903,6 +911,7 @@ export interface FileRoutesById {
   '/_app/profile': typeof AppProfileRoute
   '/_app/projects': typeof AppProjectsRoute
   '/_app/receipts': typeof AppReceiptsRouteWithChildren
+  '/_app/repairs': typeof AppRepairsRoute
   '/_app/reports': typeof AppReportsRoute
   '/_app/scan': typeof AppScanRoute
   '/_app/support': typeof AppSupportRoute
@@ -1011,6 +1020,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/projects'
     | '/receipts'
+    | '/repairs'
     | '/reports'
     | '/scan'
     | '/support'
@@ -1117,6 +1127,7 @@ export interface FileRouteTypes {
     | '/profile'
     | '/projects'
     | '/receipts'
+    | '/repairs'
     | '/reports'
     | '/scan'
     | '/support'
@@ -1223,6 +1234,7 @@ export interface FileRouteTypes {
     | '/_app/profile'
     | '/_app/projects'
     | '/_app/receipts'
+    | '/_app/repairs'
     | '/_app/reports'
     | '/_app/scan'
     | '/_app/support'
@@ -1636,6 +1648,13 @@ declare module '@tanstack/react-router' {
       path: '/receipts'
       fullPath: '/receipts'
       preLoaderRoute: typeof AppReceiptsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/repairs': {
+      id: '/_app/repairs'
+      path: '/repairs'
+      fullPath: '/repairs'
+      preLoaderRoute: typeof AppRepairsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/reports': {
@@ -2226,6 +2245,7 @@ interface AppRouteChildren {
   AppProfileRoute: typeof AppProfileRoute
   AppProjectsRoute: typeof AppProjectsRoute
   AppReceiptsRoute: typeof AppReceiptsRouteWithChildren
+  AppRepairsRoute: typeof AppRepairsRoute
   AppReportsRoute: typeof AppReportsRoute
   AppScanRoute: typeof AppScanRoute
   AppSupportRoute: typeof AppSupportRoute
@@ -2262,6 +2282,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppProfileRoute: AppProfileRoute,
   AppProjectsRoute: AppProjectsRoute,
   AppReceiptsRoute: AppReceiptsRouteWithChildren,
+  AppRepairsRoute: AppRepairsRoute,
   AppReportsRoute: AppReportsRoute,
   AppScanRoute: AppScanRoute,
   AppSupportRoute: AppSupportRoute,

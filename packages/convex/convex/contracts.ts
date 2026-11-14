@@ -22,6 +22,7 @@ import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/s
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
+import { inScope } from "./lib/locationScope";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -129,7 +130,8 @@ export const get = query({
     const assets = [];
     for (const row of rows) {
       const asset = await ctx.db.get(row.assetId);
-      if (!asset || asset.tenantId !== tenantId) continue;
+      // Assets outside the viewer's location scope are left out.
+      if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) continue;
       assets.push({
         linkId: row._id,
         assetId: asset._id,
@@ -326,7 +328,9 @@ export const addAssets = mutation({
     for (const assetId of args.assetIds) {
       if (existing.has(assetId)) continue;
       const asset = await ctx.db.get(assetId);
-      if (!asset || asset.tenantId !== tenantId) throw itamError("NOT_FOUND", "An asset is not in this company.");
+      if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) {
+        throw itamError("NOT_FOUND", "An asset is not in this company.");
+      }
       await ctx.db.insert("contractAssets", { tenantId, contractId: contract._id, assetId, addedAt: now });
       existing.add(assetId);
       added += 1;

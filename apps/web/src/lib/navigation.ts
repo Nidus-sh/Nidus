@@ -34,6 +34,7 @@ import {
   Tags,
   Users,
   Warehouse,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -72,6 +73,7 @@ export type NavPath =
   | "/licenses"
   | "/contracts"
   | "/lifecycle"
+  | "/repairs"
   | "/approvals"
   | "/support"
   | "/reports"
@@ -288,6 +290,14 @@ export const NAV_ITEMS: NavItem[] = [
     icon: FileSignature,
     permission: "assets.read",
     feature: "contracts",
+  },
+  {
+    to: "/repairs",
+    label: "Repairs",
+    description: "Repairs, maintenance, and disposal records",
+    icon: Wrench,
+    permission: "assets.read",
+    feature: "maintenance",
   },
   {
     to: "/categories",
@@ -531,6 +541,7 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/invoices": "catalog",
   "/licenses": "catalog",
   "/contracts": "catalog",
+  "/repairs": "catalog",
   "/locations": "catalog",
   "/categories": "catalog",
   "/discovery": "operations",

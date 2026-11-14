@@ -621,3 +621,17 @@ export {
   type LifecycleKind,
   type LifecycleTaskKind,
 } from "./lifecycle";
+export {
+  DISPOSAL_METHODS,
+  DISPOSAL_METHOD_LABELS,
+  MAINTENANCE_KINDS,
+  MAINTENANCE_KIND_LABELS,
+  MAINTENANCE_STATUSES,
+  WIPE_METHODS,
+  WIPE_METHOD_LABELS,
+  wipeNeedsNote,
+  type DisposalMethod,
+  type MaintenanceKind,
+  type MaintenanceStatus,
+  type WipeMethod,
+} from "./maintenance";

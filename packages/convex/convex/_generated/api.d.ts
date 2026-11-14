@@ -131,6 +131,7 @@ import type * as lib_tenets from "../lib/tenets.js";
 import type * as lib_totp from "../lib/totp.js";
 import type * as lib_webauthn from "../lib/webauthn.js";
 import type * as locations from "../locations.js";
+import type * as maintenance from "../maintenance.js";
 import type * as mileage from "../mileage.js";
 import type * as mileageRoute from "../mileageRoute.js";
 import type * as monthEndReport from "../monthEndReport.js";
@@ -294,6 +295,7 @@ declare const fullApi: ApiFromModules<{
   "lib/totp": typeof lib_totp;
   "lib/webauthn": typeof lib_webauthn;
   locations: typeof locations;
+  maintenance: typeof maintenance;
   mileage: typeof mileage;
   mileageRoute: typeof mileageRoute;
   monthEndReport: typeof monthEndReport;
