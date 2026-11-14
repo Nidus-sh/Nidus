@@ -77,6 +77,7 @@ import { Route as PlatformResetPasswordRouteImport } from './routes/platform/res
 import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
 import { Route as AppAdminAiRouteImport } from './routes/_app/admin/ai'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
+import { Route as AppAdminApiRouteImport } from './routes/_app/admin/api'
 import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
 import { Route as AppAdminBillingRouteImport } from './routes/_app/admin/billing'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
@@ -105,6 +106,7 @@ import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects
 import { Route as AppReceiptsReceiptIdRouteImport } from './routes/_app/receipts.$receiptId'
 import { Route as AppVehiclesVehicleIdRouteImport } from './routes/_app/vehicles_.$vehicleId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
 import { Route as PlatformConsoleFeatureRequestsRouteImport } from './routes/platform/_console/feature-requests'
@@ -457,6 +459,11 @@ const AppAdminAlertsRoute = AppAdminAlertsRouteImport.update({
   path: '/alerts',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
+const AppAdminApiRoute = AppAdminApiRouteImport.update({
+  id: '/api',
+  path: '/api',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminAuditRoute = AppAdminAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
@@ -597,6 +604,11 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
+  id: '/api/v1/$',
+  path: '/api/v1/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformConsoleIndexRoute = PlatformConsoleIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -732,6 +744,7 @@ export interface FileRoutesByFullPath {
   '/features/': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
+  '/admin/api': typeof AppAdminApiRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/billing': typeof AppAdminBillingRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -760,6 +773,7 @@ export interface FileRoutesByFullPath {
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
@@ -840,6 +854,7 @@ export interface FileRoutesByTo {
   '/features': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
+  '/admin/api': typeof AppAdminApiRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/billing': typeof AppAdminBillingRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -868,6 +883,7 @@ export interface FileRoutesByTo {
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
@@ -951,6 +967,7 @@ export interface FileRoutesById {
   '/features/': typeof FeaturesIndexRoute
   '/_app/admin/ai': typeof AppAdminAiRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
+  '/_app/admin/api': typeof AppAdminApiRoute
   '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/billing': typeof AppAdminBillingRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
@@ -979,6 +996,7 @@ export interface FileRoutesById {
   '/_app/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/_app/vehicles_/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
   '/platform/_console/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/_console/messages': typeof PlatformConsoleMessagesRoute
@@ -1062,6 +1080,7 @@ export interface FileRouteTypes {
     | '/features/'
     | '/admin/ai'
     | '/admin/alerts'
+    | '/admin/api'
     | '/admin/audit'
     | '/admin/billing'
     | '/admin/branding'
@@ -1090,6 +1109,7 @@ export interface FileRouteTypes {
     | '/receipts/$receiptId'
     | '/vehicles/$vehicleId'
     | '/api/auth/$'
+    | '/api/v1/$'
     | '/platform/audit'
     | '/platform/feature-requests'
     | '/platform/messages'
@@ -1170,6 +1190,7 @@ export interface FileRouteTypes {
     | '/features'
     | '/admin/ai'
     | '/admin/alerts'
+    | '/admin/api'
     | '/admin/audit'
     | '/admin/billing'
     | '/admin/branding'
@@ -1198,6 +1219,7 @@ export interface FileRouteTypes {
     | '/receipts/$receiptId'
     | '/vehicles/$vehicleId'
     | '/api/auth/$'
+    | '/api/v1/$'
     | '/platform/audit'
     | '/platform/feature-requests'
     | '/platform/messages'
@@ -1280,6 +1302,7 @@ export interface FileRouteTypes {
     | '/features/'
     | '/_app/admin/ai'
     | '/_app/admin/alerts'
+    | '/_app/admin/api'
     | '/_app/admin/audit'
     | '/_app/admin/billing'
     | '/_app/admin/branding'
@@ -1308,6 +1331,7 @@ export interface FileRouteTypes {
     | '/_app/receipts/$receiptId'
     | '/_app/vehicles_/$vehicleId'
     | '/api/auth/$'
+    | '/api/v1/$'
     | '/platform/_console/audit'
     | '/platform/_console/feature-requests'
     | '/platform/_console/messages'
@@ -1362,6 +1386,7 @@ export interface RootRouteChildren {
   DocIndexRoute: typeof DocIndexRoute
   FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiV1SplatRoute: typeof ApiV1SplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1842,6 +1867,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminAlertsRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/api': {
+      id: '/_app/admin/api'
+      path: '/api'
+      fullPath: '/admin/api'
+      preLoaderRoute: typeof AppAdminApiRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/audit': {
       id: '/_app/admin/audit'
       path: '/audit'
@@ -2038,6 +2070,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/$': {
+      id: '/api/v1/$'
+      path: '/api/v1/$'
+      fullPath: '/api/v1/$'
+      preLoaderRoute: typeof ApiV1SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/_console/': {
       id: '/platform/_console/'
       path: '/'
@@ -2140,6 +2179,7 @@ const AppAdminUsersRouteWithChildren = AppAdminUsersRoute._addFileChildren(
 interface AppAdminRouteRouteChildren {
   AppAdminAiRoute: typeof AppAdminAiRoute
   AppAdminAlertsRoute: typeof AppAdminAlertsRoute
+  AppAdminApiRoute: typeof AppAdminApiRoute
   AppAdminAuditRoute: typeof AppAdminAuditRoute
   AppAdminBillingRoute: typeof AppAdminBillingRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
@@ -2156,6 +2196,7 @@ interface AppAdminRouteRouteChildren {
 const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
   AppAdminAiRoute: AppAdminAiRoute,
   AppAdminAlertsRoute: AppAdminAlertsRoute,
+  AppAdminApiRoute: AppAdminApiRoute,
   AppAdminAuditRoute: AppAdminAuditRoute,
   AppAdminBillingRoute: AppAdminBillingRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
@@ -2423,6 +2464,7 @@ const rootRouteChildren: RootRouteChildren = {
   DocIndexRoute: DocIndexRoute,
   FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiV1SplatRoute: ApiV1SplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

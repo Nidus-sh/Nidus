@@ -27,6 +27,7 @@ export const COMPANY_FEATURES = [
   "lifecycle",
   "maintenance",
   "loaners",
+  "api",
 ] as const;
 export type CompanyFeature = (typeof COMPANY_FEATURES)[number];
 
@@ -156,6 +157,12 @@ export const COMPANY_FEATURE_DETAILS: Record<
   maintenance: {
     label: "Repairs and disposal",
     description: "Repair and maintenance history per asset, and disposal records with data-wipe and e-waste certificates.",
+    requires: [],
+    group: "core",
+  },
+  api: {
+    label: "Public API and webhooks",
+    description: "Read-only REST API with per-company keys, and signed webhooks when assets, stock, licenses and more change.",
     requires: [],
     group: "core",
   },

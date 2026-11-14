@@ -1132,6 +1132,38 @@ export const DOC_PAGES: readonly DocPage[] = [
     ],
   },
   {
+    slug: "api",
+    group: "admin",
+    title: "API and webhooks",
+    summary: "Read your Nidus data from other tools with a company API key, and get signed webhooks when assets, stock, licenses and more change.",
+    sections: [
+      {
+        id: "keys",
+        heading: "API keys",
+        blocks: [
+          p(
+            "An admin turns on **Public API and webhooks** in **Administration → Features**, then creates a key on **Administration → API and webhooks** and chooses what it can read. The key is shown once. Send it as `Authorization: Bearer nds_…` to your company's own address, for example `https://acme.nidus.sh/api/v1/assets`.",
+          ),
+          list(
+            "`GET /api/v1/assets` and `/api/v1/assets/{tag}`: assets with status, holder, serials, cost and warranty.",
+            "`GET /api/v1/people`, `/stock`, `/licenses`, `/contracts`.",
+            "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
+            "Keys are read-only and limited to 120 requests a minute. Revoke a key at any time.",
+          ),
+        ],
+      },
+      {
+        id: "webhooks",
+        heading: "Webhooks",
+        blocks: [
+          p(
+            "Add an https URL and pick events such as `asset.created`, `asset.assigned`, `asset.disposed`, `stock.moved` or `person.left`. Each delivery is a JSON POST with `Nidus-Event` and `Nidus-Signature: t=…,v1=…`, where `v1` is the HMAC-SHA256 of `<t>.<body>` using the signing secret shown once when you add the webhook. Failed deliveries retry for about 7 hours; 50 failures in a row turn the webhook off. **Send test** sends a `ping`.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
     slug: "billing",
     group: "admin",
     title: "Plans and billing",
@@ -1271,6 +1303,7 @@ const APP_PATH_DOCS: readonly [string, string][] = [
   ["/lifecycle", "onboarding"],
   ["/repairs", "repairs-disposal"],
   ["/loaners", "loaners"],
+  ["/admin/api", "api"],
   ["/import", "import-export"],
   ["/exports", "import-export"],
   ["/reports", "reports"],

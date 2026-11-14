@@ -2068,6 +2068,54 @@ export default defineSchema({
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_company_and_user", ["tenantId", "userId"]),
 
+  /** Per-company API keys (module `api`). Only the SHA-256 hash is stored. */
+  apiKeys: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    /** First characters of the key, shown so people can tell keys apart. */
+    prefix: v.string(),
+    keyHash: v.string(),
+    scopes: v.array(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    /** Requests in the current minute window, for the per-key rate limit. */
+    windowStart: v.optional(v.number()),
+    windowCount: v.optional(v.number()),
+  })
+    .index("by_hash", ["keyHash"])
+    .index("by_company", ["tenantId"]),
+
+  /** Outbound webhook subscriptions. `secret` signs each delivery (HMAC-SHA256). */
+  webhookEndpoints: defineTable({
+    tenantId: v.id("tenants"),
+    url: v.string(),
+    secret: v.string(),
+    events: v.array(v.string()),
+    enabled: v.boolean(),
+    description: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    consecutiveFailures: v.number(),
+    lastDeliveryAt: v.optional(v.number()),
+  }).index("by_company", ["tenantId"]),
+
+  webhookDeliveries: defineTable({
+    tenantId: v.id("tenants"),
+    endpointId: v.id("webhookEndpoints"),
+    event: v.string(),
+    payloadJson: v.string(),
+    status: v.union(v.literal("pending"), v.literal("sent"), v.literal("failed")),
+    attempts: v.number(),
+    responseStatus: v.optional(v.number()),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+    deliveredAt: v.optional(v.number()),
+  })
+    .index("by_endpoint_and_created", ["endpointId", "createdAt"])
+    .index("by_created", ["createdAt"]),
+
   /** One seat of a license, held by a person (account or directory-only) or a device. */
   licenseSeats: defineTable({
     tenantId: v.id("tenants"),

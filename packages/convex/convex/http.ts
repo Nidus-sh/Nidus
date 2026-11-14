@@ -1,4 +1,4 @@
-import { canonicalAssetTag, isCompanySlug, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
+import { canonicalAssetTag, isCompanySlug, sha256Hex, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
@@ -345,6 +345,45 @@ http.route({
       error: optionalString(body.error),
     });
     return contactJson(200, { ok: true, ...result });
+ * Public API v1 (module `api`): read-only JSON, authorized by a company API
+ * key in `Authorization: Bearer nds_…`. The web Worker proxies
+ * https://<site>/api/v1/* here.
+ *
+ *   GET /api/v1/assets[?cursor=&limit=&archived=true]   GET /api/v1/assets/{assetTag}
+ *   GET /api/v1/people   GET /api/v1/stock   GET /api/v1/licenses   GET /api/v1/contracts
+ */
+function apiJson(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+  });
+}
+
+http.route({
+  pathPrefix: "/api/v1/",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const header = request.headers.get("authorization") ?? "";
+    const key = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+    if (!key.startsWith("nds_") || key.length > 100) {
+      return apiJson(401, { error: "Send an API key as Authorization: Bearer nds_…" });
+    }
+    const keyHash = await sha256Hex(new TextEncoder().encode(key));
+    const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash });
+    if (!auth.ok) return apiJson(auth.status, { error: auth.message });
+    const url = new URL(request.url);
+    const [resource = "", id] = url.pathname.slice("/api/v1/".length).split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+    const limit = Number(url.searchParams.get("limit") ?? "");
+    const result = await ctx.runQuery(internal.publicApi.read, {
+      tenantId: auth.tenantId,
+      scopes: auth.scopes,
+      resource,
+      ...(id ? { id: id.slice(0, 120) } : {}),
+      ...(url.searchParams.get("cursor") ? { cursor: url.searchParams.get("cursor")!.slice(0, 2000) } : {}),
+      ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
+      ...(url.searchParams.get("archived") === "true" ? { archived: true } : {}),
+    });
+    return apiJson(result.status, result.body);
   }),
 });
 

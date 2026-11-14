@@ -90,6 +90,7 @@ export type NavPath =
   | "/admin/features"
   | "/admin/billing"
   | "/admin/ai"
+  | "/admin/api"
   | "/admin/audit"
   | "/admin/branding"
   | "/admin/owner-recovery"
@@ -170,6 +171,13 @@ export const ADMIN_SECTIONS = [
     sectionLabel: "AI",
     description: "Invoice reading provider and API key",
     icon: Sparkles,
+  },
+  {
+    to: "/admin/api",
+    label: "API and webhooks",
+    sectionLabel: "API and webhooks",
+    description: "API keys and outbound webhooks",
+    icon: Plug,
   },
   {
     to: "/admin/audit",

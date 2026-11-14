@@ -1,5 +1,6 @@
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { enqueueWebhooks } from "./webhooks";
 
 export async function writeAudit(
   ctx: MutationCtx,
@@ -15,11 +16,12 @@ export async function writeAudit(
     metadataJson?: string;
   },
 ) {
+  const createdAt = Date.now();
   await ctx.db.insert("auditEvents", {
     action: event.action,
     entityTable: event.entityTable,
     entityId: event.entityId,
-    createdAt: Date.now(),
+    createdAt,
     ...(event.tenantId ? { tenantId: event.tenantId } : {}),
     ...(event.actorUserId ? { actorUserId: event.actorUserId } : {}),
     ...(event.actorOperatorId ? { actorOperatorId: event.actorOperatorId } : {}),
@@ -27,4 +29,15 @@ export async function writeAudit(
     ...(event.afterJson ? { afterJson: event.afterJson } : {}),
     ...(event.metadataJson ? { metadataJson: event.metadataJson } : {}),
   });
+  // Outbound webhooks (module `api`) follow the audit log.
+  if (event.tenantId) {
+    await enqueueWebhooks(ctx, {
+      tenantId: event.tenantId,
+      action: event.action,
+      entityTable: event.entityTable,
+      entityId: event.entityId,
+      afterJson: event.afterJson,
+      createdAt,
+    });
+  }
 }
