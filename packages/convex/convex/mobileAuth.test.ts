@@ -1,4 +1,4 @@
-import { describe, expect, it } from "vitest";
+import { describe, expect, it, test } from "vitest";
 import {
   appCallbackUrl,
   challengeFor,
@@ -53,5 +53,39 @@ describe("mobile SSO handoff helpers", () => {
     expect(html).not.toContain("</script><script>alert(1)");
     expect(html).toContain("/api/auth/sign-in/social");
     expect(html).toContain('provider: "microsoft"');
+  });
+});
+
+describe("mobile SSO finish is bound to a start in the same browser", () => {
+  const CHALLENGE = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+  const SECRET = "better-auth-secret-for-tests-0123456789";
+
+  test("the start cookie is signed and cannot be forged", async () => {
+    const { mobileSsoCookieValue, signMobileSsoCookie, verifyMobileSsoCookie, readMobileSsoCookie } = await import(
+      "./lib/mobileAuthPlugin"
+    );
+    const value = mobileSsoCookieValue(CHALLENGE, 1_700_000_000_000);
+    const signed = await signMobileSsoCookie(SECRET, value);
+    expect(await verifyMobileSsoCookie(SECRET, signed)).toBe(value);
+    expect(readMobileSsoCookie(value)).toEqual({ challenge: CHALLENGE, startedAt: 1_700_000_000_000 });
+    expect(await verifyMobileSsoCookie("another-secret-0123456789abcdef", signed)).toBeNull();
+    expect(await verifyMobileSsoCookie(SECRET, `${mobileSsoCookieValue(CHALLENGE, 1)}~${signed.split("~")[1]}`)).toBeNull();
+    expect(await verifyMobileSsoCookie(SECRET, null)).toBeNull();
+  });
+
+  test("an older web session or another challenge is refused", async () => {
+    const { finishAllowed } = await import("./lib/mobileAuthPlugin");
+    const now = Date.now();
+    const started = { challenge: CHALLENGE, startedAt: now - 60_000 };
+    // A session made by the Microsoft sign-in this start began.
+    expect(finishAllowed(started, CHALLENGE, now - 30_000, now)).toBe(true);
+    // No start cookie: an app opened /finish directly.
+    expect(finishAllowed(null, CHALLENGE, now - 30_000, now)).toBe(false);
+    // A start for a different challenge.
+    expect(finishAllowed(started, "x".repeat(43), now - 30_000, now)).toBe(false);
+    // A web session from before the start.
+    expect(finishAllowed(started, CHALLENGE, now - 3_600_000, now)).toBe(false);
+    // A stale start.
+    expect(finishAllowed({ challenge: CHALLENGE, startedAt: now - 20 * 60_000 }, CHALLENGE, now - 60_000, now)).toBe(false);
   });
 });
