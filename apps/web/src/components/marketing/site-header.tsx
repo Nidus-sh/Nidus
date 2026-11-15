@@ -67,6 +67,9 @@ export function MarketingHeader() {
           <Button asChild variant="ghost" size="sm" className="hidden sm:inline-flex">
             <Link to="/sign-in">Sign in</Link>
           </Button>
+          <Button asChild variant="outline" size="sm" className="hidden md:inline-flex">
+            <Link to="/demo">Live demo</Link>
+          </Button>
           <Button asChild size="sm" className="hidden sm:inline-flex">
             <Link to="/contact">
               Request access <ArrowRight aria-hidden />
@@ -172,6 +175,11 @@ function MobileMenu() {
           </div>
         </nav>
         <div className="grid grid-cols-2 gap-2 border-t px-4 pt-3 pb-[calc(1rem+env(safe-area-inset-bottom))]">
+          <SheetClose asChild>
+            <Button asChild variant="outline" className="col-span-2">
+              <Link to="/demo">Try the live demo</Link>
+            </Button>
+          </SheetClose>
           <SheetClose asChild>
             <Button asChild variant="outline">
               <Link to="/sign-in">Sign in</Link>

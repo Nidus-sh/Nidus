@@ -6,7 +6,7 @@ import { requireActor } from "./lib/access";
 import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./lib/attemptWindow";
 import { writeAudit } from "./lib/audit";
 import { queueSecurityNotice } from "./lib/email/notices";
-import { companyBySlug } from "./lib/company";
+import { companyBySlug, isDemoCompany } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { generateRecoveryCodes, hashRecoveryCode, hashRecoveryCodes, looksLikeRecoveryCode } from "./lib/recoveryCodes";
 import { passwordSignInEnabled } from "./lib/sso";
@@ -778,6 +778,9 @@ export const signOutOtherSessions = mutation({
   returns: v.object({ ended: v.number() }),
   handler: async (ctx) => {
     const actor = await requireActor(ctx);
+    if (isDemoCompany(actor.company)) {
+      throw itamError("FORBIDDEN", "Everyone in the demo shares this account, so it cannot sign the others out.");
+    }
     const current = identitySessionId(await ctx.auth.getUserIdentity());
     if (!current) {
       throw itamError("BAD_REQUEST", "Sign in again, then try once more.");

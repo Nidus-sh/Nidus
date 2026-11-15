@@ -16,6 +16,7 @@ import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
 import { Route as AuthErrorRouteImport } from './routes/auth-error'
 import { Route as ContactRouteImport } from './routes/contact'
+import { Route as DemoRouteImport } from './routes/demo'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as ManifestDotwebmanifestRouteImport } from './routes/manifest[.]webmanifest'
@@ -157,6 +158,11 @@ const AuthErrorRoute = AuthErrorRouteImport.update({
 const ContactRoute = ContactRouteImport.update({
   id: '/contact',
   path: '/contact',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DemoRoute = DemoRouteImport.update({
+  id: '/demo',
+  path: '/demo',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -715,6 +721,7 @@ export interface FileRoutesByFullPath {
   '/access-denied': typeof AccessDeniedRoute
   '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
+  '/demo': typeof DemoRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -831,6 +838,7 @@ export interface FileRoutesByTo {
   '/access-denied': typeof AccessDeniedRoute
   '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
+  '/demo': typeof DemoRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -948,6 +956,7 @@ export interface FileRoutesById {
   '/access-denied': typeof AccessDeniedRoute
   '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
+  '/demo': typeof DemoRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -1066,6 +1075,7 @@ export interface FileRouteTypes {
     | '/access-denied'
     | '/auth-error'
     | '/contact'
+    | '/demo'
     | '/forgot-password'
     | '/help'
     | '/manifest.webmanifest'
@@ -1182,6 +1192,7 @@ export interface FileRouteTypes {
     | '/access-denied'
     | '/auth-error'
     | '/contact'
+    | '/demo'
     | '/forgot-password'
     | '/help'
     | '/manifest.webmanifest'
@@ -1298,6 +1309,7 @@ export interface FileRouteTypes {
     | '/access-denied'
     | '/auth-error'
     | '/contact'
+    | '/demo'
     | '/forgot-password'
     | '/help'
     | '/manifest.webmanifest'
@@ -1416,6 +1428,7 @@ export interface RootRouteChildren {
   AccessDeniedRoute: typeof AccessDeniedRoute
   AuthErrorRoute: typeof AuthErrorRoute
   ContactRoute: typeof ContactRoute
+  DemoRoute: typeof DemoRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   HelpRoute: typeof HelpRoute
   ManifestDotwebmanifestRoute: typeof ManifestDotwebmanifestRoute
@@ -1503,6 +1516,13 @@ declare module '@tanstack/react-router' {
       path: '/contact'
       fullPath: '/contact'
       preLoaderRoute: typeof ContactRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/demo': {
+      id: '/demo'
+      path: '/demo'
+      fullPath: '/demo'
+      preLoaderRoute: typeof DemoRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -2536,6 +2556,7 @@ const rootRouteChildren: RootRouteChildren = {
   AccessDeniedRoute: AccessDeniedRoute,
   AuthErrorRoute: AuthErrorRoute,
   ContactRoute: ContactRoute,
+  DemoRoute: DemoRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   HelpRoute: HelpRoute,
   ManifestDotwebmanifestRoute: ManifestDotwebmanifestRoute,
@@ -2577,7 +2598,6 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
-
 
 import type { getRouter } from './router.tsx'
 import type { createStart } from '@tanstack/react-start'

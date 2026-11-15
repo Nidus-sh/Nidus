@@ -17,6 +17,7 @@ import {
   Network,
   PackageMinus,
   Palette,
+  Play,
   QrCode,
   Radar,
   ScanLine,
@@ -95,7 +96,9 @@ export function MarketingHome() {
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="bg-background/60">
-              <Link to="/features">Explore features</Link>
+              <Link to="/demo">
+                <Play aria-hidden /> Try the live demo
+              </Link>
             </Button>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
