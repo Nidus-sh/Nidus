@@ -32,6 +32,8 @@ import {
   tokenPath,
 } from "./lib/email/tokens";
 import { itamError } from "./lib/errors";
+import { readUnsubscribeToken, UNSUBSCRIBE_LABEL } from "./lib/email/unsubscribe";
+import { listSubscribed, setListSubscribed } from "./lib/notifyPrefs";
 import { passwordSignInEnabled } from "./lib/sso";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
 
@@ -337,3 +339,92 @@ export const pruneTokens = internalMutation({
     return { tokens: tokens.length, logs: logs.length };
   },
 });
+
+/* -------------------------------- unsubscribe -------------------------------- */
+
+/** The person and company an unsubscribe token names, or null for a bad or stale link. */
+async function unsubscribeTarget(ctx: Reader, token: string) {
+  const parsed = await readUnsubscribeToken(token);
+  if (!parsed) return null;
+  const userId = ctx.db.normalizeId("users", parsed.userId);
+  const user = userId ? await ctx.db.get(userId) : null;
+  if (!user || user.isArchived) return null;
+  const company = await ctx.db.get(user.tenantId);
+  if (!company) return null;
+  return { user, company, list: parsed.list };
+}
+
+function maskEmail(email: string | undefined) {
+  if (!email?.includes("@")) return null;
+  const [local, domain] = email.split("@");
+  return `${local.slice(0, 1)}${"•".repeat(Math.max(1, Math.min(local.length - 1, 6)))}@${domain}`;
+}
+
+const unsubscribeList = v.union(v.literal("alerts"), v.literal("digest"), v.literal("billing"));
+
+/** What the `/unsubscribe` page shows. No sign-in: the signed link is the proof. */
+export const unsubscribeInfo = query({
+  args: { token: v.string() },
+  returns: v.union(
+    v.object({ ok: v.literal(false) }),
+    v.object({
+      ok: v.literal(true),
+      list: unsubscribeList,
+      label: v.string(),
+      companyName: v.string(),
+      companySlug: v.string(),
+      email: v.union(v.string(), v.null()),
+      subscribed: v.boolean(),
+    }),
+  ),
+  handler: async (ctx, args) => {
+    const target = await unsubscribeTarget(ctx, args.token);
+    if (!target) return { ok: false as const };
+    return {
+      ok: true as const,
+      list: target.list,
+      label: UNSUBSCRIBE_LABEL[target.list],
+      companyName: target.company.brandName?.trim() || target.company.name,
+      companySlug: target.company.slug,
+      email: maskEmail(target.user.email),
+      subscribed: await listSubscribed(ctx, target.company._id, target.user._id, target.list),
+    };
+  },
+});
+
+/** Unsubscribe (or undo it) from the `/unsubscribe` page. */
+export const setSubscription = mutation({
+  args: { token: v.string(), subscribed: v.boolean() },
+  returns: v.object({ ok: v.boolean(), subscribed: v.boolean() }),
+  handler: async (ctx, args) => {
+    const target = await unsubscribeTarget(ctx, args.token);
+    if (!target) return { ok: false, subscribed: false };
+    await setListSubscribed(ctx, target.company._id, target.user._id, target.list, args.subscribed);
+    return { ok: true, subscribed: args.subscribed };
+  },
+});
+
+/** RFC 8058 one-click unsubscribe from the mail client (`/email/unsubscribe`). */
+export const unsubscribeOneClick = internalMutation({
+  args: { token: v.string() },
+  returns: v.boolean(),
+  handler: async (ctx, args) => {
+    const target = await unsubscribeTarget(ctx, args.token);
+    if (!target) return false;
+    await setListSubscribed(ctx, target.company._id, target.user._id, target.list, false);
+    return true;
+  },
+});
+
+/** A browser that opens the one-click URL with GET is sent to the company's confirm page. */
+export const unsubscribePageUrl = internalQuery({
+  args: { token: v.string() },
+  returns: v.union(v.string(), v.null()),
+  handler: async (ctx, args) => {
+    const target = await unsubscribeTarget(ctx, args.token);
+    if (!target) return null;
+    const base = await baseUrlFor(ctx, target.company);
+    return base ? `${base}/unsubscribe?token=${encodeURIComponent(args.token)}` : null;
+  },
+});
+

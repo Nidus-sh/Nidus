@@ -313,3 +313,95 @@ export function VerifyEmailPage({ token }: { token: string }) {
     </AuthShell>
   );
 }
+
+/**
+ * `/unsubscribe` from an alert, digest or billing reminder email. The signed
+ * link is the proof, so no sign-in. It asks before changing anything, because
+ * mail scanners open links on their own; mail clients that support one-click
+ * unsubscribe skip this page.
+ */
+export function UnsubscribePage({ token }: { token: string }) {
+  const info = useQuery(api.emails.unsubscribeInfo, token ? { token } : "skip");
+  const setSubscription = useMutation(api.emails.setSubscription);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  if (!token || info?.ok === false) {
+    return (
+      <AuthShell title="This link doesn't work">
+        <p className="text-sm text-muted-foreground">
+          It may have been copied incompletely. Sign in and open Profile → Notifications to choose which emails you get.
+        </p>
+      </AuthShell>
+    );
+  }
+  if (info === undefined) {
+    return (
+      <AuthShell title="Email preferences">
+        <p className="text-sm text-muted-foreground">One moment…</p>
+      </AuthShell>
+    );
+  }
+
+  const change = (subscribed: boolean) => {
+    setBusy(true);
+    setError(null);
+    setSubscription({ token, subscribed })
+      .then((result) => {
+        if (!result.ok) setError("This link no longer works.");
+      })
+      .catch((cause: unknown) => setError(readConvexError(cause, "Could not save that. Try again.")))
+      .finally(() => setBusy(false));
+  };
+
+  const settings = (
+    <Button asChild variant="ghost">
+      <Link to="/sign-in" search={{ company: info.companySlug, redirect: "/profile" }}>
+        Manage all notification settings
+      </Link>
+    </Button>
+  );
+
+  return (
+    <AuthShell
+      title={info.subscribed ? `Unsubscribe from ${info.label}?` : "You're unsubscribed"}
+      description={
+        <>
+          {info.companyName}
+          {info.email ? ` · ${info.email}` : null}
+        </>
+      }
+    >
+      <div className="flex flex-col gap-4 text-sm">
+        {info.subscribed ? (
+          <>
+            <p>
+              You will stop getting {info.label} from {info.companyName}. Everything still shows in your Nidus inbox,
+              and you can turn it back on any time.
+            </p>
+            <Button disabled={busy} onClick={() => change(false)}>
+              {busy ? "Saving…" : "Unsubscribe"}
+            </Button>
+          </>
+        ) : (
+          <>
+            <MailCheck className="size-8 text-primary" aria-hidden />
+            <p>
+              You won't get {info.label} from {info.companyName} anymore. Account and security emails still arrive.
+            </p>
+            <Button variant="outline" disabled={busy} onClick={() => change(true)}>
+              {busy ? "Saving…" : "Undo, keep sending them"}
+            </Button>
+          </>
+        )}
+        {error ? (
+          <Alert variant="destructive">
+            <AlertTitle>Not saved</AlertTitle>
+            <AlertDescription>{error}</AlertDescription>
+          </Alert>
+        ) : null}
+        {settings}
+      </div>
+    </AuthShell>
+  );
+}

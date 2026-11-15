@@ -996,6 +996,10 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Daily digest**: turn the morning digest email off. Alerts it would have rolled up stay in your inbox.",
             "**Email** and **Push**: stop company alerts from reaching you that way. They still show in your inbox.",
             "**Alerts you receive**: turn off an alert you don't want at all. You only see the alerts your role gets, and an alert the company has switched off can't be turned on here.",
+            "**Billing reminders** (workspace owner only): the email before a trial or a free add-on ends.",
+          ),
+          p(
+            "Alert emails, the digest, and billing reminders also have an **Unsubscribe** link at the bottom. It opens a page that turns that one kind of email off without signing in, and offers an undo. Mail apps that show their own Unsubscribe button use the same setting. Account, security, invite, and receipt emails can't be unsubscribed.",
           ),
           p(
             "These settings don't change approvals, scheduled reports, or vehicle service notices, and acknowledgment reminders can't be turned off. Teams posts go to a shared channel, so your settings don't affect them.",

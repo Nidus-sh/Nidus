@@ -55,6 +55,8 @@ import { loadBillingRow, nonprofitDefaultPercent, syncSsoMirror } from "./lib/bi
 import { companyEmailBrand } from "./lib/email/brand";
 import { sendEmail } from "./lib/email/send";
 import { trialEndingEmail } from "./lib/email/templates";
+import { unsubscribeLinks } from "./lib/email/unsubscribe";
+import { wantsBillingEmails } from "./lib/notifyPrefs";
 import { itamError } from "./lib/errors";
 import { pricesForLookupKeys, stripeConfig, StripeError, stripeRequest, type StripeConfig } from "./lib/stripe";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
@@ -728,9 +730,12 @@ export const trialReminderContext = internalQuery({
     if (!company || company.status !== "active" || !company.ownerUserId) return null;
     const owner = await ctx.db.get(company.ownerUserId);
     if (!owner || owner.isArchived || !owner.accountEnabled || !owner.email) return null;
+    if (!(await wantsBillingEmails(ctx, company._id, owner._id))) return null;
     const base = await companyBaseUrl(ctx, company.slug);
     return {
       to: owner.email,
+      userId: owner._id as string,
+      baseUrl: base,
       brand: await companyEmailBrand(ctx, company),
       plan: PLANS[row.plan].label,
       endsOn: new Date(row.trialEndsAt).toLocaleDateString("en-US", {
@@ -750,10 +755,17 @@ export const sendTrialReminder = internalAction({
   handler: async (ctx, args) => {
     const context = await ctx.runQuery(internal.stripe.trialReminderContext, args);
     if (!context) return null;
-    const rendered = trialEndingEmail(context.brand, { plan: context.plan, endsOn: context.endsOn, billingUrl: context.billingUrl });
+    const { footer, headers } = await unsubscribeLinks({
+      userId: context.userId,
+      list: "billing",
+      baseUrl: context.baseUrl,
+      reason: `You got this because you own the ${context.brand.name} workspace.`,
+    });
+    const rendered = trialEndingEmail(context.brand, { plan: context.plan, endsOn: context.endsOn, billingUrl: context.billingUrl, footer });
     const result = await sendEmail({
       to: context.to,
       ...rendered,
+      ...(headers ? { headers } : {}),
       category: "billing_trial_ending",
       idempotencyKey: `trial-ending:${args.tenantId}:${context.trialEndsAt}`,
     });

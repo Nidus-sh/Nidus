@@ -72,75 +72,144 @@ type Block =
   | { kind: "note"; text: string };
 
 /**
+ * The small print under the card: why the person got this email and, for
+ * mail they can turn off (alerts, the digest, billing reminders), a way out.
+ * Account and security mail has a `reason` only.
+ */
+export type EmailFooter = {
+  reason?: string;
+  /** The web page that confirms the unsubscribe (and offers undo). */
+  unsubscribeUrl?: string | null;
+  /** Profile → Notifications. */
+  manageUrl?: string | null;
+};
+
+const INK = "#18181b";
+const BODY = "#3f3f46";
+const MUTED = "#71717a";
+const LINE = "#e4e4e7";
+const PAGE = "#f4f4f5";
+const FONT = "'Source Sans 3','Segoe UI',-apple-system,BlinkMacSystemFont,Helvetica,Arial,sans-serif";
+const MONO = "'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace";
+
+function renderBlock(block: Block, colors: { button: string; onButton: string; link: string }) {
+  switch (block.kind) {
+    case "p":
+      return `<p style="margin:0 0 16px;font-size:15px;line-height:1.6;color:${BODY}">${escapeHtml(block.text)}</p>`;
+    case "note":
+      return (
+        `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 16px"><tr>` +
+        `<td style="background:#fafafa;border:1px solid ${LINE};border-radius:10px;padding:12px 16px;font-size:13px;line-height:1.55;color:#52525b">${escapeHtml(block.text)}</td>` +
+        `</tr></table>`
+      );
+    case "button":
+      return (
+        `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 12px"><tr>` +
+        `<td style="border-radius:10px;background:${colors.button}">` +
+        `<a href="${escapeHtml(block.href)}" style="display:inline-block;padding:13px 26px;font-family:${FONT};font-size:15px;font-weight:600;line-height:1.2;color:${colors.onButton};text-decoration:none;border-radius:10px">${escapeHtml(block.label)}</a>` +
+        `</td></tr></table>` +
+        `<p style="margin:0 0 20px;font-size:12px;line-height:1.5;color:${MUTED};word-break:break-all">Button not working? Paste this link into your browser:<br><a href="${escapeHtml(block.href)}" style="color:${colors.link};text-decoration:underline">${escapeHtml(block.href)}</a></p>`
+      );
+    case "code":
+      return (
+        `<p style="margin:0 0 6px;font-size:12px;font-weight:600;letter-spacing:.04em;text-transform:uppercase;color:${MUTED}">${escapeHtml(block.label)}</p>` +
+        `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px"><tr>` +
+        `<td style="font-family:${MONO};font-size:20px;letter-spacing:.08em;color:${INK};background:${PAGE};border:1px solid ${LINE};border-radius:10px;padding:12px 18px">${escapeHtml(block.value)}</td>` +
+        `</tr></table>`
+      );
+    case "facts": {
+      const rows = block.rows
+        .map(
+          ([label, value], index) =>
+            `<tr>` +
+            `<td style="padding:10px 16px;${index > 0 ? `border-top:1px solid ${LINE};` : ""}font-size:13px;line-height:1.4;color:${MUTED};vertical-align:top;width:34%">${escapeHtml(label)}</td>` +
+            `<td style="padding:10px 16px 10px 0;${index > 0 ? `border-top:1px solid ${LINE};` : ""}font-size:14px;line-height:1.4;color:${INK};font-weight:500;vertical-align:top;word-break:break-word">${escapeHtml(value)}</td>` +
+            `</tr>`,
+        )
+        .join("");
+      return `<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="margin:0 0 20px;border:1px solid ${LINE};border-radius:10px;border-collapse:separate">${rows}</table>`;
+    }
+  }
+}
+
+function blockText(block: Block): string[] {
+  switch (block.kind) {
+    case "p":
+    case "note":
+      return [block.text, ""];
+    case "button":
+      return [`${block.label}: ${block.href}`, ""];
+    case "code":
+      return [`${block.label}: ${block.value}`, ""];
+    case "facts":
+      return [...block.rows.map(([label, value]) => `${label}: ${value}`), ""];
+  }
+}
+
+/**
  * One table-based layout that renders in Outlook, Gmail and Apple Mail, plus
  * a plain-text twin. Every dynamic value is escaped here.
  */
-export function layout(brand: EmailBrand, input: { subject: string; preheader: string; heading: string; blocks: Block[] }): RenderedEmail {
+export function layout(
+  brand: EmailBrand,
+  input: { subject: string; preheader: string; heading: string; blocks: Block[]; footer?: EmailFooter },
+): RenderedEmail {
   const primary = safeColor(brand.primaryColor, DEFAULT_PRIMARY_COLOR);
   const accent = safeColor(brand.accentColor, DEFAULT_ACCENT_COLOR);
-  const onPrimary = textOn(primary);
   const button = luminance(accent) > 0.6 || luminance(accent) < 0.02 ? primary : accent;
-  const onButton = textOn(button);
-  const parts: string[] = [];
+  const colors = { button, onButton: textOn(button), link: luminance(primary) > 0.5 ? INK : primary };
+  const sentBy = brand.name === PRODUCT_NAME ? `Sent by ${PRODUCT_NAME}.` : `Sent by ${PRODUCT_NAME} for ${brand.name}.`;
+  const footer = input.footer ?? {};
+
   const text: string[] = [input.heading, ""];
-  for (const block of input.blocks) {
-    if (block.kind === "p") {
-      parts.push(`<p style="margin:0 0 16px;font-size:15px;line-height:1.55;color:#27272a">${escapeHtml(block.text)}</p>`);
-      text.push(block.text, "");
-    } else if (block.kind === "note") {
-      parts.push(`<p style="margin:0 0 16px;font-size:13px;line-height:1.5;color:#63636b">${escapeHtml(block.text)}</p>`);
-      text.push(block.text, "");
-    } else if (block.kind === "button") {
-      parts.push(
-        `<table role="presentation" cellpadding="0" cellspacing="0" style="margin:8px 0 24px"><tr><td style="border-radius:10px;background:${button}">` +
-          `<a href="${escapeHtml(block.href)}" style="display:inline-block;padding:12px 22px;font-size:15px;font-weight:600;color:${onButton};text-decoration:none;border-radius:10px">${escapeHtml(block.label)}</a>` +
-          `</td></tr></table>` +
-          `<p style="margin:0 0 16px;font-size:12px;line-height:1.5;color:#63636b;word-break:break-all">Or paste this link into your browser:<br><a href="${escapeHtml(block.href)}" style="color:#63636b">${escapeHtml(block.href)}</a></p>`,
-      );
-      text.push(`${block.label}: ${block.href}`, "");
-    } else if (block.kind === "code") {
-      parts.push(
-        `<p style="margin:0 0 6px;font-size:13px;color:#63636b">${escapeHtml(block.label)}</p>` +
-          `<p style="margin:0 0 20px;font-family:'IBM Plex Mono',ui-monospace,Menlo,Consolas,monospace;font-size:18px;letter-spacing:.06em;color:#18181b;background:#f4f4f5;border-radius:8px;padding:10px 14px;display:inline-block">${escapeHtml(block.value)}</p>`,
-      );
-      text.push(`${block.label}: ${block.value}`, "");
-    } else {
-      const rows = block.rows
-        .map(
-          ([label, value]) =>
-            `<tr><td style="padding:4px 16px 4px 0;font-size:13px;color:#63636b;white-space:nowrap;vertical-align:top">${escapeHtml(label)}</td><td style="padding:4px 0;font-size:14px;color:#18181b">${escapeHtml(value)}</td></tr>`,
-        )
-        .join("");
-      parts.push(`<table role="presentation" cellpadding="0" cellspacing="0" style="margin:0 0 20px">${rows}</table>`);
-      for (const [label, value] of block.rows) text.push(`${label}: ${value}`);
-      text.push("");
-    }
-  }
-  const footer =
-    brand.name === PRODUCT_NAME
-      ? `Sent by ${PRODUCT_NAME}.`
-      : `Sent by ${PRODUCT_NAME} for ${brand.name}.`;
-  text.push("—", footer);
+  for (const block of input.blocks) text.push(...blockText(block));
+  text.push("—");
+  if (footer.reason) text.push(footer.reason);
+  if (footer.manageUrl) text.push(`Notification settings: ${footer.manageUrl}`);
+  if (footer.unsubscribeUrl) text.push(`Unsubscribe: ${footer.unsubscribeUrl}`);
+  text.push(sentBy);
+
   const logoUrl = safeLogoUrl(brand.logoUrl);
   const logoFill = brand.logoBackground ? normalizeHexColor(brand.logoBackground) : null;
-  const name = `<span style="font-size:17px;font-weight:700;color:${onPrimary}">${escapeHtml(brand.name)}</span>`;
+  const name = `<span style="font-size:16px;font-weight:700;line-height:1.2;color:${INK}">${escapeHtml(brand.name)}</span>`;
   const header = logoUrl
     ? `<table role="presentation" cellpadding="0" cellspacing="0"><tr>` +
-      `<td style="padding-right:12px;vertical-align:middle"><img src="${escapeHtml(logoUrl)}" width="32" height="32" alt="" style="display:block;width:32px;height:32px;border:0;border-radius:8px;object-fit:contain${logoFill ? `;background:${logoFill}` : ""}"></td>` +
+      `<td style="padding-right:10px;vertical-align:middle"><img src="${escapeHtml(logoUrl)}" width="36" height="36" alt="" style="display:block;width:36px;height:36px;border:0;border-radius:9px;object-fit:contain${logoFill ? `;background:${logoFill}` : ""}"></td>` +
       `<td style="vertical-align:middle">${name}</td></tr></table>`
     : name;
-  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light"><title>${escapeHtml(input.subject)}</title></head>
-<body style="margin:0;padding:0;background:#f4f4f5;font-family:'Source Sans 3','Segoe UI',Helvetica,Arial,sans-serif">
-<span style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;overflow:hidden">${escapeHtml(input.preheader)}</span>
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:#f4f4f5;padding:24px 12px"><tr><td align="center">
-<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border-radius:14px;overflow:hidden;border:1px solid #e4e4e7">
-<tr><td style="background:${primary};padding:16px 28px">${header}</td></tr>
-<tr><td style="padding:28px">
-<h1 style="margin:0 0 16px;font-size:21px;line-height:1.3;color:#18181b">${escapeHtml(input.heading)}</h1>
-${parts.join("\n")}
+
+  const links: string[] = [];
+  if (footer.manageUrl) {
+    links.push(`<a href="${escapeHtml(footer.manageUrl)}" style="color:${MUTED};text-decoration:underline">Notification settings</a>`);
+  }
+  if (footer.unsubscribeUrl) {
+    links.push(`<a href="${escapeHtml(footer.unsubscribeUrl)}" style="color:${MUTED};text-decoration:underline">Unsubscribe</a>`);
+  }
+  const small = [
+    footer.reason ? `<p style="margin:0 0 8px">${escapeHtml(footer.reason)}</p>` : "",
+    links.length ? `<p style="margin:0 0 8px">${links.join(`&nbsp;&nbsp;·&nbsp;&nbsp;`)}</p>` : "",
+    `<p style="margin:0">${escapeHtml(sentBy)}</p>`,
+  ].join("");
+
+  // Filler after the preheader keeps the body's first words out of the inbox preview.
+  const filler = "&#847;&zwnj;&nbsp;".repeat(40);
+  const html = `<!doctype html><html lang="en"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="color-scheme" content="light only"><meta name="supported-color-schemes" content="light"><title>${escapeHtml(input.subject)}</title></head>
+<body style="margin:0;padding:0;background:${PAGE};font-family:${FONT};-webkit-font-smoothing:antialiased">
+<div style="display:none!important;visibility:hidden;opacity:0;height:0;width:0;max-height:0;overflow:hidden;mso-hide:all">${escapeHtml(input.preheader)}${filler}</div>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="background:${PAGE}"><tr><td align="center" style="padding:32px 12px">
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px;background:#ffffff;border:1px solid ${LINE};border-radius:16px;border-collapse:separate;overflow:hidden">
+<tr><td style="height:4px;line-height:4px;font-size:0;background:${primary}">&nbsp;</td></tr>
+<tr><td style="padding:24px 32px 0">${header}</td></tr>
+<tr><td style="padding:20px 32px 0"><div style="height:1px;line-height:1px;font-size:0;background:${LINE}">&nbsp;</div></td></tr>
+<tr><td style="padding:24px 32px 16px">
+<h1 style="margin:0 0 16px;font-size:22px;line-height:1.3;font-weight:700;color:${INK}">${escapeHtml(input.heading)}</h1>
+${input.blocks.map((block) => renderBlock(block, colors)).join("\n")}
 </td></tr>
-<tr><td style="padding:16px 28px;border-top:1px solid #e4e4e7;font-size:12px;color:#8a8a93">${escapeHtml(footer)}</td></tr>
-</table></td></tr></table></body></html>`;
+</table>
+<table role="presentation" width="100%" cellpadding="0" cellspacing="0" style="max-width:560px"><tr>
+<td style="padding:20px 32px 8px;font-size:12px;line-height:1.55;color:${MUTED};text-align:center">${small}</td>
+</tr></table>
+</td></tr></table></body></html>`;
   return { subject: input.subject, html, text: text.join("\n") };
 }
 
@@ -169,6 +238,7 @@ export function passwordResetEmail(brand: EmailBrand, input: { link: string; ttl
       { kind: "note", text: `The link works once and expires in ${minutes(input.ttlMs)}. Two-step verification, if you use it, is still required when you sign in.` },
       { kind: "note", text: "If you did not ask for this, ignore this email. Your password stays the same." },
     ],
+    footer: { reason: "You got this because someone asked to reset the password for this address. Account emails like this one are always sent." },
   });
 }
 
@@ -197,7 +267,13 @@ export function inviteEmail(brand: EmailBrand, input: { link: string; ttlMs: num
   if (input.signInUrl) {
     blocks.push({ kind: "facts", rows: [["Sign in at", input.signInUrl]] });
   }
-  return layout(brand, { subject: heading, preheader: "Set your password to get started.", heading, blocks });
+  return layout(brand, {
+    subject: heading,
+    preheader: "Set your password to get started.",
+    heading,
+    blocks,
+    footer: { reason: `You got this because someone added this address to ${input.audience === "operator" ? PRODUCT_NAME : brand.name}.` },
+  });
 }
 
 export function verifyEmailEmail(brand: EmailBrand, input: { link: string; ttlMs: number }) {
@@ -210,6 +286,7 @@ export function verifyEmailEmail(brand: EmailBrand, input: { link: string; ttlMs
       { kind: "button", label: "Confirm email", href: input.link },
       { kind: "note", text: `The link expires in ${minutes(input.ttlMs)}. If you did not ask for this, ignore this email.` },
     ],
+    footer: { reason: "You got this because this address was added to an account. Account emails like this one are always sent." },
   });
 }
 
@@ -252,7 +329,13 @@ export function securityNoticeEmail(brand: EmailBrand, input: { event: SecurityE
     },
   ];
   if (input.manageUrl) blocks.splice(2, 0, { kind: "button", label: "Review your account", href: input.manageUrl });
-  return layout(brand, { subject: `${copy.subject} · ${brand.name}`, preheader: copy.line, heading: copy.subject, blocks });
+  return layout(brand, {
+    subject: `${copy.subject} · ${brand.name}`,
+    preheader: copy.line,
+    heading: copy.subject,
+    blocks,
+    footer: { reason: "Security notices about your account are always sent, so you can spot changes you did not make." },
+  });
 }
 
 export function temporaryPasswordEmail(brand: EmailBrand, input: { signInUrl: string | null; slug: string; password: string; reason: "provisioned" | "reset" }) {
@@ -271,6 +354,7 @@ export function temporaryPasswordEmail(brand: EmailBrand, input: { signInUrl: st
       { kind: "code", label: "Temporary password", value: input.password },
       { kind: "note", text: "You will choose a new password right after you sign in. The temporary password stops working once you do." },
     ],
+    footer: { reason: `You got this because you own the ${brand.name} workspace. Account emails like this one are always sent.` },
   });
 }
 
@@ -284,6 +368,7 @@ export function acknowledgmentEmail(brand: EmailBrand, input: { assetTag: string
       ...(input.signInUrl ? [{ kind: "button" as const, label: "Open Nidus", href: input.signInUrl }] : []),
       { kind: "note", text: "This email does not complete the handoff." },
     ],
+    footer: { reason: `You got this because ${brand.name} assigned equipment to you.` },
   });
 }
 
@@ -334,23 +419,25 @@ export function receiptEmail(
         text: `This link is for you only and works until ${expires}. Do not forward this email. If something is wrong, open the link and choose "Something is wrong".`,
       },
     ],
+    footer: { reason: `You got this because ${brand.name} recorded handing you equipment.` },
   });
 }
 
-export function alertEmail(brand: EmailBrand, input: { title: string; body: string; link: string | null }) {
+export function alertEmail(brand: EmailBrand, input: { title: string; body: string; link: string | null; footer?: EmailFooter }) {
   return layout(brand, {
     subject: input.title,
     preheader: input.body.slice(0, 120),
     heading: input.title,
     blocks: [
       ...input.body.split(/\n{2,}/).filter(Boolean).map((text) => ({ kind: "p" as const, text })),
-      ...(input.link ? [{ kind: "button" as const, label: "Open in Nidus", href: input.link }] : []),
+      ...(input.link ? [{ kind: "button" as const, label: `Open in ${PRODUCT_NAME}`, href: input.link }] : []),
     ],
+    ...(input.footer ? { footer: input.footer } : {}),
   });
 }
 
 /** A timed operator grant (#97) ends in a week. The company falls back to what it pays for; nothing is deleted. */
-export function grantEndingEmail(brand: EmailBrand, input: { what: string; endsOn: string; fallback: string; billingUrl: string | null }) {
+export function grantEndingEmail(brand: EmailBrand, input: { what: string; endsOn: string; fallback: string; billingUrl: string | null; footer?: EmailFooter }) {
   return layout(brand, {
     subject: `${input.what} from ${PRODUCT_NAME} ends on ${input.endsOn}`,
     preheader: `Your free ${input.what} ends on ${input.endsOn}.`,
@@ -359,13 +446,14 @@ export function grantEndingEmail(brand: EmailBrand, input: { what: string; endsO
       { kind: "p", text: `${PRODUCT_NAME} gave ${brand.name} ${input.what} for free. That ends on ${input.endsOn}.` },
       { kind: "p", text: `After that, ${brand.name} goes back to ${input.fallback}. Nothing is deleted; anything over that plan's limits stays and you will see a reminder to upgrade.` },
       ...(input.billingUrl ? [{ kind: "button" as const, label: "Open billing", href: input.billingUrl }] : []),
-      { kind: "note", text: "Questions? Reply to this email or contact Nidus support." },
+      { kind: "note", text: `Questions? Reply to this email or contact ${PRODUCT_NAME} support.` },
     ],
+    footer: { reason: `You got this because you own the ${brand.name} workspace.`, ...input.footer },
   });
 }
 
 /** A trial with no payment set up ends soon (#98). Nothing is deleted when it does. */
-export function trialEndingEmail(brand: EmailBrand, input: { plan: string; endsOn: string; billingUrl: string | null }) {
+export function trialEndingEmail(brand: EmailBrand, input: { plan: string; endsOn: string; billingUrl: string | null; footer?: EmailFooter }) {
   return layout(brand, {
     subject: `Your ${PRODUCT_NAME} ${input.plan} trial ends on ${input.endsOn}`,
     preheader: `Add payment before ${input.endsOn} to keep the ${input.plan} plan.`,
@@ -377,8 +465,9 @@ export function trialEndingEmail(brand: EmailBrand, input: { plan: string; endsO
         text: `To keep the ${input.plan} plan, an admin can choose it and pay in Administration → Billing. Otherwise ${brand.name} moves to the Free plan's limits. Nothing is deleted; anything over those limits stays and you will see a reminder to upgrade.`,
       },
       ...(input.billingUrl ? [{ kind: "button" as const, label: "Open billing", href: input.billingUrl }] : []),
-      { kind: "note", text: "Questions? Reply to this email or contact Nidus support." },
+      { kind: "note", text: `Questions? Reply to this email or contact ${PRODUCT_NAME} support.` },
     ],
+    footer: { reason: `You got this because you own the ${brand.name} workspace.`, ...input.footer },
   });
 }
 
@@ -398,5 +487,6 @@ export function returnReceiptEmail(
       { kind: "facts", rows: [["Receipt", input.number], ["Issued by", input.issuedByName], ["Issued", day(input.issuedAt)]] },
       { kind: "note", text: "Keep this email as your record. Reply to your IT team if anything is missing or wrong." },
     ],
+    footer: { reason: `You got this because you returned equipment to ${brand.name}.` },
   });
 }

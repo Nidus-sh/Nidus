@@ -913,6 +913,8 @@ export default defineSchema({
     email: v.boolean(),
     push: v.boolean(),
     mutedRules: v.array(alertRuleKey),
+    /** Trial and free-grant ending reminders (owners). Missing = on. */
+    billingEmails: v.optional(v.boolean()),
     updatedAt: v.number(),
   }).index("by_user", ["userId"]),
 

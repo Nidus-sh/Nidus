@@ -115,6 +115,7 @@ export const notifyOperators = internalAction({
         ...(row.wish ? [{ kind: "p" as const, text: `What they wish it had: ${row.wish}` }] : []),
         { kind: "button", label: "Open demo feedback", href: row.consoleUrl },
       ],
+      footer: { reason: "You got this because this address is set as the demo feedback recipient (ITAM_DEMO_FEEDBACK_EMAIL or ITAM_BUG_REPORT_EMAIL)." },
     });
     const result = await sendEmail({ to, ...rendered, category: "demo_feedback", idempotencyKey: `demo_feedback:${args.feedbackId}` });
     await ctx.runMutation(internal.emails.logEmail, { category: "demo_feedback", to, result });

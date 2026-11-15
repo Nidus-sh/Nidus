@@ -86,6 +86,7 @@ import type * as lib_email_notices from "../lib/email/notices.js";
 import type * as lib_email_send from "../lib/email/send.js";
 import type * as lib_email_templates from "../lib/email/templates.js";
 import type * as lib_email_tokens from "../lib/email/tokens.js";
+import type * as lib_email_unsubscribe from "../lib/email/unsubscribe.js";
 import type * as lib_emailLinksPlugin from "../lib/emailLinksPlugin.js";
 import type * as lib_entraSave from "../lib/entraSave.js";
 import type * as lib_entraSettings from "../lib/entraSettings.js";
@@ -267,6 +268,7 @@ declare const fullApi: ApiFromModules<{
   "lib/email/send": typeof lib_email_send;
   "lib/email/templates": typeof lib_email_templates;
   "lib/email/tokens": typeof lib_email_tokens;
+  "lib/email/unsubscribe": typeof lib_email_unsubscribe;
   "lib/emailLinksPlugin": typeof lib_emailLinksPlugin;
   "lib/entraSave": typeof lib_entraSave;
   "lib/entraSettings": typeof lib_entraSettings;

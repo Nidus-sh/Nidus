@@ -1282,3 +1282,10 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - **Storage.** `demoFeedback` table (`demoFeedback.ts`), not tied to the demo company, so the nightly reset keeps it. Only a session in the demo company can submit. Limits: 3 a day per email, 300 a day overall (`rateLimitBuckets`). The email is unverified.
 - **Reading it.** Operator console → Demo feedback. Each one is emailed to `ITAM_DEMO_FEEDBACK_EMAIL`, or `ITAM_BUG_REPORT_EMAIL` when that isn't set; with neither, it's only in the console.
 - **Privacy page** has a Demo feedback paragraph.
+
+## Email design and unsubscribe (2026-11-15)
+- Every Resend email shares one redesigned layout (`lib/email/templates.ts`): a thin brand color bar, the logo and name on white, bordered fact tables, boxed notes, and small print under the card that says why the person got the email.
+- Only optional mail can be unsubscribed: alert rule emails, the daily digest, and the owner's trial and grant ending reminders (`lib/email/unsubscribe.ts`). Account, security, invite, receipt and acknowledgment mail cannot. Approvals and other notices that ignore personal settings link to settings only.
+- An unsubscribe changes the person's own `notificationPreferences` (`email`, `digest`, or the new `billingEmails`), so Profile → Notifications always shows the truth. No separate suppression list.
+- Links are stateless and never expire: `base64url(userId.list).HMAC-SHA256`, keyed from `BETTER_AUTH_SECRET` with its own label. Without the secret no link is offered.
+- The footer link opens the company's `/unsubscribe` page, which asks before changing anything (mail scanners open links) and offers undo. The `List-Unsubscribe` header (RFC 8058) points at Convex `POST /email/unsubscribe`; a GET there redirects to the page.

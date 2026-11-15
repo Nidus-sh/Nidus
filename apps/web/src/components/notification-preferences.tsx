@@ -9,7 +9,7 @@ import { SwitchField } from "~/components/switch-field";
 import { Badge } from "~/components/ui/badge";
 import { Skeleton } from "~/components/ui/skeleton";
 
-type Prefs = { digest: boolean; email: boolean; push: boolean; mutedRules: string[] };
+type Prefs = { digest: boolean; email: boolean; push: boolean; mutedRules: string[]; billingEmails: boolean };
 
 /** Profile → Notifications: a person's own digest, channels, and muted alerts. */
 export function NotificationPreferences() {
@@ -22,6 +22,7 @@ export function NotificationPreferences() {
     email: data.email,
     push: data.push,
     mutedRules: data.rules.filter((rule) => rule.muted).map((rule) => rule.key),
+    billingEmails: data.billingEmails,
   };
   return <PreferencesForm key={JSON.stringify(initial)} initial={initial} data={data} />;
 }
@@ -77,6 +78,20 @@ function PreferencesForm({
           onCheckedChange={(push) => save({ ...prefs, push })}
         />
       </SettingsSection>
+
+      {data.billingOwner ? (
+        <SettingsSection
+          title="Billing reminders"
+          description="As the workspace owner you get an email before a trial or a free add-on ends. Billing receipts from Stripe are separate."
+        >
+          <SwitchField
+            id="pref-billing"
+            label="Email me before a trial or free add-on ends"
+            checked={prefs.billingEmails}
+            onCheckedChange={(billingEmails) => save({ ...prefs, billingEmails })}
+          />
+        </SettingsSection>
+      ) : null}
 
       <SettingsSection
         title="Alerts you receive"

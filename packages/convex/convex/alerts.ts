@@ -275,6 +275,9 @@ export const deliveryBundle = internalQuery({
       .take(10);
     return {
       notificationId: notification._id as string,
+      userId: user._id as string,
+      ruleKey: notification.ruleKey ?? null,
+      companyName: company ? company.brandName?.trim() || company.name : null,
       pushDevices: devices
         .filter((row) => row.tenantId === notification.tenantId && !row.disabledAt)
         .map((row) => ({ token: row.token, environment: row.environment })),
