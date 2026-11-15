@@ -1,6 +1,7 @@
 import type { AlertRuleKey, NotificationSeverity, Permission } from "@itam/shared";
 import {
   ALERT_LIST_CAP,
+  ALERT_RULE_AUDIENCE,
   ALERT_RULE_DEFAULTS,
   PRODUCT_NAME,
   WARRANTY_ALERT_DAYS,
@@ -16,11 +17,14 @@ import {
   isoWeekKey,
   renewalState,
 } from "@itam/shared";
-import type { Id } from "../_generated/dataModel";
+import { internal } from "../_generated/api";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { hasFeature, loadModules } from "./features";
 import { overdueLoans } from "../loaners";
+import { notifyDryRun } from "./notifyMode";
 import { notifyUsers } from "./notifyFanout";
+import { loadPreferences } from "./notifyPrefs";
 import { loadTenets } from "./tenets";
 
 const RECIPIENT_CAP = 50;
@@ -34,16 +38,7 @@ type RuleState = {
   push: boolean;
 };
 
-const AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
-  warranty_expiring: "reports.read",
-  reliability_review: "support.read",
-  discovery_backlog: "discovery.read",
-  source_absent: "discovery.read",
-  integration_failed: "admin.access",
-  low_stock: "inventory.read",
-  renewals_due: "assets.write",
-  loans_overdue: "assets.assign",
-};
+const AUDIENCE = ALERT_RULE_AUDIENCE;
 
 async function loadRules(ctx: MutationCtx, tenantId: Id<"tenants">): Promise<RuleState[]> {
   const stored = await ctx.db
@@ -453,12 +448,14 @@ export async function runDigest(ctx: MutationCtx, tenantId: Id<"tenants">, now: 
     .query("users")
     .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
     .take(RECIPIENT_CAP);
+  await releaseHeldTeams(ctx, tenantId, now);
   const digestKey = `digest:${utcDateKey(now)}`;
   let created = 0;
   for (const user of users) {
     if (user.tenantId !== tenantId || user.isArchived) {
       continue;
     }
+    const prefs = await loadPreferences(ctx, tenantId, user._id);
     const unread = await ctx.db
       .query("notifications")
       .withIndex("by_company_user_read", (q) =>
@@ -476,6 +473,11 @@ export async function runDigest(ctx: MutationCtx, tenantId: Id<"tenants">, now: 
     if (info.length === 0) {
       continue;
     }
+    if (!prefs.digest) {
+      // Turned off: the alerts stay in the inbox, and nothing held is emailed later.
+      await closeHeld(ctx, tenantId, info, now, "digest_off");
+      continue;
+    }
     const result = await notifyUsers(ctx, {
       tenantId,
       userIds: [user._id],
@@ -490,18 +492,62 @@ export async function runDigest(ctx: MutationCtx, tenantId: Id<"tenants">, now: 
       forceOutbound: true,
     });
     created += result.created;
-    for (const row of info) {
-      await ctx.db.patch(row._id, { includedInDigestAt: now });
-      const deliveries = await ctx.db
-        .query("notificationDeliveries")
-        .withIndex("by_notification", (q) => q.eq("notificationId", row._id))
-        .take(10);
-      for (const delivery of deliveries) {
-        if (delivery.tenantId === tenantId && delivery.status === "held") {
-          await ctx.db.patch(delivery._id, { status: "skipped", detail: "digest", updatedAt: now });
-        }
+    await closeHeld(ctx, tenantId, info, now, "digest");
+  }
+  return { created };
+}
+
+async function closeHeld(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  rows: Array<Doc<"notifications">>,
+  now: number,
+  detail: "digest" | "digest_off",
+) {
+  for (const row of rows) {
+    await ctx.db.patch(row._id, { includedInDigestAt: now });
+    const deliveries = await ctx.db
+      .query("notificationDeliveries")
+      .withIndex("by_notification", (q) => q.eq("notificationId", row._id))
+      .take(10);
+    for (const delivery of deliveries) {
+      if (delivery.tenantId === tenantId && delivery.status === "held") {
+        await ctx.db.patch(delivery._id, { status: "skipped", detail, updatedAt: now });
       }
     }
   }
-  return { created };
+}
+
+const TEAMS_RELEASE_CAP = 50;
+
+/**
+ * Teams posts held during quiet hours go out when the digest runs. The
+ * digest itself is an email, so it never carried them.
+ */
+async function releaseHeldTeams(ctx: MutationCtx, tenantId: Id<"tenants">, now: number) {
+  const held = await ctx.db
+    .query("notificationDeliveries")
+    .withIndex("by_company_channel_status", (q) =>
+      q.eq("tenantId", tenantId).eq("channel", "teams").eq("status", "held"),
+    )
+    .take(TEAMS_RELEASE_CAP);
+  const mode = notifyDryRun();
+  const scheduled = new Set<string>();
+  for (const delivery of held) {
+    if (mode === "fixtures" || mode === "fail") {
+      await ctx.db.patch(delivery._id, {
+        status: mode === "fixtures" ? "dry_run" : "failed",
+        detail: mode === "fixtures" ? "fixture" : "forced_failure",
+        updatedAt: now,
+      });
+      continue;
+    }
+    await ctx.db.patch(delivery._id, { status: "queued", detail: "after_quiet_hours", updatedAt: now });
+    if (!scheduled.has(delivery.notificationId)) {
+      scheduled.add(delivery.notificationId);
+      await ctx.scheduler.runAfter(0, internal.alertsDispatch.dispatchDeliveries, {
+        notificationId: delivery.notificationId,
+      });
+    }
+  }
 }

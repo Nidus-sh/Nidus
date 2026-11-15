@@ -68,7 +68,7 @@ async function sendEmail(bundle: { notificationId: string; title: string; body: 
   if (!bundle.email || !bundle.email.includes("@")) {
     return { status: "skipped" as const, detail: "no_address" };
   }
-  const link = bundle.href && bundle.baseUrl ? `${bundle.baseUrl}${bundle.href.startsWith("/") ? "" : "/"}${bundle.href}` : bundle.baseUrl;
+  const link = alertLink(bundle);
   const rendered = alertEmail(bundle.brand ?? NIDUS_BRAND, { title: bundle.title, body: bundle.body, link });
   const result = await sendMail({
     to: bundle.email,
@@ -87,7 +87,53 @@ async function sendEmail(bundle: { notificationId: string; title: string; body: 
   return { status: "failed" as const, detail: result.reason };
 }
 
-async function sendTeams(bundle: { title: string; body: string; teamsWebhook: string | null }) {
+export function teamsCard(bundle: { title: string; body: string; href: string | null; baseUrl: string | null }) {
+  const link = alertLink(bundle);
+  return {
+    type: "message",
+    attachments: [
+      {
+        contentType: "application/vnd.microsoft.card.adaptive",
+        contentUrl: null,
+        content: {
+          $schema: "http://adaptivecards.io/schemas/adaptive-card.json",
+          type: "AdaptiveCard",
+          version: "1.4",
+          msteams: { width: "Full" },
+          body: [
+            { type: "TextBlock", text: bundle.title, weight: "Bolder", size: "Medium", wrap: true },
+            { type: "TextBlock", text: bundle.body, wrap: true },
+          ],
+          ...(link ? { actions: [{ type: "Action.OpenUrl", title: "Open in Nidus", url: link }] } : {}),
+        },
+      },
+    ],
+  };
+}
+
+function alertLink(bundle: { href: string | null; baseUrl: string | null }) {
+  if (!bundle.baseUrl) {
+    return null;
+  }
+  if (!bundle.href) {
+    return bundle.baseUrl;
+  }
+  return `${bundle.baseUrl}${bundle.href.startsWith("/") ? "" : "/"}${bundle.href}`;
+}
+
+/**
+ * Workflows webhooks answer 202 with no body. The retired Office 365
+ * connector answered 200 with "1", or 200 with an error message.
+ */
+export function teamsAccepted(status: number, text: string) {
+  if (status < 200 || status >= 300) {
+    return false;
+  }
+  const trimmed = text.trim();
+  return trimmed === "" || trimmed === "1" || !/error|fail|invalid|throttl/i.test(trimmed);
+}
+
+async function sendTeams(bundle: { title: string; body: string; href: string | null; baseUrl: string | null; teamsWebhook: string | null }) {
   if (!bundle.teamsWebhook) {
     return { status: "not_configured" as const, detail: "teams" };
   }
@@ -95,13 +141,13 @@ async function sendTeams(bundle: { title: string; body: string; teamsWebhook: st
     const response = await fetch(bundle.teamsWebhook, {
       method: "POST",
       headers: { "content-type": "application/json" },
-      body: JSON.stringify({ text: `${bundle.title}\n${bundle.body}` }),
+      body: JSON.stringify(teamsCard(bundle)),
     });
-    return response.ok
+    const text = await response.text().catch(() => "");
+    return teamsAccepted(response.status, text)
       ? { status: "sent" as const, detail: "accepted" }
-      : { status: "failed" as const, detail: "rejected" };
+      : { status: "failed" as const, detail: `rejected_${response.status}` };
   } catch {
     return { status: "failed" as const, detail: "network" };
   }
 }
-

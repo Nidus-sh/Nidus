@@ -86,6 +86,11 @@ function InboxPage() {
         actions={
           <>
             <Button type="button" variant="outline" asChild>
+              <Link to="/profile" hash="notifications">
+                My settings
+              </Link>
+            </Button>
+            <Button type="button" variant="outline" asChild>
               <Link to="/admin/alerts">Alert rules</Link>
             </Button>
             <Button type="button" variant="outline" disabled={markingAll || unreadCount === 0} onClick={() => void onMarkAllRead()}>

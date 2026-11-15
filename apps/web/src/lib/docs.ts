@@ -983,7 +983,22 @@ export const DOC_PAGES: readonly DocPage[] = [
             "A failed Intune, Datto, or Freshdesk sync.",
           ),
           p(
-            "Informational email and Teams messages wait during quiet hours and arrive in a morning digest. Urgent alerts send right away. Teams needs an incoming webhook URL.",
+            "Informational email and Teams messages wait during quiet hours. Held emails arrive in one morning digest, and held Teams posts go out at the same time. Urgent alerts send right away. Teams needs a webhook URL: in the channel, add the Workflows template \"Post to a channel when a webhook request is received\" and paste its URL. Each alert posts once to the channel, however many people receive it.",
+          ),
+        ],
+      },
+      {
+        id: "my-settings",
+        heading: "Your own alert settings",
+        blocks: [
+          p("Open **Profile → Notifications** (or **My settings** on the Inbox) to choose what reaches you:"),
+          list(
+            "**Daily digest**: turn the morning digest email off. Alerts it would have rolled up stay in your inbox.",
+            "**Email** and **Push**: stop company alerts from reaching you that way. They still show in your inbox.",
+            "**Alerts you receive**: turn off an alert you don't want at all. You only see the alerts your role gets, and an alert the company has switched off can't be turned on here.",
+          ),
+          p(
+            "These settings don't change approvals, scheduled reports, or vehicle service notices, and acknowledgment reminders can't be turned off. Teams posts go to a shared channel, so your settings don't affect them.",
           ),
         ],
       },

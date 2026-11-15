@@ -12,6 +12,7 @@ import {
 } from "~/components/account-settings";
 import { DashboardCardsEditor } from "~/components/dashboard-cards-editor";
 import { MyColorsForm } from "~/components/my-colors-form";
+import { NotificationPreferences } from "~/components/notification-preferences";
 import { Page, PageHeader } from "~/components/page-kit";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
@@ -22,13 +23,15 @@ export const Route = createFileRoute("/_app/profile")({
   component: ProfilePage,
 });
 
-type ProfileTab = "profile" | "colors" | "dashboard" | "security" | "sessions";
+type ProfileTab = "profile" | "colors" | "dashboard" | "notifications" | "security" | "sessions";
 
 /** The tab lives in the URL hash so links like /profile#dashboard open it. Section ids map to their tab. */
 const HASH_TO_TAB: Record<string, ProfileTab> = {
   profile: "profile",
   colors: "colors",
   dashboard: "dashboard",
+  notifications: "notifications",
+  digest: "notifications",
   security: "security",
   password: "security",
   "two-step": "security",
@@ -58,7 +61,7 @@ function ProfilePage() {
 
   return (
     <Page className="max-w-5xl">
-      <PageHeader title="Profile" description="Your name, colors, dashboard, how you sign in, and where you're signed in." />
+      <PageHeader title="Profile" description="Your name, colors, dashboard, alerts, how you sign in, and where you're signed in." />
       <Tabs
         value={tab}
         onValueChange={(value) => void navigate({ to: "/profile", hash: value, replace: true })}
@@ -68,6 +71,7 @@ function ProfilePage() {
           <TabsTrigger value="profile">Profile</TabsTrigger>
           {myColors ? <TabsTrigger value="colors">Colors</TabsTrigger> : null}
           <TabsTrigger value="dashboard">Dashboard</TabsTrigger>
+          <TabsTrigger value="notifications">Notifications</TabsTrigger>
           <TabsTrigger value="security">Security</TabsTrigger>
           <TabsTrigger value="sessions">Sessions</TabsTrigger>
         </TabsList>
@@ -103,6 +107,10 @@ function ProfilePage() {
           >
             <DashboardCardsEditor />
           </SettingsSection>
+        </TabsContent>
+
+        <TabsContent value="notifications">
+          <NotificationPreferences />
         </TabsContent>
 
         <TabsContent value="security" className="flex flex-col gap-6">

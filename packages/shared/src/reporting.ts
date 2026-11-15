@@ -1,4 +1,5 @@
 import type { NotificationSeverity, OutboundChannel } from "./model";
+import type { Permission } from "./roles";
 
 /**
  * Six families cover the product areas in §2. The source PDF omits the
@@ -190,6 +191,43 @@ export function alertRuleDefault(key: AlertRuleKey) {
   }
   return found;
 }
+
+/**
+ * Who receives each company alert rule. Acknowledgment reminders go to the
+ * assignee instead, and nobody can mute them (they enforce custody policy).
+ */
+export const ALERT_RULE_AUDIENCE: Partial<Record<AlertRuleKey, Permission>> = {
+  warranty_expiring: "reports.read",
+  reliability_review: "support.read",
+  discovery_backlog: "discovery.read",
+  source_absent: "discovery.read",
+  integration_failed: "admin.access",
+  low_stock: "inventory.read",
+  renewals_due: "assets.write",
+  loans_overdue: "assets.assign",
+};
+
+/** Rules a person can mute for themselves. */
+export function canMuteAlertRule(key: string): key is AlertRuleKey {
+  return isAlertRuleKey(key) && key !== "acknowledgment_reminder";
+}
+
+/** A person's own alert settings. No saved row means these defaults. */
+export type NotificationPreferences = {
+  /** The morning email that rolls up informational alerts held overnight. */
+  digest: boolean;
+  /** Email and push for company alert rules. */
+  email: boolean;
+  push: boolean;
+  mutedRules: AlertRuleKey[];
+};
+
+export const DEFAULT_NOTIFICATION_PREFERENCES: NotificationPreferences = {
+  digest: true,
+  email: true,
+  push: true,
+  mutedRules: [],
+};
 
 export function channelsForRule(rule: { email: boolean; teams: boolean; push: boolean }) {
   const channels: OutboundChannel[] = [];

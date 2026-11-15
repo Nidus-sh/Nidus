@@ -4,6 +4,7 @@ import {
   bookValueMinor,
   elapsedMonths,
   formatMinor,
+  isDigestRunDue,
   isQuietHours,
   toExcelSpreadsheetMl,
   toPdfDocument,
@@ -11,6 +12,9 @@ import {
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import { teamsAccepted, teamsCard } from "./alertsDispatch";
+import { notifyUsers } from "./lib/notifyFanout";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -478,6 +482,202 @@ describe("reporting and alerts", () => {
       delete process.env.ITAM_TEAMS_COMPANY_SLUG;
       delete process.env.ITAM_TEAMS_WEBHOOK_URL;
     }
+  });
+
+  test("queues one Teams post per alert, not one per recipient", async () => {
+    process.env.ITAM_NOTIFY_DRY_RUN = "fixtures";
+    try {
+      const { t, admin, viewer, manager, companyA } = await boot();
+      const userIds = [
+        (await admin.query(api.authz.getMyAccess, {})).user!.id,
+        (await viewer.query(api.authz.getMyAccess, {})).user!.id,
+        (await manager.query(api.authz.getMyAccess, {})).user!.id,
+      ];
+      const send = (ids: typeof userIds) =>
+        t.run(async (ctx) =>
+          notifyUsers(ctx, {
+            tenantId: companyA,
+            userIds: ids,
+            severity: "urgent",
+            title: "Teams once",
+            body: "One channel post",
+            digestKey: "teams-once",
+            ruleKey: "sample",
+            channels: ["email", "teams"],
+            now: Date.now(),
+          }),
+        );
+      expect((await send(userIds.slice(0, 2))).created).toBe(2);
+      // A later run that reaches a new recipient must not post to Teams again.
+      expect((await send(userIds)).created).toBe(1);
+      const deliveries = await t.run(async (ctx) => ctx.db.query("notificationDeliveries").take(50));
+      const own = deliveries.filter((row) => row.tenantId === companyA);
+      expect(own.filter((row) => row.channel === "teams")).toHaveLength(1);
+      expect(own.filter((row) => row.channel === "email")).toHaveLength(3);
+    } finally {
+      delete process.env.ITAM_NOTIFY_DRY_RUN;
+    }
+  });
+
+  test("a person's own settings mute alerts and turn off email, but not workflow notices", async () => {
+    process.env.ITAM_NOTIFY_DRY_RUN = "fixtures";
+    try {
+      const { t, admin, viewer, companyA } = await boot();
+      const adminId = (await admin.query(api.authz.getMyAccess, {})).user!.id;
+      const viewerId = (await viewer.query(api.authz.getMyAccess, {})).user!.id;
+      const before = await admin.query(api.notifications.myPreferences, {});
+      expect(before.digest).toBe(true);
+      expect(before.rules.some((rule) => rule.key === "integration_failed")).toBe(true);
+      expect(before.rules.some((rule) => rule.key === "acknowledgment_reminder")).toBe(false);
+      await expect(
+        admin.mutation(api.notifications.updateMyPreferences, {
+          digest: true,
+          email: true,
+          push: true,
+          mutedRules: ["acknowledgment_reminder"],
+        }),
+      ).rejects.toThrow();
+
+      await admin.mutation(api.notifications.updateMyPreferences, {
+        digest: true,
+        email: true,
+        push: true,
+        mutedRules: ["low_stock"],
+      });
+      await viewer.mutation(api.notifications.updateMyPreferences, {
+        digest: true,
+        email: false,
+        push: true,
+        mutedRules: [],
+      });
+      expect((await admin.query(api.notifications.myPreferences, {})).rules.find((rule) => rule.key === "low_stock")?.muted).toBe(
+        true,
+      );
+
+      const send = (ruleKey: string, digestKey: string) =>
+        t.run(async (ctx) =>
+          notifyUsers(ctx, {
+            tenantId: companyA,
+            userIds: [adminId, viewerId],
+            severity: "urgent",
+            title: digestKey,
+            body: "body",
+            digestKey,
+            ruleKey,
+            channels: ["email", "push"],
+            now: Date.now(),
+          }),
+        );
+      expect((await send("low_stock", "stock-1")).created).toBe(1);
+      expect((await send("entries_submitted", "entries-1")).created).toBe(2);
+
+      const rows = await t.run(async (ctx) => {
+        const notifications = await ctx.db.query("notifications").take(50);
+        const deliveries = await ctx.db.query("notificationDeliveries").take(50);
+        return { notifications, deliveries };
+      });
+      const stock = rows.notifications.filter((row) => row.digestKey === "stock-1");
+      expect(stock.map((row) => row.userId)).toEqual([viewerId]);
+      const stockDeliveries = rows.deliveries.filter((row) => row.notificationId === stock[0]!._id);
+      expect(stockDeliveries.find((row) => row.channel === "email")).toMatchObject({ status: "skipped", detail: "user_off" });
+      expect(stockDeliveries.find((row) => row.channel === "push")?.status).toBe("dry_run");
+      // Workflow notices ignore the email switch.
+      const entries = rows.notifications.find((row) => row.digestKey === "entries-1" && row.userId === viewerId)!;
+      expect(rows.deliveries.find((row) => row.notificationId === entries._id && row.channel === "email")?.status).toBe("dry_run");
+    } finally {
+      delete process.env.ITAM_NOTIFY_DRY_RUN;
+    }
+  });
+
+  test("the digest skips people who turned it off and releases Teams posts held overnight", async () => {
+    const { t, admin, viewer, companyA } = await boot();
+    const adminId = (await admin.query(api.authz.getMyAccess, {})).user!.id;
+    const viewerId = (await viewer.query(api.authz.getMyAccess, {})).user!.id;
+    await viewer.mutation(api.notifications.updateMyPreferences, { digest: false, email: true, push: true, mutedRules: [] });
+    const night = Date.UTC(2026, 10, 14, 22, 0);
+    const morning = Date.UTC(2026, 10, 15, 8, 0);
+    const held = await t.run(async (ctx) => {
+      const ids: Record<string, { notificationId: Id<"notifications">; teams?: Id<"notificationDeliveries"> }> = {};
+      for (const [name, userId] of [
+        ["admin", adminId],
+        ["viewer", viewerId],
+      ] as const) {
+        const notificationId = await ctx.db.insert("notifications", {
+          tenantId: companyA,
+          userId,
+          channel: "in_app",
+          severity: "info",
+          title: "Low stock",
+          body: "2 items",
+          isRead: false,
+          digestKey: "low_stock:night",
+          ruleKey: "low_stock",
+          createdAt: night,
+        });
+        await ctx.db.insert("notificationDeliveries", {
+          tenantId: companyA,
+          notificationId,
+          userId,
+          channel: "email",
+          status: "held",
+          detail: "quiet_hours",
+          createdAt: night,
+          updatedAt: night,
+        });
+        ids[name] = { notificationId };
+      }
+      ids.admin!.teams = await ctx.db.insert("notificationDeliveries", {
+        tenantId: companyA,
+        notificationId: ids.admin!.notificationId,
+        userId: adminId,
+        channel: "teams",
+        status: "held",
+        detail: "quiet_hours",
+        createdAt: night,
+        updatedAt: night,
+      });
+      return ids;
+    });
+
+    await t.mutation(internal.alerts.digestCompany, { tenantId: companyA, now: morning });
+    const after = await t.run(async (ctx) => ({
+      notifications: await ctx.db.query("notifications").take(50),
+      deliveries: await ctx.db.query("notificationDeliveries").take(50),
+    }));
+    const digests = after.notifications.filter((row) => row.ruleKey === "daily_digest");
+    expect(digests.map((row) => row.userId)).toEqual([adminId]);
+    const viewerEmail = after.deliveries.find(
+      (row) => row.notificationId === held.viewer!.notificationId && row.channel === "email",
+    );
+    expect(viewerEmail).toMatchObject({ status: "skipped", detail: "digest_off" });
+    expect(after.deliveries.find((row) => row._id === held.admin!.teams)).toMatchObject({
+      status: "queued",
+      detail: "after_quiet_hours",
+    });
+  });
+
+  test("the digest never runs inside quiet hours", () => {
+    const tenets = { digestHourUtc: 7, digestMinuteUtc: 15, quietHourStartUtc: 20, quietHourEndUtc: 7 };
+    expect(isDigestRunDue(Date.UTC(2026, 10, 15, 7, 0), tenets)).toBe(false);
+    expect(isDigestRunDue(Date.UTC(2026, 10, 15, 7, 15), tenets)).toBe(true);
+    expect(isDigestRunDue(Date.UTC(2026, 10, 15, 14, 0), tenets)).toBe(true);
+    // Evening quiet hours: alerts held now wait for tomorrow's digest.
+    expect(isDigestRunDue(Date.UTC(2026, 10, 15, 21, 0), tenets)).toBe(false);
+    // A slot set inside quiet hours sends once they end.
+    const late = { ...tenets, digestHourUtc: 22, digestMinuteUtc: 0 };
+    expect(isDigestRunDue(Date.UTC(2026, 10, 15, 7, 30), late)).toBe(true);
+  });
+
+  test("Teams alerts post an Adaptive Card and read the webhook reply", () => {
+    const card = teamsCard({ title: "Low stock", body: "2 items", href: "/inventory", baseUrl: "https://acme.nidus.sh" });
+    expect(card.type).toBe("message");
+    expect(card.attachments[0]?.contentType).toBe("application/vnd.microsoft.card.adaptive");
+    expect(JSON.stringify(card)).toContain("https://acme.nidus.sh/inventory");
+    expect(JSON.stringify(card)).toContain("Low stock");
+    expect(teamsAccepted(202, "")).toBe(true);
+    expect(teamsAccepted(200, "1")).toBe(true);
+    expect(teamsAccepted(200, "Microsoft Teams endpoint returned HTTP error 413")).toBe(false);
+    expect(teamsAccepted(400, "")).toBe(false);
   });
 
   test("web inbox pages, counts, marks, and dismisses only the user's own alerts", async () => {

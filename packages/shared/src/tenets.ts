@@ -3,6 +3,7 @@ import {
   ACK_REMINDER_HOURS,
   QUIET_HOUR_END_UTC,
   QUIET_HOUR_START_UTC,
+  isQuietHours,
 } from "./reporting";
 import {
   RELIABILITY_QUALIFYING_THRESHOLD,
@@ -285,6 +286,25 @@ export function isDigestDue(nowMs: number, hourUtc: number, minuteUtc: number) {
   const date = new Date(nowMs);
   const slot = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), hourUtc, minuteUtc, 0, 0);
   return nowMs >= slot;
+}
+
+/**
+ * The digest goes out at the first run on or after its slot that is outside
+ * quiet hours. Running inside quiet hours would fold alerts held that evening
+ * into a digest that already went out. A slot set inside quiet hours sends at
+ * the first run after they end.
+ */
+export function isDigestRunDue(
+  nowMs: number,
+  notifications: { digestHourUtc: number; digestMinuteUtc: number; quietHourStartUtc: number; quietHourEndUtc: number },
+) {
+  const { digestHourUtc, digestMinuteUtc, quietHourStartUtc, quietHourEndUtc } = notifications;
+  if (isQuietHours(nowMs, quietHourStartUtc, quietHourEndUtc)) {
+    return false;
+  }
+  const date = new Date(nowMs);
+  const slot = Date.UTC(date.getUTCFullYear(), date.getUTCMonth(), date.getUTCDate(), digestHourUtc, digestMinuteUtc, 0, 0);
+  return nowMs >= slot || isQuietHours(slot, quietHourStartUtc, quietHourEndUtc);
 }
 
 function objectOf(value: unknown) {

@@ -902,7 +902,19 @@ export default defineSchema({
     updatedAt: v.number(),
   })
     .index("by_notification", ["notificationId"])
-    .index("by_company_and_user", ["tenantId", "userId"]),
+    .index("by_company_and_user", ["tenantId", "userId"])
+    .index("by_company_channel_status", ["tenantId", "channel", "status"]),
+
+  /** A person's own alert settings (Profile → Notifications). No row = defaults. */
+  notificationPreferences: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    digest: v.boolean(),
+    email: v.boolean(),
+    push: v.boolean(),
+    mutedRules: v.array(alertRuleKey),
+    updatedAt: v.number(),
+  }).index("by_user", ["userId"]),
 
   alertRules: defineTable({
     tenantId: v.id("tenants"),

@@ -1,4 +1,4 @@
-import { ALERT_RULE_DEFAULTS, alertRuleDefault, isDigestDue, isValidReorderPoint } from "@itam/shared";
+import { ALERT_RULE_DEFAULTS, alertRuleDefault, isDigestRunDue, isValidReorderPoint } from "@itam/shared";
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
@@ -244,7 +244,7 @@ export const digestAll = internalMutation({
         continue;
       }
       const tenets = await loadTenets(ctx, company._id);
-      if (!isDigestDue(now, tenets.notifications.digestHourUtc, tenets.notifications.digestMinuteUtc)) {
+      if (!isDigestRunDue(now, tenets.notifications)) {
         continue;
       }
       created += (await runDigest(ctx, company._id, now)).created;

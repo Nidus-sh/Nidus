@@ -1,12 +1,14 @@
-import { LIST_CAP } from "@itam/shared";
+import { ALERT_RULE_AUDIENCE, ALERT_RULE_DEFAULTS, LIST_CAP, canMuteAlertRule } from "@itam/shared";
 import { paginationOptsValidator } from "convex/server";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx } from "./_generated/server";
+import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { emailOutbound, notifyDryRun, pushConfigured } from "./lib/notifyMode";
+import { loadPreferences, preferencesRow } from "./lib/notifyPrefs";
+import { loadTenets } from "./lib/tenets";
 
 const UNREAD_COUNT_CAP = 99;
 const MARK_ALL_BATCH = 200;
@@ -185,3 +187,74 @@ export const deliveryMode = query({
   },
 });
 
+
+/** The signed-in person's own alert settings and the company rules they receive. */
+export const myPreferences = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requirePermission(ctx, "notifications.read");
+    const prefs = await loadPreferences(ctx, access.company._id, access.user._id);
+    const saved = await ctx.db
+      .query("alertRules")
+      .withIndex("by_company", (q) => q.eq("tenantId", access.company._id))
+      .take(20);
+    const rules = ALERT_RULE_DEFAULTS.filter((rule) => {
+      const permission = ALERT_RULE_AUDIENCE[rule.key];
+      return canMuteAlertRule(rule.key) && permission !== undefined && access.permissions.includes(permission);
+    }).map((rule) => {
+      const row = saved.find((item) => item.key === rule.key && item.tenantId === access.company._id);
+      return {
+        key: rule.key,
+        label: rule.label,
+        description: rule.description,
+        severity: row?.severity ?? rule.severity,
+        companyEnabled: row?.enabled ?? true,
+        muted: prefs.mutedRules.includes(rule.key),
+      };
+    });
+    return {
+      digest: prefs.digest,
+      email: prefs.email,
+      push: prefs.push,
+      rules,
+      digestTimeUtc: await digestTimeUtc(ctx, access.company._id),
+    };
+  },
+});
+
+export const updateMyPreferences = mutation({
+  args: {
+    digest: v.boolean(),
+    email: v.boolean(),
+    push: v.boolean(),
+    mutedRules: v.array(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requirePermission(ctx, "notifications.read");
+    const mutedRules = [...new Set(args.mutedRules)].filter(canMuteAlertRule);
+    if (mutedRules.length !== new Set(args.mutedRules).size) {
+      throw itamError("BAD_REQUEST", "One of those alerts can't be muted.");
+    }
+    const next = {
+      tenantId: access.company._id,
+      userId: access.user._id,
+      digest: args.digest,
+      email: args.email,
+      push: args.push,
+      mutedRules,
+      updatedAt: Date.now(),
+    };
+    const existing = await preferencesRow(ctx, access.company._id, access.user._id);
+    if (existing) {
+      await ctx.db.replace(existing._id, next);
+    } else {
+      await ctx.db.insert("notificationPreferences", next);
+    }
+    return { digest: next.digest, email: next.email, push: next.push, mutedRules };
+  },
+});
+
+async function digestTimeUtc(ctx: QueryCtx, tenantId: Id<"tenants">) {
+  const { digestHourUtc, digestMinuteUtc } = (await loadTenets(ctx, tenantId)).notifications;
+  return `${String(digestHourUtc).padStart(2, "0")}:${String(digestMinuteUtc).padStart(2, "0")}`;
+}

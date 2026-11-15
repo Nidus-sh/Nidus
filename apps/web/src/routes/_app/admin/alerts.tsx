@@ -218,7 +218,8 @@ function TeamsCard({
         <h2 className="font-medium">Teams webhook</h2>
         <p className="text-sm text-muted-foreground">
           Write-only https URL for this company. {teams.configured && teams.last4 ? `Saved URL ends in ${teams.last4}.` : "No URL is stored yet."}{" "}
-          Source: {teams.source}. Leave the field blank to keep the saved URL.
+          Source: {teams.source}. Leave the field blank to keep the saved URL. In Teams, add the Workflows template
+          &ldquo;Post to a channel when a webhook request is received&rdquo; to the channel and paste its URL here.
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
