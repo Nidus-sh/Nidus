@@ -1,0 +1,55 @@
+import { afterEach, describe, expect, test } from "vitest";
+import { bootTwoCompanies } from "../test/kit";
+import { api, internal } from "./_generated/api";
+import { apnsConfig, apnsPayload, apnsProviderToken } from "./lib/apns";
+
+const TOKEN = "a".repeat(64);
+
+afterEach(() => {
+  for (const key of ["APNS_KEY_ID", "APNS_TEAM_ID", "APNS_PRIVATE_KEY", "APNS_BUNDLE_ID"]) delete process.env[key];
+});
+
+describe("push devices", () => {
+  test("register, move to a new user, and disable", async () => {
+    const { t, admin, tech, userId } = await bootTwoCompanies();
+    await expect(admin.mutation(api.push.registerDevice, { token: "nope", environment: "production" })).rejects.toThrow(/device token/);
+    await admin.mutation(api.push.registerDevice, { token: TOKEN.toUpperCase(), environment: "sandbox" });
+    await tech.mutation(api.push.registerDevice, { token: TOKEN, environment: "production" });
+    const rows = await t.run(async (ctx) => ctx.db.query("pushDevices").collect());
+    expect(rows).toHaveLength(1);
+    expect(rows[0]).toMatchObject({ token: TOKEN, environment: "production", userId: await userId("ba-tech") });
+    await t.mutation(internal.push.disableTokens, { tokens: [TOKEN] });
+    expect((await t.run(async (ctx) => ctx.db.query("pushDevices").first()))!.disabledAt).toBeTypeOf("number");
+  });
+
+  test("without APNs keys the channel is not configured", async () => {
+    const { t } = await bootTwoCompanies();
+    expect(apnsConfig()).toBeNull();
+    expect(
+      await t.action(internal.pushNode.sendApns, { devices: [{ token: TOKEN, environment: "production" }], title: "x", body: "y", href: null, notificationId: "n1" }),
+    ).toEqual({ status: "not_configured", detail: "push" });
+  });
+});
+
+describe("APNs provider token", () => {
+  test("is an ES256 JWT that verifies with the key", async () => {
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+    process.env.APNS_KEY_ID = "ABCDE12345";
+    process.env.APNS_TEAM_ID = "5NGS826ZP7";
+    process.env.APNS_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----\\n${btoa(String.fromCharCode(...pkcs8))}\\n-----END PRIVATE KEY-----`;
+    process.env.APNS_BUNDLE_ID = "sh.nidus.app.prod";
+    const config = apnsConfig()!;
+    expect(config.bundleId).toBe("sh.nidus.app.prod");
+    const jwt = await apnsProviderToken(config, 1_700_000_000);
+    const [header, claims, signature] = jwt.split(".");
+    const decode = (part: string) => Uint8Array.from(atob(part.replace(/-/g, "+").replace(/_/g, "/")), (char) => char.charCodeAt(0));
+    expect(JSON.parse(new TextDecoder().decode(decode(header!)))).toEqual({ alg: "ES256", kid: "ABCDE12345" });
+    expect(JSON.parse(new TextDecoder().decode(decode(claims!)))).toEqual({ iss: "5NGS826ZP7", iat: 1_700_000_000 });
+    expect(decode(signature!).length).toBe(64);
+    expect(
+      await crypto.subtle.verify({ name: "ECDSA", hash: "SHA-256" }, pair.publicKey, decode(signature!), new TextEncoder().encode(`${header}.${claims}`)),
+    ).toBe(true);
+    expect(JSON.parse(apnsPayload({ title: "T", body: "B", href: "/assets/1", notificationId: "n" }))).toMatchObject({ aps: { alert: { title: "T", body: "B" } }, href: "/assets/1" });
+  });
+});

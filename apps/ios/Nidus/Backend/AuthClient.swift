@@ -81,6 +81,10 @@ struct AuthClient {
             URLQueryItem(name: "company", value: slug),
             URLQueryItem(name: "challenge", value: challenge),
         ]
+        // Production returns through the https Universal Link only this app can claim.
+        if backend.usesUniversalLinkCallback {
+            components.queryItems?.append(URLQueryItem(name: "callback", value: "https"))
+        }
         return components.url!
     }
 

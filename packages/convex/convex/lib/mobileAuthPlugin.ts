@@ -4,6 +4,7 @@ import {
   MOBILE_HANDOFF_PREFIX,
   MOBILE_HANDOFF_TTL_MS,
   appCallbackUrl,
+  httpsCallbackUrl,
   isChallenge,
   isHandoffCode,
   isVerifier,
@@ -30,18 +31,24 @@ const MOBILE_SSO_COOKIE_TTL_S = 10 * 60;
 /** Clock slack between the start stamp and the session's createdAt. */
 const SESSION_CREATED_SLACK_MS = 5_000;
 
-export function mobileSsoCookieValue(challenge: string, startedAt: number) {
-  return `${challenge}.${startedAt}`;
+/** `https` means the app asked for the Universal Link callback; it is signed with the rest, so it cannot be switched. */
+export function mobileSsoCookieValue(challenge: string, startedAt: number, https = false) {
+  return `${challenge}.${startedAt}${https ? ".h" : ""}`;
 }
 
 export function readMobileSsoCookie(value: string | null | undefined) {
   if (!value) return null;
-  const dot = value.lastIndexOf(".");
-  if (dot <= 0) return null;
-  const challenge = value.slice(0, dot);
-  const startedAt = Number(value.slice(dot + 1));
-  if (!isChallenge(challenge) || !Number.isSafeInteger(startedAt)) return null;
-  return { challenge, startedAt };
+  const [challenge, stamp, flag, extra] = value.split(".");
+  const startedAt = Number(stamp);
+  if (!challenge || !isChallenge(challenge) || !Number.isSafeInteger(startedAt) || extra !== undefined || (flag !== undefined && flag !== "h")) {
+    return null;
+  }
+  return { challenge, startedAt, https: flag === "h" };
+}
+
+/** Where the app is sent back: the Universal Link when the start asked for it, else nidus://. */
+function callbackFor(https: boolean, params: Record<string, string>) {
+  return (https ? httpsCallbackUrl(params) : null) ?? appCallbackUrl(params);
 }
 
 /**
@@ -146,9 +153,11 @@ export function mobileAuthPlugin() {
           throw authCtx.redirect(appCallbackUrl({ error: "invalid_request" }));
         }
         const nonce = generateRandomString(24, "a-z", "A-Z", "0-9");
-        const signed = await signMobileSsoCookie(authCtx.context.secret, mobileSsoCookieValue(challenge, Date.now()));
+        // New app builds ask for the https Universal Link callback; older ones get nidus://.
+        const https = authCtx.query?.callback === "https" && httpsCallbackUrl({}) !== null;
+        const signed = await signMobileSsoCookie(authCtx.context.secret, mobileSsoCookieValue(challenge, Date.now(), https));
         const secure = authCtx.context.baseURL.startsWith("https:") ? "; Secure" : "";
-        return new Response(startPage({ slug, challenge, nonce }), {
+        return new Response(startPage({ slug, challenge, nonce, https }), {
           status: 200,
           headers: {
             "set-cookie": `${MOBILE_SSO_COOKIE}=${signed}; Path=/api/auth/mobile/sso; Max-Age=${MOBILE_SSO_COOKIE_TTL_S}; HttpOnly; SameSite=Lax${secure}`,
@@ -163,21 +172,22 @@ export function mobileAuthPlugin() {
       mobileSsoFinish: createAuthEndpoint("/mobile/sso/finish", { method: "GET" }, async (authCtx) => {
         const challenge = authCtx.query?.challenge;
         const error = authCtx.query?.error;
-        if (typeof error === "string" && error) {
-          throw authCtx.redirect(appCallbackUrl({ error: error.slice(0, 64) }));
-        }
-        if (!isChallenge(challenge)) {
-          throw authCtx.redirect(appCallbackUrl({ error: "invalid_request" }));
-        }
-        const session = await getSessionFromCtx(authCtx).catch(() => null);
-        if (!session) {
-          throw authCtx.redirect(appCallbackUrl({ error: "no_session" }));
-        }
         const started = readMobileSsoCookie(
           await verifyMobileSsoCookie(authCtx.context.secret, cookieValue(authCtx.request, MOBILE_SSO_COOKIE)),
         );
+        const back = (params: Record<string, string>) => callbackFor(Boolean(started?.https), params);
+        if (typeof error === "string" && error) {
+          throw authCtx.redirect(back({ error: error.slice(0, 64) }));
+        }
+        if (!isChallenge(challenge)) {
+          throw authCtx.redirect(back({ error: "invalid_request" }));
+        }
+        const session = await getSessionFromCtx(authCtx).catch(() => null);
+        if (!session) {
+          throw authCtx.redirect(back({ error: "no_session" }));
+        }
         if (!finishAllowed(started, challenge, new Date(session.session.createdAt).getTime(), Date.now())) {
-          throw authCtx.redirect(appCallbackUrl({ error: "not_started_here" }));
+          throw authCtx.redirect(back({ error: "not_started_here" }));
         }
         authCtx.setCookie(MOBILE_SSO_COOKIE, "", { path: "/api/auth/mobile/sso", maxAge: 0 });
         const code = generateRandomString(40, "a-z", "A-Z", "0-9");
@@ -187,9 +197,9 @@ export function mobileAuthPlugin() {
           expiresAt: new Date(Date.now() + MOBILE_HANDOFF_TTL_MS),
         });
         if (!stored) {
-          throw authCtx.redirect(appCallbackUrl({ error: "handoff_failed" }));
+          throw authCtx.redirect(back({ error: "handoff_failed" }));
         }
-        throw authCtx.redirect(appCallbackUrl({ code }));
+        throw authCtx.redirect(back({ code }));
       }),
       mobileSsoExchange: createAuthEndpoint("/mobile/sso/exchange", { method: "POST" }, async (authCtx) => {
         const code = field(authCtx.body, "code");

@@ -591,18 +591,56 @@ export const DOC_PAGES: readonly DocPage[] = [
 
   // ---------------------------------------------------------------- data
   {
+    slug: "onboarding",
+    group: "data",
+    title: "Onboarding and offboarding",
+    summary:
+      "Checklists for people joining and leaving your company, started by Microsoft directory sync, with asset collection and license clean-up built in.",
+    sections: [
+      {
+        id: "templates",
+        heading: "Templates",
+        blocks: [
+          p(
+            "An admin turns on **Onboarding and offboarding** in **Administration → Features**. On **Onboarding**, people who can edit people create templates: a name and one step per line. Mark one template of each kind **Start automatically from directory sync**.",
+          ),
+        ],
+      },
+      {
+        id: "automatic",
+        heading: "What starts automatically",
+        blocks: [
+          list(
+            "When directory sync sees someone disabled or removed, it starts an offboarding checklist from the auto-start offboarding template.",
+            "When someone new appears after your first full sync, it starts an onboarding checklist from the auto-start onboarding template. The first import never starts checklists.",
+            "A person never has two open checklists of the same kind. You can also start one by hand with **Start checklist**.",
+          ),
+        ],
+      },
+      {
+        id: "offboarding",
+        heading: "Offboarding tasks that track themselves",
+        blocks: [
+          p(
+            "Every offboarding checklist starts with **Collect every asset they hold**, which lists what the person still has and ticks itself when nothing is left; **Give them a return receipt**, which ticks itself once you choose **Issue return receipt** (it lists what they handed back, is emailed to their directory address and can be printed); and, with Software licenses on, **Free their license seats**, with a button that frees them all. Mark the checklist **Done** when every task is ticked, or **Cancel** it.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
     slug: "discovery",
     group: "data",
-    title: "Discovery: Intune and Datto",
+    title: "Discovery: Intune, Datto, Jamf, Kandji and Google",
     summary:
-      "Connect Microsoft Intune and Datto RMM, review the devices they report in the Discovery queue, and approve them as new assets or matches to existing ones.",
+      "Connect Intune, Datto, Jamf, Kandji or Google Workspace, review the devices they report, and approve them as new assets or matches to existing ones.",
     sections: [
       {
         id: "how",
         heading: "How Discovery works",
         blocks: [
           p(
-            "Once connected on **Administration → Integrations**, Intune and Datto sync every hour. They only suggest: each device lands in the **Discovery** queue, and nothing becomes an asset until someone with approval rights confirms it.",
+            "Once connected on **Administration → Integrations**, each source syncs every hour (Jamf Pro computers and mobile devices, Kandji devices, Google Workspace Chromebooks). Jamf, Kandji and Google Workspace come with the Datto add-on. They only suggest: each device lands in the **Discovery** queue, and nothing becomes an asset until someone with approval rights confirms it.",
           ),
           list(
             "A device whose serial matches one asset is offered as a link to it.",
@@ -677,6 +715,138 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "If your admin has added an Anthropic or OpenAI API key on **Administration → AI**, Nidus can read an uploaded invoice and propose its lines. You review every line before anything is created. Nidus does not provide AI itself; the invoice goes only to your company's own provider.",
           ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "licenses",
+    group: "data",
+    title: "Software licenses",
+    summary:
+      "Track software licenses and SaaS subscriptions: how many seats you pay for, who or which device holds each seat, what they cost, and when they renew.",
+    sections: [
+      {
+        id: "turn-on",
+        heading: "Turning it on",
+        blocks: [
+          p(
+            "An admin turns on **Software licenses** in **Administration → Features**. Anyone who can see assets can see licenses; people who can edit assets add licenses and give out seats.",
+          ),
+        ],
+      },
+      {
+        id: "seats",
+        heading: "Seats",
+        blocks: [
+          p(
+            "Open a license and choose **Assign seat** to give a seat to a person (including people who only exist in your Microsoft directory) or to a device for device-based licenses. Leave **Seats** blank for an unlimited license.",
+          ),
+          list(
+            "When every seat is taken, Nidus will not assign another until you free one or raise the seat count.",
+            "**Free seat** gives a seat back, for example when someone leaves.",
+            "A license with more seats in use than it allows is marked **Over**.",
+          ),
+        ],
+      },
+      {
+        id: "renewals",
+        heading: "Renewals and cost",
+        blocks: [
+          p(
+            "Set **Renews or ends on** and the weekly **Renewals due** alert lists the license during the 30 days before (see [Contracts and renewals](/doc/contracts#renewals)). The list shows what renews in the next 30 days and a yearly cost: monthly prices count twelve times, one-time purchases are left out.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "contracts",
+    group: "data",
+    title: "Contracts and renewals",
+    summary:
+      "Keep support, maintenance, lease and extended warranty contracts with the assets they cover, and get a heads-up before you have to decide on renewal.",
+    sections: [
+      {
+        id: "contracts",
+        heading: "Contracts",
+        blocks: [
+          p(
+            "An admin turns on **Contracts** in **Administration → Features**. People who can edit assets add a contract with its dates, cost and **notice period**: how long before the end you must cancel or renegotiate. Add the assets it covers from the contract page; each asset's page lists its contracts and license seats.",
+          ),
+        ],
+      },
+      {
+        id: "renewals",
+        heading: "Renewal alerts",
+        blocks: [
+          p(
+            "The **Renewals due** alert rule sends a weekly summary of contracts whose notice deadline is within 30 days and licenses that renew within 30 days, to people who can edit assets. Turn it off or change its channels in **Administration → Alerts**. Asset warranty dates keep their own **Warranty expiring** rule.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "repairs-disposal",
+    group: "data",
+    title: "Repairs and disposal",
+    summary:
+      "Keep each asset's repair and maintenance history, and record how it left the company with data-wipe and e-waste certificates.",
+    sections: [
+      {
+        id: "repairs",
+        heading: "Repairs and maintenance",
+        blocks: [
+          p(
+            "An admin turns on **Repairs and disposal** in **Administration → Features**. On an asset's **Repairs** tab, people who can edit assets choose **Log repair or service** with the vendor and case number. If nobody holds the asset, you can mark it **In repair** until the record is closed; closing it puts back the status it had. **Repairs** in the menu lists everything still open.",
+          ),
+        ],
+      },
+      {
+        id: "disposal",
+        heading: "Disposal and certificates",
+        blocks: [
+          p(
+            "People who can archive assets choose **Record disposal**: how it left (recycled, resold, donated, destroyed or returned), the data wipe (NIST 800-88 Clear or Purge, physical destruction, or none), the wipe and e-waste certificate numbers, and the certificate file. The asset becomes **Retired**. A disposal without a wipe needs a note saying why. **Undo disposal** removes a record entered by mistake.",
+          ),
+          p("The **Repairs** page counts disposals that claim a wipe but have no certificate number or file, so audit gaps stand out."),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "loaners",
+    group: "data",
+    title: "Loaners and reservations",
+    summary: "Keep a pool of loaner devices that people can reserve, and check them out and back in at the IT desk or on a shared iPad.",
+    sections: [
+      {
+        id: "pool",
+        heading: "The loaner pool",
+        blocks: [
+          p(
+            "An admin turns on **Loaners and reservations** in **Administration → Features**. People who can edit assets add devices to the pool on **Loaners**. A loan does not change who holds the asset in custody; the pool shows who has each loaner.",
+          ),
+        ],
+      },
+      {
+        id: "reserve",
+        heading: "Reserving",
+        blocks: [
+          p(
+            "Anyone signed in can **Reserve** a loaner for themselves for up to 90 days, up to a year ahead. People who can assign assets can reserve for someone else. Two reservations for one loaner never overlap.",
+          ),
+        ],
+      },
+      {
+        id: "desk",
+        heading: "The desk (shared iPad)",
+        blocks: [
+          p(
+            "**Desk mode** is made for a shared iPad or desk computer signed in as IT. Scan or type the tag: if the loaner is out, **Check in**; if someone reserved it, **Hand over**; otherwise pick a person and a return time and **Check out**.",
+          ),
+          p("The **Loans overdue** alert rule sends a daily summary of loaners still out past their return time."),
         ],
       },
     ],
@@ -930,7 +1100,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Integrations",
         blocks: [
           p(
-            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, username, and secret), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
+            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, username, and secret), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
           ),
         ],
       },
@@ -956,6 +1126,48 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Owner recovery**: a way back in for the company owner if sign-in breaks.",
             "**Feature requests**: ask for features and upvote other companies' requests.",
             "**Billing**: your plan, add-ons, usage, and limits. See [Plans and billing](/doc/billing).",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "api",
+    group: "admin",
+    title: "API and webhooks",
+    summary: "Read and update your Nidus data from other tools with a company API key, and get signed webhooks when assets, stock, licenses and more change.",
+    sections: [
+      {
+        id: "keys",
+        heading: "API keys",
+        blocks: [
+          p(
+            "An admin turns on **Public API and webhooks** in **Administration → Features**, then creates a key on **Administration → API and webhooks** and chooses what it can read. The key is shown once. Send it as `Authorization: Bearer nds_…` to your company's own address, for example `https://acme.nidus.sh/api/v1/assets`.",
+          ),
+          list(
+            "`GET /api/v1/assets` and `/api/v1/assets/{tag}`: assets with status, holder, serials, cost and warranty.",
+            "`GET /api/v1/people`, `/stock`, `/licenses`, `/contracts`.",
+            "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
+            "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
+            "Keys are limited to 120 requests a minute. Revoke a key at any time.",
+          ),
+        ],
+      },
+      {
+        id: "scim",
+        heading: "SCIM provisioning",
+        blocks: [
+          p(
+            "With **SCIM provisioning** on, create a SCIM token on **Administration → API and webhooks** and give your identity provider (Okta, Entra ID, OneLogin) the base URL `https://<your company>.nidus.sh/scim/v2` and the token. Users it creates appear as directory people; deactivating someone disables them and removing them marks them as left, which starts offboarding when you have an auto-start template. Groups and their members are kept too and listed on that page; Nidus roles still come from your Entra group mappings.",
+          ),
+        ],
+      },
+      {
+        id: "webhooks",
+        heading: "Webhooks",
+        blocks: [
+          p(
+            "Add an https URL and pick events such as `asset.created`, `asset.assigned`, `asset.disposed`, `stock.moved` or `person.left`. Each delivery is a JSON POST with `Nidus-Event` and `Nidus-Signature: t=…,v1=…`, where `v1` is the HMAC-SHA256 of `<t>.<body>` using the signing secret shown once when you add the webhook. Failed deliveries retry for about 7 hours; 50 failures in a row turn the webhook off. **Send test** sends a `ping`.",
           ),
         ],
       },
@@ -991,7 +1203,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Add-ons",
         blocks: [
           p(
-            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Datto RMM**, and **Freshdesk** for $20 a month or $200 a year each. Business and Enterprise include all three.",
+            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Device management** (Datto RMM, Jamf Pro, Kandji, and Google Workspace ChromeOS devices), and **Freshdesk** for $20 a month or $200 a year each. Business and Enterprise include all three.",
           ),
           note("Without an add-on its settings stay saved, but nothing syncs and its pages are hidden. Turn it back on and it picks up where it left off."),
         ],
@@ -1096,6 +1308,12 @@ const APP_PATH_DOCS: readonly [string, string][] = [
   ["/discovery", "discovery"],
   ["/support", "support"],
   ["/invoices", "invoices"],
+  ["/licenses", "licenses"],
+  ["/contracts", "contracts"],
+  ["/lifecycle", "onboarding"],
+  ["/repairs", "repairs-disposal"],
+  ["/loaners", "loaners"],
+  ["/admin/api", "api"],
   ["/import", "import-export"],
   ["/exports", "import-export"],
   ["/reports", "reports"],

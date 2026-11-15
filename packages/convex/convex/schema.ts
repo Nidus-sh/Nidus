@@ -1876,6 +1876,324 @@ export default defineSchema({
   }).index("by_company_and_from", ["tenantId", "effectiveFrom"]),
 
   /** A company or personal vehicle used for trips (#93). */
+  /**
+   * Software licenses and SaaS subscriptions (module `licenses`). `seats`
+   * absent means unlimited. Cost is minor units per `billing` period.
+   */
+  softwareLicenses: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    vendor: v.optional(v.string()),
+    kind: v.union(v.literal("subscription"), v.literal("perpetual"), v.literal("saas")),
+    seats: v.optional(v.number()),
+    costMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    billing: v.optional(v.union(v.literal("monthly"), v.literal("yearly"), v.literal("one_time"))),
+    /** YYYY-MM-DD the subscription renews or the contract ends. */
+    renewalDay: v.optional(v.string()),
+    autoRenews: v.boolean(),
+    ownerUserId: v.optional(v.id("users")),
+    notes: v.optional(v.string()),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_company_and_archived", ["tenantId", "isArchived"]),
+
+  /**
+   * Contracts (module `contracts`): support, maintenance, lease, extended
+   * warranty and service agreements. `noticeDays` before `endDay` is the day a
+   * decision is due, which the `renewals_due` alert rule uses.
+   */
+  contracts: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    vendor: v.optional(v.string()),
+    kind: v.union(
+      v.literal("support"),
+      v.literal("maintenance"),
+      v.literal("lease"),
+      v.literal("warranty"),
+      v.literal("service"),
+      v.literal("other"),
+    ),
+    reference: v.optional(v.string()),
+    startDay: v.optional(v.string()),
+    endDay: v.optional(v.string()),
+    noticeDays: v.optional(v.number()),
+    autoRenews: v.boolean(),
+    costMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    billing: v.optional(v.union(v.literal("monthly"), v.literal("yearly"), v.literal("one_time"))),
+    ownerUserId: v.optional(v.id("users")),
+    notes: v.optional(v.string()),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+
+  /** An asset covered by a contract. */
+  contractAssets: defineTable({
+    tenantId: v.id("tenants"),
+    contractId: v.id("contracts"),
+    assetId: v.id("assets"),
+    addedAt: v.number(),
+  })
+    .index("by_contract", ["contractId"])
+    .index("by_company_and_asset", ["tenantId", "assetId"]),
+
+  /** Onboarding or offboarding steps (module `lifecycle`). `autoStart` templates start when directory sync sees a join or leave. */
+  lifecycleTemplates: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("onboarding"), v.literal("offboarding")),
+    name: v.string(),
+    steps: v.array(v.object({ title: v.string(), description: v.optional(v.string()) })),
+    autoStart: v.boolean(),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_kind", ["tenantId", "kind"]),
+
+  /** One onboarding or offboarding run for one directory person. */
+  lifecycleChecklists: defineTable({
+    tenantId: v.id("tenants"),
+    kind: v.union(v.literal("onboarding"), v.literal("offboarding")),
+    personId: v.id("directoryPeople"),
+    personName: v.string(),
+    templateId: v.optional(v.id("lifecycleTemplates")),
+    status: v.union(v.literal("open"), v.literal("done"), v.literal("cancelled")),
+    trigger: v.union(v.literal("directory"), v.literal("manual")),
+    ownerUserId: v.optional(v.id("users")),
+    dueDay: v.optional(v.string()),
+    startedAt: v.number(),
+    closedAt: v.optional(v.number()),
+    createdByUserId: v.optional(v.id("users")),
+  })
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_person", ["personId"]),
+
+  /** IT's receipt to a leaver for the assets they handed back (offboarding). */
+  returnReceipts: defineTable({
+    tenantId: v.id("tenants"),
+    checklistId: v.id("lifecycleChecklists"),
+    personId: v.id("directoryPeople"),
+    personName: v.string(),
+    number: v.string(),
+    items: v.array(
+      v.object({
+        assetId: v.id("assets"),
+        assetTag: v.string(),
+        name: v.string(),
+        returnedAt: v.number(),
+        condition: v.optional(v.string()),
+      }),
+    ),
+    issuedAt: v.number(),
+    issuedByUserId: v.id("users"),
+    issuedByName: v.string(),
+    email: v.optional(v.string()),
+    emailStatus: v.union(v.literal("not_sent"), v.literal("sent"), v.literal("failed"), v.literal("not_configured")),
+  }).index("by_checklist", ["checklistId"]),
+
+  lifecycleTasks: defineTable({
+    tenantId: v.id("tenants"),
+    checklistId: v.id("lifecycleChecklists"),
+    order: v.number(),
+    kind: v.union(v.literal("manual"), v.literal("return_assets"), v.literal("return_receipt"), v.literal("free_licenses")),
+    title: v.string(),
+    description: v.optional(v.string()),
+    doneAt: v.optional(v.number()),
+    doneByUserId: v.optional(v.id("users")),
+  }).index("by_checklist", ["checklistId"]),
+
+  /** One repair, service, upgrade or inspection of one asset (module `maintenance`). */
+  maintenanceRecords: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    kind: v.union(v.literal("repair"), v.literal("maintenance"), v.literal("upgrade"), v.literal("inspection")),
+    status: v.union(v.literal("open"), v.literal("done"), v.literal("cancelled")),
+    title: v.string(),
+    vendor: v.optional(v.string()),
+    reference: v.optional(v.string()),
+    costMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    /** Asset status before this record set it to in_repair; restored on close. */
+    previousStatus: v.optional(v.string()),
+    resolution: v.optional(v.string()),
+    openedAt: v.number(),
+    openedByUserId: v.id("users"),
+    closedAt: v.optional(v.number()),
+    closedByUserId: v.optional(v.id("users")),
+  })
+    .index("by_asset", ["assetId"])
+    .index("by_company_and_status", ["tenantId", "status"]),
+
+  /** How an asset left the company, with data-wipe and e-waste evidence. One per asset. */
+  assetDisposals: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    method: v.union(v.literal("recycled"), v.literal("resold"), v.literal("donated"), v.literal("destroyed"), v.literal("returned")),
+    disposedDay: v.string(),
+    vendor: v.optional(v.string()),
+    wipeMethod: v.union(
+      v.literal("nist_clear"),
+      v.literal("nist_purge"),
+      v.literal("physical"),
+      v.literal("none"),
+      v.literal("not_applicable"),
+    ),
+    wipeCertificateRef: v.optional(v.string()),
+    ewasteCertificateRef: v.optional(v.string()),
+    /** Certificate file in R2 (invoice purpose: PDF or image). */
+    certificateFileKey: v.optional(v.string()),
+    certificateFileName: v.optional(v.string()),
+    proceedsMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    notes: v.optional(v.string()),
+    /** Asset status before disposal, so an undo can restore it. */
+    previousStatus: v.string(),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+  })
+    .index("by_asset", ["assetId"])
+    .index("by_company_and_day", ["tenantId", "disposedDay"]),
+
+  /** Assets in the loaner pool (module `loaners`). */
+  loanerAssets: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    notes: v.optional(v.string()),
+    addedAt: v.number(),
+  })
+    .index("by_company", ["tenantId"])
+    .index("by_asset", ["assetId"]),
+
+  /** A reservation or loan of one loaner asset. Active ones never overlap on one asset. */
+  loans: defineTable({
+    tenantId: v.id("tenants"),
+    assetId: v.id("assets"),
+    userId: v.optional(v.id("users")),
+    personId: v.optional(v.id("directoryPeople")),
+    borrowerName: v.string(),
+    startAt: v.number(),
+    endAt: v.number(),
+    status: v.union(v.literal("reserved"), v.literal("checked_out"), v.literal("returned"), v.literal("cancelled")),
+    purpose: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    checkedOutAt: v.optional(v.number()),
+    checkedOutByUserId: v.optional(v.id("users")),
+    returnedAt: v.optional(v.number()),
+    returnedByUserId: v.optional(v.id("users")),
+    returnNotes: v.optional(v.string()),
+  })
+    .index("by_asset_and_start", ["assetId", "startAt"])
+    .index("by_company_and_status", ["tenantId", "status"])
+    .index("by_company_and_user", ["tenantId", "userId"]),
+
+  /** Per-company API keys (module `api`). Only the SHA-256 hash is stored. */
+  apiKeys: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    /** First characters of the key, shown so people can tell keys apart. */
+    prefix: v.string(),
+    keyHash: v.string(),
+    scopes: v.array(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+    /** Requests in the current minute window, for the per-key rate limit. */
+    windowStart: v.optional(v.number()),
+    windowCount: v.optional(v.number()),
+  })
+    .index("by_hash", ["keyHash"])
+    .index("by_company", ["tenantId"]),
+
+  /** Outbound webhook subscriptions. `secret` signs each delivery (HMAC-SHA256). */
+  webhookEndpoints: defineTable({
+    tenantId: v.id("tenants"),
+    url: v.string(),
+    secret: v.string(),
+    events: v.array(v.string()),
+    enabled: v.boolean(),
+    description: v.optional(v.string()),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    consecutiveFailures: v.number(),
+    lastDeliveryAt: v.optional(v.number()),
+  }).index("by_company", ["tenantId"]),
+
+  webhookDeliveries: defineTable({
+    tenantId: v.id("tenants"),
+    endpointId: v.id("webhookEndpoints"),
+    event: v.string(),
+    payloadJson: v.string(),
+    status: v.union(v.literal("pending"), v.literal("sent"), v.literal("failed")),
+    attempts: v.number(),
+    responseStatus: v.optional(v.number()),
+    error: v.optional(v.string()),
+    createdAt: v.number(),
+    deliveredAt: v.optional(v.number()),
+  })
+    .index("by_endpoint_and_created", ["endpointId", "createdAt"])
+    .index("by_created", ["createdAt"]),
+
+  /** iOS devices that can receive push notifications for a signed-in user (APNs). */
+  pushDevices: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    /** APNs device token, lowercase hex. */
+    token: v.string(),
+    environment: v.union(v.literal("production"), v.literal("sandbox")),
+    createdAt: v.number(),
+    lastSeenAt: v.number(),
+    /** Set when APNs answers that the token is no longer valid. */
+    disabledAt: v.optional(v.number()),
+  })
+    .index("by_user", ["userId"])
+    .index("by_token", ["token"]),
+
+  /** Groups an identity provider pushes over SCIM, with their directory-people members. */
+  scimGroups: defineTable({
+    tenantId: v.id("tenants"),
+    displayName: v.string(),
+    externalId: v.optional(v.string()),
+    memberIds: v.array(v.id("directoryPeople")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company", ["tenantId"]),
+
+  /** SCIM bearer tokens (module `scim`). Only the SHA-256 hash is stored. */
+  scimTokens: defineTable({
+    tenantId: v.id("tenants"),
+    prefix: v.string(),
+    tokenHash: v.string(),
+    createdByUserId: v.id("users"),
+    createdAt: v.number(),
+    lastUsedAt: v.optional(v.number()),
+    revokedAt: v.optional(v.number()),
+  })
+    .index("by_hash", ["tokenHash"])
+    .index("by_company", ["tenantId"]),
+
+  /** One seat of a license, held by a person (account or directory-only) or a device. */
+  licenseSeats: defineTable({
+    tenantId: v.id("tenants"),
+    licenseId: v.id("softwareLicenses"),
+    userId: v.optional(v.id("users")),
+    personId: v.optional(v.id("directoryPeople")),
+    assetId: v.optional(v.id("assets")),
+    holderName: v.string(),
+    note: v.optional(v.string()),
+    assignedAt: v.number(),
+    assignedByUserId: v.optional(v.id("users")),
+  })
+    .index("by_license", ["licenseId"])
+    .index("by_company_and_user", ["tenantId", "userId"])
+    .index("by_company_and_person", ["tenantId", "personId"])
+    .index("by_company_and_asset", ["tenantId", "assetId"]),
+
   vehicles: defineTable({
     tenantId: v.id("tenants"),
     name: v.string(),

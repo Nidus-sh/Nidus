@@ -87,10 +87,20 @@ export function locationKindLabel(kind: LocationKind, kindLabel?: string | null)
   return LOCATION_KIND_LABELS[kind];
 }
 
-export const SERIAL_SOURCES = ["itam", "intune", "datto", "import"] as const;
+export const SERIAL_SOURCES = ["itam", "intune", "datto", "jamf", "kandji", "google", "import"] as const;
 export type SerialSource = (typeof SERIAL_SOURCES)[number];
 
-export const EXTERNAL_SOURCES = ["intune", "datto"] as const;
+export const EXTERNAL_SOURCES = ["intune", "datto", "jamf", "kandji", "google"] as const;
+/** Device sources added after Intune and Datto: one generic settings and sync path (lib/mdmSources.ts). */
+export const MDM_SOURCES = ["jamf", "kandji", "google"] as const;
+export type MdmSource = (typeof MDM_SOURCES)[number];
+export const EXTERNAL_SOURCE_LABELS: Record<(typeof EXTERNAL_SOURCES)[number], string> = {
+  intune: "Intune",
+  datto: "Datto RMM",
+  jamf: "Jamf Pro",
+  kandji: "Kandji",
+  google: "Google Workspace",
+};
 export type ExternalSource = (typeof EXTERNAL_SOURCES)[number];
 
 export const STOCK_MOVEMENT_TYPES = [
@@ -207,6 +217,9 @@ export const INTEGRATION_PROVIDERS = [
   "entra",
   "intune",
   "datto",
+  "jamf",
+  "kandji",
+  "google",
   "freshdesk",
   "teams",
   "email",

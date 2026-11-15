@@ -17,7 +17,10 @@ import {
   type FieldSpec,
 } from "@itam/shared";
 import { paginationOptsValidator } from "convex/server";
-import { v } from "convex/values";
+import { v, type Infer } from "convex/values";
+
+/** Who is changing an asset: a signed-in person, or an API key acting as the admin who issued it. */
+export type AssetActor = { company: Doc<"tenants">; user: Doc<"users">; scope: LocationScope; via?: "api" };
 import { storedFileUrl } from "./lib/files";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -353,8 +356,7 @@ export const findBySerial = query({
   },
 });
 
-export const create = mutation({
-  args: {
+const createArgs = {
     assetTag: v.string(),
     categoryId: v.id("categories"),
     name: v.string(),
@@ -374,9 +376,19 @@ export const create = mutation({
     serials: v.array(serialInput),
     customFields: v.array(customFieldValue),
     extraFields: v.optional(v.array(extraField)),
-  },
+  };
+export type CreateAssetArgs = Infer<ReturnType<typeof v.object<typeof createArgs>>>;
+
+export const create = mutation({
+  args: createArgs,
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.write");
+    return await createAssetAs(ctx, access, args);
+  },
+});
+
+/** Shared by the `create` mutation and the public API (where `access.user` is the admin who issued the key). */
+export async function createAssetAs(ctx: MutationCtx, access: AssetActor, args: CreateAssetArgs) {
     const assetTag = requireTag(args.assetTag);
     assertEditableStatus(args.status);
     const category = await requireAssetCategory(ctx, access.company._id, args.categoryId);
@@ -474,14 +486,13 @@ export const create = mutation({
       entityTable: "assets",
       entityId: assetId,
       afterJson: JSON.stringify({ assetTag, name, status: args.status }),
+      ...(access.via ? { metadataJson: JSON.stringify({ via: access.via }) } : {}),
     });
     await noteAssetsCreated(ctx, access.company._id);
     return { assetId };
-  },
-});
+}
 
-export const update = mutation({
-  args: {
+const updateArgs = {
     assetId: v.id("assets"),
     assetTag: v.string(),
     categoryId: v.id("categories"),
@@ -503,9 +514,19 @@ export const update = mutation({
     customFields: v.array(customFieldValue),
     /** Omit to keep the asset's custom fields as they are. */
     extraFields: v.optional(v.array(extraField)),
-  },
+  };
+export type UpdateAssetArgs = Infer<ReturnType<typeof v.object<typeof updateArgs>>>;
+
+export const update = mutation({
+  args: updateArgs,
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.write");
+    return await updateAssetAs(ctx, access, args);
+  },
+});
+
+/** Shared by the `update` mutation and the public API (where `access.user` is the admin who issued the key). */
+export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: UpdateAssetArgs) {
     const asset = await requireCompanyDoc(
       await ctx.db.get(args.assetId),
       access.company._id,
@@ -611,10 +632,10 @@ export const update = mutation({
         condition: asset.condition,
       }),
       afterJson: JSON.stringify({ assetTag, name, status: args.status, condition: args.condition }),
+      ...(access.via ? { metadataJson: JSON.stringify({ via: access.via }) } : {}),
     });
     return { assetId: asset._id };
-  },
-});
+}
 
 const BACKFILL_BATCH = 100;
 

@@ -22,6 +22,13 @@ export const COMPANY_FEATURES = [
   "timeLog",
   "approvals",
   "vehicles",
+  "licenses",
+  "contracts",
+  "lifecycle",
+  "maintenance",
+  "loaners",
+  "api",
+  "scim",
 ] as const;
 export type CompanyFeature = (typeof COMPANY_FEATURES)[number];
 
@@ -135,6 +142,48 @@ export const COMPANY_FEATURE_DETAILS: Record<
     description: "Company and personal vehicles for trips, with odometer readings and service reminders.",
     requires: ["mileage"],
     group: "work",
+  },
+  licenses: {
+    label: "Software licenses",
+    description: "Software licenses and SaaS subscriptions: seat counts, renewals, cost, and who holds each seat.",
+    requires: [],
+    group: "core",
+  },
+  contracts: {
+    label: "Contracts",
+    description: "Support, maintenance, lease and extended warranty contracts, the assets they cover, and renewal alerts.",
+    requires: [],
+    group: "core",
+  },
+  maintenance: {
+    label: "Repairs and disposal",
+    description: "Repair and maintenance history per asset, and disposal records with data-wipe and e-waste certificates.",
+    requires: [],
+    group: "core",
+  },
+  api: {
+    label: "Public API and webhooks",
+    description: "Read-only REST API with per-company keys, and signed webhooks when assets, stock, licenses and more change.",
+    requires: [],
+    group: "core",
+  },
+  scim: {
+    label: "SCIM provisioning",
+    description: "Let your identity provider (Okta, Entra ID, OneLogin) create, update and remove directory people through SCIM 2.0.",
+    requires: [],
+    group: "core",
+  },
+  loaners: {
+    label: "Loaners and reservations",
+    description: "A pool of loaner devices people can reserve, checked out and back in at the IT desk or on a shared iPad.",
+    requires: [],
+    group: "core",
+  },
+  lifecycle: {
+    label: "Onboarding and offboarding",
+    description: "Checklists for people joining and leaving, started by directory sync, with asset return and license clean-up built in.",
+    requires: [],
+    group: "core",
   },
 };
 

@@ -1,4 +1,4 @@
-import { canonicalAssetTag, isCompanySlug, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
+import { canonicalAssetTag, isCompanySlug, sha256Hex, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction } from "./_generated/server";
@@ -8,6 +8,7 @@ import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { requestFromWorker } from "./lib/clientIp";
 import { bearerToken, sidebarTokenFor, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
+import { SERVICE_PROVIDER_CONFIG, scimError } from "./lib/scimModel";
 
 const http = httpRouter();
 const path = "/api/auth";
@@ -347,6 +348,171 @@ http.route({
     return contactJson(200, { ok: true, ...result });
   }),
 });
+
+/**
+ * Public API v1 (module `api`): read-only JSON, authorized by a company API
+ * key in `Authorization: Bearer nds_…`. The web Worker proxies
+ * https://<site>/api/v1/* here.
+ *
+ *   GET /api/v1/assets[?cursor=&limit=&archived=true]   GET /api/v1/assets/{assetTag}
+ *   GET /api/v1/people   GET /api/v1/stock   GET /api/v1/licenses   GET /api/v1/contracts
+ */
+function apiJson(status: number, body: unknown) {
+  return new Response(JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/json; charset=utf-8", "cache-control": "no-store", "x-content-type-options": "nosniff" },
+  });
+}
+
+async function apiWrite(
+  ctx: Parameters<Parameters<typeof httpAction>[0]>[0],
+  request: Request,
+  method: "POST" | "PATCH",
+) {
+  const header = request.headers.get("authorization") ?? "";
+  const key = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (!key.startsWith("nds_") || key.length > 100) return apiJson(401, { error: "Send an API key as Authorization: Bearer nds_…" });
+  const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash: await sha256Hex(new TextEncoder().encode(key)) });
+  if (!auth.ok) return apiJson(auth.status, { error: auth.message });
+  const url = new URL(request.url);
+  const [resource = "", id] = url.pathname.slice("/api/v1/".length).split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+  if (resource !== "assets") return apiJson(405, { error: "Only assets can be created or changed." });
+  const text = await request.text();
+  if (text.length > 50_000) return apiJson(413, { error: "Request is too large." });
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return apiJson(400, { error: "Send JSON." });
+  }
+  try {
+    const result = await ctx.runMutation(internal.publicApi.write, { keyId: auth.keyId, method, ...(id ? { id: id.slice(0, 120) } : {}), body });
+    return apiJson(result.status, result.body);
+  } catch (error) {
+    const data = (error as { data?: { message?: unknown } }).data;
+    return apiJson(400, { error: typeof data?.message === "string" ? data.message : "That change was not accepted." });
+  }
+}
+
+http.route({ pathPrefix: "/api/v1/", method: "POST", handler: httpAction(async (ctx, request) => apiWrite(ctx, request, "POST")) });
+http.route({ pathPrefix: "/api/v1/", method: "PATCH", handler: httpAction(async (ctx, request) => apiWrite(ctx, request, "PATCH")) });
+
+http.route({
+  pathPrefix: "/api/v1/",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const header = request.headers.get("authorization") ?? "";
+    const key = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+    if (!key.startsWith("nds_") || key.length > 100) {
+      return apiJson(401, { error: "Send an API key as Authorization: Bearer nds_…" });
+    }
+    const keyHash = await sha256Hex(new TextEncoder().encode(key));
+    const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash });
+    if (!auth.ok) return apiJson(auth.status, { error: auth.message });
+    const url = new URL(request.url);
+    const [resource = "", id] = url.pathname.slice("/api/v1/".length).split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+    const limit = Number(url.searchParams.get("limit") ?? "");
+    const result = await ctx.runQuery(internal.publicApi.read, {
+      tenantId: auth.tenantId,
+      scopes: auth.scopes,
+      resource,
+      ...(id ? { id: id.slice(0, 120) } : {}),
+      ...(url.searchParams.get("cursor") ? { cursor: url.searchParams.get("cursor")!.slice(0, 2000) } : {}),
+      ...(Number.isFinite(limit) && limit > 0 ? { limit } : {}),
+      ...(url.searchParams.get("archived") === "true" ? { archived: true } : {}),
+    });
+    return apiJson(result.status, result.body);
+  }),
+});
+
+/**
+ * SCIM 2.0 (module `scim`), proxied by the web Worker from
+ * https://<site>/scim/v2/*. Users and Groups.
+ */
+function scimJson(status: number, body: unknown) {
+  return new Response(body === null ? null : JSON.stringify(body), {
+    status,
+    headers: { "content-type": "application/scim+json; charset=utf-8", "cache-control": "no-store" },
+  });
+}
+
+const scimHandler = httpAction(async (ctx, request) => {
+  const header = request.headers.get("authorization") ?? "";
+  const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (!token.startsWith("scim_") || token.length > 100) {
+    return scimJson(401, scimError(401, "Send the SCIM token as a bearer token.").body);
+  }
+  const auth = await ctx.runMutation(internal.scim.authorize, { tokenHash: await sha256Hex(new TextEncoder().encode(token)) });
+  if (!auth.ok) return scimJson(auth.status, scimError(auth.status, auth.detail).body);
+  const url = new URL(request.url);
+  const forwardedHost = request.headers.get("x-forwarded-host");
+  const origin = forwardedHost ? `https://${forwardedHost}` : url.origin;
+  const baseUrl = `${origin}/scim/v2`;
+  const parts = url.pathname.slice("/scim/v2/".length).split("/").filter(Boolean);
+  const [resource = "", id] = parts;
+  const method = request.method.toUpperCase();
+  if (resource === "ServiceProviderConfig" && method === "GET") return scimJson(200, SERVICE_PROVIDER_CONFIG);
+  if (resource !== "Users" && resource !== "Groups") return scimJson(404, scimError(404, "Only /Users and /Groups are supported.").body);
+  let body: unknown = null;
+  if (method === "POST" || method === "PUT" || method === "PATCH") {
+    const text = await request.text();
+    if (text.length > 100_000) return scimJson(413, scimError(413, "Request is too large.").body);
+    try {
+      body = JSON.parse(text);
+    } catch {
+      return scimJson(400, scimError(400, "Body must be JSON.", "invalidSyntax").body);
+    }
+  }
+  const tenantId = auth.tenantId;
+  let result: { status: number; body: unknown };
+  if (resource === "Groups") {
+    const startIndex = Number(url.searchParams.get("startIndex") ?? "1");
+    const count = Number(url.searchParams.get("count") ?? "100");
+    if (method === "GET" && !id) {
+      result = await ctx.runQuery(internal.scim.listGroups, {
+        tenantId,
+        baseUrl,
+        ...(url.searchParams.get("filter") ? { filter: url.searchParams.get("filter")!.slice(0, 300) } : {}),
+        ...(Number.isFinite(startIndex) ? { startIndex } : {}),
+        ...(Number.isFinite(count) ? { count } : {}),
+      });
+    } else if (method === "GET" && id) result = await ctx.runQuery(internal.scim.getGroup, { tenantId, baseUrl, id });
+    else if (method === "POST" && !id) result = await ctx.runMutation(internal.scim.createGroup, { tenantId, baseUrl, body });
+    else if (method === "PUT" && id) result = await ctx.runMutation(internal.scim.replaceGroup, { tenantId, baseUrl, id, body });
+    else if (method === "PATCH" && id) result = await ctx.runMutation(internal.scim.patchGroup, { tenantId, baseUrl, id, body });
+    else if (method === "DELETE" && id) result = await ctx.runMutation(internal.scim.deleteGroup, { tenantId, id });
+    else result = scimError(405, "Method not allowed.");
+    return scimJson(result.status, result.body);
+  }
+  if (method === "GET" && !id) {
+    const startIndex = Number(url.searchParams.get("startIndex") ?? "1");
+    const count = Number(url.searchParams.get("count") ?? "100");
+    result = await ctx.runQuery(internal.scim.listUsers, {
+      tenantId,
+      baseUrl,
+      ...(url.searchParams.get("filter") ? { filter: url.searchParams.get("filter")!.slice(0, 300) } : {}),
+      ...(Number.isFinite(startIndex) ? { startIndex } : {}),
+      ...(Number.isFinite(count) ? { count } : {}),
+    });
+  } else if (method === "GET" && id) {
+    result = await ctx.runQuery(internal.scim.getUser, { tenantId, baseUrl, id });
+  } else if (method === "POST" && !id) {
+    result = await ctx.runMutation(internal.scim.createUser, { tenantId, baseUrl, body });
+  } else if (method === "PUT" && id) {
+    result = await ctx.runMutation(internal.scim.replaceUser, { tenantId, baseUrl, id, body });
+  } else if (method === "PATCH" && id) {
+    result = await ctx.runMutation(internal.scim.patchUser, { tenantId, baseUrl, id, body });
+  } else if (method === "DELETE" && id) {
+    result = await ctx.runMutation(internal.scim.deleteUser, { tenantId, id });
+  } else {
+    result = scimError(405, "Method not allowed.");
+  }
+  return scimJson(result.status, result.body);
+});
+
+for (const method of ["GET", "POST", "PUT", "PATCH", "DELETE"] as const) {
+  http.route({ pathPrefix: "/scim/v2/", method, handler: scimHandler });
+}
 
 export default http;
 

@@ -32,11 +32,13 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StartRouteImport } from './routes/start'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as DotwellKnownAppleAppSiteAssociationRouteImport } from './routes/[.]well-known.apple-app-site-association'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppApprovalsRouteImport } from './routes/_app/approvals'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
 import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
 import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
+import { Route as AppContractsRouteImport } from './routes/_app/contracts'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
 import { Route as AppExportsRouteImport } from './routes/_app/exports'
@@ -44,12 +46,16 @@ import { Route as AppImportRouteImport } from './routes/_app/import'
 import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
 import { Route as AppInvoicesRouteImport } from './routes/_app/invoices'
+import { Route as AppLicensesRouteImport } from './routes/_app/licenses'
+import { Route as AppLifecycleRouteImport } from './routes/_app/lifecycle'
+import { Route as AppLoanersRouteImport } from './routes/_app/loaners'
 import { Route as AppLocationsRouteImport } from './routes/_app/locations'
 import { Route as AppMileageRouteImport } from './routes/_app/mileage'
 import { Route as AppPeopleRouteImport } from './routes/_app/people'
 import { Route as AppProfileRouteImport } from './routes/_app/profile'
 import { Route as AppProjectsRouteImport } from './routes/_app/projects'
 import { Route as AppReceiptsRouteImport } from './routes/_app/receipts'
+import { Route as AppRepairsRouteImport } from './routes/_app/repairs'
 import { Route as AppReportsRouteImport } from './routes/_app/reports'
 import { Route as AppScanRouteImport } from './routes/_app/scan'
 import { Route as AppSupportRouteImport } from './routes/_app/support'
@@ -72,6 +78,7 @@ import { Route as PlatformResetPasswordRouteImport } from './routes/platform/res
 import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
 import { Route as AppAdminAiRouteImport } from './routes/_app/admin/ai'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
+import { Route as AppAdminApiRouteImport } from './routes/_app/admin/api'
 import { Route as AppAdminAuditRouteImport } from './routes/_app/admin/audit'
 import { Route as AppAdminBillingRouteImport } from './routes/_app/admin/billing'
 import { Route as AppAdminBrandingRouteImport } from './routes/_app/admin/branding'
@@ -86,8 +93,12 @@ import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppAssetsNewRouteImport } from './routes/_app/assets.new'
 import { Route as AppCategoriesCategoryIdRouteImport } from './routes/_app/categories.$categoryId'
+import { Route as AppContractsContractIdRouteImport } from './routes/_app/contracts_.$contractId'
 import { Route as AppInventoryItemIdRouteImport } from './routes/_app/inventory.$itemId'
 import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
+import { Route as AppLicensesLicenseIdRouteImport } from './routes/_app/licenses_.$licenseId'
+import { Route as AppLifecycleChecklistIdRouteImport } from './routes/_app/lifecycle_.$checklistId'
+import { Route as AppLoanersDeskRouteImport } from './routes/_app/loaners_.desk'
 import { Route as AppLocationsLocationIdRouteImport } from './routes/_app/locations.$locationId'
 import { Route as AppMileageTripIdRouteImport } from './routes/_app/mileage_.$tripId'
 import { Route as AppMileageStatementRouteImport } from './routes/_app/mileage_.statement'
@@ -96,6 +107,8 @@ import { Route as AppProjectsProjectIdRouteImport } from './routes/_app/projects
 import { Route as AppReceiptsReceiptIdRouteImport } from './routes/_app/receipts.$receiptId'
 import { Route as AppVehiclesVehicleIdRouteImport } from './routes/_app/vehicles_.$vehicleId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
+import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
+import { Route as MobileSsoCallbackRouteImport } from './routes/mobile.sso.callback'
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
 import { Route as PlatformConsoleFeatureRequestsRouteImport } from './routes/platform/_console/feature-requests'
@@ -103,6 +116,7 @@ import { Route as PlatformConsoleMessagesRouteImport } from './routes/platform/_
 import { Route as PlatformConsoleOperatorsRouteImport } from './routes/platform/_console/operators'
 import { Route as PlatformConsoleSettingsRouteImport } from './routes/platform/_console/settings'
 import { Route as PlatformConsoleTenantsRouteImport } from './routes/platform/_console/tenants'
+import { Route as ScimV2SplatRouteImport } from './routes/scim/v2/$'
 import { Route as AppAdminUsersUserIdRouteImport } from './routes/_app/admin/users.$userId'
 import { Route as AppPeopleDirectoryPersonIdRouteImport } from './routes/_app/people.directory.$personId'
 import { Route as PlatformConsoleErrorsIndexRouteImport } from './routes/platform/_console/errors.index'
@@ -223,6 +237,12 @@ const VerifyEmailRoute = VerifyEmailRouteImport.update({
   path: '/verify-email',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownAppleAppSiteAssociationRoute =
+  DotwellKnownAppleAppSiteAssociationRouteImport.update({
+    id: '/.well-known/apple-app-site-association',
+    path: '/.well-known/apple-app-site-association',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -246,6 +266,11 @@ const AppBudgetsRoute = AppBudgetsRouteImport.update({
 const AppCategoriesRoute = AppCategoriesRouteImport.update({
   id: '/categories',
   path: '/categories',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppContractsRoute = AppContractsRouteImport.update({
+  id: '/contracts',
+  path: '/contracts',
   getParentRoute: () => AppRoute,
 } as any)
 const AppDashboardRoute = AppDashboardRouteImport.update({
@@ -283,6 +308,21 @@ const AppInvoicesRoute = AppInvoicesRouteImport.update({
   path: '/invoices',
   getParentRoute: () => AppRoute,
 } as any)
+const AppLicensesRoute = AppLicensesRouteImport.update({
+  id: '/licenses',
+  path: '/licenses',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppLifecycleRoute = AppLifecycleRouteImport.update({
+  id: '/lifecycle',
+  path: '/lifecycle',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppLoanersRoute = AppLoanersRouteImport.update({
+  id: '/loaners',
+  path: '/loaners',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppLocationsRoute = AppLocationsRouteImport.update({
   id: '/locations',
   path: '/locations',
@@ -311,6 +351,11 @@ const AppProjectsRoute = AppProjectsRouteImport.update({
 const AppReceiptsRoute = AppReceiptsRouteImport.update({
   id: '/receipts',
   path: '/receipts',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppRepairsRoute = AppRepairsRouteImport.update({
+  id: '/repairs',
+  path: '/repairs',
   getParentRoute: () => AppRoute,
 } as any)
 const AppReportsRoute = AppReportsRouteImport.update({
@@ -423,6 +468,11 @@ const AppAdminAlertsRoute = AppAdminAlertsRouteImport.update({
   path: '/alerts',
   getParentRoute: () => AppAdminRouteRoute,
 } as any)
+const AppAdminApiRoute = AppAdminApiRouteImport.update({
+  id: '/api',
+  path: '/api',
+  getParentRoute: () => AppAdminRouteRoute,
+} as any)
 const AppAdminAuditRoute = AppAdminAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
@@ -493,6 +543,11 @@ const AppCategoriesCategoryIdRoute = AppCategoriesCategoryIdRouteImport.update({
   path: '/$categoryId',
   getParentRoute: () => AppCategoriesRoute,
 } as any)
+const AppContractsContractIdRoute = AppContractsContractIdRouteImport.update({
+  id: '/contracts_/$contractId',
+  path: '/contracts/$contractId',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppInventoryItemIdRoute = AppInventoryItemIdRouteImport.update({
   id: '/$itemId',
   path: '/$itemId',
@@ -502,6 +557,21 @@ const AppInvoicesInvoiceIdRoute = AppInvoicesInvoiceIdRouteImport.update({
   id: '/$invoiceId',
   path: '/$invoiceId',
   getParentRoute: () => AppInvoicesRoute,
+} as any)
+const AppLicensesLicenseIdRoute = AppLicensesLicenseIdRouteImport.update({
+  id: '/licenses_/$licenseId',
+  path: '/licenses/$licenseId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppLifecycleChecklistIdRoute = AppLifecycleChecklistIdRouteImport.update({
+  id: '/lifecycle_/$checklistId',
+  path: '/lifecycle/$checklistId',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppLoanersDeskRoute = AppLoanersDeskRouteImport.update({
+  id: '/loaners_/desk',
+  path: '/loaners/desk',
+  getParentRoute: () => AppRoute,
 } as any)
 const AppLocationsLocationIdRoute = AppLocationsLocationIdRouteImport.update({
   id: '/$locationId',
@@ -543,6 +613,16 @@ const ApiAuthSplatRoute = ApiAuthSplatRouteImport.update({
   path: '/api/auth/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
+  id: '/api/v1/$',
+  path: '/api/v1/$',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const MobileSsoCallbackRoute = MobileSsoCallbackRouteImport.update({
+  id: '/mobile/sso/callback',
+  path: '/mobile/sso/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformConsoleIndexRoute = PlatformConsoleIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -579,6 +659,11 @@ const PlatformConsoleTenantsRoute = PlatformConsoleTenantsRouteImport.update({
   id: '/tenants',
   path: '/tenants',
   getParentRoute: () => PlatformConsoleRoute,
+} as any)
+const ScimV2SplatRoute = ScimV2SplatRouteImport.update({
+  id: '/scim/v2/$',
+  path: '/scim/v2/$',
+  getParentRoute: () => rootRouteImport,
 } as any)
 const AppAdminUsersUserIdRoute = AppAdminUsersUserIdRouteImport.update({
   id: '/$userId',
@@ -634,10 +719,12 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
+  '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
+  '/contracts': typeof AppContractsRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/exports': typeof AppExportsRoute
@@ -645,12 +732,16 @@ export interface FileRoutesByFullPath {
   '/inbox': typeof AppInboxRoute
   '/inventory': typeof AppInventoryRouteWithChildren
   '/invoices': typeof AppInvoicesRouteWithChildren
+  '/licenses': typeof AppLicensesRoute
+  '/lifecycle': typeof AppLifecycleRoute
+  '/loaners': typeof AppLoanersRoute
   '/locations': typeof AppLocationsRouteWithChildren
   '/mileage': typeof AppMileageRoute
   '/people': typeof AppPeopleRouteWithChildren
   '/profile': typeof AppProfileRoute
   '/projects': typeof AppProjectsRoute
   '/receipts': typeof AppReceiptsRouteWithChildren
+  '/repairs': typeof AppRepairsRoute
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
@@ -673,6 +764,7 @@ export interface FileRoutesByFullPath {
   '/features/': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
+  '/admin/api': typeof AppAdminApiRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/billing': typeof AppAdminBillingRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -687,8 +779,12 @@ export interface FileRoutesByFullPath {
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/contracts/$contractId': typeof AppContractsContractIdRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
+  '/licenses/$licenseId': typeof AppLicensesLicenseIdRoute
+  '/lifecycle/$checklistId': typeof AppLifecycleChecklistIdRoute
+  '/loaners/desk': typeof AppLoanersDeskRoute
   '/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/mileage/$tripId': typeof AppMileageTripIdRoute
   '/mileage/statement': typeof AppMileageStatementRoute
@@ -697,12 +793,15 @@ export interface FileRoutesByFullPath {
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
+  '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/settings': typeof PlatformConsoleSettingsRoute
   '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform/': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
@@ -734,10 +833,12 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
+  '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
+  '/contracts': typeof AppContractsRoute
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/exports': typeof AppExportsRoute
@@ -745,12 +846,16 @@ export interface FileRoutesByTo {
   '/inbox': typeof AppInboxRoute
   '/inventory': typeof AppInventoryRouteWithChildren
   '/invoices': typeof AppInvoicesRouteWithChildren
+  '/licenses': typeof AppLicensesRoute
+  '/lifecycle': typeof AppLifecycleRoute
+  '/loaners': typeof AppLoanersRoute
   '/locations': typeof AppLocationsRouteWithChildren
   '/mileage': typeof AppMileageRoute
   '/people': typeof AppPeopleRouteWithChildren
   '/profile': typeof AppProfileRoute
   '/projects': typeof AppProjectsRoute
   '/receipts': typeof AppReceiptsRouteWithChildren
+  '/repairs': typeof AppRepairsRoute
   '/reports': typeof AppReportsRoute
   '/scan': typeof AppScanRoute
   '/support': typeof AppSupportRoute
@@ -772,6 +877,7 @@ export interface FileRoutesByTo {
   '/features': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
+  '/admin/api': typeof AppAdminApiRoute
   '/admin/audit': typeof AppAdminAuditRoute
   '/admin/billing': typeof AppAdminBillingRoute
   '/admin/branding': typeof AppAdminBrandingRoute
@@ -786,8 +892,12 @@ export interface FileRoutesByTo {
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/contracts/$contractId': typeof AppContractsContractIdRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
+  '/licenses/$licenseId': typeof AppLicensesLicenseIdRoute
+  '/lifecycle/$checklistId': typeof AppLifecycleChecklistIdRoute
+  '/loaners/desk': typeof AppLoanersDeskRoute
   '/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/mileage/$tripId': typeof AppMileageTripIdRoute
   '/mileage/statement': typeof AppMileageStatementRoute
@@ -796,12 +906,15 @@ export interface FileRoutesByTo {
   '/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
+  '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/settings': typeof PlatformConsoleSettingsRoute
   '/platform/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
@@ -835,10 +948,12 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
+  '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/_app/approvals': typeof AppApprovalsRoute
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/budgets': typeof AppBudgetsRoute
   '/_app/categories': typeof AppCategoriesRouteWithChildren
+  '/_app/contracts': typeof AppContractsRoute
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
   '/_app/exports': typeof AppExportsRoute
@@ -846,12 +961,16 @@ export interface FileRoutesById {
   '/_app/inbox': typeof AppInboxRoute
   '/_app/inventory': typeof AppInventoryRouteWithChildren
   '/_app/invoices': typeof AppInvoicesRouteWithChildren
+  '/_app/licenses': typeof AppLicensesRoute
+  '/_app/lifecycle': typeof AppLifecycleRoute
+  '/_app/loaners': typeof AppLoanersRoute
   '/_app/locations': typeof AppLocationsRouteWithChildren
   '/_app/mileage': typeof AppMileageRoute
   '/_app/people': typeof AppPeopleRouteWithChildren
   '/_app/profile': typeof AppProfileRoute
   '/_app/projects': typeof AppProjectsRoute
   '/_app/receipts': typeof AppReceiptsRouteWithChildren
+  '/_app/repairs': typeof AppRepairsRoute
   '/_app/reports': typeof AppReportsRoute
   '/_app/scan': typeof AppScanRoute
   '/_app/support': typeof AppSupportRoute
@@ -874,6 +993,7 @@ export interface FileRoutesById {
   '/features/': typeof FeaturesIndexRoute
   '/_app/admin/ai': typeof AppAdminAiRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
+  '/_app/admin/api': typeof AppAdminApiRoute
   '/_app/admin/audit': typeof AppAdminAuditRoute
   '/_app/admin/billing': typeof AppAdminBillingRoute
   '/_app/admin/branding': typeof AppAdminBrandingRoute
@@ -888,8 +1008,12 @@ export interface FileRoutesById {
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/assets/new': typeof AppAssetsNewRoute
   '/_app/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/_app/contracts_/$contractId': typeof AppContractsContractIdRoute
   '/_app/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
+  '/_app/licenses_/$licenseId': typeof AppLicensesLicenseIdRoute
+  '/_app/lifecycle_/$checklistId': typeof AppLifecycleChecklistIdRoute
+  '/_app/loaners_/desk': typeof AppLoanersDeskRoute
   '/_app/locations/$locationId': typeof AppLocationsLocationIdRoute
   '/_app/mileage_/$tripId': typeof AppMileageTripIdRoute
   '/_app/mileage_/statement': typeof AppMileageStatementRoute
@@ -898,12 +1022,15 @@ export interface FileRoutesById {
   '/_app/receipts/$receiptId': typeof AppReceiptsReceiptIdRoute
   '/_app/vehicles_/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
+  '/api/v1/$': typeof ApiV1SplatRoute
+  '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
   '/platform/_console/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/_console/messages': typeof PlatformConsoleMessagesRoute
   '/platform/_console/operators': typeof PlatformConsoleOperatorsRoute
   '/platform/_console/settings': typeof PlatformConsoleSettingsRoute
   '/platform/_console/tenants': typeof PlatformConsoleTenantsRouteWithChildren
+  '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform/_console/': typeof PlatformConsoleIndexRoute
   '/_app/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/_app/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
@@ -937,10 +1064,12 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/admin'
+    | '/.well-known/apple-app-site-association'
     | '/approvals'
     | '/assets'
     | '/budgets'
     | '/categories'
+    | '/contracts'
     | '/dashboard'
     | '/discovery'
     | '/exports'
@@ -948,12 +1077,16 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/inventory'
     | '/invoices'
+    | '/licenses'
+    | '/lifecycle'
+    | '/loaners'
     | '/locations'
     | '/mileage'
     | '/people'
     | '/profile'
     | '/projects'
     | '/receipts'
+    | '/repairs'
     | '/reports'
     | '/scan'
     | '/support'
@@ -976,6 +1109,7 @@ export interface FileRouteTypes {
     | '/features/'
     | '/admin/ai'
     | '/admin/alerts'
+    | '/admin/api'
     | '/admin/audit'
     | '/admin/billing'
     | '/admin/branding'
@@ -990,8 +1124,12 @@ export interface FileRouteTypes {
     | '/assets/$assetId'
     | '/assets/new'
     | '/categories/$categoryId'
+    | '/contracts/$contractId'
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
+    | '/licenses/$licenseId'
+    | '/lifecycle/$checklistId'
+    | '/loaners/desk'
     | '/locations/$locationId'
     | '/mileage/$tripId'
     | '/mileage/statement'
@@ -1000,12 +1138,15 @@ export interface FileRouteTypes {
     | '/receipts/$receiptId'
     | '/vehicles/$vehicleId'
     | '/api/auth/$'
+    | '/api/v1/$'
+    | '/mobile/sso/callback'
     | '/platform/audit'
     | '/platform/feature-requests'
     | '/platform/messages'
     | '/platform/operators'
     | '/platform/settings'
     | '/platform/tenants'
+    | '/scim/v2/$'
     | '/platform/'
     | '/admin/users/$userId'
     | '/people/directory/$personId'
@@ -1037,10 +1178,12 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/admin'
+    | '/.well-known/apple-app-site-association'
     | '/approvals'
     | '/assets'
     | '/budgets'
     | '/categories'
+    | '/contracts'
     | '/dashboard'
     | '/discovery'
     | '/exports'
@@ -1048,12 +1191,16 @@ export interface FileRouteTypes {
     | '/inbox'
     | '/inventory'
     | '/invoices'
+    | '/licenses'
+    | '/lifecycle'
+    | '/loaners'
     | '/locations'
     | '/mileage'
     | '/people'
     | '/profile'
     | '/projects'
     | '/receipts'
+    | '/repairs'
     | '/reports'
     | '/scan'
     | '/support'
@@ -1075,6 +1222,7 @@ export interface FileRouteTypes {
     | '/features'
     | '/admin/ai'
     | '/admin/alerts'
+    | '/admin/api'
     | '/admin/audit'
     | '/admin/billing'
     | '/admin/branding'
@@ -1089,8 +1237,12 @@ export interface FileRouteTypes {
     | '/assets/$assetId'
     | '/assets/new'
     | '/categories/$categoryId'
+    | '/contracts/$contractId'
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
+    | '/licenses/$licenseId'
+    | '/lifecycle/$checklistId'
+    | '/loaners/desk'
     | '/locations/$locationId'
     | '/mileage/$tripId'
     | '/mileage/statement'
@@ -1099,12 +1251,15 @@ export interface FileRouteTypes {
     | '/receipts/$receiptId'
     | '/vehicles/$vehicleId'
     | '/api/auth/$'
+    | '/api/v1/$'
+    | '/mobile/sso/callback'
     | '/platform/audit'
     | '/platform/feature-requests'
     | '/platform/messages'
     | '/platform/operators'
     | '/platform/settings'
     | '/platform/tenants'
+    | '/scim/v2/$'
     | '/platform'
     | '/admin/users/$userId'
     | '/people/directory/$personId'
@@ -1137,10 +1292,12 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/_app/admin'
+    | '/.well-known/apple-app-site-association'
     | '/_app/approvals'
     | '/_app/assets'
     | '/_app/budgets'
     | '/_app/categories'
+    | '/_app/contracts'
     | '/_app/dashboard'
     | '/_app/discovery'
     | '/_app/exports'
@@ -1148,12 +1305,16 @@ export interface FileRouteTypes {
     | '/_app/inbox'
     | '/_app/inventory'
     | '/_app/invoices'
+    | '/_app/licenses'
+    | '/_app/lifecycle'
+    | '/_app/loaners'
     | '/_app/locations'
     | '/_app/mileage'
     | '/_app/people'
     | '/_app/profile'
     | '/_app/projects'
     | '/_app/receipts'
+    | '/_app/repairs'
     | '/_app/reports'
     | '/_app/scan'
     | '/_app/support'
@@ -1176,6 +1337,7 @@ export interface FileRouteTypes {
     | '/features/'
     | '/_app/admin/ai'
     | '/_app/admin/alerts'
+    | '/_app/admin/api'
     | '/_app/admin/audit'
     | '/_app/admin/billing'
     | '/_app/admin/branding'
@@ -1190,8 +1352,12 @@ export interface FileRouteTypes {
     | '/_app/assets/$assetId'
     | '/_app/assets/new'
     | '/_app/categories/$categoryId'
+    | '/_app/contracts_/$contractId'
     | '/_app/inventory/$itemId'
     | '/_app/invoices/$invoiceId'
+    | '/_app/licenses_/$licenseId'
+    | '/_app/lifecycle_/$checklistId'
+    | '/_app/loaners_/desk'
     | '/_app/locations/$locationId'
     | '/_app/mileage_/$tripId'
     | '/_app/mileage_/statement'
@@ -1200,12 +1366,15 @@ export interface FileRouteTypes {
     | '/_app/receipts/$receiptId'
     | '/_app/vehicles_/$vehicleId'
     | '/api/auth/$'
+    | '/api/v1/$'
+    | '/mobile/sso/callback'
     | '/platform/_console/audit'
     | '/platform/_console/feature-requests'
     | '/platform/_console/messages'
     | '/platform/_console/operators'
     | '/platform/_console/settings'
     | '/platform/_console/tenants'
+    | '/scim/v2/$'
     | '/platform/_console/'
     | '/_app/admin/users/$userId'
     | '/_app/people/directory/$personId'
@@ -1238,6 +1407,7 @@ export interface RootRouteChildren {
   StartRoute: typeof StartRoute
   TermsRoute: typeof TermsRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
   ApiContactRoute: typeof ApiContactRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
   DocSlugRoute: typeof DocSlugRoute
@@ -1254,6 +1424,9 @@ export interface RootRouteChildren {
   DocIndexRoute: typeof DocIndexRoute
   FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
+  ApiV1SplatRoute: typeof ApiV1SplatRoute
+  MobileSsoCallbackRoute: typeof MobileSsoCallbackRoute
+  ScimV2SplatRoute: typeof ScimV2SplatRoute
 }
 
 declare module '@tanstack/react-router' {
@@ -1419,6 +1592,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof VerifyEmailRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/.well-known/apple-app-site-association': {
+      id: '/.well-known/apple-app-site-association'
+      path: '/.well-known/apple-app-site-association'
+      fullPath: '/.well-known/apple-app-site-association'
+      preLoaderRoute: typeof DotwellKnownAppleAppSiteAssociationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/_app/admin': {
       id: '/_app/admin'
       path: '/admin'
@@ -1452,6 +1632,13 @@ declare module '@tanstack/react-router' {
       path: '/categories'
       fullPath: '/categories'
       preLoaderRoute: typeof AppCategoriesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/contracts': {
+      id: '/_app/contracts'
+      path: '/contracts'
+      fullPath: '/contracts'
+      preLoaderRoute: typeof AppContractsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/dashboard': {
@@ -1503,6 +1690,27 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppInvoicesRouteImport
       parentRoute: typeof AppRoute
     }
+    '/_app/licenses': {
+      id: '/_app/licenses'
+      path: '/licenses'
+      fullPath: '/licenses'
+      preLoaderRoute: typeof AppLicensesRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/lifecycle': {
+      id: '/_app/lifecycle'
+      path: '/lifecycle'
+      fullPath: '/lifecycle'
+      preLoaderRoute: typeof AppLifecycleRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/loaners': {
+      id: '/_app/loaners'
+      path: '/loaners'
+      fullPath: '/loaners'
+      preLoaderRoute: typeof AppLoanersRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/locations': {
       id: '/_app/locations'
       path: '/locations'
@@ -1543,6 +1751,13 @@ declare module '@tanstack/react-router' {
       path: '/receipts'
       fullPath: '/receipts'
       preLoaderRoute: typeof AppReceiptsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/repairs': {
+      id: '/_app/repairs'
+      path: '/repairs'
+      fullPath: '/repairs'
+      preLoaderRoute: typeof AppRepairsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/reports': {
@@ -1699,6 +1914,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppAdminAlertsRouteImport
       parentRoute: typeof AppAdminRouteRoute
     }
+    '/_app/admin/api': {
+      id: '/_app/admin/api'
+      path: '/api'
+      fullPath: '/admin/api'
+      preLoaderRoute: typeof AppAdminApiRouteImport
+      parentRoute: typeof AppAdminRouteRoute
+    }
     '/_app/admin/audit': {
       id: '/_app/admin/audit'
       path: '/audit'
@@ -1797,6 +2019,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCategoriesCategoryIdRouteImport
       parentRoute: typeof AppCategoriesRoute
     }
+    '/_app/contracts_/$contractId': {
+      id: '/_app/contracts_/$contractId'
+      path: '/contracts/$contractId'
+      fullPath: '/contracts/$contractId'
+      preLoaderRoute: typeof AppContractsContractIdRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/inventory/$itemId': {
       id: '/_app/inventory/$itemId'
       path: '/$itemId'
@@ -1810,6 +2039,27 @@ declare module '@tanstack/react-router' {
       fullPath: '/invoices/$invoiceId'
       preLoaderRoute: typeof AppInvoicesInvoiceIdRouteImport
       parentRoute: typeof AppInvoicesRoute
+    }
+    '/_app/licenses_/$licenseId': {
+      id: '/_app/licenses_/$licenseId'
+      path: '/licenses/$licenseId'
+      fullPath: '/licenses/$licenseId'
+      preLoaderRoute: typeof AppLicensesLicenseIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/lifecycle_/$checklistId': {
+      id: '/_app/lifecycle_/$checklistId'
+      path: '/lifecycle/$checklistId'
+      fullPath: '/lifecycle/$checklistId'
+      preLoaderRoute: typeof AppLifecycleChecklistIdRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/loaners_/desk': {
+      id: '/_app/loaners_/desk'
+      path: '/loaners/desk'
+      fullPath: '/loaners/desk'
+      preLoaderRoute: typeof AppLoanersDeskRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/locations/$locationId': {
       id: '/_app/locations/$locationId'
@@ -1867,6 +2117,20 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiAuthSplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/api/v1/$': {
+      id: '/api/v1/$'
+      path: '/api/v1/$'
+      fullPath: '/api/v1/$'
+      preLoaderRoute: typeof ApiV1SplatRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/mobile/sso/callback': {
+      id: '/mobile/sso/callback'
+      path: '/mobile/sso/callback'
+      fullPath: '/mobile/sso/callback'
+      preLoaderRoute: typeof MobileSsoCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/_console/': {
       id: '/platform/_console/'
       path: '/'
@@ -1915,6 +2179,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/platform/tenants'
       preLoaderRoute: typeof PlatformConsoleTenantsRouteImport
       parentRoute: typeof PlatformConsoleRoute
+    }
+    '/scim/v2/$': {
+      id: '/scim/v2/$'
+      path: '/scim/v2/$'
+      fullPath: '/scim/v2/$'
+      preLoaderRoute: typeof ScimV2SplatRouteImport
+      parentRoute: typeof rootRouteImport
     }
     '/_app/admin/users/$userId': {
       id: '/_app/admin/users/$userId'
@@ -1969,6 +2240,7 @@ const AppAdminUsersRouteWithChildren = AppAdminUsersRoute._addFileChildren(
 interface AppAdminRouteRouteChildren {
   AppAdminAiRoute: typeof AppAdminAiRoute
   AppAdminAlertsRoute: typeof AppAdminAlertsRoute
+  AppAdminApiRoute: typeof AppAdminApiRoute
   AppAdminAuditRoute: typeof AppAdminAuditRoute
   AppAdminBillingRoute: typeof AppAdminBillingRoute
   AppAdminBrandingRoute: typeof AppAdminBrandingRoute
@@ -1985,6 +2257,7 @@ interface AppAdminRouteRouteChildren {
 const AppAdminRouteRouteChildren: AppAdminRouteRouteChildren = {
   AppAdminAiRoute: AppAdminAiRoute,
   AppAdminAlertsRoute: AppAdminAlertsRoute,
+  AppAdminApiRoute: AppAdminApiRoute,
   AppAdminAuditRoute: AppAdminAuditRoute,
   AppAdminBillingRoute: AppAdminBillingRoute,
   AppAdminBrandingRoute: AppAdminBrandingRoute,
@@ -2096,6 +2369,7 @@ interface AppRouteChildren {
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
   AppBudgetsRoute: typeof AppBudgetsRoute
   AppCategoriesRoute: typeof AppCategoriesRouteWithChildren
+  AppContractsRoute: typeof AppContractsRoute
   AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
   AppExportsRoute: typeof AppExportsRoute
@@ -2103,17 +2377,25 @@ interface AppRouteChildren {
   AppInboxRoute: typeof AppInboxRoute
   AppInventoryRoute: typeof AppInventoryRouteWithChildren
   AppInvoicesRoute: typeof AppInvoicesRouteWithChildren
+  AppLicensesRoute: typeof AppLicensesRoute
+  AppLifecycleRoute: typeof AppLifecycleRoute
+  AppLoanersRoute: typeof AppLoanersRoute
   AppLocationsRoute: typeof AppLocationsRouteWithChildren
   AppMileageRoute: typeof AppMileageRoute
   AppPeopleRoute: typeof AppPeopleRouteWithChildren
   AppProfileRoute: typeof AppProfileRoute
   AppProjectsRoute: typeof AppProjectsRoute
   AppReceiptsRoute: typeof AppReceiptsRouteWithChildren
+  AppRepairsRoute: typeof AppRepairsRoute
   AppReportsRoute: typeof AppReportsRoute
   AppScanRoute: typeof AppScanRoute
   AppSupportRoute: typeof AppSupportRoute
   AppTimeRoute: typeof AppTimeRoute
   AppVehiclesRoute: typeof AppVehiclesRoute
+  AppContractsContractIdRoute: typeof AppContractsContractIdRoute
+  AppLicensesLicenseIdRoute: typeof AppLicensesLicenseIdRoute
+  AppLifecycleChecklistIdRoute: typeof AppLifecycleChecklistIdRoute
+  AppLoanersDeskRoute: typeof AppLoanersDeskRoute
   AppMileageTripIdRoute: typeof AppMileageTripIdRoute
   AppMileageStatementRoute: typeof AppMileageStatementRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
@@ -2126,6 +2408,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppAssetsRoute: AppAssetsRouteWithChildren,
   AppBudgetsRoute: AppBudgetsRoute,
   AppCategoriesRoute: AppCategoriesRouteWithChildren,
+  AppContractsRoute: AppContractsRoute,
   AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,
   AppExportsRoute: AppExportsRoute,
@@ -2133,17 +2416,25 @@ const AppRouteChildren: AppRouteChildren = {
   AppInboxRoute: AppInboxRoute,
   AppInventoryRoute: AppInventoryRouteWithChildren,
   AppInvoicesRoute: AppInvoicesRouteWithChildren,
+  AppLicensesRoute: AppLicensesRoute,
+  AppLifecycleRoute: AppLifecycleRoute,
+  AppLoanersRoute: AppLoanersRoute,
   AppLocationsRoute: AppLocationsRouteWithChildren,
   AppMileageRoute: AppMileageRoute,
   AppPeopleRoute: AppPeopleRouteWithChildren,
   AppProfileRoute: AppProfileRoute,
   AppProjectsRoute: AppProjectsRoute,
   AppReceiptsRoute: AppReceiptsRouteWithChildren,
+  AppRepairsRoute: AppRepairsRoute,
   AppReportsRoute: AppReportsRoute,
   AppScanRoute: AppScanRoute,
   AppSupportRoute: AppSupportRoute,
   AppTimeRoute: AppTimeRoute,
   AppVehiclesRoute: AppVehiclesRoute,
+  AppContractsContractIdRoute: AppContractsContractIdRoute,
+  AppLicensesLicenseIdRoute: AppLicensesLicenseIdRoute,
+  AppLifecycleChecklistIdRoute: AppLifecycleChecklistIdRoute,
+  AppLoanersDeskRoute: AppLoanersDeskRoute,
   AppMileageTripIdRoute: AppMileageTripIdRoute,
   AppMileageStatementRoute: AppMileageStatementRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
@@ -2218,6 +2509,8 @@ const rootRouteChildren: RootRouteChildren = {
   StartRoute: StartRoute,
   TermsRoute: TermsRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  DotwellKnownAppleAppSiteAssociationRoute:
+    DotwellKnownAppleAppSiteAssociationRoute,
   ApiContactRoute: ApiContactRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
   DocSlugRoute: DocSlugRoute,
@@ -2234,6 +2527,9 @@ const rootRouteChildren: RootRouteChildren = {
   DocIndexRoute: DocIndexRoute,
   FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
+  ApiV1SplatRoute: ApiV1SplatRoute,
+  MobileSsoCallbackRoute: MobileSsoCallbackRoute,
+  ScimV2SplatRoute: ScimV2SplatRoute,
 }
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)

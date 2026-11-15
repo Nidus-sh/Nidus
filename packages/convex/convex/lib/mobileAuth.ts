@@ -64,6 +64,19 @@ export function appCallbackUrl(params: Record<string, string>) {
   return url.toString();
 }
 
+/**
+ * Universal Link callback on the site (https://nidus.sh/mobile/sso/callback).
+ * Unlike nidus://, only the Nidus app can claim it (apple-app-site-association
+ * on the web Worker). Null when the site is not https (local dev).
+ */
+export function httpsCallbackUrl(params: Record<string, string>) {
+  const site = process.env.SITE_URL?.trim().replace(/\/+$/, "") ?? "";
+  if (!site.startsWith("https://")) return null;
+  const url = new URL(`${site}/mobile/sso/callback`);
+  for (const [key, value] of Object.entries(params)) url.searchParams.set(key, value);
+  return url.toString();
+}
+
 /** Relative path, so Better Auth's callbackURL origin check accepts it. */
 export function finishPath(challenge: string) {
   return `/api/auth/mobile/sso/finish?challenge=${encodeURIComponent(challenge)}`;
@@ -84,11 +97,11 @@ function scriptJson(value: unknown) {
  * Better Auth's state cookie lands in the browser sheet and the callback
  * validates exactly as it does on the web.
  */
-export function startPage(input: { slug: string; challenge: string; nonce: string }) {
+export function startPage(input: { slug: string; challenge: string; nonce: string; https?: boolean }) {
   const config = scriptJson({
     slug: input.slug,
     callbackURL: finishPath(input.challenge),
-    fail: appCallbackUrl({ error: "start_failed" }),
+    fail: (input.https ? httpsCallbackUrl({ error: "start_failed" }) : null) ?? appCallbackUrl({ error: "start_failed" }),
   });
   return `<!doctype html>
 <html lang="en">

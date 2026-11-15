@@ -433,6 +433,8 @@ export const sweepDeparted = internalMutation({
     const now = Date.now();
     let departed = 0;
     for (const person of page.page) {
+      // People provisioned by SCIM are not in Graph sync; SCIM removes them itself.
+      if (person.entraObjectId.startsWith("scim:")) continue;
       if (person.lastSeenRunId !== run._id && (await markDeparted(ctx, person, now))) departed += 1;
     }
     if (departed > 0) await ctx.db.patch(run._id, { departed: run.departed + departed });

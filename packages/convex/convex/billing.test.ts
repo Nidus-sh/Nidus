@@ -320,7 +320,7 @@ describe("feature gates", () => {
     await admin.mutation(api.tenants.updateBranding, { name: "Acme Corp", brandName: company.brandName, primaryColor: company.primaryColor, accentColor: company.accentColor });
     await expect(
       admin.mutation(api.discovery.updateDatto, { enabled: true, apiUrl: "https://pinotage-api.centrastage.net", username: "nidus-api", apiKey: "datto-api-key-123", apiSecret: "datto-api-secret-123", password: "datto-password-123" }),
-    ).rejects.toThrow(/Datto RMM add-on/);
+    ).rejects.toThrow(/Device management add-on/);
     await expect(
       admin.mutation(api.support.updateSettings, { enabled: true, domain: "acme.freshdesk.com", apiKey: "key" }),
     ).rejects.toThrow(/Freshdesk add-on/);

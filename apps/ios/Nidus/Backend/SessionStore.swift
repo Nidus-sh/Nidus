@@ -160,7 +160,9 @@ final class SessionStore {
         do {
             callback = try await webAuth.authenticate(
                 using: start,
-                callback: .customScheme("nidus"),
+                callback: backend.usesUniversalLinkCallback
+                    ? .https(host: "nidus.sh", path: "/mobile/sso/callback")
+                    : .customScheme("nidus"),
                 preferredBrowserSession: .ephemeral,
                 additionalHeaderFields: [:]
             )
@@ -231,7 +233,22 @@ final class SessionStore {
         convex.resetToken()
     }
 
+    /// Registers this device's APNs token so alerts with the push channel reach it.
+    func registerPushDevice(_ token: String) async {
+        struct Args: Encodable { let token: String; let environment: String }
+        #if DEBUG
+        let environment = "sandbox"
+        #else
+        let environment = "production"
+        #endif
+        let _: Ignored? = try? await convex.mutation("push:registerDevice", Args(token: token, environment: environment))
+    }
+
     private func endSession(callServer: Bool) async {
+        if callServer, let token = NidusAppDelegate.currentToken {
+            struct Args: Encodable { let token: String }
+            let _: Ignored? = try? await convex.mutation("push:unregisterDevice", Args(token: token))
+        }
         if callServer, let sessionToken {
             await auth.signOut(session: sessionToken)
         }

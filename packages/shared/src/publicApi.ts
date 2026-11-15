@@ -1,0 +1,83 @@
+/**
+ * Public API and outbound webhooks (module `api`).
+ *
+ * API keys look like `nds_<43 base64url chars>`; Nidus stores only a SHA-256
+ * hash and the first characters for display. Each key has read scopes.
+ *
+ * Webhook events are a stable public contract mapped from internal audit
+ * actions, so internal renames never break subscribers.
+ */
+export const API_SCOPES = ["assets.read", "assets.write", "people.read", "inventory.read", "licenses.read", "contracts.read"] as const;
+export type ApiScope = (typeof API_SCOPES)[number];
+
+export const API_SCOPE_LABELS: Record<ApiScope, string> = {
+  "assets.read": "Assets",
+  "assets.write": "Create and update assets",
+  "people.read": "Directory people",
+  "inventory.read": "Stock items",
+  "licenses.read": "Software licenses",
+  "contracts.read": "Contracts",
+};
+
+export const API_KEY_PREFIX = "nds_";
+export const API_RATE_PER_MINUTE = 120;
+export const API_PAGE_MAX = 200;
+export const API_KEYS_MAX = 20;
+export const WEBHOOKS_MAX = 10;
+
+export const WEBHOOK_EVENTS = [
+  "asset.created",
+  "asset.updated",
+  "asset.archived",
+  "asset.restored",
+  "asset.deleted",
+  "asset.assigned",
+  "asset.returned",
+  "asset.disposed",
+  "stock.moved",
+  "license.seat_assigned",
+  "license.seat_released",
+  "contract.created",
+  "contract.updated",
+  "loan.checked_out",
+  "loan.returned",
+  "maintenance.opened",
+  "maintenance.closed",
+  "person.left",
+  "receipt.signed",
+] as const;
+export type WebhookEvent = (typeof WEBHOOK_EVENTS)[number];
+
+/** Internal audit action → public webhook event. Unmapped actions send nothing. */
+export const AUDIT_TO_WEBHOOK: Record<string, WebhookEvent> = {
+  "catalog.asset_created": "asset.created",
+  "catalog.asset_updated": "asset.updated",
+  "catalog.asset_transferred": "asset.updated",
+  "asset.tag_changed": "asset.updated",
+  "catalog.asset_archived": "asset.archived",
+  "catalog.asset_restored": "asset.restored",
+  "asset.deleted": "asset.deleted",
+  "custody.assigned": "asset.assigned",
+  "custody.intune_auto_assigned": "asset.assigned",
+  "custody.returned": "asset.returned",
+  "asset.disposed": "asset.disposed",
+  "stock.moved": "stock.moved",
+  "license.seat_assigned": "license.seat_assigned",
+  "license.seat_released": "license.seat_released",
+  "contract.created": "contract.created",
+  "contract.updated": "contract.updated",
+  "loan.checked_out": "loan.checked_out",
+  "loan.returned": "loan.returned",
+  "maintenance.opened": "maintenance.opened",
+  "maintenance.done": "maintenance.closed",
+  "maintenance.cancelled": "maintenance.closed",
+  "directory.person_departed": "person.left",
+  "directory.person_disabled": "person.left",
+  "receipt.signed": "receipt.signed",
+};
+
+/** Seconds to wait before retry `attempt` (1-based); null once we give up. */
+export function webhookRetryDelay(attempt: number) {
+  const delays = [30, 120, 600, 3600, 6 * 3600];
+  return attempt <= delays.length ? delays[attempt - 1]! : null;
+}

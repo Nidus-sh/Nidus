@@ -4,6 +4,7 @@ import {
   BadgeCheck,
   Car,
   Clock,
+  ClipboardCheck,
   CreditCard,
   FolderKanban,
   Gauge,
@@ -20,6 +21,7 @@ import {
   Lightbulb,
   LockKeyhole,
   LayoutDashboard,
+  Laptop,
   LifeBuoy,
   MapPin,
   Palette,
@@ -33,6 +35,7 @@ import {
   Tags,
   Users,
   Warehouse,
+  Wrench,
   type LucideIcon,
 } from "lucide-react";
 
@@ -68,6 +71,11 @@ export type NavPath =
   | "/mileage"
   | "/time"
   | "/vehicles"
+  | "/licenses"
+  | "/contracts"
+  | "/lifecycle"
+  | "/repairs"
+  | "/loaners"
   | "/approvals"
   | "/support"
   | "/reports"
@@ -82,6 +90,7 @@ export type NavPath =
   | "/admin/features"
   | "/admin/billing"
   | "/admin/ai"
+  | "/admin/api"
   | "/admin/audit"
   | "/admin/branding"
   | "/admin/owner-recovery"
@@ -162,6 +171,13 @@ export const ADMIN_SECTIONS = [
     sectionLabel: "AI",
     description: "Invoice reading provider and API key",
     icon: Sparkles,
+  },
+  {
+    to: "/admin/api",
+    label: "API and webhooks",
+    sectionLabel: "API and webhooks",
+    description: "API keys and outbound webhooks",
+    icon: Plug,
   },
   {
     to: "/admin/audit",
@@ -270,6 +286,30 @@ export const NAV_ITEMS: NavItem[] = [
     feature: "invoices",
   },
   {
+    to: "/licenses",
+    label: "Licenses",
+    description: "Software licenses, SaaS seats, and renewals",
+    icon: KeyRound,
+    permission: "assets.read",
+    feature: "licenses",
+  },
+  {
+    to: "/contracts",
+    label: "Contracts",
+    description: "Support, maintenance, lease and warranty contracts",
+    icon: FileSignature,
+    permission: "assets.read",
+    feature: "contracts",
+  },
+  {
+    to: "/repairs",
+    label: "Repairs",
+    description: "Repairs, maintenance, and disposal records",
+    icon: Wrench,
+    permission: "assets.read",
+    feature: "maintenance",
+  },
+  {
     to: "/categories",
     label: "Categories",
     description: "Asset and stock categories and custom fields",
@@ -305,6 +345,21 @@ export const NAV_ITEMS: NavItem[] = [
     description: "Entra directory and custody",
     icon: Users,
     permission: "people.read",
+  },
+  {
+    to: "/loaners",
+    label: "Loaners",
+    description: "Reserve, check out, and check in loaner devices",
+    icon: Laptop,
+    feature: "loaners",
+  },
+  {
+    to: "/lifecycle",
+    label: "Onboarding",
+    description: "Onboarding and offboarding checklists",
+    icon: ClipboardCheck,
+    permission: "people.read",
+    feature: "lifecycle",
   },
   {
     to: "/receipts",
@@ -501,11 +556,16 @@ const NAV_SECTION_OF: Partial<Record<NavPath, NavSectionKey>> = {
   "/assets": "catalog",
   "/inventory": "catalog",
   "/invoices": "catalog",
+  "/licenses": "catalog",
+  "/contracts": "catalog",
+  "/repairs": "catalog",
   "/locations": "catalog",
   "/categories": "catalog",
   "/discovery": "operations",
   "/people": "operations",
   "/receipts": "operations",
+  "/lifecycle": "operations",
+  "/loaners": "operations",
   "/projects": "work",
   "/mileage": "work",
   "/time": "work",

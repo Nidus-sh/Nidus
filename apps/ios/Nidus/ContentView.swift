@@ -22,6 +22,10 @@ struct ContentView: View {
         .environment(\.brand, store.theme)
         .animation(.default, value: store.phase)
         .task { await store.restore() }
+        .task(id: store.phase) {
+            // Push alerts (APNs): ask once, after the person is signed in.
+            if store.phase == .signedIn { await PushRegistration.start(store) }
+        }
     }
 }
 
