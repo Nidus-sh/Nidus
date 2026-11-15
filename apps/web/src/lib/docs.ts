@@ -1203,7 +1203,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Add-ons",
         blocks: [
           p(
-            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Datto RMM**, and **Freshdesk** for $20 a month or $200 a year each. Business and Enterprise include all three.",
+            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Device management** (Datto RMM, Jamf Pro, Kandji, and Google Workspace ChromeOS devices), and **Freshdesk** for $20 a month or $200 a year each. Business and Enterprise include all three.",
           ),
           note("Without an add-on its settings stay saved, but nothing syncs and its pages are hidden. Turn it back on and it picks up where it left off."),
         ],

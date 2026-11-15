@@ -54,7 +54,7 @@ export const pricingFaq = [
   },
   {
     q: "What are add-ons?",
-    a: "Microsoft Entra (single sign-on, directory sync and Intune discovery, together), Datto RMM, and Freshdesk are $20 a month or $200 a year each on Free, Starter and Team. Business and Enterprise include all three.",
+    a: "Microsoft Entra (single sign-on, directory sync and Intune discovery, together), Device management (Datto RMM, Jamf Pro, Kandji and Google Workspace ChromeOS devices), and Freshdesk are $20 a month or $200 a year each on Free, Starter and Team. Business and Enterprise include all three.",
   },
   {
     q: "Is there a discount for paying yearly?",
@@ -70,7 +70,7 @@ const PLAN_FEATURES: Record<Exclude<PlanKey, "enterprise">, string[]> = {
   free: ["Assets, stock, locations, and categories", "Phone app for scanning and counts", "DYMO QR labels", "Custody and audit trail"],
   starter: ["Everything in Free", "Reports, budgets, and the month-end report", "Your logo, colors, and tab icon", "Add-ons available"],
   team: ["Everything in Starter", "Unlimited users", "Room for a growing fleet", "Add-ons available"],
-  business: ["Everything in Team", "Microsoft Entra SSO and Intune", "Datto RMM and Freshdesk", "Audit export"],
+  business: ["Everything in Team", "Microsoft Entra SSO and Intune", "Device management and Freshdesk", "Audit export"],
 };
 
 export function PricingPage() {
