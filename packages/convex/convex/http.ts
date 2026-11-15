@@ -346,6 +346,10 @@ http.route({
       error: optionalString(body.error),
     });
     return contactJson(200, { ok: true, ...result });
+  }),
+});
+
+/**
  * Public API v1 (module `api`): read-only JSON, authorized by a company API
  * key in `Authorization: Bearer nds_…`. The web Worker proxies
  * https://<site>/api/v1/* here.
