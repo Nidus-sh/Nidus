@@ -307,4 +307,51 @@ describe("location-scoped roles (#66)", () => {
       b.other.mutation(api.companyUsers.setLocationScope, { userId: b.techId, locationIds: [] }),
     ).rejects.toThrow(/not found|admin.access/i);
   });
+
+describe("assets and stock at a location (#118)", () => {
+  test("contents lists assets and stock here and in nested locations", async () => {
+    const b = await boot();
+    const item = await b.admin.mutation(api.stock.create, { sku: "dock", name: "Dock" });
+    await b.admin.mutation(api.stock.move, { stockItemId: item.stockItemId, movementType: "receipt", quantity: 4, toLocationId: b.roomA });
+    await b.admin.mutation(api.stock.move, { stockItemId: item.stockItemId, movementType: "receipt", quantity: 2, toLocationId: b.siteB });
+
+    const siteA = await b.admin.query(api.locations.contents, { locationId: b.siteA });
+    expect(siteA.assets.map((row) => row.assetTag)).toEqual(["A-001"]);
+    expect(siteA.stock).toMatchObject([{ sku: "DOCK", quantity: 4, locationName: "Room 1" }]);
+    const siteB = await b.admin.query(api.locations.contents, { locationId: b.siteB });
+    expect(siteB.assets.map((row) => row.assetTag)).toEqual(["B-001"]);
+    expect(siteB.stock).toMatchObject([{ sku: "DOCK", quantity: 2 }]);
+
+    // The inventory role sees the stock; a scoped person cannot read other sites.
+    const inv = await b.inv.query(api.locations.contents, { locationId: b.siteA });
+    expect(inv).toMatchObject({ canStock: true, stock: [{ sku: "DOCK", quantity: 4 }] });
+    await b.admin.mutation(api.companyUsers.setLocationScope, { userId: b.techId, locationIds: [b.siteA] });
+    await expect(b.tech.query(api.locations.contents, { locationId: b.siteB })).rejects.toThrow(/not found/i);
+    await expect(b.other.query(api.locations.contents, { locationId: b.siteA })).rejects.toThrow();
+  });
+
+  test("moveToLocation moves several assets as transfers and skips ones already there", async () => {
+    const b = await boot();
+    const result = await b.admin.mutation(api.assets.moveToLocation, {
+      assetIds: [b.inB, b.nowhere, b.inA],
+      toLocationId: b.roomA,
+    });
+    expect(result).toEqual({ moved: 2, alreadyThere: 1 });
+    const room = await b.admin.query(api.locations.contents, { locationId: b.roomA });
+    expect(room.assets.map((row) => row.assetTag)).toEqual(["A-001", "B-001", "X-001"]);
+    const transfers = await b.t.run(async (ctx) => ctx.db.query("assetTransfers").collect());
+    expect(transfers).toHaveLength(2);
+
+    await expect(b.admin.mutation(api.assets.moveToLocation, { assetIds: [], toLocationId: b.siteB })).rejects.toThrow(
+      /at least one/i,
+    );
+    // Scoped: an asset outside site A stops the whole move.
+    await b.admin.mutation(api.assets.moveToLocation, { assetIds: [b.inB], toLocationId: b.siteB });
+    await b.admin.mutation(api.companyUsers.setLocationScope, { userId: b.techId, locationIds: [b.siteA] });
+    await expect(
+      b.tech.mutation(api.assets.moveToLocation, { assetIds: [b.inA, b.inB], toLocationId: b.siteA }),
+    ).rejects.toThrow(/outside the ones you can work in/i);
+    expect((await b.t.run(async (ctx) => ctx.db.get(b.inA)))?.locationId).toBe(b.roomA);
+  });
+});
 });

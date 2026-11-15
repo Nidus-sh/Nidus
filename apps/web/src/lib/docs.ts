@@ -580,6 +580,9 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Locations nest: a site holds rooms, a room holds shelves, a shelf holds bins. Give each a short **code** for its `LOC:` label. Open a location to see everything in it and below it, and print its label.",
           ),
           p(
+            "A location's page lists the **assets** and the **stock** on hand there and in every location under it. Choose **Add assets** to pick one or more assets by tag, serial, or name and move them in. Each one is recorded as a transfer and keeps its holder. Choose **Add stock** to receive new units there, or to move units in from another location that has them. The iPhone, iPad, and Mac app has the same lists and actions on a location.",
+          ),
+          p(
             "Give a site its street **address**. The address opens in Maps, and trips to that location use it to work out the driving distance.",
           ),
         ],

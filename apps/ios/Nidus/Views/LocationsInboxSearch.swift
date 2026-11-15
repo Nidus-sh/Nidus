@@ -62,6 +62,9 @@ struct LocationDetailView: View {
     @State private var showingLabel = false
     @State private var confirmArchive = false
     @State private var runner = FormRunner()
+    @State private var contents: LocationContents?
+    @State private var addingAssets = false
+    @State private var addingStock = false
 
     var body: some View {
         LoadableView(state: state, retry: load) { all in
@@ -70,6 +73,9 @@ struct LocationDetailView: View {
                 let parent = all.first { $0.id == location.parentId }
                 List {
                     ErrorSection(message: runner.error)
+                    if let notice = runner.notice {
+                        Section { Label(notice, systemImage: "checkmark.circle").foregroundStyle(.green) }
+                    }
                     Section {
                         LabeledContent("Kind", value: location.kindName)
                         if let code = location.code {
@@ -105,12 +111,23 @@ struct LocationDetailView: View {
                             }
                         }
                     }
+                    if let contents {
+                        LocationContentsSections(locationId: location.id, contents: contents)
+                    }
                 }
+                .refreshable { await load() }
                 .navigationTitle(location.name)
                 .toolbar {
                     if store.can("assets.write") || store.can("inventory.write") {
                         ToolbarItem(placement: .topBarTrailing) {
                             Menu("More", systemImage: "ellipsis") {
+                                if store.can("assets.write") {
+                                    Button("Add assets here", systemImage: "shippingbox") { addingAssets = true }
+                                }
+                                if store.can("inventory.write") {
+                                    Button("Add stock here", systemImage: "tray.and.arrow.down") { addingStock = true }
+                                }
+                                Divider()
                                 Button("Edit", systemImage: "pencil") { editing = true }
                                 Button("Add a location inside", systemImage: "plus") { addingChild = true }
                                 if location.code != nil {
@@ -125,6 +142,16 @@ struct LocationDetailView: View {
                 .sheet(isPresented: $editing) { LocationFormSheet(existing: location) { Task { await load() } } }
                 .sheet(isPresented: $showingLabel) { LabelSheet(code: "LOC:\(location.code ?? "")", title: location.name, subtitle: location.kindName) }
                 .sheet(isPresented: $addingChild) { LocationFormSheet(existing: nil, parentId: location.id) { Task { await load() } } }
+                .sheet(isPresented: $addingAssets) {
+                    AddAssetsToLocationSheet(
+                        location: location,
+                        hereIds: Set((contents?.assets ?? []).filter { $0.locationId == location.id }.map(\.id))
+                    ) { moved in
+                        runner.notice = moved == 1 ? "Moved 1 asset here." : "Moved \(moved) assets here."
+                        Task { await load() }
+                    }
+                }
+                .sheet(isPresented: $addingStock) { AddStockToLocationSheet(location: location) { Task { await load() } } }
                 .confirmationDialog("Archive \(location.name)?", isPresented: $confirmArchive, titleVisibility: .visible) {
                     Button("Archive", role: .destructive) {
                         Task { if await runner.run({ try await store.convex.archiveLocation(location.id) }) { dismiss() } }
@@ -148,8 +175,10 @@ struct LocationDetailView: View {
 
     private func load() async {
         do {
+            async let contentsCall = try? store.convex.locationContents(locationId)
             let all = try await store.convex.locations()
             state = .loaded(all)
+            contents = await contentsCall
             if let location = all.first(where: { $0.id == locationId }) {
                 router.recents.remember(RecentItem(kind: .location, recordId: location.id, title: location.name, subtitle: location.code ?? location.path))
             }
