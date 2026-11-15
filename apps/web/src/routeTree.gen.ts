@@ -114,6 +114,7 @@ import { Route as MobileSsoCallbackRouteImport } from './routes/mobile.sso.callb
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
 import { Route as PlatformConsoleBugReportsRouteImport } from './routes/platform/_console/bug-reports'
+import { Route as PlatformConsoleDemoFeedbackRouteImport } from './routes/platform/_console/demo-feedback'
 import { Route as PlatformConsoleFeatureRequestsRouteImport } from './routes/platform/_console/feature-requests'
 import { Route as PlatformConsoleMessagesRouteImport } from './routes/platform/_console/messages'
 import { Route as PlatformConsoleOperatorsRouteImport } from './routes/platform/_console/operators'
@@ -652,6 +653,12 @@ const PlatformConsoleBugReportsRoute =
     path: '/bug-reports',
     getParentRoute: () => PlatformConsoleRoute,
   } as any)
+const PlatformConsoleDemoFeedbackRoute =
+  PlatformConsoleDemoFeedbackRouteImport.update({
+    id: '/demo-feedback',
+    path: '/demo-feedback',
+    getParentRoute: () => PlatformConsoleRoute,
+  } as any)
 const PlatformConsoleFeatureRequestsRoute =
   PlatformConsoleFeatureRequestsRouteImport.update({
     id: '/feature-requests',
@@ -818,6 +825,7 @@ export interface FileRoutesByFullPath {
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/bug-reports': typeof PlatformConsoleBugReportsRoute
+  '/platform/demo-feedback': typeof PlatformConsoleDemoFeedbackRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
@@ -934,6 +942,7 @@ export interface FileRoutesByTo {
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/bug-reports': typeof PlatformConsoleBugReportsRoute
+  '/platform/demo-feedback': typeof PlatformConsoleDemoFeedbackRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
@@ -1053,6 +1062,7 @@ export interface FileRoutesById {
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
   '/platform/_console/bug-reports': typeof PlatformConsoleBugReportsRoute
+  '/platform/_console/demo-feedback': typeof PlatformConsoleDemoFeedbackRoute
   '/platform/_console/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/_console/messages': typeof PlatformConsoleMessagesRoute
   '/platform/_console/operators': typeof PlatformConsoleOperatorsRoute
@@ -1172,6 +1182,7 @@ export interface FileRouteTypes {
     | '/mobile/sso/callback'
     | '/platform/audit'
     | '/platform/bug-reports'
+    | '/platform/demo-feedback'
     | '/platform/feature-requests'
     | '/platform/messages'
     | '/platform/operators'
@@ -1288,6 +1299,7 @@ export interface FileRouteTypes {
     | '/mobile/sso/callback'
     | '/platform/audit'
     | '/platform/bug-reports'
+    | '/platform/demo-feedback'
     | '/platform/feature-requests'
     | '/platform/messages'
     | '/platform/operators'
@@ -1406,6 +1418,7 @@ export interface FileRouteTypes {
     | '/mobile/sso/callback'
     | '/platform/_console/audit'
     | '/platform/_console/bug-reports'
+    | '/platform/_console/demo-feedback'
     | '/platform/_console/feature-requests'
     | '/platform/_console/messages'
     | '/platform/_console/operators'
@@ -2204,6 +2217,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformConsoleBugReportsRouteImport
       parentRoute: typeof PlatformConsoleRoute
     }
+    '/platform/_console/demo-feedback': {
+      id: '/platform/_console/demo-feedback'
+      path: '/demo-feedback'
+      fullPath: '/platform/demo-feedback'
+      preLoaderRoute: typeof PlatformConsoleDemoFeedbackRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
     '/platform/_console/feature-requests': {
       id: '/platform/_console/feature-requests'
       path: '/feature-requests'
@@ -2521,6 +2541,7 @@ const PlatformConsoleTenantsRouteWithChildren =
 interface PlatformConsoleRouteChildren {
   PlatformConsoleAuditRoute: typeof PlatformConsoleAuditRoute
   PlatformConsoleBugReportsRoute: typeof PlatformConsoleBugReportsRoute
+  PlatformConsoleDemoFeedbackRoute: typeof PlatformConsoleDemoFeedbackRoute
   PlatformConsoleFeatureRequestsRoute: typeof PlatformConsoleFeatureRequestsRoute
   PlatformConsoleMessagesRoute: typeof PlatformConsoleMessagesRoute
   PlatformConsoleOperatorsRoute: typeof PlatformConsoleOperatorsRoute
@@ -2534,6 +2555,7 @@ interface PlatformConsoleRouteChildren {
 const PlatformConsoleRouteChildren: PlatformConsoleRouteChildren = {
   PlatformConsoleAuditRoute: PlatformConsoleAuditRoute,
   PlatformConsoleBugReportsRoute: PlatformConsoleBugReportsRoute,
+  PlatformConsoleDemoFeedbackRoute: PlatformConsoleDemoFeedbackRoute,
   PlatformConsoleFeatureRequestsRoute: PlatformConsoleFeatureRequestsRoute,
   PlatformConsoleMessagesRoute: PlatformConsoleMessagesRoute,
   PlatformConsoleOperatorsRoute: PlatformConsoleOperatorsRoute,

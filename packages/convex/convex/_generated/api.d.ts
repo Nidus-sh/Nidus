@@ -32,6 +32,7 @@ import type * as crons from "../crons.js";
 import type * as custody from "../custody.js";
 import type * as dataExports from "../dataExports.js";
 import type * as demo from "../demo.js";
+import type * as demoFeedback from "../demoFeedback.js";
 import type * as devSeed from "../devSeed.js";
 import type * as deviceSources from "../deviceSources.js";
 import type * as devSeedInvoices from "../devSeedInvoices.js";
@@ -212,6 +213,7 @@ declare const fullApi: ApiFromModules<{
   custody: typeof custody;
   dataExports: typeof dataExports;
   demo: typeof demo;
+  demoFeedback: typeof demoFeedback;
   devSeed: typeof devSeed;
   deviceSources: typeof deviceSources;
   devSeedInvoices: typeof devSeedInvoices;

@@ -405,6 +405,12 @@ export {
   type ContactSubmission,
   type ContactValidation,
 } from "./contact";
+export {
+  DEMO_FEEDBACK_LIMITS,
+  validateDemoFeedback,
+  type DemoFeedbackInput,
+  type DemoFeedbackValidation,
+} from "./demoFeedback";
 export { checkDisplayName, DISPLAY_NAME_MAX, type DisplayNameCheck } from "./displayName";
 export {
   FAVICON_CONTENT_TYPES,

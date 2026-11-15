@@ -51,6 +51,7 @@ import {
 import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
+import { DemoExitDialog, demoFeedbackSent } from "~/components/demo-exit-dialog";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
 import { apexFromEnv, marketingHomeUrl, resolveBrowserHost } from "~/lib/company-host";
 import { CapBanner, PaymentBanner } from "~/components/cap-banner";
@@ -118,6 +119,9 @@ export function AppShell({
   const sections = navSections(visible);
   const appTitle = company?.brandName ?? "Nidus";
   const isDemo = company?.slug === DEMO_COMPANY_SLUG;
+  const [demoExitOpen, setDemoExitOpen] = useState(false);
+  // Ask for feedback on the way out, unless this browser already sent some.
+  const requestDemoExit = () => (demoFeedbackSent() ? exitDemo() : setDemoExitOpen(true));
 
   // iOS reads this when "Add to Home Screen" is tapped, so the icon label is the company brand.
   useEffect(() => {
@@ -167,11 +171,12 @@ export function AppShell({
           ))}
         </SidebarContent>
         <SidebarFooter>
-          <UserMenu displayName={displayName} email={email} roles={roles} pathname={pathname} isDemo={isDemo} onInstall={() => void install()} />
+          <UserMenu displayName={displayName} email={email} roles={roles} pathname={pathname} isDemo={isDemo} onExitDemo={requestDemoExit} onInstall={() => void install()} />
         </SidebarFooter>
       </Sidebar>
       <CloseMobileNavOnNavigate pathname={pathname} />
       <IosInstallDialog open={hintOpen} onOpenChange={setHintOpen} />
+      {isDemo ? <DemoExitDialog open={demoExitOpen} onOpenChange={setDemoExitOpen} onExit={exitDemo} /> : null}
       <SidebarInset className="min-w-0" data-theme-color-source="">
         <MobileTopBar
           backTo={mobileBackTarget(pathname, visible)}
@@ -185,7 +190,7 @@ export function AppShell({
           </p>
         </div>
         <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
-          {isDemo ? <DemoBanner /> : null}
+          {isDemo ? <DemoBanner onExit={requestDemoExit} /> : null}
           <InstallBanner onInstall={() => void install()} />
           <PaymentBanner />
           <CapBanner />
@@ -451,6 +456,7 @@ function UserMenu({
   roles,
   pathname,
   isDemo,
+  onExitDemo,
   onInstall,
 }: {
   displayName: string;
@@ -459,6 +465,8 @@ function UserMenu({
   pathname: string;
   /** The public demo: signing out returns to the marketing home instead of the sign-in page. */
   isDemo: boolean;
+  /** Opens the exit feedback dialog. */
+  onExitDemo: () => void;
   onInstall: () => void;
 }) {
   const { choice, setChoice } = useThemeChoice();
@@ -510,7 +518,7 @@ function UserMenu({
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />
             <DropdownMenuSeparator />
-            <DropdownMenuItem onSelect={() => (isDemo ? exitDemo() : signOutToSignIn())}>
+            <DropdownMenuItem onSelect={() => (isDemo ? onExitDemo() : signOutToSignIn())}>
               <LogOut />
               {isDemo ? "Exit demo" : "Sign out"}
             </DropdownMenuItem>
@@ -535,7 +543,7 @@ function exitDemo() {
 }
 
 /** Says this is the shared public demo, with a way out. */
-function DemoBanner() {
+function DemoBanner({ onExit }: { onExit: () => void }) {
   return (
     <div className="mb-4 flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 sm:flex-row sm:items-center">
       <MonitorPlay className="hidden size-5 shrink-0 text-primary sm:block" aria-hidden />
@@ -543,7 +551,7 @@ function DemoBanner() {
         <span className="font-medium">You are in the Nidus demo.</span>{" "}
         <span className="text-muted-foreground">Everyone shares it, and it starts over every night.</span>
       </p>
-      <Button size="sm" variant="outline" className="shrink-0 self-start sm:self-auto" onClick={exitDemo}>
+      <Button size="sm" variant="outline" className="shrink-0 self-start sm:self-auto" onClick={onExit}>
         <LogOut aria-hidden /> Exit demo
       </Button>
     </div>

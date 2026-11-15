@@ -1275,3 +1275,10 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - **Alignment.** Screens keep a column up to 900pt, aligned with their large title (20pt in), like Home and the lists. Only sign-in centers its column (560pt).
 - **One Scan button.** The sidebar has Scan. Screens use `ScanToolbarItem`, which leaves it out while the sidebar is open (`sidebarShowsScan`, from the split view's column visibility) and shows it when the sidebar is hidden or on iPhone.
 - **Toolbars in narrow columns.** No segmented pickers in `.principal` on screens that can sit in the 380pt list column; they go at the top of the list (Counts and discrepancies). The sidebar's DEV badge moved to a row at the end of the sidebar.
+
+## Demo exit feedback (2026-11-15)
+
+- **When.** Exit demo (banner or user menu) opens a "Before you go" dialog: email, "What did you think?" and "Anything you wish it had?". Email is required to send, plus at least one answer. "Skip and exit" leaves without sending. After sending, the browser remembers it (`localStorage`) and later exits don't ask again.
+- **Storage.** `demoFeedback` table (`demoFeedback.ts`), not tied to the demo company, so the nightly reset keeps it. Only a session in the demo company can submit. Limits: 3 a day per email, 300 a day overall (`rateLimitBuckets`). The email is unverified.
+- **Reading it.** Operator console → Demo feedback. Each one is emailed to `ITAM_DEMO_FEEDBACK_EMAIL`, or `ITAM_BUG_REPORT_EMAIL` when that isn't set; with neither, it's only in the console.
+- **Privacy page** has a Demo feedback paragraph.

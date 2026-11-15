@@ -1236,6 +1236,22 @@ export default defineSchema({
     .index("by_created", ["createdAt"])
     .index("by_email_and_created", ["email", "createdAt"]),
 
+  /**
+   * Feedback from visitors leaving the public demo (`demo.nidus.sh`). Not tied
+   * to the demo company, so the nightly demo reset keeps it. The email is what
+   * the visitor typed; it is not verified.
+   */
+  demoFeedback: defineTable({
+    email: v.string(),
+    thoughts: v.string(),
+    wish: v.string(),
+    /** The page they were on when they left. */
+    path: v.optional(v.string()),
+    createdAt: v.number(),
+  })
+    .index("by_created", ["createdAt"])
+    .index("by_email_and_created", ["email", "createdAt"]),
+
   authAttemptWindows: defineTable({
     key: v.string(),
     failures: v.array(v.number()),

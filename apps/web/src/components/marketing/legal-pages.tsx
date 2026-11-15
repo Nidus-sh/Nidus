@@ -344,6 +344,10 @@ const privacySections: LegalSection[] = [
           message. We use your IP address briefly to limit abuse of the form.
         </p>
         <p>
+          <strong>Demo feedback.</strong> If you leave feedback when you exit the public demo: the email you enter, your answers, and the
+          page you left from. We use them only to improve Nidus and, if you'd like, to follow up.
+        </p>
+        <p>
           <strong>Billing.</strong> Payments are taken by Stripe through Link. We never see or store full card numbers. We receive the
           customer and subscription records we need to run your plan: plan, status, billing contact, and renewal dates.
         </p>
