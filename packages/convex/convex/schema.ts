@@ -1021,6 +1021,32 @@ export default defineSchema({
     .index("by_user", ["userId"]),
 
   /**
+   * Bug reports from anyone signed in to a company, to the platform operators.
+   * The reporter sees their own; company admins see the company's. Context
+   * (page, browser, recent error codes) is captured with the report. The
+   * optional screenshot is an R2 `photo` key owned by the company.
+   */
+  bugReports: defineTable({
+    tenantId: v.id("tenants"),
+    userId: v.id("users"),
+    title: v.string(),
+    details: v.string(),
+    expected: v.optional(v.string()),
+    errorCodes: v.array(v.string()),
+    path: v.optional(v.string()),
+    userAgent: v.optional(v.string()),
+    screenshotKey: v.optional(v.string()),
+    status: v.union(v.literal("new"), v.literal("investigating"), v.literal("fixed"), v.literal("closed")),
+    /** Shown to the reporter and the company's admins. */
+    operatorNote: v.optional(v.string()),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  })
+    .index("by_created", ["createdAt"])
+    .index("by_tenant_and_created", ["tenantId", "createdAt"])
+    .index("by_user_and_created", ["userId", "createdAt"]),
+
+  /**
    * Product feature requests from company admins to the platform operators.
    * Global (not per company): a similar request from another company becomes
    * a vote on the same row. Other companies only ever see the title, status,
@@ -1407,7 +1433,8 @@ export default defineSchema({
   })
     .index("by_code", ["code"])
     .index("by_created", ["createdAt"])
-    .index("by_tenant", ["tenantId"]),
+    .index("by_tenant", ["tenantId"])
+    .index("by_user_and_created", ["userId", "createdAt"]),
 
   auditEvents: defineTable({
     tenantId: v.optional(v.id("tenants")),

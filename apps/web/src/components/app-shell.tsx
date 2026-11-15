@@ -2,7 +2,7 @@ import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
-import { ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, UserRound } from "lucide-react";
+import { Bug, ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useScoped } from "~/components/scope-notice";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
@@ -175,7 +175,7 @@ export function AppShell({
         <MobileTopBar
           backTo={mobileBackTarget(pathname, visible)}
           showInbox={permissions.includes("notifications.read")}
-          title={pathname === "/profile" ? "Profile" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus")}
+          title={pathname === "/profile" ? "Profile" : pathname === "/bug-reports" ? "Report a bug" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus")}
           companyName={company ? company.name : "Organization sign-in"}
         />
         <div className="hidden px-4 pt-4 md:block md:px-6">
@@ -495,6 +495,12 @@ function UserMenu({
               </Link>
             </DropdownMenuItem>
             <HelpMenuItem pathname={pathname} />
+            <DropdownMenuItem asChild>
+              <Link to="/bug-reports" search={pathname.startsWith("/bug-reports") ? {} : { from: pathname }}>
+                <Bug />
+                Report a bug
+              </Link>
+            </DropdownMenuItem>
             <InstallAppMenuItem onInstall={onInstall} />
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />

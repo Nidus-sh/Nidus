@@ -37,6 +37,7 @@ import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppApprovalsRouteImport } from './routes/_app/approvals'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
 import { Route as AppBudgetsRouteImport } from './routes/_app/budgets'
+import { Route as AppBugReportsRouteImport } from './routes/_app/bug-reports'
 import { Route as AppCategoriesRouteImport } from './routes/_app/categories'
 import { Route as AppContractsRouteImport } from './routes/_app/contracts'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
@@ -111,6 +112,7 @@ import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as MobileSsoCallbackRouteImport } from './routes/mobile.sso.callback'
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
+import { Route as PlatformConsoleBugReportsRouteImport } from './routes/platform/_console/bug-reports'
 import { Route as PlatformConsoleFeatureRequestsRouteImport } from './routes/platform/_console/feature-requests'
 import { Route as PlatformConsoleMessagesRouteImport } from './routes/platform/_console/messages'
 import { Route as PlatformConsoleOperatorsRouteImport } from './routes/platform/_console/operators'
@@ -261,6 +263,11 @@ const AppAssetsRoute = AppAssetsRouteImport.update({
 const AppBudgetsRoute = AppBudgetsRouteImport.update({
   id: '/budgets',
   path: '/budgets',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppBugReportsRoute = AppBugReportsRouteImport.update({
+  id: '/bug-reports',
+  path: '/bug-reports',
   getParentRoute: () => AppRoute,
 } as any)
 const AppCategoriesRoute = AppCategoriesRouteImport.update({
@@ -633,6 +640,12 @@ const PlatformConsoleAuditRoute = PlatformConsoleAuditRouteImport.update({
   path: '/audit',
   getParentRoute: () => PlatformConsoleRoute,
 } as any)
+const PlatformConsoleBugReportsRoute =
+  PlatformConsoleBugReportsRouteImport.update({
+    id: '/bug-reports',
+    path: '/bug-reports',
+    getParentRoute: () => PlatformConsoleRoute,
+  } as any)
 const PlatformConsoleFeatureRequestsRoute =
   PlatformConsoleFeatureRequestsRouteImport.update({
     id: '/feature-requests',
@@ -723,6 +736,7 @@ export interface FileRoutesByFullPath {
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
+  '/bug-reports': typeof AppBugReportsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
   '/contracts': typeof AppContractsRoute
   '/dashboard': typeof AppDashboardRoute
@@ -796,6 +810,7 @@ export interface FileRoutesByFullPath {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
+  '/platform/bug-reports': typeof PlatformConsoleBugReportsRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
@@ -837,6 +852,7 @@ export interface FileRoutesByTo {
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
+  '/bug-reports': typeof AppBugReportsRoute
   '/categories': typeof AppCategoriesRouteWithChildren
   '/contracts': typeof AppContractsRoute
   '/dashboard': typeof AppDashboardRoute
@@ -909,6 +925,7 @@ export interface FileRoutesByTo {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
+  '/platform/bug-reports': typeof PlatformConsoleBugReportsRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
   '/platform/operators': typeof PlatformConsoleOperatorsRoute
@@ -952,6 +969,7 @@ export interface FileRoutesById {
   '/_app/approvals': typeof AppApprovalsRoute
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/budgets': typeof AppBudgetsRoute
+  '/_app/bug-reports': typeof AppBugReportsRoute
   '/_app/categories': typeof AppCategoriesRouteWithChildren
   '/_app/contracts': typeof AppContractsRoute
   '/_app/dashboard': typeof AppDashboardRoute
@@ -1025,6 +1043,7 @@ export interface FileRoutesById {
   '/api/v1/$': typeof ApiV1SplatRoute
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
+  '/platform/_console/bug-reports': typeof PlatformConsoleBugReportsRoute
   '/platform/_console/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/_console/messages': typeof PlatformConsoleMessagesRoute
   '/platform/_console/operators': typeof PlatformConsoleOperatorsRoute
@@ -1068,6 +1087,7 @@ export interface FileRouteTypes {
     | '/approvals'
     | '/assets'
     | '/budgets'
+    | '/bug-reports'
     | '/categories'
     | '/contracts'
     | '/dashboard'
@@ -1141,6 +1161,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/mobile/sso/callback'
     | '/platform/audit'
+    | '/platform/bug-reports'
     | '/platform/feature-requests'
     | '/platform/messages'
     | '/platform/operators'
@@ -1182,6 +1203,7 @@ export interface FileRouteTypes {
     | '/approvals'
     | '/assets'
     | '/budgets'
+    | '/bug-reports'
     | '/categories'
     | '/contracts'
     | '/dashboard'
@@ -1254,6 +1276,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/mobile/sso/callback'
     | '/platform/audit'
+    | '/platform/bug-reports'
     | '/platform/feature-requests'
     | '/platform/messages'
     | '/platform/operators'
@@ -1296,6 +1319,7 @@ export interface FileRouteTypes {
     | '/_app/approvals'
     | '/_app/assets'
     | '/_app/budgets'
+    | '/_app/bug-reports'
     | '/_app/categories'
     | '/_app/contracts'
     | '/_app/dashboard'
@@ -1369,6 +1393,7 @@ export interface FileRouteTypes {
     | '/api/v1/$'
     | '/mobile/sso/callback'
     | '/platform/_console/audit'
+    | '/platform/_console/bug-reports'
     | '/platform/_console/feature-requests'
     | '/platform/_console/messages'
     | '/platform/_console/operators'
@@ -1625,6 +1650,13 @@ declare module '@tanstack/react-router' {
       path: '/budgets'
       fullPath: '/budgets'
       preLoaderRoute: typeof AppBudgetsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/bug-reports': {
+      id: '/_app/bug-reports'
+      path: '/bug-reports'
+      fullPath: '/bug-reports'
+      preLoaderRoute: typeof AppBugReportsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/categories': {
@@ -2145,6 +2177,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformConsoleAuditRouteImport
       parentRoute: typeof PlatformConsoleRoute
     }
+    '/platform/_console/bug-reports': {
+      id: '/platform/_console/bug-reports'
+      path: '/bug-reports'
+      fullPath: '/platform/bug-reports'
+      preLoaderRoute: typeof PlatformConsoleBugReportsRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
     '/platform/_console/feature-requests': {
       id: '/platform/_console/feature-requests'
       path: '/feature-requests'
@@ -2368,6 +2407,7 @@ interface AppRouteChildren {
   AppApprovalsRoute: typeof AppApprovalsRoute
   AppAssetsRoute: typeof AppAssetsRouteWithChildren
   AppBudgetsRoute: typeof AppBudgetsRoute
+  AppBugReportsRoute: typeof AppBugReportsRoute
   AppCategoriesRoute: typeof AppCategoriesRouteWithChildren
   AppContractsRoute: typeof AppContractsRoute
   AppDashboardRoute: typeof AppDashboardRoute
@@ -2407,6 +2447,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppApprovalsRoute: AppApprovalsRoute,
   AppAssetsRoute: AppAssetsRouteWithChildren,
   AppBudgetsRoute: AppBudgetsRoute,
+  AppBugReportsRoute: AppBugReportsRoute,
   AppCategoriesRoute: AppCategoriesRouteWithChildren,
   AppContractsRoute: AppContractsRoute,
   AppDashboardRoute: AppDashboardRoute,
@@ -2459,6 +2500,7 @@ const PlatformConsoleTenantsRouteWithChildren =
 
 interface PlatformConsoleRouteChildren {
   PlatformConsoleAuditRoute: typeof PlatformConsoleAuditRoute
+  PlatformConsoleBugReportsRoute: typeof PlatformConsoleBugReportsRoute
   PlatformConsoleFeatureRequestsRoute: typeof PlatformConsoleFeatureRequestsRoute
   PlatformConsoleMessagesRoute: typeof PlatformConsoleMessagesRoute
   PlatformConsoleOperatorsRoute: typeof PlatformConsoleOperatorsRoute
@@ -2471,6 +2513,7 @@ interface PlatformConsoleRouteChildren {
 
 const PlatformConsoleRouteChildren: PlatformConsoleRouteChildren = {
   PlatformConsoleAuditRoute: PlatformConsoleAuditRoute,
+  PlatformConsoleBugReportsRoute: PlatformConsoleBugReportsRoute,
   PlatformConsoleFeatureRequestsRoute: PlatformConsoleFeatureRequestsRoute,
   PlatformConsoleMessagesRoute: PlatformConsoleMessagesRoute,
   PlatformConsoleOperatorsRoute: PlatformConsoleOperatorsRoute,
@@ -2534,6 +2577,7 @@ const rootRouteChildren: RootRouteChildren = {
 export const routeTree = rootRouteImport
   ._addFileChildren(rootRouteChildren)
   ._addFileTypes<FileRouteTypes>()
+
 
 import type { getRouter } from './router.tsx'
 import type { createStart } from '@tanstack/react-start'

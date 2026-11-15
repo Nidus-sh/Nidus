@@ -108,7 +108,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "start",
     title: "Your account",
     summary:
-      "Change your name and password, turn on two-step verification, add passkeys, pick your own colors and theme, and sign out of Nidus on every device.",
+      "Change your name and password, turn on two-step verification, add passkeys, pick your own colors and theme, report a bug, and sign out of Nidus on every device.",
     sections: [
       {
         id: "profile",
@@ -133,6 +133,22 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Under **Passkeys**, add a passkey to sign in with Face ID, Touch ID, Windows Hello, or a security key instead of typing a password.",
           ),
           note("If your company signs in with Microsoft, two-step verification is handled by your Microsoft account instead."),
+        ],
+      },
+      {
+        id: "bug-reports",
+        heading: "Report a bug",
+        blocks: [
+          p(
+            "Open the user menu and choose **Report a bug**. Give a short summary, say what happened and what you expected, and add a screenshot if it helps. Anyone signed in can send a report, whatever their role.",
+          ),
+          p(
+            "Nidus fills in the page you were on and lists the error codes (such as NX-6C3B0F2A) you saw in the last day. Untick **Include the error codes you saw today** to leave them out. Your browser version is sent too.",
+          ),
+          p(
+            "Your reports stay on the same page with their status: **Received**, **Investigating**, **Fixed**, or **Closed**, plus any reply from the Nidus team. Admins see every report from the company.",
+          ),
+          note("If you cannot sign in, or Nidus is down for everyone, email support instead."),
         ],
       },
       {
@@ -1328,6 +1344,7 @@ const APP_PATH_DOCS: readonly [string, string][] = [
   ["/vehicles", "mileage-time"],
   ["/approvals", "mileage-time"],
   ["/profile", "account"],
+  ["/bug-reports", "account"],
   ["/dashboard", "getting-started"],
 ];
 

@@ -1238,3 +1238,13 @@ From the 14 November 2026 code review.
 - Webhook signing secrets (`webhookEndpoints.secret`) and Jamf, Kandji, and Google device-source secrets (`integrationConfigs.secretValue`) are sealed with `ITAM_SECRETS_KEY`, as AGENTS.md requires. Before this, they were stored in plain text on `main`.
 - Writes seal (`sealSecret`), and reads open (`openSecret`) in `deliveryMaterial` and `describeMdmRow`/`mdmRuntimeFromRow`. The shown-once signing secret is never returned by listings.
 - `secrets:encryptExisting` seals rows written before the key was set. It now accepts `table: "webhookEndpoints"`. Run it on prod once after deploy, with `ITAM_SECRETS_KEY` set.
+
+## Bug reports (2026-11-14)
+
+- **Who.** Anyone signed in to a company can report a bug (`requireActor`, no permission), from the user menu → **Report a bug** (`/bug-reports`). The reporter sees their own reports. Company admins (`admin.access`) see every report from the company. Platform operators triage all of them on the console's **Bug reports** page and set a status (`new` shown as Received, `investigating`, `fixed`, `closed`) and a reply that the company sees.
+- **Context captured.** The page the person came from (`?from=`, editable), the browser user agent, any code they type, and, unless they untick it, their own `clientErrors` codes from the last 24 hours (new index `by_user_and_created`). Operators click a code through to the Errors page.
+- **Screenshot** is an R2 `photo` upload owned by the company (`generateScreenshotUploadUrl`, then a signed receipt to `submit`), never Convex storage. Company deletion removes it with the tenant prefix, and the `bugReports` rows through `tenantLifecycle`.
+- **Not Freshdesk.** The existing `/support` page is the company's own Freshdesk tickets. Bug reports go to the Nidus team, so they get their own route. `/help` (apex) explains it.
+- **Limits.** 10 reports per person and 40 per company per day. Summary 4–120 characters, details 10–4000.
+- **Email.** With `ITAM_BUG_REPORT_EMAIL` set on Convex, each new report emails that address (category `bug_report`, logged in `emailLog`). Unset sends nothing.
+- **Not in v1.** The iOS app has no report screen, and reporters get no email when the status changes.
