@@ -1,5 +1,5 @@
 /// <reference types="vite/client" />
-import { DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN } from "@itam/shared";
+import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN } from "@itam/shared";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
@@ -34,7 +34,7 @@ describe("public demo company", () => {
     expect(state.roles).toEqual(["manager"]);
     // No password: the only way in is the demo sign-in.
     expect(state.credentials).toHaveLength(0);
-    expect(state.modules?.enabled).toEqual(["projects", "projectTasks", "projectCosts", "mileage"]);
+    expect(state.modules?.enabled).toEqual([...COMPANY_FEATURES]);
     await expect(t.mutation(internal.demo.provision, {})).rejects.toThrow(/already exists/);
   });
 
