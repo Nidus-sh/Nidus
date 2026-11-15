@@ -18,6 +18,7 @@ import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { extraField, locationKind } from "./validators";
+import { toListItem } from "./assets";
 
 const SCOPE_LOCATION_MESSAGE = "That location is outside the locations you can work in.";
 const SCOPE_PARENT_MESSAGE = "Put it under a location you can work in.";
@@ -46,6 +47,95 @@ export const list = query({
       .map(summarize)
       .sort((left, right) => left.path.localeCompare(right.path));
     return { locations, capped: active.length > LIST_CAP || archived.length > LIST_CAP };
+  },
+});
+
+/** Most assets or stock rows `contents` returns. */
+const CONTENTS_CAP = 500;
+/** Most locations `contents` walks, the location and everything under it. */
+const CONTENTS_LOCATIONS_CAP = 300;
+
+/**
+ * What is at a location (#118): its active assets and the stock on hand
+ * there, plus everything in the rooms, shelves and bins under it. Assets come
+ * only with `assets.read`, stock only with `inventory.read`.
+ */
+export const contents = query({
+  args: { locationId: v.id("locations") },
+  handler: async (ctx, args) => {
+    const access = await requireAnyScoped(ctx, ["assets.read", "inventory.read"]);
+    const tenantId = access.company._id;
+    const root = await ctx.db.get(args.locationId);
+    if (!root || root.tenantId !== tenantId || !inScope(access.scope, root._id)) {
+      throw itamError("NOT_FOUND", "Location was not found.");
+    }
+    const places = new Map<Id<"locations">, Doc<"locations">>();
+    const queue: Doc<"locations">[] = [root];
+    let capped = false;
+    while (queue.length > 0) {
+      const place = queue.shift()!;
+      if (places.has(place._id)) continue;
+      if (places.size >= CONTENTS_LOCATIONS_CAP) {
+        capped = true;
+        break;
+      }
+      places.set(place._id, place);
+      const children = await ctx.db
+        .query("locations")
+        .withIndex("by_company_and_parent", (q) => q.eq("tenantId", tenantId).eq("parentId", place._id))
+        .take(200);
+      for (const child of children) {
+        if (!child.isArchived && inScope(access.scope, child._id)) queue.push(child);
+      }
+    }
+
+    const canAssets = access.permissions.includes("assets.read");
+    const canStock = access.permissions.includes("inventory.read");
+    const assets = [];
+    const stock = [];
+    for (const place of places.values()) {
+      if (canAssets && assets.length < CONTENTS_CAP) {
+        const rows = await ctx.db
+          .query("assets")
+          .withIndex("by_company_and_location", (q) => q.eq("tenantId", tenantId).eq("locationId", place._id))
+          .take(CONTENTS_CAP + 1 - assets.length);
+        for (const asset of rows) {
+          if (asset.isArchived) continue;
+          if (assets.length >= CONTENTS_CAP) {
+            capped = true;
+            break;
+          }
+          assets.push(await toListItem(ctx, asset));
+        }
+      }
+      if (canStock && stock.length < CONTENTS_CAP) {
+        const balances = await ctx.db
+          .query("stockBalances")
+          .withIndex("by_location", (q) => q.eq("locationId", place._id))
+          .take(CONTENTS_CAP + 1 - stock.length);
+        for (const balance of balances) {
+          if (balance.tenantId !== tenantId || balance.quantity === 0) continue;
+          const item = await ctx.db.get(balance.stockItemId);
+          if (!item || item.tenantId !== tenantId || item.isArchived) continue;
+          if (stock.length >= CONTENTS_CAP) {
+            capped = true;
+            break;
+          }
+          stock.push({
+            stockItemId: item._id,
+            sku: item.sku,
+            name: item.name,
+            unit: item.unit,
+            quantity: balance.quantity,
+            locationId: place._id,
+            locationName: place.name,
+          });
+        }
+      }
+    }
+    assets.sort((left, right) => left.assetTag.localeCompare(right.assetTag));
+    stock.sort((left, right) => left.sku.localeCompare(right.sku) || left.locationName.localeCompare(right.locationName));
+    return { canAssets, canStock, assets, stock, capped };
   },
 });
 

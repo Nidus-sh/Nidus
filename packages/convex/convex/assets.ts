@@ -832,17 +832,65 @@ export const restore = mutation({
   },
 });
 
+const transferArgs = {
+  assetId: v.id("assets"),
+  toLocationId: v.id("locations"),
+  expectedFromLocationId: v.optional(v.id("locations")),
+  actualFromLocationId: v.optional(v.id("locations")),
+  note: v.optional(v.string()),
+  idempotencyKey: v.optional(v.string()),
+};
+type TransferArgs = Infer<ReturnType<typeof v.object<typeof transferArgs>>>;
+
 export const transferLocation = mutation({
+  args: transferArgs,
+  handler: async (ctx, args) => {
+    const access = await requireScoped(ctx, "assets.write");
+    return await transferAssetAs(ctx, access, args);
+  },
+});
+
+/** Most assets one `moveToLocation` call moves. */
+export const MOVE_TO_LOCATION_MAX = 100;
+
+/**
+ * Puts several assets at one location (#118), each as a normal transfer
+ * (history row, audit). Assets already there are skipped. All or nothing:
+ * one asset that cannot move (archived, outside the caller's scope) stops
+ * the whole call.
+ */
+export const moveToLocation = mutation({
   args: {
-    assetId: v.id("assets"),
+    assetIds: v.array(v.id("assets")),
     toLocationId: v.id("locations"),
-    expectedFromLocationId: v.optional(v.id("locations")),
-    actualFromLocationId: v.optional(v.id("locations")),
     note: v.optional(v.string()),
-    idempotencyKey: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.write");
+    const assetIds = [...new Set(args.assetIds)];
+    if (assetIds.length === 0) {
+      throw itamError("BAD_REQUEST", "Choose at least one asset.");
+    }
+    if (assetIds.length > MOVE_TO_LOCATION_MAX) {
+      throw itamError("BAD_REQUEST", `Move at most ${MOVE_TO_LOCATION_MAX} assets at a time.`);
+    }
+    let moved = 0;
+    let alreadyThere = 0;
+    for (const assetId of assetIds) {
+      const asset = await requireCompanyDoc(await ctx.db.get(assetId), access.company._id, "Asset was not found.");
+      if (asset.locationId === args.toLocationId) {
+        guardAsset(access, asset, "catalog.asset_transferred");
+        alreadyThere += 1;
+        continue;
+      }
+      await transferAssetAs(ctx, access, { assetId, toLocationId: args.toLocationId, note: args.note });
+      moved += 1;
+    }
+    return { moved, alreadyThere };
+  },
+});
+
+async function transferAssetAs(ctx: MutationCtx, access: AssetActor, args: TransferArgs) {
     const key = cleanTransferKey(args.idempotencyKey);
     if (key) {
       const existing = await ctx.db
@@ -989,8 +1037,7 @@ export const transferLocation = mutation({
         })
       : null;
     return { transferId, discrepancyId, replayed: false as const, moved: true as const };
-  },
-});
+}
 
 const SCOPE_LOCATION_MESSAGE = "Choose a location you can work in.";
 
@@ -1008,7 +1055,7 @@ function guardAsset(
   );
 }
 
-async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
+export async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
   const category = await ctx.db.get(asset.categoryId);
   const location = asset.locationId ? await ctx.db.get(asset.locationId) : null;
   const assignee = await holderLabel(ctx, asset.tenantId, asset.assigneeId, asset.assigneePersonId);

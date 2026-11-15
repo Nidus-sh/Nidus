@@ -6,6 +6,7 @@ import { ChevronRight, MoreHorizontal, Pencil } from "lucide-react";
 import { useMemo, useState, type ReactNode } from "react";
 import { extraFieldRows } from "~/components/extra-fields-editor";
 import { PageSkeleton } from "~/components/loading";
+import { LocationContents } from "~/components/location-contents";
 import { LocationForm } from "~/components/location-form";
 import { DetailList, Page, PageHeader, Section, TableFrame, TableMessage, clickableRow } from "~/components/page-kit";
 import { PrintLabelButton } from "~/components/print-label";
@@ -25,7 +26,10 @@ function LocationPage() {
   const navigate = useNavigate();
   const locations = useQuery(api.locations.list, {});
   const access = useQuery(api.authz.getMyAccess, {});
-  const canWrite = (access?.permissions ?? []).some((permission) => permission === "assets.write" || permission === "inventory.write");
+  const permissions = access?.permissions ?? [];
+  const canWriteAssets = permissions.includes("assets.write");
+  const canWriteStock = permissions.includes("inventory.write");
+  const canWrite = canWriteAssets || canWriteStock;
   const [editing, setEditing] = useState(false);
   const tree = useMemo(() => treeOrder(locations?.locations ?? []), [locations]);
   if (locations === undefined) {
@@ -165,6 +169,13 @@ function LocationPage() {
               </Table>
             </TableFrame>
           </Section>
+          <LocationContents
+            key={current.id}
+            locationId={current.id}
+            locationName={current.name}
+            canWriteAssets={canWriteAssets}
+            canWriteStock={canWriteStock}
+          />
           {parent ? (
             <p className="text-sm text-muted-foreground">
               Inside{" "}

@@ -444,6 +444,34 @@ nonisolated struct Location: Decodable, Identifiable, Hashable {
 
 nonisolated struct LocationList: Decodable { let locations: [Location] }
 
+/// One stock balance at a location, from `locations:contents` (#118).
+nonisolated struct LocationStockRow: Decodable, Identifiable, Hashable {
+    let stockItemId: ConvexID
+    let sku: String
+    let name: String
+    let unit: String
+    let quantity: Double
+    let locationId: ConvexID
+    let locationName: String
+
+    var id: String { "\(stockItemId)-\(locationId)" }
+}
+
+/// `locations:contents`: what is at a location and everything under it.
+nonisolated struct LocationContents: Decodable {
+    let canAssets: Bool
+    let canStock: Bool
+    let assets: [AssetSummary]
+    let stock: [LocationStockRow]
+    let capped: Bool
+}
+
+/// `assets:moveToLocation` result.
+nonisolated struct MoveToLocationResult: Decodable {
+    let moved: Double
+    let alreadyThere: Double
+}
+
 nonisolated struct Category: Decodable, Identifiable, Hashable {
     let id: ConvexID
     let name: String
@@ -789,6 +817,17 @@ extension ConvexClient {
     func locations() async throws -> [Location] {
         let result: LocationList = try await query("locations:list")
         return result.locations
+    }
+
+    func locationContents(_ id: ConvexID) async throws -> LocationContents {
+        struct Args: Encodable { let locationId: ConvexID }
+        return try await query("locations:contents", Args(locationId: id))
+    }
+
+    /// Moves several assets to one location (#118); assets already there are skipped.
+    func moveAssets(_ ids: [ConvexID], to locationId: ConvexID, note: String?) async throws -> MoveToLocationResult {
+        struct Args: Encodable { let assetIds: [ConvexID]; let toLocationId: ConvexID; let note: String? }
+        return try await mutation("assets:moveToLocation", Args(assetIds: ids, toLocationId: locationId, note: note))
     }
 
     func categories() async throws -> [Category] {
