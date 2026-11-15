@@ -94,6 +94,7 @@ export {
 } from "./acknowledgment";
 export {
   canonicalJson,
+  RECEIPT_IN_PERSON_TEXT,
   RECEIPT_LEGAL_NOTE,
   RECEIPT_LINK_TTL_MS,
   RECEIPT_SIGNED_VIA,

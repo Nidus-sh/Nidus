@@ -45,7 +45,7 @@ export type ReceiptRecipient = {
   canSignIn: boolean;
 };
 
-function usableEmail(...values: Array<string | undefined | null>) {
+export function usableEmail(...values: Array<string | undefined | null>) {
   for (const value of values) {
     const trimmed = value?.trim();
     if (trimmed && trimmed.includes("@") && trimmed.length <= 254 && !/\s/.test(trimmed)) return trimmed;
@@ -107,6 +107,34 @@ export async function resolveRecipient(
   return recipient;
 }
 
+/**
+ * The address for anyone in the company picked to get a copy: an account or
+ * a directory person. Null when they have none. Looser than
+ * `resolveRecipient`: they only receive an email.
+ */
+export async function personEmail(
+  ctx: Reader,
+  tenantId: Id<"tenants">,
+  input: { userId?: Id<"users">; personId?: Id<"directoryPeople"> },
+): Promise<{ email: string | null; name: string }> {
+  if (input.userId) {
+    const user = await ctx.db.get(input.userId);
+    if (!user || user.tenantId !== tenantId || user.isArchived) {
+      throw itamError("NOT_FOUND", "That person is not in this company.");
+    }
+    const person = await personForUser(ctx, tenantId, user._id);
+    return { email: usableEmail(user.email, user.userPrincipalName, person?.mail, person?.userPrincipalName), name: user.displayName };
+  }
+  if (input.personId) {
+    const person = await ctx.db.get(input.personId);
+    if (!person || person.tenantId !== tenantId || person.excluded) {
+      throw itamError("NOT_FOUND", "That person is not in this company.");
+    }
+    return { email: usableEmail(person.mail, person.userPrincipalName), name: person.displayName };
+  }
+  throw itamError("BAD_REQUEST", "Choose a person or type an email address.");
+}
+
 /** Whether a stored holder (assignment assignee or stock recipient) is this recipient. */
 function isRecipient(
   holder: { userId?: Id<"users">; personId?: Id<"directoryPeople"> },
@@ -158,9 +186,18 @@ export async function receiptContentHash(row: ContentFields): Promise<string> {
   );
 }
 
-/** "user:<id>" for a signed-in signature, "email:<address>" for one from the emailed link. */
-export function signerKey(via: ReceiptSignedVia, input: { userId?: Id<"users">; email?: string }) {
-  return via === "session" ? `user:${input.userId ?? ""}` : `email:${(input.email ?? "").toLowerCase()}`;
+/**
+ * "user:<id>" for a signed-in signature, "email:<address>" for one from the
+ * emailed link, and "in_person:<witness id>:<recipient ids>" for one signed on
+ * an IT person's device.
+ */
+export function signerKey(
+  via: ReceiptSignedVia,
+  input: { userId?: Id<"users">; personId?: Id<"directoryPeople">; email?: string; witnessUserId?: Id<"users"> },
+) {
+  if (via === "session") return `user:${input.userId ?? ""}`;
+  if (via === "email_link") return `email:${(input.email ?? "").toLowerCase()}`;
+  return `in_person:${input.witnessUserId ?? ""}:${input.userId ?? ""}:${input.personId ?? ""}`;
 }
 
 export async function receiptSignatureHash(input: {
@@ -197,7 +234,12 @@ export async function verifyReceipt(row: Doc<"staffReceipts">) {
       Boolean(row.signedAt && row.signatureFormat && row.signaturePayload && row.signatureHash && row.signedVia) &&
       (await receiptSignatureHash({
         contentHash: row.contentHash,
-        signer: signerKey(row.signedVia!, { userId: row.recipientUserId, email: row.signedEmail }),
+        signer: signerKey(row.signedVia!, {
+          userId: row.recipientUserId,
+          personId: row.recipientPersonId,
+          email: row.signedEmail,
+          witnessUserId: row.witnessedByUserId,
+        }),
         signedAt: row.signedAt!,
         signatureFormat: row.signatureFormat!,
         signaturePayload: row.signaturePayload!,
@@ -438,9 +480,12 @@ export async function insertReceipt(
     lines: ReceiptLine[];
     note?: string;
     supersedesReceiptId?: Id<"staffReceipts">;
+    /** To be signed on IT's device now: no signing email and no inbox item. */
+    inPerson?: boolean;
   },
 ) {
   const { recipient } = input;
+  const inPerson = input.inPerson === true;
   const keys = new Set(input.lines.map(lineKey));
   const duplicates = (await recipientReceipts(ctx, input.tenantId, recipient, "pending")).filter(
     (row) => row._id !== input.supersedesReceiptId && readLines(row).some((line) => keys.has(lineKey(line))),
@@ -477,7 +522,7 @@ export async function insertReceipt(
     requestedAt: fields.requestedAt,
     contentHash,
     status: "pending",
-    emailDelivery: recipient.email ? "queued" : "no_address",
+    ...(inPerson ? { inPersonRequested: true } : { emailDelivery: recipient.email ? ("queued" as const) : ("no_address" as const) }),
     ...(recipient.email ? { emailedTo: recipient.email } : {}),
     ...(recipient.userId ? { recipientUserId: recipient.userId } : {}),
     ...(recipient.personId ? { recipientPersonId: recipient.personId } : {}),
@@ -487,10 +532,10 @@ export async function insertReceipt(
   });
   const reference = receiptReference(contentHash);
   const count = input.lines.length;
-  if (recipient.email) {
+  if (recipient.email && !inPerson) {
     await ctx.scheduler.runAfter(0, internal.receipts.dispatchEmail, { receiptId });
   }
-  if (recipient.userId && recipient.canSignIn) {
+  if (recipient.userId && recipient.canSignIn && !inPerson) {
     await ctx.db.insert("notifications", {
       tenantId: input.tenantId,
       userId: recipient.userId,
@@ -513,14 +558,15 @@ export async function insertReceipt(
       status: "pending",
       recipientUserId: recipient.userId ?? null,
       recipientPersonId: recipient.personId ?? null,
-      emailedTo: recipient.email,
+      emailedTo: inPerson ? null : recipient.email,
+      inPerson,
       lineCount: count,
       lines: input.lines.map(lineKey),
       contentHash,
       supersedesReceiptId: input.supersedesReceiptId ?? null,
     }),
   });
-  return { receiptId, contentHash, reference, emailed: Boolean(recipient.email) };
+  return { receiptId, contentHash, reference, emailed: Boolean(recipient.email) && !inPerson, inPerson };
 }
 
 // --- Sign --------------------------------------------------------------------

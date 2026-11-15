@@ -15,6 +15,8 @@ export type EmailMessage = {
   devLink?: string;
   /** Extra headers, such as `List-Unsubscribe` (see `unsubscribe.ts`). */
   headers?: Record<string, string>;
+  /** Files sent with the message (Resend `attachments`), content in base64. */
+  attachments?: Array<{ filename: string; contentBase64: string; contentType: string }>;
 };
 
 export type EmailResult =
@@ -114,6 +116,15 @@ async function deliver(message: EmailMessage): Promise<EmailResult> {
     text: message.text,
     tags: [{ name: "category", value: message.category.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256) }],
     ...(message.headers ? { headers: message.headers } : {}),
+    ...(message.attachments?.length
+      ? {
+          attachments: message.attachments.map((file) => ({
+            filename: file.filename,
+            content: file.contentBase64,
+            content_type: file.contentType,
+          })),
+        }
+      : {}),
   });
   let last: EmailResult = { status: "failed", reason: "network" };
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {

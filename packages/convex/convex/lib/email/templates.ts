@@ -423,6 +423,64 @@ export function receiptEmail(
   });
 }
 
+/** The signed copy of a staff receipt, sent to the recipient after they sign. The PDF is attached. */
+export function signedReceiptEmail(
+  brand: EmailBrand,
+  input: {
+    reference: string;
+    recipientName: string;
+    itemNames: string[];
+    signedAtText: string;
+    howSigned: string;
+    viewLink: string | null;
+    /** Set when someone sent this copy to an address other than the recipient's. */
+    sentBy?: string | null;
+  },
+) {
+  const shown = input.itemNames.slice(0, 8);
+  const more = input.itemNames.length - shown.length;
+  const count = input.itemNames.length;
+  return layout(brand, {
+    subject: input.sentBy
+      ? `Signed receipt ${input.reference} for ${input.recipientName}`
+      : `Your signed receipt ${input.reference} from ${brand.name}`,
+    preheader: input.sentBy
+      ? `${input.sentBy} sent you a copy of the receipt ${input.recipientName} signed.`
+      : `A copy of the receipt you signed for ${count} ${count === 1 ? "item" : "items"}.`,
+    heading: input.sentBy ? "A signed receipt" : "Your signed receipt",
+    blocks: [
+      {
+        kind: "p",
+        text: input.sentBy
+          ? `${input.sentBy} at ${brand.name} sent you a copy of the receipt ${input.recipientName} signed for ${count} ${count === 1 ? "item" : "items"}. The signed PDF is attached.`
+          : `Hi ${input.recipientName}, here is a copy of the receipt you signed. The signed PDF is attached; keep it for your records.`,
+      },
+      {
+        kind: "facts",
+        rows: [
+          ...shown.map((name): [string, string] => ["Item", name]),
+          ...(more > 0 ? ([["More", `${more} more in the PDF`]] as Array<[string, string]>) : []),
+          ["Receipt", input.reference],
+          ["Signed", input.signedAtText],
+          ["How", input.howSigned],
+        ],
+      },
+      ...(input.viewLink ? [{ kind: "button" as const, label: "Open the receipt", href: input.viewLink }] : []),
+      {
+        kind: "note",
+        text: input.sentBy
+          ? `It is a record kept by ${brand.name}. If you were not expecting it, you can delete this email.`
+          : `If you did not sign this, or something on it is wrong, reply to IT at ${brand.name} right away.`,
+      },
+    ],
+    footer: {
+      reason: input.sentBy
+        ? `You got this because ${input.sentBy} sent it to this address.`
+        : `You got this because you signed a receipt for equipment from ${brand.name}.`,
+    },
+  });
+}
+
 export function alertEmail(brand: EmailBrand, input: { title: string; body: string; link: string | null; footer?: EmailFooter }) {
   return layout(brand, {
     subject: input.title,

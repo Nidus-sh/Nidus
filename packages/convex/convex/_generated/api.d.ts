@@ -126,6 +126,7 @@ import type * as lib_platformAuth from "../lib/platformAuth.js";
 import type * as lib_projects from "../lib/projects.js";
 import type * as lib_provisionCompany from "../lib/provisionCompany.js";
 import type * as lib_rateLimit from "../lib/rateLimit.js";
+import type * as lib_receiptPdf from "../lib/receiptPdf.js";
 import type * as lib_receipts from "../lib/receipts.js";
 import type * as lib_recoveryCodes from "../lib/recoveryCodes.js";
 import type * as lib_reportBuild from "../lib/reportBuild.js";
@@ -308,6 +309,7 @@ declare const fullApi: ApiFromModules<{
   "lib/projects": typeof lib_projects;
   "lib/provisionCompany": typeof lib_provisionCompany;
   "lib/rateLimit": typeof lib_rateLimit;
+  "lib/receiptPdf": typeof lib_receiptPdf;
   "lib/receipts": typeof lib_receipts;
   "lib/recoveryCodes": typeof lib_recoveryCodes;
   "lib/reportBuild": typeof lib_reportBuild;

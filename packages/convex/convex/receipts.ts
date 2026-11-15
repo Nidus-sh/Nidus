@@ -1,15 +1,24 @@
-import { RECEIPT_LINK_TTL_MS, RECEIPT_MAX_LINES, receiptReference, type ReceiptLine, type ReceiptSignedVia } from "@itam/shared";
+import {
+  RECEIPT_IN_PERSON_TEXT,
+  RECEIPT_LINK_TTL_MS,
+  RECEIPT_MAX_LINES,
+  RECEIPT_TEXT,
+  receiptReference,
+  type ReceiptLine,
+  type ReceiptSignedVia,
+} from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { internalAction, internalMutation, mutation, query } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requireActor, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { requireCompanyDoc } from "./lib/company";
 import { companyEmailBrand } from "./lib/email/brand";
 import { sendEmail } from "./lib/email/send";
-import { receiptEmail } from "./lib/email/templates";
+import { receiptEmail, signedReceiptEmail } from "./lib/email/templates";
+import { buildSignedReceiptPdf, formatPdfWhen, toBase64 } from "./lib/receiptPdf";
 import { hashEmailToken, newEmailToken, plausibleToken } from "./lib/email/tokens";
 import { itamError } from "./lib/errors";
 import { inScope, requireAnyScoped, requireScoped } from "./lib/locationScope";
@@ -19,11 +28,13 @@ import {
   completeHandoffs,
   insertReceipt,
   lineKey,
+  personEmail,
   readLines,
   receiptSignatureHash,
   recipientReceipts,
   resolveRecipient,
   signerKey,
+  usableEmail,
   verifyReceipt,
 } from "./lib/receipts";
 import { buildSignature } from "./lib/signatureEvidence";
@@ -229,6 +240,13 @@ export const get = query({
       signatureFormat: row.signatureFormat ?? null,
       signedVia: row.signedVia ?? null,
       signedEmail: row.signedEmail ?? null,
+      witnessedByName: await nameOf(ctx, row.tenantId, row.witnessedByUserId),
+      inPersonRequested: row.inPersonRequested === true,
+      signedCopy: {
+        to: row.signedCopyTo ?? null,
+        delivery: row.signedCopyDelivery ?? null,
+        sentAt: row.signedCopySentAt ?? null,
+      },
       signerName: signature?.signerName ?? null,
       signatureStrokes: signature?.strokes ?? null,
       email: {
@@ -241,8 +259,23 @@ export const get = query({
       changes,
       viewerIsRecipient: isRecipient,
       canSign: isRecipient && row.status === "pending" && changes.length === 0 && verification.content,
+      // Hand this device to the recipient. The witness can never be the recipient.
+      canSignInPerson:
+        canManage(access.permissions) && !isRecipient && row.status === "pending" && changes.length === 0 && verification.content,
       canManage: manager,
       canResendEmail: manager && row.status === "pending" && Boolean(row.emailedTo),
+      canResendSignedCopy: manager && row.status === "signed" && Boolean(row.signedCopyTo ?? row.emailedTo),
+      canDownload: row.status === "signed",
+      canSendCopy: row.status === "signed" && (isRecipient || canManage(access.permissions)),
+      extraCopies: await Promise.all(
+        (row.extraCopies ?? []).map(async (copy) => ({
+          to: copy.to,
+          name: copy.name ?? null,
+          requestedAt: copy.requestedAt,
+          delivery: copy.delivery,
+          byName: await nameOf(ctx, row.tenantId, copy.byUserId),
+        })),
+      ),
       canDelete: isAdmin,
     };
   },
@@ -372,6 +405,8 @@ export const request = mutation({
     assignmentIds: v.array(v.id("custodyAssignments")),
     stockMovementIds: v.array(v.id("stockMovements")),
     note: v.optional(v.string()),
+    /** Sign it on this device now instead of emailing the link. */
+    signInPerson: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
@@ -390,6 +425,7 @@ export const request = mutation({
       recipient,
       lines,
       note: args.note,
+      inPerson: args.signInPerson === true,
     });
   },
 });
@@ -415,6 +451,8 @@ export const checkout = mutation({
       }),
     ),
     note: v.optional(v.string()),
+    /** Sign it on this device now instead of emailing the link. */
+    signInPerson: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const cartAccess = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
@@ -471,6 +509,7 @@ export const checkout = mutation({
       recipient,
       lines,
       note: args.note,
+      inPerson: args.signInPerson === true,
     });
     return { ...receipt, assignmentIds, stockMovementIds };
   },
@@ -494,8 +533,13 @@ async function applySignature(
     signerName: string;
     strokesJson?: string;
     actorUserId?: Id<"users">;
+    /** In person only: the signed-in IT person whose device it was. */
+    witnessUserId?: Id<"users">;
   },
 ) {
+  if (input.via === "in_person" && !input.witnessUserId) {
+    throw itamError("BAD_REQUEST", "An in-person signature needs the IT person who handed over the device.");
+  }
   if (!(await verifyReceipt(row)).content) {
     throw itamError("BAD_REQUEST", "This receipt failed its integrity check. Ask IT to reissue it.");
   }
@@ -505,9 +549,15 @@ async function applySignature(
   const now = Date.now();
   const signature = buildSignature(input.signerName, input.strokesJson, now, row.textVersion);
   const signedEmail = input.via === "email_link" ? row.emailedTo : undefined;
+  const witnessUserId = input.via === "in_person" ? input.witnessUserId : undefined;
   const signatureHash = await receiptSignatureHash({
     contentHash: row.contentHash,
-    signer: signerKey(input.via, { userId: row.recipientUserId, email: signedEmail }),
+    signer: signerKey(input.via, {
+      userId: row.recipientUserId,
+      personId: row.recipientPersonId,
+      email: signedEmail,
+      witnessUserId,
+    }),
     signedAt: now,
     signatureFormat: signature.format,
     signaturePayload: signature.payload,
@@ -517,10 +567,15 @@ async function applySignature(
     signedAt: now,
     signedVia: input.via,
     ...(signedEmail ? { signedEmail } : {}),
+    ...(witnessUserId ? { witnessedByUserId: witnessUserId } : {}),
     signatureFormat: signature.format,
     signaturePayload: signature.payload,
     signatureHash,
+    ...(row.emailedTo ? { signedCopyTo: row.emailedTo, signedCopyDelivery: "queued" as const } : {}),
   });
+  if (row.emailedTo) {
+    await ctx.scheduler.runAfter(0, internal.receipts.dispatchSignedCopy, { receiptId: row._id });
+  }
   const handoffs = await completeHandoffs(ctx, row, signature, now, input.actorUserId);
   await notifyRequester(ctx, row, "Receipt signed", `${row.recipientName} signed receipt ${receiptReference(row.contentHash)}.`, now);
   await writeAudit(ctx, {
@@ -535,6 +590,7 @@ async function applySignature(
       signedAt: now,
       signedVia: input.via,
       signedEmail: signedEmail ?? null,
+      witnessedByUserId: witnessUserId ?? null,
       signerName: signature.signerName,
       signatureFormat: signature.format,
       contentHash: row.contentHash,
@@ -619,6 +675,49 @@ export const decline = mutation({
   },
 });
 
+// --- In person, on IT's device -----------------------------------------------------
+
+/**
+ * The signed-in IT person hands their phone, tablet or computer to the
+ * recipient, who signs on it. The IT person is the witness and cannot be the
+ * recipient (not even an admin). The recipient gets the signed copy by email.
+ */
+async function inPersonPending(ctx: MutationCtx, receiptId: Id<"staffReceipts">) {
+  const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+  await assertModuleOn(ctx, access.company._id, "receipts");
+  const row = await requireCompanyDoc(await ctx.db.get(receiptId), access.company._id, "Receipt was not found.");
+  if (row.recipientUserId && row.recipientUserId === access.user._id) {
+    throw itamError("BAD_REQUEST", "You cannot witness your own receipt. Sign it from your own receipts page, or ask someone else in IT.");
+  }
+  if (row.status !== "pending") {
+    throw itamError("BAD_REQUEST", "That receipt is no longer waiting for a signature.");
+  }
+  return { access, row };
+}
+
+export const signInPerson = mutation({
+  args: { receiptId: v.id("staffReceipts"), ...signArgs },
+  handler: async (ctx, args) => {
+    const { access, row } = await inPersonPending(ctx, args.receiptId);
+    const result = await applySignature(ctx, row, {
+      via: "in_person",
+      signerName: args.signerName,
+      strokesJson: args.strokesJson,
+      actorUserId: access.user._id,
+      witnessUserId: access.user._id,
+    });
+    return { ...result, copyEmailedTo: row.emailedTo ?? null };
+  },
+});
+
+export const declineInPerson = mutation({
+  args: { receiptId: v.id("staffReceipts"), reason: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const { access, row } = await inPersonPending(ctx, args.receiptId);
+    return await applyDecline(ctx, row, args.reason, "in_person", access.user._id);
+  },
+});
+
 // --- Emailed link (no sign-in) -------------------------------------------------
 
 /** The receipt a link token opens, or why it cannot. Never throws for a bad token. */
@@ -698,6 +797,7 @@ export const byLink = query({
       signerName: signature?.signerName ?? null,
       linkExpiresAt: row.linkExpiresAt ?? null,
       canSign: row.status === "pending" && !expired && changes.length === 0 && verification.content,
+      canDownload: row.status === "signed" && !expired,
     };
   },
 });
@@ -832,6 +932,296 @@ export const dispatchEmail = internalAction({
       result,
     });
     return { status: result.status };
+  },
+});
+
+// --- Signed copy ---------------------------------------------------------------------
+
+/** How the receipt was signed, in words, for the signed copy. */
+function howSignedText(row: Doc<"staffReceipts">, witnessName: string | null) {
+  if (row.signedVia === "in_person") {
+    return `In person, on a device handed to them and witnessed by ${witnessName ?? "IT"}`;
+  }
+  if (row.signedVia === "email_link") {
+    return `From the private link emailed to ${row.signedEmail ?? row.emailedTo ?? "them"}, without a sign-in`;
+  }
+  return `Signed in to their own account as ${row.recipientName}`;
+}
+
+/** Everything the PDF shows, read from the stored row. Null unless the receipt is signed. */
+async function pdfInput(ctx: Reader, row: Doc<"staffReceipts">) {
+  if (row.status !== "signed" || !row.signedAt || !row.signatureHash) return null;
+  const company = await ctx.db.get(row.tenantId);
+  if (!company || company.status !== "active") return null;
+  const signature = signatureView(row.signaturePayload);
+  const witnessName = await nameOf(ctx, row.tenantId, row.witnessedByUserId);
+  return {
+    companyName: company.name,
+    reference: receiptReference(row.contentHash),
+    recipientName: row.recipientName,
+    recipientEmail: row.recipientEmail ?? null,
+    lines: readLines(row),
+    note: row.note ?? null,
+    requestedByName: await nameOf(ctx, row.tenantId, row.requestedByUserId),
+    requestedAt: row.requestedAt,
+    signedAt: row.signedAt,
+    signerName: signature?.signerName ?? row.recipientName,
+    strokes: signature?.strokes ?? null,
+    howSigned: howSignedText(row, witnessName),
+    statement: row.signedVia === "in_person" ? RECEIPT_IN_PERSON_TEXT : RECEIPT_TEXT,
+    contentHash: row.contentHash,
+    signatureHash: row.signatureHash,
+    timeZone: company.timeZone ?? null,
+  };
+}
+
+/**
+ * What one send of the signed copy needs. `to` set: an extra copy someone
+ * chose to send (`sendSignedCopyTo`); otherwise the recipient's own copy.
+ */
+export const signedCopyContext = internalQuery({
+  args: { receiptId: v.id("staffReceipts"), to: v.optional(v.string()), requestedAt: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.receiptId);
+    if (!row) return null;
+    const pdf = await pdfInput(ctx, row);
+    if (!pdf) return null;
+    const extra = args.to ? row.extraCopies?.find((copy) => copy.requestedAt === args.requestedAt && copy.to === args.to) : null;
+    const to = args.to ? (extra ? extra.to : null) : (row.signedCopyTo ?? null);
+    if (!to) return null;
+    const company = (await ctx.db.get(row.tenantId))!;
+    const forRecipient = !extra || to.toLowerCase() === (row.recipientEmail ?? row.emailedTo ?? "").toLowerCase();
+    const recipientUser = row.recipientUserId ? await ctx.db.get(row.recipientUserId) : null;
+    const canOpenInApp = forRecipient && Boolean(recipientUser && !recipientUser.isArchived && recipientUser.accountEnabled);
+    const policy = await signupPolicy(ctx);
+    return {
+      tenantId: row.tenantId,
+      to,
+      signedAt: pdf.signedAt,
+      brand: await companyEmailBrand(ctx, company),
+      viewLink: canOpenInApp ? `${publicCompanyUrl(company.slug, policy.apexDomain)}/receipts/${row._id}` : null,
+      sentBy: extra && !forRecipient ? await nameOf(ctx, row.tenantId, extra.byUserId) : null,
+      itemNames: pdf.lines.map((line) => (line.kind === "asset" ? `${line.assetTag} ${line.name}` : `${line.quantity} ${line.unit} ${line.name}`)),
+      pdf,
+    };
+  },
+});
+
+type CopyDelivery = "sent" | "failed" | "not_configured" | "skipped";
+const copyDelivery = v.union(v.literal("sent"), v.literal("failed"), v.literal("not_configured"), v.literal("skipped"));
+
+export const recordSignedCopy = internalMutation({
+  args: { receiptId: v.id("staffReceipts"), delivery: copyDelivery, extraRequestedAt: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const row = await ctx.db.get(args.receiptId);
+    if (!row) return null;
+    if (args.extraRequestedAt !== undefined) {
+      await ctx.db.patch(row._id, {
+        extraCopies: (row.extraCopies ?? []).map((copy) =>
+          copy.requestedAt === args.extraRequestedAt ? { ...copy, delivery: args.delivery } : copy,
+        ),
+      });
+      return null;
+    }
+    await ctx.db.patch(row._id, {
+      signedCopyDelivery: args.delivery,
+      ...(args.delivery === "sent" ? { signedCopySentAt: Date.now() } : {}),
+    });
+    return null;
+  },
+});
+
+function deliveryOf(result: Awaited<ReturnType<typeof sendEmail>>): CopyDelivery {
+  return result.status === "sent"
+    ? "sent"
+    : result.status === "failed"
+      ? "failed"
+      : result.reason === "not_configured"
+        ? "not_configured"
+        : "skipped";
+}
+
+function pdfFilename(reference: string) {
+  return `receipt-${reference}.pdf`;
+}
+
+/**
+ * Emails a PDF of the signed receipt. Without `to`: the recipient's own copy,
+ * after every signature that has an address. With `to`: an extra copy that
+ * someone chose to send.
+ */
+export const dispatchSignedCopy = internalAction({
+  /** `requestedAt` keeps a resend or an extra copy from being dropped as a repeat of an earlier send. */
+  args: { receiptId: v.id("staffReceipts"), requestedAt: v.optional(v.number()), to: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    const context = await ctx.runQuery(internal.receipts.signedCopyContext, {
+      receiptId: args.receiptId,
+      ...(args.to ? { to: args.to, requestedAt: args.requestedAt } : {}),
+    });
+    if (!context) return { status: "gone" as const };
+    const bytes = await buildSignedReceiptPdf(context.pdf);
+    const rendered = signedReceiptEmail(context.brand, {
+      reference: context.pdf.reference,
+      recipientName: context.pdf.recipientName,
+      itemNames: context.itemNames,
+      signedAtText: formatPdfWhen(context.signedAt, context.pdf.timeZone),
+      howSigned: context.pdf.howSigned,
+      viewLink: context.viewLink,
+      sentBy: context.sentBy,
+    });
+    const result = await sendEmail({
+      to: context.to,
+      ...rendered,
+      category: "staff_receipt_signed",
+      idempotencyKey: `receipt-copy:${args.receiptId}:${args.requestedAt ?? context.signedAt}`,
+      attachments: [{ filename: pdfFilename(context.pdf.reference), contentBase64: toBase64(bytes), contentType: "application/pdf" }],
+    });
+    await ctx.runMutation(internal.receipts.recordSignedCopy, {
+      receiptId: args.receiptId,
+      delivery: deliveryOf(result),
+      ...(args.to ? { extraRequestedAt: args.requestedAt } : {}),
+    });
+    await ctx.runMutation(internal.emails.logEmail, {
+      category: "staff_receipt_signed",
+      to: context.to,
+      tenantId: context.tenantId,
+      result,
+    });
+    return { status: result.status };
+  },
+});
+
+/** Sends the recipient's own copy again, for example after a failed send or when they lost it. */
+export const resendSignedCopy = mutation({
+  args: { receiptId: v.id("staffReceipts") },
+  handler: async (ctx, args) => {
+    const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+    await assertModuleOn(ctx, access.company._id, "receipts");
+    const row = await requireCompanyDoc(await ctx.db.get(args.receiptId), access.company._id, "Receipt was not found.");
+    if (row.status !== "signed") {
+      throw itamError("BAD_REQUEST", "Only a signed receipt has a signed copy to send.");
+    }
+    const to = row.signedCopyTo ?? row.emailedTo;
+    if (!to) {
+      throw itamError("BAD_REQUEST", "This person has no email address on file.");
+    }
+    await ctx.db.patch(row._id, { signedCopyTo: to, signedCopyDelivery: "queued" });
+    await ctx.scheduler.runAfter(0, internal.receipts.dispatchSignedCopy, { receiptId: row._id, requestedAt: Date.now() });
+    await writeAudit(ctx, {
+      tenantId: row.tenantId,
+      actorUserId: access.user._id,
+      action: "receipt.signed_copy_resent",
+      entityTable: "staffReceipts",
+      entityId: row._id,
+      afterJson: JSON.stringify({ signedCopyTo: to }),
+    });
+    return { receiptId: row._id, to };
+  },
+});
+
+/** Most extra copies one receipt can be sent as. */
+const MAX_EXTRA_COPIES = 25;
+
+/**
+ * Emails the signed PDF to an address someone chooses: a person found in the
+ * company (account or directory, whose address the server looks up) or a
+ * typed address. IT (`assets.assign` or `inventory.write`) and the recipient
+ * themselves can send it.
+ */
+export const sendSignedCopyTo = mutation({
+  args: {
+    receiptId: v.id("staffReceipts"),
+    userId: v.optional(v.id("users")),
+    personId: v.optional(v.id("directoryPeople")),
+    email: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireActor(ctx);
+    await assertModuleOn(ctx, access.company._id, "receipts");
+    const row = await ctx.db.get(args.receiptId);
+    const isRecipient = Boolean(row?.recipientUserId && row.recipientUserId === access.user._id);
+    if (!row || row.tenantId !== access.company._id || !(isRecipient || canManage(access.permissions))) {
+      throw itamError("NOT_FOUND", "Receipt was not found.");
+    }
+    if (row.status !== "signed") {
+      throw itamError("BAD_REQUEST", "Only a signed receipt has a signed copy to send.");
+    }
+    let to: string | null;
+    let name: string | undefined;
+    if (args.userId || args.personId) {
+      const found = await personEmail(ctx, access.company._id, { userId: args.userId, personId: args.personId });
+      if (!found.email) throw itamError("BAD_REQUEST", `${found.name} has no email address. Type one instead.`);
+      to = found.email;
+      name = found.name;
+    } else {
+      to = usableEmail(args.email);
+      if (!to) throw itamError("BAD_REQUEST", "Type a valid email address.");
+    }
+    const copies = row.extraCopies ?? [];
+    if (copies.length >= MAX_EXTRA_COPIES) {
+      throw itamError("BAD_REQUEST", `This receipt was already sent ${MAX_EXTRA_COPIES} times. Download the PDF instead.`);
+    }
+    const requestedAt = Math.max(Date.now(), (copies.at(-1)?.requestedAt ?? 0) + 1);
+    await ctx.db.patch(row._id, {
+      extraCopies: [...copies, { to, ...(name ? { name } : {}), requestedAt, byUserId: access.user._id, delivery: "queued" }],
+    });
+    await ctx.scheduler.runAfter(0, internal.receipts.dispatchSignedCopy, { receiptId: row._id, requestedAt, to });
+    await writeAudit(ctx, {
+      tenantId: row.tenantId,
+      actorUserId: access.user._id,
+      action: "receipt.copy_sent",
+      entityTable: "staffReceipts",
+      entityId: row._id,
+      afterJson: JSON.stringify({ to, userId: args.userId ?? null, personId: args.personId ?? null }),
+    });
+    return { to, name: name ?? null };
+  },
+});
+
+/** The PDF for a signed-in viewer: the recipient, or anyone who reads custody history. */
+export const pdfForViewer = internalQuery({
+  args: { receiptId: v.id("staffReceipts") },
+  handler: async (ctx, args) => {
+    const access = await requireActor(ctx);
+    await assertModuleOn(ctx, access.company._id, "receipts");
+    const row = await ctx.db.get(args.receiptId);
+    const isRecipient = Boolean(row?.recipientUserId && row.recipientUserId === access.user._id);
+    if (!row || row.tenantId !== access.company._id || !(isRecipient || access.permissions.includes("people.read"))) {
+      throw itamError("NOT_FOUND", "Receipt was not found.");
+    }
+    const input = await pdfInput(ctx, row);
+    if (!input) throw itamError("BAD_REQUEST", "Only a signed receipt can be downloaded.");
+    return input;
+  },
+});
+
+/** The PDF behind the emailed link, while the link works. */
+export const pdfForLink = internalQuery({
+  args: { token: v.string() },
+  handler: async (ctx, args) => {
+    const found = await rowForToken(ctx, args.token);
+    if (!found.row || found.problem) throw itamError("NOT_FOUND", "This link is not valid any more.");
+    const input = await pdfInput(ctx, found.row);
+    if (!input) throw itamError("BAD_REQUEST", "Only a signed receipt can be downloaded.");
+    return input;
+  },
+});
+
+/** Download the signed PDF. Returns base64 so the browser or app can save it. */
+export const downloadSignedPdf = action({
+  args: { receiptId: v.id("staffReceipts") },
+  handler: async (ctx, args): Promise<{ filename: string; base64: string }> => {
+    const input = await ctx.runQuery(internal.receipts.pdfForViewer, { receiptId: args.receiptId });
+    return { filename: pdfFilename(input.reference), base64: toBase64(await buildSignedReceiptPdf(input)) };
+  },
+});
+
+/** Public: download the signed PDF from the emailed link. The token is the only credential. */
+export const downloadSignedPdfByLink = action({
+  args: { token: v.string() },
+  handler: async (ctx, args): Promise<{ filename: string; base64: string }> => {
+    const input = await ctx.runQuery(internal.receipts.pdfForLink, { token: args.token });
+    return { filename: pdfFilename(input.reference), base64: toBase64(await buildSignedReceiptPdf(input)) };
   },
 });
 

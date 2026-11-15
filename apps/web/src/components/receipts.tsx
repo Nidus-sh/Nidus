@@ -10,12 +10,13 @@ import {
   type ReceiptStatus,
 } from "@itam/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, FileSignature, ShoppingCart } from "lucide-react";
+import { useAction, useMutation, useQuery } from "convex/react";
+import { ChevronRight, Download, FileSignature, Send, ShoppingCart, TabletSmartphone } from "lucide-react";
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
 import { OptionSelect } from "~/components/option-select";
+import { PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { Section, TableFrame, TableMessage, clickableRow, formatDate } from "~/components/page-kit";
 import { SignaturePad } from "~/components/signature-pad";
 import { ToneBadge } from "~/components/status-badges";
@@ -164,10 +165,15 @@ export function ReceiptSignForm({
   defaultName,
   onSign,
   onDecline,
+  statement = RECEIPT_TEXT,
+  declineDescription = "Tell IT what does not match. They can send you a corrected receipt.",
 }: {
   defaultName: string;
   onSign: (input: { signerName: string; strokesJson?: string }) => Promise<unknown>;
   onDecline: (reason?: string) => Promise<unknown>;
+  /** The statement the person agrees to. In person it names the witness and the emailed copy. */
+  statement?: string;
+  declineDescription?: string;
 }) {
   const [signerName, setSignerName] = useState(defaultName);
   const [strokesJson, setStrokesJson] = useState("");
@@ -203,7 +209,7 @@ export function ReceiptSignForm({
   }
 
   return (
-    <Section title="Sign this receipt" description={RECEIPT_TEXT}>
+    <Section title="Sign this receipt" description={statement}>
       <div className="flex flex-col gap-4 rounded-lg border p-4">
         <Field>
           <FieldLabel htmlFor="receipt-signer">Your full name</FieldLabel>
@@ -240,7 +246,7 @@ export function ReceiptSignForm({
         <DialogContent>
           <DialogHeader>
             <DialogTitle>Decline this receipt</DialogTitle>
-            <DialogDescription>Tell IT what does not match. They can send you a corrected receipt.</DialogDescription>
+            <DialogDescription>{declineDescription}</DialogDescription>
           </DialogHeader>
           <Field>
             <FieldLabel htmlFor="decline-reason">What is wrong? (optional)</FieldLabel>
@@ -364,7 +370,7 @@ function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; perso
   return (
     <Section
       title="Signed receipts"
-      description="Receipts this person signs for what IT handed them, from an emailed link or signed in."
+      description="Receipts this person signs for what IT handed them: on your device in person, from an emailed link, or signed in."
       actions={
         canRequest ? (
           <div className="flex flex-wrap gap-2">
@@ -414,7 +420,7 @@ function RequestReceiptDialog({
     setPicked(next);
   };
 
-  async function submit() {
+  async function submit(signInPerson: boolean) {
     setBusy(true);
     try {
       const keys = [...selected];
@@ -423,9 +429,14 @@ function RequestReceiptDialog({
         assignmentIds: keys.filter((key) => key.startsWith("a:")).map((key) => key.slice(2) as Id<"custodyAssignments">),
         stockMovementIds: keys.filter((key) => key.startsWith("s:")).map((key) => key.slice(2) as Id<"stockMovements">),
         ...(note.trim() ? { note } : {}),
+        ...(signInPerson ? { signInPerson: true } : {}),
       });
-      toast.success(created.emailed ? `Receipt ${created.reference} emailed to them` : `Receipt ${created.reference} sent to their inbox`);
       onClose();
+      if (created.inPerson) {
+        void navigate({ to: "/receipts/$receiptId/sign", params: { receiptId: created.receiptId } });
+        return;
+      }
+      toast.success(created.emailed ? `Receipt ${created.reference} emailed to them` : `Receipt ${created.reference} sent to their inbox`);
       void navigate({ to: "/receipts/$receiptId", params: { receiptId: created.receiptId } });
     } catch (error) {
       toast.error(readConvexError(error, "Could not request the receipt."));
@@ -444,7 +455,8 @@ function RequestReceiptDialog({
             {candidates?.emailTo
               ? `We email ${candidates.emailTo} a private link to sign. They do not need to sign in.`
               : `${candidates?.recipientName ?? "This person"} has no email address, so they sign from their Nidus inbox.`}{" "}
-            Nobody can sign for them.
+            If they are with you, choose <strong>Sign on this device</strong> and hand them your phone, tablet or computer
+            {candidates?.emailTo ? "; we email them the signed copy" : ""}. Nobody can sign for them.
           </DialogDescription>
         </DialogHeader>
         {candidates === undefined ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
@@ -492,8 +504,17 @@ function RequestReceiptDialog({
           </Button>
           <Button
             type="button"
+            variant="outline"
             disabled={busy || selected.size === 0 || !candidates?.reachable}
-            onClick={() => void submit()}
+            onClick={() => void submit(true)}
+          >
+            <TabletSmartphone />
+            Sign on this device
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || selected.size === 0 || !candidates?.reachable}
+            onClick={() => void submit(false)}
           >
             Send for signature ({selected.size})
           </Button>
@@ -659,7 +680,7 @@ export function CheckoutDialog({
     return line.fromLocationId !== "" && quantity !== null && line.available !== undefined && quantity <= line.available;
   });
 
-  async function submit() {
+  async function submit(signInPerson: boolean) {
     setBusy(true);
     try {
       const created = await checkout({
@@ -671,9 +692,14 @@ export function CheckoutDialog({
           quantity: Number(line.quantity),
         })),
         ...(note.trim() ? { note: note.trim() } : {}),
+        ...(signInPerson ? { signInPerson: true } : {}),
       });
-      toast.success(created.emailed ? `Receipt ${created.reference} emailed to them` : `Receipt ${created.reference} sent to their inbox`);
       onClose();
+      if (created.inPerson) {
+        void navigate({ to: "/receipts/$receiptId/sign", params: { receiptId: created.receiptId } });
+        return;
+      }
+      toast.success(created.emailed ? `Receipt ${created.reference} emailed to them` : `Receipt ${created.reference} sent to their inbox`);
       void navigate({ to: "/receipts/$receiptId", params: { receiptId: created.receiptId } });
     } catch (error) {
       toast.error(readConvexError(error, "Could not check out the cart. Nothing was assigned or issued."));
@@ -690,7 +716,7 @@ export function CheckoutDialog({
           <DialogTitle>Check out to {recipient?.recipientName ?? "this person"}</DialogTitle>
           <DialogDescription>
             Pick assets and stock for them. Check out assigns the assets, issues the stock, and sends one receipt to sign
-            {recipient?.emailTo ? ` to ${recipient.emailTo}` : " to their Nidus inbox"}. Nothing is changed unless the whole cart goes through.
+            {recipient?.emailTo ? ` to ${recipient.emailTo}` : " to their Nidus inbox"}, or lets them sign on this device now. Nothing is changed unless the whole cart goes through.
           </DialogDescription>
         </DialogHeader>
         {recipient && !recipient.reachable ? <p className="text-sm text-destructive">{recipient.reason}</p> : null}
@@ -771,8 +797,17 @@ export function CheckoutDialog({
           </Button>
           <Button
             type="button"
+            variant="outline"
             disabled={busy || itemCount === 0 || !stockReady || !recipient?.reachable}
-            onClick={() => void submit()}
+            onClick={() => void submit(true)}
+          >
+            <TabletSmartphone />
+            Check out and sign here
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || itemCount === 0 || !stockReady || !recipient?.reachable}
+            onClick={() => void submit(false)}
           >
             <ShoppingCart />
             Check out and send receipt ({itemCount})
@@ -849,5 +884,144 @@ function CartStockRow({
         Remove
       </Button>
     </div>
+  );
+}
+
+// --- Signed PDF ----------------------------------------------------------------------
+
+/** Saves a base64 PDF from the server as a file. Works in phone and tablet browsers too. */
+export function saveBase64Pdf(filename: string, base64: string) {
+  const binary = atob(base64);
+  const bytes = new Uint8Array(binary.length);
+  for (let index = 0; index < binary.length; index += 1) bytes[index] = binary.charCodeAt(index);
+  const url = URL.createObjectURL(new Blob([bytes], { type: "application/pdf" }));
+  const link = document.createElement("a");
+  link.href = url;
+  link.download = filename;
+  document.body.append(link);
+  link.click();
+  link.remove();
+  setTimeout(() => URL.revokeObjectURL(url), 30_000);
+}
+
+/** "Download PDF" for a signed receipt: the recipient, or anyone who reads custody history. */
+export function DownloadReceiptPdfButton({
+  receiptId,
+  variant = "outline",
+  label = "Download PDF",
+}: {
+  receiptId: Id<"staffReceipts">;
+  variant?: "outline" | "default";
+  label?: string;
+}) {
+  const download = useAction(api.receipts.downloadSignedPdf);
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    setBusy(true);
+    try {
+      const file = await download({ receiptId });
+      saveBase64Pdf(file.filename, file.base64);
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not make the PDF."));
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button type="button" variant={variant} disabled={busy} onClick={() => void run()}>
+      <Download />
+      {busy ? "Preparing…" : label}
+    </Button>
+  );
+}
+
+/**
+ * Email the signed PDF to someone: search the people and directory list (the
+ * server looks up their address), or type any address.
+ */
+export function SendReceiptCopyDialog({
+  receiptId,
+  reference,
+  onClose,
+}: {
+  receiptId: Id<"staffReceipts">;
+  reference: string;
+  onClose: () => void;
+}) {
+  const send = useMutation(api.receipts.sendSignedCopyTo);
+  const [person, setPerson] = useState<PickedPerson | null>(null);
+  const [email, setEmail] = useState("");
+  const [busy, setBusy] = useState(false);
+  const typed = email.trim();
+  const ready = (person !== null || /^[^\s@]+@[^\s@]+$/.test(typed)) && !busy;
+
+  async function submit() {
+    setBusy(true);
+    try {
+      const sent = await send({
+        receiptId,
+        ...(person
+          ? person.userId
+            ? { userId: person.userId }
+            : { personId: person.personId! }
+          : { email: typed }),
+      });
+      toast.success(`Signed copy on its way to ${sent.name ? `${sent.name} (${sent.to})` : sent.to}`);
+      onClose();
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not send the copy."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  return (
+    <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
+      <DialogContent>
+        <DialogHeader>
+          <DialogTitle>Send a copy of receipt {reference}</DialogTitle>
+          <DialogDescription>
+            The signed PDF is emailed as an attachment. Pick someone from your people and directory, or type any email address.
+          </DialogDescription>
+        </DialogHeader>
+        <Field>
+          <FieldLabel htmlFor="copy-person">Person</FieldLabel>
+          <PersonPicker
+            id="copy-person"
+            value={person}
+            placeholder="Search name or email"
+            onChange={(picked) => {
+              setPerson(picked);
+              setEmail("");
+            }}
+          />
+          <FieldDescription>Their email address on file is used.</FieldDescription>
+        </Field>
+        <Field>
+          <FieldLabel htmlFor="copy-email">Or an email address</FieldLabel>
+          <Input
+            id="copy-email"
+            type="email"
+            inputMode="email"
+            autoComplete="email"
+            placeholder="name@example.com"
+            value={email}
+            onChange={(event) => {
+              setEmail(event.target.value);
+              if (event.target.value) setPerson(null);
+            }}
+          />
+        </Field>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button type="button" disabled={!ready} onClick={() => void submit()}>
+            <Send />
+            Send copy
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
   );
 }

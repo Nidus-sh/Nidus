@@ -750,6 +750,32 @@ export default defineSchema({
     /** The address the signing link went to, when signed from the email. */
     signedEmail: v.optional(v.string()),
     /**
+     * Signed in person on this IT person's device (`signedVia: "in_person"`).
+     * They were signed in, handed the device over, and are the witness.
+     */
+    witnessedByUserId: v.optional(v.id("users")),
+    /**
+     * Created to be signed on IT's device right away: the signing link is not
+     * emailed (IT can still send it later with "Email signing link").
+     */
+    inPersonRequested: v.optional(v.boolean()),
+    /** The signed copy (PDF) emailed to the recipient after signing. */
+    signedCopyTo: v.optional(v.string()),
+    signedCopyDelivery: v.optional(emailDeliveryStatus),
+    signedCopySentAt: v.optional(v.number()),
+    /** Extra copies of the signed PDF sent to an address someone chose, newest last (at most 25). */
+    extraCopies: v.optional(
+      v.array(
+        v.object({
+          to: v.string(),
+          name: v.optional(v.string()),
+          requestedAt: v.number(),
+          byUserId: v.id("users"),
+          delivery: emailDeliveryStatus,
+        }),
+      ),
+    ),
+    /**
      * Emailed signing link. Only the SHA-256 of the token is stored; the
      * token itself exists only in the email. A resend replaces it.
      */

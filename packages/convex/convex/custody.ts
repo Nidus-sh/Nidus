@@ -167,13 +167,23 @@ const assignArgs = {
    * emailed, so directory people without a Nidus sign-in can sign too.
    */
   requestReceipt: v.optional(v.boolean()),
+  /**
+   * Make that receipt to be signed now on this device instead (no signing
+   * email; the signed copy is emailed after). Implies `requestReceipt`.
+   */
+  signReceiptInPerson: v.optional(v.boolean()),
 };
 
 export const assign = mutation({
   args: assignArgs,
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.assign");
-    return await assignAsset(ctx, access, args, { inCart: false, requestReceipt: args.requestReceipt === true });
+    const inPersonReceipt = args.signReceiptInPerson === true;
+    return await assignAsset(ctx, access, args, {
+      inCart: false,
+      requestReceipt: args.requestReceipt === true || inPersonReceipt,
+      inPersonReceipt,
+    });
   },
 });
 
@@ -188,7 +198,7 @@ export async function assignAsset(
   ctx: MutationCtx,
   access: AssignAccess,
   args: ObjectType<typeof assignArgs>,
-  options: { inCart: boolean; requestReceipt: boolean },
+  options: { inCart: boolean; requestReceipt: boolean; inPersonReceipt?: boolean },
 ) {
   const asset = await requireCompanyDoc(
     await ctx.db.get(args.assetId),
@@ -239,6 +249,7 @@ export async function assignAsset(
             { assignmentIds: [assignmentId], stockMovementIds: [] },
             access,
           ),
+          inPerson: options.inPersonReceipt === true,
         })
       : null;
   const suggestion = await findIntuneSuggestion(ctx, access.company._id, asset._id);

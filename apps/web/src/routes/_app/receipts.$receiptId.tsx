@@ -4,12 +4,18 @@ import { readConvexError } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { ChevronRight, Mail, RefreshCw, Trash2, ShieldAlert, ShieldCheck, XCircle } from "lucide-react";
+import { ChevronRight, Mail, RefreshCw, Send, Trash2, ShieldAlert, ShieldCheck, TabletSmartphone, XCircle } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { DetailList, Page, PageHeader, Section, formatWhen } from "~/components/page-kit";
-import { ReceiptLinesTable, ReceiptSigner, ReceiptStatusBadge } from "~/components/receipts";
+import {
+  DownloadReceiptPdfButton,
+  ReceiptLinesTable,
+  ReceiptSigner,
+  ReceiptStatusBadge,
+  SendReceiptCopyDialog,
+} from "~/components/receipts";
 import { SignatureView } from "~/components/signature-pad";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
@@ -50,6 +56,7 @@ function ReceiptPageGated() {
     invoices: permissions.includes("assets.read") || permissions.includes("inventory.read"),
   };
   const pendingForMe = receipt.viewerIsRecipient && receipt.status === "pending";
+  const hasActions = receipt.canManage || receipt.canSignInPerson || receipt.canDownload || receipt.canSendCopy;
 
   return (
     <Page>
@@ -71,7 +78,23 @@ function ReceiptPageGated() {
             </span>
           </span>
         }
-        actions={receipt.canManage ? <ManageActions receipt={receipt} /> : null}
+        actions={
+          hasActions ? (
+            <>
+              {receipt.canDownload ? <DownloadReceiptPdfButton receiptId={receipt.id} /> : null}
+              {receipt.canSendCopy ? <SendCopyButton receiptId={receipt.id} reference={receipt.reference} /> : null}
+              {receipt.canSignInPerson ? (
+                <Button asChild>
+                  <Link to="/receipts/$receiptId/sign" params={{ receiptId: receipt.id }}>
+                    <TabletSmartphone />
+                    Sign on this device
+                  </Link>
+                </Button>
+              ) : null}
+              {receipt.canManage ? <ManageActions receipt={receipt} /> : null}
+            </>
+          ) : null
+        }
       />
 
       {!receipt.verification.intact ? (
@@ -122,7 +145,9 @@ function ReceiptPageGated() {
               Signed as <span className="font-medium">{receipt.signerName ?? receipt.recipientName}</span>{" "}
               {receipt.signedVia === "email_link"
                 ? `from the private link emailed to ${receipt.signedEmail ?? "them"}, without a Nidus sign-in,`
-                : `by ${receipt.recipientName}'s own Nidus sign-in${receipt.recipientEmail ? ` (${receipt.recipientEmail})` : ""},`}{" "}
+                : receipt.signedVia === "in_person"
+                  ? `in person on ${receipt.witnessedByName ?? "an IT person"}'s device, witnessed by ${receipt.witnessedByName ?? "them"},`
+                  : `by ${receipt.recipientName}'s own Nidus sign-in${receipt.recipientEmail ? ` (${receipt.recipientEmail})` : ""},`}{" "}
               on {new Date(receipt.signedAt).toLocaleString()}.
             </p>
           </div>
@@ -135,7 +160,26 @@ function ReceiptPageGated() {
             ["Recipient", `${receipt.recipientName}${receipt.recipientEmail ? ` · ${receipt.recipientEmail}` : ""}`],
             ["Requested", `${formatWhen(receipt.requestedAt)}${receipt.requestedByName ? ` by ${receipt.requestedByName}` : ""}`],
             ["Signed", receipt.signedAt ? new Date(receipt.signedAt).toLocaleString() : "Not signed"],
-            ["Email", <EmailStatus key="email" email={receipt.email} />],
+            ["Email", <EmailStatus key="email" email={receipt.email} inPerson={receipt.inPersonRequested} />],
+            ...(receipt.signedAt
+              ? ([["Signed copy", <SignedCopyStatus key="copy" copy={receipt.signedCopy} />]] as Array<[string, ReactNode]>)
+              : []),
+            ...(receipt.extraCopies.length > 0
+              ? ([
+                  [
+                    "Copies sent",
+                    <ul key="copies" className="flex flex-col gap-1">
+                      {receipt.extraCopies.map((copy) => (
+                        <li key={copy.requestedAt}>
+                          {copy.name ? `${copy.name} · ` : ""}
+                          {copy.to}: {DELIVERY_LABELS[copy.delivery] ?? copy.delivery} · {new Date(copy.requestedAt).toLocaleString()}
+                          {copy.byName ? ` by ${copy.byName}` : ""}
+                        </li>
+                      ))}
+                    </ul>,
+                  ],
+                ] as Array<[string, ReactNode]>)
+              : []),
             ...(receipt.declinedAt
               ? ([["Declined", `${new Date(receipt.declinedAt).toLocaleString()}${receipt.declineReason ? ` · “${receipt.declineReason}”` : ""}`]] as Array<[string, string]>)
               : []),
@@ -193,6 +237,19 @@ function ReceiptPageGated() {
 
 type ManagedReceipt = NonNullable<FunctionReturnType<typeof api.receipts.get>>;
 
+function SendCopyButton({ receiptId, reference }: { receiptId: Id<"staffReceipts">; reference: string }) {
+  const [open, setOpen] = useState(false);
+  return (
+    <>
+      <Button type="button" variant="outline" onClick={() => setOpen(true)}>
+        <Send />
+        Send a copy
+      </Button>
+      {open ? <SendReceiptCopyDialog receiptId={receiptId} reference={reference} onClose={() => setOpen(false)} /> : null}
+    </>
+  );
+}
+
 function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
   const reissue = useMutation(api.receipts.reissue);
   const revoke = useMutation(api.receipts.revoke);
@@ -203,6 +260,7 @@ function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
   const canReissue = receipt.status === "pending" || receipt.status === "signed" || receipt.status === "declined";
   const canRevoke = receipt.status === "pending" || receipt.status === "signed";
   const resend = useMutation(api.receipts.resendEmail);
+  const resendCopy = useMutation(api.receipts.resendSignedCopy);
   const remove = useMutation(api.receipts.remove);
   const [deleting, setDeleting] = useState(false);
   const [deleteReason, setDeleteReason] = useState("");
@@ -223,9 +281,25 @@ function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
     setBusy(true);
     try {
       await resend({ receiptId: receipt.id });
-      toast.success(`A new link is on its way to ${receipt.email.to}. The old link no longer works.`);
+      toast.success(
+        receipt.email.delivery
+          ? `A new link is on its way to ${receipt.email.to}. The old link no longer works.`
+          : `A signing link is on its way to ${receipt.email.to}.`,
+      );
     } catch (error) {
       toast.error(readConvexError(error, "Could not send the email again."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  async function doResendCopy() {
+    setBusy(true);
+    try {
+      const sent = await resendCopy({ receiptId: receipt.id });
+      toast.success(`The signed copy is on its way to ${sent.to}.`);
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not send the signed copy."));
     } finally {
       setBusy(false);
     }
@@ -266,7 +340,13 @@ function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
       {receipt.canResendEmail ? (
         <Button type="button" variant="outline" disabled={busy} onClick={() => void doResend()}>
           <Mail />
-          Resend email
+          {receipt.inPersonRequested && !receipt.email.delivery ? "Email signing link" : "Resend email"}
+        </Button>
+      ) : null}
+      {receipt.canResendSignedCopy ? (
+        <Button type="button" variant="outline" disabled={busy} onClick={() => void doResendCopy()}>
+          <Mail />
+          Resend their copy
         </Button>
       ) : null}
       {canReissue ? (
@@ -354,14 +434,24 @@ function ManageActions({ receipt }: { receipt: ManagedReceipt }) {
 const DELIVERY_LABELS: Record<string, string> = {
   queued: "Sending",
   sent: "Sent",
-  failed: "Failed to send. Try Resend email.",
+  failed: "Failed to send. Try again with the send button above.",
   not_configured: "Not sent: email is not set up on this deployment (ITAM_EMAIL_API_KEY, ITAM_EMAIL_FROM).",
   skipped: "Not sent",
   no_address: "No email address. They sign from their Nidus inbox.",
 };
 
-function EmailStatus({ email }: { email: ManagedReceipt["email"] }) {
-  if (!email.delivery) return <>—</>;
+function SignedCopyStatus({ copy }: { copy: ManagedReceipt["signedCopy"] }) {
+  if (!copy.to || !copy.delivery) return <>Not sent: no email address on file.</>;
+  return (
+    <span>
+      PDF to {copy.to}: {DELIVERY_LABELS[copy.delivery] ?? copy.delivery}
+      {copy.sentAt ? ` · ${new Date(copy.sentAt).toLocaleString()}` : ""}
+    </span>
+  );
+}
+
+function EmailStatus({ email, inPerson }: { email: ManagedReceipt["email"]; inPerson: boolean }) {
+  if (!email.delivery) return <>{inPerson ? "No signing link sent: made to sign in person on IT's device." : "—"}</>;
   return (
     <span>
       {email.to ? `${email.to}: ` : ""}

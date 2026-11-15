@@ -12,6 +12,9 @@ struct AssignAssetSheet: View {
     @State private var notes = ""
     @State private var busy = false
     @State private var error: String?
+    /// They are here: make a receipt and hand them this device to sign it.
+    @State private var signHere = false
+    @State private var signing: ConvexID?
 
     /// Projects are on and the person may link assets to them (#96).
     private var offersProject: Bool {
@@ -39,6 +42,13 @@ struct AssignAssetSheet: View {
                         Text("Optional. The asset is added to the project as deployed.")
                     }
                 }
+                if store.has("receipts"), recipient != nil {
+                    Section {
+                        Toggle("Sign a receipt on this device now", isOn: $signHere)
+                    } footer: {
+                        Text("After you assign, hand them this device to sign. You are the witness, and they are emailed a signed copy.")
+                    }
+                }
                 Section {
                     TextField("Notes", text: $notes, axis: .vertical)
                 } footer: {
@@ -62,14 +72,28 @@ struct AssignAssetSheet: View {
             }
             .avoidsDuoKeyboard()
         }
+        .fullScreenCover(item: Binding(get: { signing.map(AssignSigning.init) }, set: { signing = $0?.id })) { item in
+            InPersonSignView(receiptId: item.id, mode: .inPerson) {
+                signing = nil
+                done()
+                dismiss()
+            }
+        }
     }
+
+    private struct AssignSigning: Identifiable { let id: ConvexID }
 
     private func submit() async {
         guard let recipient else { return }
         busy = true
         defer { busy = false }
         do {
-            try await store.convex.assign(asset.id, to: recipient, notes: notes.nilIfBlank)
+            var receiptId: ConvexID?
+            if signHere, store.has("receipts") {
+                receiptId = try await store.convex.assignForInPersonReceipt(asset.id, to: recipient, notes: notes.nilIfBlank)
+            } else {
+                try await store.convex.assign(asset.id, to: recipient, notes: notes.nilIfBlank)
+            }
             if let projectId {
                 do {
                     try await store.convex.linkAssetToProject(projectId, assetId: asset.id)
@@ -79,6 +103,10 @@ struct AssignAssetSheet: View {
                     self.error = "Assigned, but not added to the project: \(error.localizedDescription)"
                     return
                 }
+            }
+            if let receiptId {
+                signing = receiptId
+                return
             }
             done()
             dismiss()

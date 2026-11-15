@@ -17,6 +17,7 @@ nonisolated enum Route: Hashable {
     case user(ConvexID)
     case project(ConvexID)
     case trip(ConvexID)
+    case receipt(ConvexID)
     case screen(Screen)
 }
 
@@ -377,6 +378,7 @@ extension Route {
             case let .user(id): UserDetailView(userId: id)
             case let .project(id): ProjectDetailView(projectId: id)
             case let .trip(id): TripDetailView(tripId: id)
+            case let .receipt(id): ReceiptDetailView(receiptId: id)
             case let .screen(screen): screen.view
             }
     }
@@ -577,6 +579,7 @@ nonisolated enum LinkTarget: Equatable {
         case ("exports", _): self = .route(.screen(.exports))
         case ("import", _): self = .route(.screen(.imports))
         case ("inbox", _): self = .route(.inbox)
+        case ("receipts", let id?): self = .route(.receipt(id))
         case ("projects", let id?): self = .route(.project(id))
         case ("projects", nil): self = .route(.screen(.projects))
         case ("mileage", let id?) where id != "statement": self = .route(.trip(id))

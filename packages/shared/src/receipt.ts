@@ -8,6 +8,14 @@ export const RECEIPT_TEXT_VERSION = "staff-receipt-v1";
 export const RECEIPT_TEXT =
   "I confirm that I personally received the items listed on this receipt, in the quantities shown. I am signing for myself, not for anyone else. Nidus records how I opened this receipt (my sign-in or the link emailed to me), the time, and my signature as a record of this receipt.";
 
+/**
+ * Shown above the signing form when the recipient signs on IT's device. The
+ * receipt's wording version stays `staff-receipt-v1`; this only says how it
+ * was signed.
+ */
+export const RECEIPT_IN_PERSON_TEXT =
+  "I confirm that I personally received the items listed on this receipt, in the quantities shown. I am signing for myself, in person, on a device handed to me by IT. Nidus records the IT person who handed it to me as the witness, the time, and my signature, and emails me a signed copy.";
+
 /** Shown next to the signature. Keeps the copy from over-claiming. */
 export const RECEIPT_LEGAL_NOTE =
   "This is an internal record of receipt kept by your company. It is not a certified electronic signature service.";
@@ -29,8 +37,12 @@ export const RECEIPT_STATUS_LABELS: Record<ReceiptStatus, string> = {
  */
 export const RECEIPT_LINK_TTL_MS = 14 * 24 * 60 * 60 * 1000;
 
-/** `session`: signed in to Nidus. `email_link`: opened the link emailed to them, no sign-in. */
-export const RECEIPT_SIGNED_VIA = ["session", "email_link"] as const;
+/**
+ * `session`: signed in to Nidus. `email_link`: opened the link emailed to
+ * them, no sign-in. `in_person`: signed on an IT person's phone, tablet or
+ * computer while that person was signed in, who is recorded as the witness.
+ */
+export const RECEIPT_SIGNED_VIA = ["session", "email_link", "in_person"] as const;
 export type ReceiptSignedVia = (typeof RECEIPT_SIGNED_VIA)[number];
 
 /** Most lines on one receipt. */

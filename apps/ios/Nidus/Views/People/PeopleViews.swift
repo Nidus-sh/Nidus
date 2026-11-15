@@ -178,6 +178,8 @@ struct PersonDetailView: View {
                     }
                 }
 
+                PersonReceiptsSection(target: receiptTarget, name: data.person?.displayName ?? name)
+
                 let past = data.history.filter { $0.status != "active" }
                 if !past.isEmpty {
                     Section("Returned") {
@@ -219,6 +221,13 @@ struct PersonDetailView: View {
                 }
                 .avoidsDuoKeyboard()
             }
+        }
+    }
+
+    private var receiptTarget: ReceiptTarget {
+        switch subject {
+        case let .account(userId): ReceiptTarget(userId: userId, personId: personId)
+        case let .directory(id): ReceiptTarget(personId: id)
         }
     }
 

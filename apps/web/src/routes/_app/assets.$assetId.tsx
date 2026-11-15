@@ -145,6 +145,7 @@ function AssetDetailPage() {
   const [assignee, setAssignee] = useState<PickedPerson | null>(null);
   const [touchedAssignee, setTouchedAssignee] = useState(false);
   const [requestReceipt, setRequestReceipt] = useState(false);
+  const [receiptHere, setReceiptHere] = useState(false);
   const [returnCondition, setReturnCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const canAssign = access?.permissions.includes("assets.assign") ?? false;
   const canTransfer = access?.permissions.includes("assets.write") ?? false;
@@ -495,17 +496,24 @@ function AssetDetailPage() {
                         event.preventDefault();
                         if (!assignee) return;
                         const wantsReceipt = requestReceipt;
+                        const signHere = wantsReceipt && receiptHere;
                         void assign({
                           assetId: asset.id,
                           ...(assignee.userId ? { assigneeId: assignee.userId } : { assigneePersonId: assignee.personId! }),
                           ...(confirmsSuggestion ? { acceptIntuneSuggestion: true } : {}),
                           ...(wantsReceipt ? { requestReceipt: true } : {}),
+                          ...(signHere ? { signReceiptInPerson: true } : {}),
                         })
                           .then((result) => {
                             setAssignee(null);
                             setTouchedAssignee(true);
                             setRequestReceipt(false);
+                            setReceiptHere(false);
                             const receiptId = result.receiptId;
+                            if (receiptId && signHere) {
+                              void navigate({ to: "/receipts/$receiptId/sign", params: { receiptId } });
+                              return;
+                            }
                             if (receiptId) {
                               toast.success("Assigned. A receipt to sign is on its way to them.", {
                                 action: {
@@ -555,6 +563,14 @@ function AssetDetailPage() {
                           checked={requestReceipt}
                           onCheckedChange={setRequestReceipt}
                           label="Email them a receipt to sign"
+                        />
+                      ) : null}
+                      {assignee && requestReceipt ? (
+                        <CheckField
+                          id="assign-receipt-here"
+                          checked={receiptHere}
+                          onCheckedChange={setReceiptHere}
+                          label="They're here: sign it on this device instead"
                         />
                       ) : null}
                       <Button type="submit" disabled={!canAssign || !assignee || asset.isArchived}>

@@ -124,6 +124,7 @@ import { Route as PlatformConsoleTenantsRouteImport } from './routes/platform/_c
 import { Route as ScimV2SplatRouteImport } from './routes/scim/v2/$'
 import { Route as AppAdminUsersUserIdRouteImport } from './routes/_app/admin/users.$userId'
 import { Route as AppPeopleDirectoryPersonIdRouteImport } from './routes/_app/people.directory.$personId'
+import { Route as AppReceiptsReceiptIdSignRouteImport } from './routes/_app/receipts_.$receiptId.sign'
 import { Route as PlatformConsoleErrorsIndexRouteImport } from './routes/platform/_console/errors.index'
 import { Route as PlatformConsoleErrorsCodeRouteImport } from './routes/platform/_console/errors.$code'
 import { Route as PlatformConsoleTenantsSlugRouteImport } from './routes/platform/_console/tenants.$slug'
@@ -708,6 +709,12 @@ const AppPeopleDirectoryPersonIdRoute =
     path: '/directory/$personId',
     getParentRoute: () => AppPeopleRoute,
   } as any)
+const AppReceiptsReceiptIdSignRoute =
+  AppReceiptsReceiptIdSignRouteImport.update({
+    id: '/receipts_/$receiptId/sign',
+    path: '/receipts/$receiptId/sign',
+    getParentRoute: () => AppRoute,
+  } as any)
 const PlatformConsoleErrorsIndexRoute =
   PlatformConsoleErrorsIndexRouteImport.update({
     id: '/errors/',
@@ -842,6 +849,7 @@ export interface FileRoutesByFullPath {
   '/platform/': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
+  '/receipts/$receiptId/sign': typeof AppReceiptsReceiptIdSignRoute
   '/platform/errors/$code': typeof PlatformConsoleErrorsCodeRoute
   '/platform/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
   '/platform/errors/': typeof PlatformConsoleErrorsIndexRoute
@@ -960,6 +968,7 @@ export interface FileRoutesByTo {
   '/platform': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
+  '/receipts/$receiptId/sign': typeof AppReceiptsReceiptIdSignRoute
   '/platform/errors/$code': typeof PlatformConsoleErrorsCodeRoute
   '/platform/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
   '/platform/errors': typeof PlatformConsoleErrorsIndexRoute
@@ -1081,6 +1090,7 @@ export interface FileRoutesById {
   '/platform/_console/': typeof PlatformConsoleIndexRoute
   '/_app/admin/users/$userId': typeof AppAdminUsersUserIdRoute
   '/_app/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
+  '/_app/receipts_/$receiptId/sign': typeof AppReceiptsReceiptIdSignRoute
   '/platform/_console/errors/$code': typeof PlatformConsoleErrorsCodeRoute
   '/platform/_console/tenants/$slug': typeof PlatformConsoleTenantsSlugRoute
   '/platform/_console/errors/': typeof PlatformConsoleErrorsIndexRoute
@@ -1202,6 +1212,7 @@ export interface FileRouteTypes {
     | '/platform/'
     | '/admin/users/$userId'
     | '/people/directory/$personId'
+    | '/receipts/$receiptId/sign'
     | '/platform/errors/$code'
     | '/platform/tenants/$slug'
     | '/platform/errors/'
@@ -1320,6 +1331,7 @@ export interface FileRouteTypes {
     | '/platform'
     | '/admin/users/$userId'
     | '/people/directory/$personId'
+    | '/receipts/$receiptId/sign'
     | '/platform/errors/$code'
     | '/platform/tenants/$slug'
     | '/platform/errors'
@@ -1440,6 +1452,7 @@ export interface FileRouteTypes {
     | '/platform/_console/'
     | '/_app/admin/users/$userId'
     | '/_app/people/directory/$personId'
+    | '/_app/receipts_/$receiptId/sign'
     | '/platform/_console/errors/$code'
     | '/platform/_console/tenants/$slug'
     | '/platform/_console/errors/'
@@ -2300,6 +2313,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppPeopleDirectoryPersonIdRouteImport
       parentRoute: typeof AppPeopleRoute
     }
+    '/_app/receipts_/$receiptId/sign': {
+      id: '/_app/receipts_/$receiptId/sign'
+      path: '/receipts/$receiptId/sign'
+      fullPath: '/receipts/$receiptId/sign'
+      preLoaderRoute: typeof AppReceiptsReceiptIdSignRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/platform/_console/errors/': {
       id: '/platform/_console/errors/'
       path: '/errors'
@@ -2500,6 +2520,7 @@ interface AppRouteChildren {
   AppMileageStatementRoute: typeof AppMileageStatementRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
   AppVehiclesVehicleIdRoute: typeof AppVehiclesVehicleIdRoute
+  AppReceiptsReceiptIdSignRoute: typeof AppReceiptsReceiptIdSignRoute
 }
 
 const AppRouteChildren: AppRouteChildren = {
@@ -2540,6 +2561,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMileageStatementRoute: AppMileageStatementRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
   AppVehiclesVehicleIdRoute: AppVehiclesVehicleIdRoute,
+  AppReceiptsReceiptIdSignRoute: AppReceiptsReceiptIdSignRoute,
 }
 
 const AppRouteWithChildren = AppRoute._addFileChildren(AppRouteChildren)

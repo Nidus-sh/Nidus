@@ -165,6 +165,151 @@ describe("staff receipts", () => {
     expect(audit).toEqual(["receipt.requested", "receipt.signed"]);
   });
 
+  test("signed in person on IT's device: no signing email, IT is the witness, and the signed copy is queued", async () => {
+    const { t, admin, vera, walt, veraId, laptop } = await boot();
+    const assetId = await laptop("LT-IP");
+    const assigned = await admin.mutation(api.custody.assign, { assetId, assigneeId: veraId });
+    const created = await admin.mutation(api.receipts.request, {
+      userId: veraId,
+      assignmentIds: [assigned.assignmentId],
+      stockMovementIds: [],
+      signInPerson: true,
+    });
+    expect(created).toMatchObject({ inPerson: true, emailed: false });
+    const receiptId = created.receiptId;
+
+    // No signing link went out and no inbox item: Vera signs on the admin's device now.
+    const pending = await admin.query(api.receipts.get, { receiptId });
+    expect(pending).toMatchObject({ inPersonRequested: true, canSignInPerson: true, email: { to: "vera@contoso.example", delivery: null } });
+    const inbox = await t.run(async (ctx) =>
+      (await ctx.db.query("notifications").collect()).filter((row) => row.userId === veraId && row.href?.startsWith("/receipts")),
+    );
+    expect(inbox).toHaveLength(0);
+    const scheduled = await t.run(async (ctx) => (await ctx.db.system.query("_scheduled_functions").collect()).map((row) => row.name));
+    expect(scheduled.some((name) => name.includes("dispatchEmail"))).toBe(false);
+    // Vera cannot witness her own receipt, and a viewer cannot witness at all.
+    expect((await vera.query(api.receipts.get, { receiptId }))!.canSignInPerson).toBe(false);
+    await expect(vera.mutation(api.receipts.signInPerson, { receiptId, ...SIGN })).rejects.toThrow(/permission/i);
+
+    const strokes = JSON.stringify([{ points: [{ x: 0.1, y: 0.2 }, { x: 0.8, y: 0.7 }] }]);
+    const signed = await walt.mutation(api.receipts.signInPerson, { receiptId, ...SIGN, strokesJson: strokes });
+    expect(signed.copyEmailedTo).toBe("vera@contoso.example");
+
+    const view = await admin.query(api.receipts.get, { receiptId });
+    expect(view).toMatchObject({
+      status: "signed",
+      signedVia: "in_person",
+      witnessedByName: "Walt",
+      signedCopy: { to: "vera@contoso.example", delivery: "queued" },
+      canResendSignedCopy: true,
+      verification: { content: true, signature: true, intact: true },
+    });
+    const history = await admin.query(api.custody.assignmentsForAsset, { assetId });
+    expect(history.assignments[0]).toMatchObject({ handoffComplete: true, acknowledgmentStatus: "signed" });
+
+    // The witness is bound into the signature hash.
+    const waltId = await t.run(async (ctx) => (await ctx.db.get(receiptId))!.witnessedByUserId!);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(receiptId, { witnessedByUserId: veraId });
+    });
+    expect((await admin.query(api.receipts.get, { receiptId }))!.verification.signature).toBe(false);
+    await t.run(async (ctx) => {
+      await ctx.db.patch(receiptId, { witnessedByUserId: waltId });
+    });
+
+    // The signed copy is built from the stored row.
+    const context = await t.query(internal.receipts.signedCopyContext, { receiptId });
+    expect(context).toMatchObject({ to: "vera@contoso.example", pdf: { signerName: "Vera", howSigned: expect.stringMatching(/witnessed by Walt/) } });
+    await expect(admin.mutation(api.receipts.signInPerson, { receiptId, ...SIGN })).rejects.toThrow(/no longer waiting/i);
+    // With no email provider set up, the copy is built and recorded as not sent.
+    expect(await t.action(internal.receipts.dispatchSignedCopy, { receiptId })).toEqual({ status: "skipped" });
+    expect((await admin.query(api.receipts.get, { receiptId }))!.signedCopy.delivery).toBe("not_configured");
+    await admin.mutation(api.receipts.resendSignedCopy, { receiptId });
+    expect((await admin.query(api.receipts.get, { receiptId }))!.signedCopy.delivery).toBe("queued");
+  });
+
+  test("a signed PDF can be downloaded and sent to a person found in the directory or a typed address", async () => {
+    const { t, admin, vera, walt, other, veraId, laptop } = await boot();
+    const assetId = await laptop("LT-DL");
+    const assigned = await admin.mutation(api.custody.assign, { assetId, assigneeId: veraId });
+    const { receiptId } = await admin.mutation(api.receipts.request, {
+      userId: veraId,
+      assignmentIds: [assigned.assignmentId],
+      stockMovementIds: [],
+      signInPerson: true,
+    });
+    // Nothing to download or send before it is signed.
+    await expect(admin.action(api.receipts.downloadSignedPdf, { receiptId })).rejects.toThrow(/signed receipt/i);
+    await expect(admin.mutation(api.receipts.sendSignedCopyTo, { receiptId, email: "hr@contoso.example" })).rejects.toThrow(
+      /signed receipt/i,
+    );
+    await walt.mutation(api.receipts.signInPerson, { receiptId, ...SIGN });
+
+    const file = await admin.action(api.receipts.downloadSignedPdf, { receiptId });
+    expect(file.filename).toMatch(/^receipt-[0-9A-F]{4}-[0-9A-F]{4}\.pdf$/);
+    expect(atob(file.base64).startsWith("%PDF-")).toBe(true);
+    // The recipient can download their own; another company cannot.
+    expect((await vera.action(api.receipts.downloadSignedPdf, { receiptId })).filename).toBe(file.filename);
+    await expect(other.action(api.receipts.downloadSignedPdf, { receiptId })).rejects.toThrow(/not found/i);
+
+    // A directory person: the server looks up their address.
+    const tenantId = await t.run(async (ctx) => (await ctx.db.get(veraId))!.tenantId);
+    const personId = await t.run(async (ctx) =>
+      ctx.db.insert("directoryPeople", {
+        tenantId,
+        entraObjectId: crypto.randomUUID(),
+        displayName: "Hana HR",
+        mail: "hana@contoso.example",
+        accountEnabled: true,
+        userType: "Member",
+        status: "active",
+        excluded: false,
+        lastSyncedAt: Date.now(),
+        directoryValues: {},
+        overrides: {},
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    expect(await admin.mutation(api.receipts.sendSignedCopyTo, { receiptId, personId })).toEqual({
+      to: "hana@contoso.example",
+      name: "Hana HR",
+    });
+    await vera.mutation(api.receipts.sendSignedCopyTo, { receiptId, email: " vera.home@example.com " });
+    await expect(admin.mutation(api.receipts.sendSignedCopyTo, { receiptId, email: "not an address" })).rejects.toThrow(/valid email/i);
+    await expect(other.mutation(api.receipts.sendSignedCopyTo, { receiptId, email: "x@example.com" })).rejects.toThrow(/not found/i);
+
+    const view = await admin.query(api.receipts.get, { receiptId });
+    expect(view!.extraCopies).toMatchObject([
+      { to: "hana@contoso.example", name: "Hana HR", delivery: "queued", byName: "Ada Admin" },
+      { to: "vera.home@example.com", delivery: "queued", byName: "Vera" },
+    ]);
+    // The send goes to the chosen address, says who sent it, and records its own status.
+    const first = view!.extraCopies[0]!;
+    const context = await t.query(internal.receipts.signedCopyContext, { receiptId, to: first.to, requestedAt: first.requestedAt });
+    expect(context).toMatchObject({ to: "hana@contoso.example", sentBy: "Ada Admin", viewLink: null });
+    expect(
+      await t.action(internal.receipts.dispatchSignedCopy, { receiptId, to: first.to, requestedAt: first.requestedAt }),
+    ).toEqual({ status: "skipped" });
+    const after = await admin.query(api.receipts.get, { receiptId });
+    expect(after!.extraCopies.map((copy) => copy.delivery)).toEqual(["not_configured", "queued"]);
+    expect(after!.signedCopy.to).toBe("vera@contoso.example");
+  });
+
+  test("an in-person receipt can still be declined on the device", async () => {
+    const { admin, veraId, laptop } = await boot();
+    const assetId = await laptop("LT-ID");
+    const assigned = await admin.mutation(api.custody.assign, { assetId, assigneeId: veraId });
+    const { receiptId } = await admin.mutation(api.receipts.request, {
+      userId: veraId,
+      assignmentIds: [assigned.assignmentId],
+      stockMovementIds: [],
+      signInPerson: true,
+    });
+    await admin.mutation(api.receipts.declineInPerson, { receiptId, reason: "Wrong laptop" });
+    expect(await admin.query(api.receipts.get, { receiptId })).toMatchObject({ status: "declined", declineReason: "Wrong laptop" });
+  });
+
   test("tampering with a stored receipt shows in verification and blocks signing", async () => {
     const { t, admin, vera, veraId, laptop } = await boot();
     const assetId = await laptop("LT-2");

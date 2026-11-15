@@ -1,13 +1,15 @@
 import { api } from "@itam/convex/api";
 import { RECEIPT_STATUS_LABELS, formatMinor } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
-import { CheckCircle2, ShieldAlert } from "lucide-react";
-import type { ReactNode } from "react";
+import { CheckCircle2, Download, ShieldAlert } from "lucide-react";
+import { useState, type ReactNode } from "react";
+import { toast } from "sonner";
 import { BrandLockup } from "~/components/brand-mark";
 import { formatDate } from "~/components/page-kit";
-import { ReceiptSignForm } from "~/components/receipts";
+import { ReceiptSignForm, saveBase64Pdf } from "~/components/receipts";
+import { Button } from "~/components/ui/button";
 import { ThemeToggle } from "~/components/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
@@ -82,7 +84,7 @@ function SignReceiptPage() {
         </p>
       </header>
 
-      <StatusNotice receipt={receipt} />
+      <StatusNotice receipt={receipt} token={token} />
 
       {receipt.note ? <p className="text-sm">{receipt.note}</p> : null}
       <PublicLines lines={receipt.lines} />
@@ -102,7 +104,30 @@ function SignReceiptPage() {
   );
 }
 
-function StatusNotice({ receipt }: { receipt: Opened }) {
+/** The signed PDF, while the emailed link works. The token is the only credential. */
+function DownloadByLink({ token }: { token: string }) {
+  const download = useAction(api.receipts.downloadSignedPdfByLink);
+  const [busy, setBusy] = useState(false);
+  async function run() {
+    setBusy(true);
+    try {
+      const file = await download({ token });
+      saveBase64Pdf(file.filename, file.base64);
+    } catch {
+      toast.error("Could not make the PDF. Check your email for the signed copy.");
+    } finally {
+      setBusy(false);
+    }
+  }
+  return (
+    <Button type="button" variant="outline" size="sm" className="mt-2 w-fit" disabled={busy} onClick={() => void run()}>
+      <Download />
+      {busy ? "Preparing…" : "Download signed PDF"}
+    </Button>
+  );
+}
+
+function StatusNotice({ receipt, token }: { receipt: Opened; token: string }) {
   if (receipt.status === "signed") {
     return (
       <Alert>
@@ -110,7 +135,9 @@ function StatusNotice({ receipt }: { receipt: Opened }) {
         <AlertTitle>Signed. Thank you.</AlertTitle>
         <AlertDescription>
           Signed as {receipt.signerName ?? receipt.recipientName}
-          {receipt.signedAt ? ` on ${new Date(receipt.signedAt).toLocaleString()}` : ""}. You can close this page.
+          {receipt.signedAt ? ` on ${new Date(receipt.signedAt).toLocaleString()}` : ""}.
+          {receipt.emailedTo ? ` A signed copy was emailed to ${receipt.emailedTo}.` : ""}
+          {receipt.canDownload ? <DownloadByLink token={token} /> : null}
         </AlertDescription>
       </Alert>
     );

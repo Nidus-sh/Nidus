@@ -376,7 +376,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "everyday",
     title: "Staff receipts",
     summary:
-      "Ask someone to sign for the equipment and stock they hold, from the app or an emailed link with no sign-in, and keep a tamper-evident record of every signature.",
+      "Have someone sign for the equipment and stock they hold, in person on your device or from an emailed link. They get a signed PDF; you keep a tamper-evident record.",
     sections: [
       {
         id: "request",
@@ -397,11 +397,35 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "in-person",
+        heading: "Signing in person",
+        blocks: [
+          p(
+            "When the person is with you, they can sign on your device instead: a phone or tablet browser, a computer, or the Nidus app on iPhone, iPad and Mac.",
+          ),
+          list(
+            "In **Request receipt**, choose **Sign on this device**. In **Check out**, choose **Check out and sign here**. When you assign an asset, tick **Email them a receipt to sign** and then **They're here: sign it on this device instead**. In the app, open the person and tap **Sign a receipt on this device**, or turn on **Sign a receipt on this device now** when you assign.",
+            "For a receipt that is already waiting, open it and choose **Sign on this device**.",
+            "Hand them the device. They check the items, type their name, can draw a signature, and tick **I received every item**. They can also tap **Something is wrong** to decline.",
+          ),
+          p(
+            "No signing link is emailed for a receipt made to sign in person. If they can't sign now, use **Email signing link** on the receipt. You are recorded as the witness and can't witness your own receipt.",
+          ),
+        ],
+      },
+      {
         id: "sign",
         heading: "Signing",
         blocks: [
           p(
             "The recipient checks the items, ticks **I received every item**, types their name, and can draw a signature. They can also decline with a reason. The person who asked gets an inbox item either way. Signing also completes each asset's handoff.",
+          ),
+          p(
+            "However they sign, Nidus emails them a signed copy as a PDF: the items, the statement, their signature, how and when they signed, and the receipt's fingerprints. The receipt page shows whether it was sent; **Resend their copy** sends it again.",
+          ),
+          list(
+            "**Download PDF** on a signed receipt saves the signed PDF. In the app it opens in Quick Look, where you can share, print, or save it to Files. The person can also download it from their emailed link while the link works.",
+            "**Send a copy** emails the PDF to anyone: search your people and directory (their address on file is used) or type an address. IT and the person who signed can send copies. The receipt lists every copy sent, to whom, and by whom.",
           ),
           note("Do not forward the email: whoever holds the link can sign. This is a basic audit record, not a certified e-signature."),
         ],
