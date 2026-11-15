@@ -373,6 +373,9 @@ export const DOC_PAGES: readonly DocPage[] = [
             "A person's page (**Request receipt**).",
           ),
           p(
+            "To hand someone several things at once, use **Check out** on their page. Pick unassigned assets in stock and stock on hand, then **Check out and send receipt**. Nidus assigns the assets, issues the stock, and sends one receipt covering all of it. Nothing is changed unless the whole cart goes through. Stock comes from the location you pick, and each line can't be more than that location holds.",
+          ),
+          p(
             "The person gets an email with a link they can sign from without signing in. The link works for 14 days. People with an account can also sign from **Receipts** or their dashboard.",
           ),
         ],

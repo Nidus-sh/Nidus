@@ -467,3 +467,136 @@ describe("staff receipts", () => {
     );
   });
 });
+
+describe("checkout cart", () => {
+  beforeEach(() => {
+    vi.useFakeTimers();
+  });
+  afterEach(() => {
+    vi.useRealTimers();
+  });
+
+  test("one checkout assigns the assets, issues the stock, and sends one receipt for all of it", async () => {
+    const { t, admin, vera, veraId, laptop } = await boot();
+    const first = await laptop("CK-1");
+    const second = await laptop("CK-2");
+    const cage = await admin.mutation(api.locations.create, { name: "Cage", kind: "room", code: "CAGE" });
+    const item = await admin.mutation(api.stock.create, { sku: "ck-dock", name: "USB-C dock" });
+    await admin.mutation(api.stock.move, {
+      stockItemId: item.stockItemId,
+      movementType: "receipt",
+      quantity: 5,
+      toLocationId: cage.locationId,
+    });
+
+    const cart = await admin.mutation(api.receipts.checkout, {
+      userId: veraId,
+      assetIds: [first, second],
+      stock: [{ stockItemId: item.stockItemId, fromLocationId: cage.locationId, quantity: 2 }],
+      note: "New starter kit",
+    });
+    expect(cart.assignmentIds).toHaveLength(2);
+    expect(cart.stockMovementIds).toHaveLength(1);
+
+    const pending = await vera.query(api.receipts.get, { receiptId: cart.receiptId });
+    expect(pending).toMatchObject({ status: "pending", canSign: true, lineCount: 3, note: "New starter kit" });
+    expect(pending!.lines.map((line) => line.kind)).toEqual(["asset", "asset", "stock"]);
+
+    // One inbox item, pointing at the receipt. No per-item acknowledgment emails: the receipt email covers them.
+    const inbox = await t.run(async (ctx) =>
+      (await ctx.db.query("notifications").collect()).filter((row) => row.userId === veraId),
+    );
+    expect(inbox).toHaveLength(1);
+    expect(inbox[0]!.href).toBe(`/receipts/${cart.receiptId}`);
+    const acks = await t.run(async (ctx) =>
+      (await ctx.db.query("acknowledgments").collect()).filter((row) => row.userId === veraId),
+    );
+    expect(acks.map((row) => row.emailDelivery)).toEqual(["skipped", "skipped"]);
+
+    // Signing the one receipt completes the handoff for every asset on it.
+    await vera.mutation(api.receipts.sign, { receiptId: cart.receiptId, ...SIGN });
+    for (const assetId of [first, second]) {
+      const history = await admin.query(api.custody.assignmentsForAsset, { assetId });
+      expect(history.assignments[0]).toMatchObject({ handoffComplete: true, acknowledgmentStatus: "signed" });
+    }
+  });
+
+  test("a directory person gets the cart by emailed link, with no sign-in", async () => {
+    const { t, admin, laptop } = await boot();
+    const tenantId = (await t.run(async (ctx) => (await ctx.db.query("tenants").collect())[0]!._id));
+    const dora = await t.run(async (ctx) =>
+      ctx.db.insert("directoryPeople", {
+        tenantId,
+        entraObjectId: crypto.randomUUID(),
+        displayName: "Dora Directory",
+        mail: "dora@contoso.example",
+        accountEnabled: true,
+        userType: "Member",
+        status: "active",
+        excluded: false,
+        lastSyncedAt: Date.now(),
+        directoryValues: {},
+        overrides: {},
+        createdAt: Date.now(),
+        updatedAt: Date.now(),
+      }),
+    );
+    const asset = await laptop("CK-5");
+    const cart = await admin.mutation(api.receipts.checkout, { personId: dora, assetIds: [asset], stock: [] });
+    expect(cart.assignmentIds).toHaveLength(1);
+    const listed = await admin.query(api.receipts.forPerson, { personId: dora });
+    expect(listed.receipts).toMatchObject([{ status: "pending", recipientName: "Dora Directory", lineCount: 1 }]);
+    // No account, so no inbox item and no acknowledgment row; the emailed link is the only way to sign.
+    const acks = await t.run(async (ctx) => (await ctx.db.query("acknowledgments").collect()).length);
+    expect(acks).toBe(0);
+  });
+
+  test("a bad line rolls the whole cart back: no assignment, no issue, no receipt", async () => {
+    const { t, admin, veraId, laptop } = await boot();
+    const asset = await laptop("CK-3");
+    const cage = await admin.mutation(api.locations.create, { name: "Cage", kind: "room", code: "CAGE2" });
+    const item = await admin.mutation(api.stock.create, { sku: "ck-cable", name: "Cable" });
+    await admin.mutation(api.stock.move, {
+      stockItemId: item.stockItemId,
+      movementType: "receipt",
+      quantity: 1,
+      toLocationId: cage.locationId,
+    });
+
+    await expect(
+      admin.mutation(api.receipts.checkout, {
+        userId: veraId,
+        assetIds: [asset],
+        stock: [{ stockItemId: item.stockItemId, fromLocationId: cage.locationId, quantity: 9 }],
+      }),
+    ).rejects.toThrow();
+
+    const counts = await t.run(async (ctx) => ({
+      assignments: (await ctx.db.query("custodyAssignments").collect()).length,
+      issues: (await ctx.db.query("stockMovements").collect()).filter((row) => row.movementType === "issue").length,
+      receipts: (await ctx.db.query("staffReceipts").collect()).length,
+      assigned: (await ctx.db.get(asset))?.assigneeId ?? null,
+    }));
+    expect(counts).toEqual({ assignments: 0, issues: 0, receipts: 0, assigned: null });
+  });
+
+  test("only people who can assign or issue can check out; empty, repeated, and already-held carts are refused", async () => {
+    const { admin, vera, veraId, laptop } = await boot();
+    const asset = await laptop("CK-4");
+
+    await expect(
+      vera.mutation(api.receipts.checkout, { userId: veraId, assetIds: [asset], stock: [] }),
+    ).rejects.toThrow(/permission/i);
+    await expect(admin.mutation(api.receipts.checkout, { userId: veraId, assetIds: [], stock: [] })).rejects.toThrow(
+      /at least one/i,
+    );
+    await expect(
+      admin.mutation(api.receipts.checkout, { userId: veraId, assetIds: [asset, asset], stock: [] }),
+    ).rejects.toThrow(/twice/i);
+
+    await admin.mutation(api.custody.assign, { assetId: asset, assigneeId: veraId });
+    await expect(
+      admin.mutation(api.receipts.checkout, { userId: veraId, assetIds: [asset], stock: [] }),
+    ).rejects.toThrow(/return the asset/i);
+  });
+});

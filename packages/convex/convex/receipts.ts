@@ -1,4 +1,4 @@
-import { RECEIPT_LINK_TTL_MS, receiptReference, type ReceiptLine, type ReceiptSignedVia } from "@itam/shared";
+import { RECEIPT_LINK_TTL_MS, RECEIPT_MAX_LINES, receiptReference, type ReceiptLine, type ReceiptSignedVia } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -12,7 +12,7 @@ import { sendEmail } from "./lib/email/send";
 import { receiptEmail } from "./lib/email/templates";
 import { hashEmailToken, newEmailToken, plausibleToken } from "./lib/email/tokens";
 import { itamError } from "./lib/errors";
-import { inScope, requireAnyScoped } from "./lib/locationScope";
+import { inScope, requireAnyScoped, requireScoped } from "./lib/locationScope";
 import {
   buildLines,
   changedLines,
@@ -29,6 +29,8 @@ import {
 import { buildSignature } from "./lib/signatureEvidence";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { assertModuleOn } from "./lib/features";
+import { assignAsset } from "./custody";
+import { applyStockMovement } from "./stock";
 import { receiptStatus } from "./validators";
 
 /**
@@ -389,6 +391,88 @@ export const request = mutation({
       lines,
       note: args.note,
     });
+  },
+});
+
+// --- Checkout (cart) -------------------------------------------------------------
+
+/**
+ * Hand a person a cart in one step: assign the assets, issue the stock, and ask
+ * them to sign one receipt for all of it. One mutation, so either everything
+ * happens or nothing does (Convex rolls back the whole write on any error).
+ */
+export const checkout = mutation({
+  args: {
+    ...recipientArgs,
+    /** Assets that nobody holds now. Each is assigned to the recipient. */
+    assetIds: v.array(v.id("assets")),
+    /** Stock to issue, one line per item and the location it comes from. */
+    stock: v.array(
+      v.object({
+        stockItemId: v.id("stockItems"),
+        fromLocationId: v.id("locations"),
+        quantity: v.number(),
+      }),
+    ),
+    note: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const cartAccess = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
+    const tenantId = cartAccess.company._id;
+    await assertModuleOn(ctx, tenantId, "receipts");
+    const lineTotal = args.assetIds.length + args.stock.length;
+    if (lineTotal === 0) {
+      throw itamError("BAD_REQUEST", "Add at least one asset or stock item to the cart.");
+    }
+    if (lineTotal > RECEIPT_MAX_LINES) {
+      throw itamError("BAD_REQUEST", `A receipt can list at most ${RECEIPT_MAX_LINES} items.`);
+    }
+    if (new Set(args.assetIds).size !== args.assetIds.length) {
+      throw itamError("BAD_REQUEST", "The same asset is in the cart twice.");
+    }
+    const recipient = await resolveRecipient(ctx, tenantId, { userId: args.userId, personId: args.personId });
+
+    const assignmentIds: Id<"custodyAssignments">[] = [];
+    if (args.assetIds.length > 0) {
+      const assetAccess = await requireScoped(ctx, "assets.assign");
+      for (const assetId of args.assetIds) {
+        const assigned = await assignAsset(
+          ctx,
+          assetAccess,
+          { assetId, ...(recipient.userId ? { assigneeId: recipient.userId } : { assigneePersonId: recipient.personId }) },
+          { inCart: true, requestReceipt: false },
+        );
+        assignmentIds.push(assigned.assignmentId);
+      }
+    }
+
+    const stockMovementIds: Id<"stockMovements">[] = [];
+    if (args.stock.length > 0) {
+      const stockAccess = await requireScoped(ctx, "inventory.write");
+      for (const line of args.stock) {
+        const issued = await applyStockMovement(ctx, {
+          tenantId,
+          actorUserId: cartAccess.user._id,
+          stockItemId: line.stockItemId,
+          movementType: "issue",
+          quantity: line.quantity,
+          fromLocationId: line.fromLocationId,
+          ...(recipient.userId ? { recipientUserId: recipient.userId } : { recipientPersonId: recipient.personId }),
+          scope: stockAccess.scope,
+        });
+        stockMovementIds.push(issued.movementId);
+      }
+    }
+
+    const lines = await buildLines(ctx, tenantId, recipient, { assignmentIds, stockMovementIds }, cartAccess);
+    const receipt = await insertReceipt(ctx, {
+      tenantId,
+      actorUserId: cartAccess.user._id,
+      recipient,
+      lines,
+      note: args.note,
+    });
+    return { ...receipt, assignmentIds, stockMovementIds };
   },
 });
 
