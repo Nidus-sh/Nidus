@@ -1,5 +1,5 @@
 import { Link } from "@tanstack/react-router";
-import { BookOpen, CreditCard, KeyRound, LifeBuoy, Mail, ShieldAlert, UserCog } from "lucide-react";
+import { BookOpen, Bug, CreditCard, KeyRound, LifeBuoy, Mail, ShieldAlert, UserCog } from "lucide-react";
 import type { ReactNode } from "react";
 import { MarketingLayout } from "~/components/marketing/site-header";
 import { CheckList, Faq, FeatureCard, PageHero, Section } from "~/components/marketing/sections";
@@ -58,6 +58,10 @@ export const helpFaq = [
     a: "A person's account belongs to their company, so ask your company admin to remove you. To close a company and delete all of its data and files, the owner emails us from the owner's address. We confirm before anything is deleted, because it cannot be undone.",
   },
   {
+    q: "How do I report a bug?",
+    a: "Inside Nidus, open the menu with your name at the bottom of the sidebar and choose Report a bug. It sends the page you were on and any error codes you saw, and you can follow its status and our reply on the same page. If you cannot sign in, email us instead.",
+  },
+  {
     q: "Can we get a copy of our data?",
     a: "Yes. Admins can export assets, stock, people, and reports as CSV or Excel from the export center at any time. If you need something the export center does not cover, email us.",
   },
@@ -104,7 +108,56 @@ export function HelpPage() {
         </div>
       </Section>
 
-      <Section muted eyebrow="Contact" title="Email support">
+      <Section muted eyebrow="Bug reports" title="Report a bug from inside Nidus">
+        <div className="grid gap-10 lg:grid-cols-2">
+          <div className="grid content-start gap-4 text-base leading-7 text-muted-foreground">
+            <p>
+              Signed in to Nidus, open the menu with your name at the bottom of the sidebar and choose <strong>Report a bug</strong>.
+              Say what happened and, if you can, add a screenshot. Anyone in your company can send one, whatever their role.
+            </p>
+            <p>
+              The report goes straight to the Nidus team. You can follow it on the same page: we mark it{" "}
+              <strong>Investigating</strong>, then <strong>Fixed</strong> or <strong>Closed</strong>, and our reply shows under it.
+              Your company's admins can see every report from your company.
+            </p>
+            <div>
+              <Link
+                to="/doc/$slug"
+                params={{ slug: "account" }}
+                hash="bug-reports"
+                className="inline-flex items-center gap-2 rounded-md bg-primary px-4 py-2 text-sm font-medium text-primary-foreground hover:bg-primary/90"
+              >
+                <Bug aria-hidden className="size-4" /> How bug reports work
+              </Link>
+            </div>
+          </div>
+          <div className="rounded-2xl border bg-card p-6">
+            <h3 className="text-base font-semibold tracking-tight">Sent with every report</h3>
+            <CheckList
+              className="mt-4"
+              items={[
+                <>
+                  <strong>The page you were on</strong>, so we open the same screen
+                </>,
+                <>
+                  <strong>Error codes you saw today</strong>, such as NX-6C3B0F2A. You can leave them out.
+                </>,
+                <>
+                  <strong>Your browser and its version</strong>
+                </>,
+                <>
+                  <strong>Your name, email, and company</strong>, so we can reply
+                </>,
+              ]}
+            />
+            <p className="mt-5 text-sm leading-6 text-muted-foreground">
+              Locked out, or Nidus down for your whole company? Email us instead, so a person sees it right away.
+            </p>
+          </div>
+        </div>
+      </Section>
+
+      <Section eyebrow="Contact" title="Email support">
         <div className="grid gap-10 lg:grid-cols-2">
           <div className="grid content-start gap-4 text-base leading-7 text-muted-foreground">
             <p>
@@ -153,7 +206,7 @@ export function HelpPage() {
         </div>
       </Section>
 
-      <Section eyebrow="Questions" title="Common questions">
+      <Section muted eyebrow="Questions" title="Common questions">
         <Faq items={helpFaq} />
       </Section>
     </MarketingLayout>
