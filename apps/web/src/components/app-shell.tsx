@@ -1,8 +1,8 @@
-import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
+import { DEMO_COMPANY_SLUG, MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
-import { Bug, ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, UserRound } from "lucide-react";
+import { Bug, ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useScoped } from "~/components/scope-notice";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
@@ -52,7 +52,7 @@ import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
-import { apexFromEnv, resolveBrowserHost } from "~/lib/company-host";
+import { apexFromEnv, marketingHomeUrl, resolveBrowserHost } from "~/lib/company-host";
 import { CapBanner, PaymentBanner } from "~/components/cap-banner";
 import { docSlugForAppPath, docsHref } from "~/lib/docs";
 
@@ -117,6 +117,7 @@ export function AppShell({
   const tabs = mobileTabItems(visible);
   const sections = navSections(visible);
   const appTitle = company?.brandName ?? "Nidus";
+  const isDemo = company?.slug === DEMO_COMPANY_SLUG;
 
   // iOS reads this when "Add to Home Screen" is tapped, so the icon label is the company brand.
   useEffect(() => {
@@ -166,7 +167,7 @@ export function AppShell({
           ))}
         </SidebarContent>
         <SidebarFooter>
-          <UserMenu displayName={displayName} email={email} roles={roles} pathname={pathname} onInstall={() => void install()} />
+          <UserMenu displayName={displayName} email={email} roles={roles} pathname={pathname} isDemo={isDemo} onInstall={() => void install()} />
         </SidebarFooter>
       </Sidebar>
       <CloseMobileNavOnNavigate pathname={pathname} />
@@ -184,6 +185,7 @@ export function AppShell({
           </p>
         </div>
         <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
+          {isDemo ? <DemoBanner /> : null}
           <InstallBanner onInstall={() => void install()} />
           <PaymentBanner />
           <CapBanner />
@@ -448,12 +450,15 @@ function UserMenu({
   email,
   roles,
   pathname,
+  isDemo,
   onInstall,
 }: {
   displayName: string;
   email: string | null;
   roles: string[];
   pathname: string;
+  /** The public demo: signing out returns to the marketing home instead of the sign-in page. */
+  isDemo: boolean;
   onInstall: () => void;
 }) {
   const { choice, setChoice } = useThemeChoice();
@@ -505,24 +510,43 @@ function UserMenu({
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />
             <DropdownMenuSeparator />
-            <DropdownMenuItem
-              onSelect={() => {
-                void authClient.signOut({
-                  fetchOptions: {
-                    onSuccess: () => {
-                      window.location.assign("/sign-in");
-                    },
-                  },
-                });
-              }}
-            >
+            <DropdownMenuItem onSelect={() => (isDemo ? exitDemo() : signOutToSignIn())}>
               <LogOut />
-              Sign out
+              {isDemo ? "Exit demo" : "Sign out"}
             </DropdownMenuItem>
           </DropdownMenuContent>
         </DropdownMenu>
       </SidebarMenuItem>
     </SidebarMenu>
+  );
+}
+
+function signOutToSignIn() {
+  void authClient.signOut({ fetchOptions: { onSuccess: () => window.location.assign("/sign-in") } });
+}
+
+/** Ends the demo session and goes back to the marketing home, even if sign-out fails. */
+function exitDemo() {
+  const home = marketingHomeUrl();
+  void authClient
+    .signOut()
+    .catch(() => undefined)
+    .finally(() => window.location.assign(home));
+}
+
+/** Says this is the shared public demo, with a way out. */
+function DemoBanner() {
+  return (
+    <div className="mb-4 flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 sm:flex-row sm:items-center">
+      <MonitorPlay className="hidden size-5 shrink-0 text-primary sm:block" aria-hidden />
+      <p className="min-w-0 flex-1 text-sm">
+        <span className="font-medium">You are in the Nidus demo.</span>{" "}
+        <span className="text-muted-foreground">Everyone shares it, and it starts over every night.</span>
+      </p>
+      <Button size="sm" variant="outline" className="shrink-0 self-start sm:self-auto" onClick={exitDemo}>
+        <LogOut aria-hidden /> Exit demo
+      </Button>
+    </div>
   );
 }
 

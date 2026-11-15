@@ -39,3 +39,12 @@ export function stampCompanyHost(request: Request) {
   }
   return new Request(request, { headers });
 }
+
+/** The marketing home on the apex: absolute from a company host, "/" when already on the apex or loopback. */
+export function marketingHomeUrl() {
+  if (typeof window === "undefined") return "/";
+  const kind = resolveBrowserHost(window.location.host, window.location.search).kind;
+  if (kind !== "company" && kind !== "platform") return "/";
+  const port = window.location.port ? `:${window.location.port}` : "";
+  return `${window.location.protocol}//${apexFromEnv()}${port}/`;
+}
