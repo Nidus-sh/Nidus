@@ -384,6 +384,7 @@ export const notifyOperators = internalAction({
         ...(report.expected ? [{ kind: "note" as const, text: `Expected: ${report.expected}` }] : []),
         { kind: "button", label: "Open bug reports", href: report.consoleUrl },
       ],
+      footer: { reason: "You got this because this address is set as ITAM_BUG_REPORT_EMAIL. Remove it there to stop these emails." },
     });
     const result = await sendEmail({ to, ...rendered, category: "bug_report", idempotencyKey: `bug_report:${args.reportId}` });
     await ctx.runMutation(internal.emails.logEmail, { category: "bug_report", to, result });

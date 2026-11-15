@@ -7,7 +7,7 @@ import { requirePermission } from "./lib/access";
 import { requireCompanyDoc } from "./lib/company";
 import { itamError } from "./lib/errors";
 import { emailOutbound, notifyDryRun, pushConfigured } from "./lib/notifyMode";
-import { loadPreferences, preferencesRow } from "./lib/notifyPrefs";
+import { loadPreferences, preferencesRow, wantsBillingEmails } from "./lib/notifyPrefs";
 import { loadTenets } from "./lib/tenets";
 
 const UNREAD_COUNT_CAP = 99;
@@ -218,6 +218,9 @@ export const myPreferences = query({
       push: prefs.push,
       rules,
       digestTimeUtc: await digestTimeUtc(ctx, access.company._id),
+      /** Only the workspace owner gets trial and grant ending reminders. */
+      billingOwner: access.company.ownerUserId === access.user._id,
+      billingEmails: await wantsBillingEmails(ctx, access.company._id, access.user._id),
     };
   },
 });
@@ -228,6 +231,8 @@ export const updateMyPreferences = mutation({
     email: v.boolean(),
     push: v.boolean(),
     mutedRules: v.array(v.string()),
+    /** Left out by older clients (iOS 1.5): the saved value stays. */
+    billingEmails: v.optional(v.boolean()),
   },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "notifications.read");
@@ -235,6 +240,8 @@ export const updateMyPreferences = mutation({
     if (mutedRules.length !== new Set(args.mutedRules).size) {
       throw itamError("BAD_REQUEST", "One of those alerts can't be muted.");
     }
+    const existing = await preferencesRow(ctx, access.company._id, access.user._id);
+    const billingEmails = args.billingEmails ?? existing?.billingEmails;
     const next = {
       tenantId: access.company._id,
       userId: access.user._id,
@@ -242,15 +249,15 @@ export const updateMyPreferences = mutation({
       email: args.email,
       push: args.push,
       mutedRules,
+      ...(billingEmails === undefined ? {} : { billingEmails }),
       updatedAt: Date.now(),
     };
-    const existing = await preferencesRow(ctx, access.company._id, access.user._id);
     if (existing) {
       await ctx.db.replace(existing._id, next);
     } else {
       await ctx.db.insert("notificationPreferences", next);
     }
-    return { digest: next.digest, email: next.email, push: next.push, mutedRules };
+    return { digest: next.digest, email: next.email, push: next.push, mutedRules, billingEmails: billingEmails !== false };
   },
 });
 

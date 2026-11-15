@@ -54,6 +54,8 @@ import {
 import { companyEmailBrand } from "./lib/email/brand";
 import { sendEmail } from "./lib/email/send";
 import { grantEndingEmail } from "./lib/email/templates";
+import { unsubscribeLinks } from "./lib/email/unsubscribe";
+import { wantsBillingEmails } from "./lib/notifyPrefs";
 import { itamError } from "./lib/errors";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { stripeConfig } from "./lib/stripe";
@@ -698,6 +700,7 @@ export const grantReminderContext = internalQuery({
     if (!company || company.status !== "active" || !company.ownerUserId) return null;
     const owner = await ctx.db.get(company.ownerUserId);
     if (!owner || owner.isArchived || !owner.accountEnabled || !owner.email) return null;
+    if (!(await wantsBillingEmails(ctx, company._id, owner._id))) return null;
     const row = await loadBillingRow(ctx, company._id);
     // What they fall back to: the paid plan (Free when canceled), plus any other grant that outlives this one.
     const fallback = row ? `the ${PLANS[paidPlan(billingState(row))].label} plan` : "your current plan";
@@ -711,6 +714,8 @@ export const grantReminderContext = internalQuery({
     });
     return {
       to: owner.email,
+      userId: owner._id as string,
+      baseUrl: base,
       tenantId: company._id,
       brand: await companyEmailBrand(ctx, company),
       what: `the ${itemLabel(grant)}`,
@@ -726,15 +731,23 @@ export const sendGrantReminder = internalAction({
   handler: async (ctx, args) => {
     const context = await ctx.runQuery(internal.billing.grantReminderContext, args);
     if (!context) return null;
+    const { footer, headers } = await unsubscribeLinks({
+      userId: context.userId,
+      list: "billing",
+      baseUrl: context.baseUrl,
+      reason: `You got this because you own the ${context.brand.name} workspace.`,
+    });
     const rendered = grantEndingEmail(context.brand, {
       what: context.what,
       endsOn: context.endsOn,
       fallback: context.fallback,
       billingUrl: context.billingUrl,
+      footer,
     });
     const result = await sendEmail({
       to: context.to,
       ...rendered,
+      ...(headers ? { headers } : {}),
       category: "billing_grant_ending",
       idempotencyKey: `grant-ending:${args.grantId}`,
     });

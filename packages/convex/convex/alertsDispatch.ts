@@ -3,7 +3,9 @@ import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
 import { emailOutbound } from "./lib/notifyMode";
 import { sendEmail as sendMail } from "./lib/email/send";
-import { alertEmail, NIDUS_BRAND, type EmailBrand } from "./lib/email/templates";
+import { isAlertRuleKey } from "@itam/shared";
+import { alertEmail, NIDUS_BRAND, type EmailBrand, type EmailFooter } from "./lib/email/templates";
+import { unsubscribeLinks } from "./lib/email/unsubscribe";
 
 export const dispatchDeliveries = internalAction({
   args: { notificationId: v.id("notifications") },
@@ -41,6 +43,9 @@ export const dispatchDeliveries = internalAction({
 async function sendChannel(
   bundle: {
     notificationId: string;
+    userId: string;
+    ruleKey: string | null;
+    companyName: string | null;
     href: string | null;
     title: string;
     body: string;
@@ -61,7 +66,51 @@ async function sendChannel(
   return { status: "skipped" as const, detail: "push" };
 }
 
-async function sendEmail(bundle: { notificationId: string; title: string; body: string; email: string | null; href: string | null; brand: EmailBrand | null; baseUrl: string | null }) {
+type EmailBundle = {
+  notificationId: string;
+  userId: string;
+  ruleKey: string | null;
+  companyName: string | null;
+  title: string;
+  body: string;
+  email: string | null;
+  href: string | null;
+  brand: EmailBrand | null;
+  baseUrl: string | null;
+};
+
+/**
+ * Alert rule emails and the digest can be turned off from the email itself.
+ * Approvals, scheduled reports and service notices ignore personal settings,
+ * so they point to the settings page without an unsubscribe link.
+ */
+export async function alertEmailExtras(bundle: EmailBundle): Promise<{ footer: EmailFooter; headers?: Record<string, string> }> {
+  const company = bundle.companyName ?? "your company";
+  if (bundle.ruleKey === "daily_digest") {
+    return await unsubscribeLinks({
+      userId: bundle.userId,
+      list: "digest",
+      baseUrl: bundle.baseUrl,
+      reason: `You get this digest because it is on in your ${company} notification settings.`,
+    });
+  }
+  if (bundle.ruleKey && isAlertRuleKey(bundle.ruleKey)) {
+    return await unsubscribeLinks({
+      userId: bundle.userId,
+      list: "alerts",
+      baseUrl: bundle.baseUrl,
+      reason: `You get this because alert emails are on in your ${company} notification settings.`,
+    });
+  }
+  return {
+    footer: {
+      reason: `You get this because of your role at ${company}.`,
+      manageUrl: bundle.baseUrl ? `${bundle.baseUrl}/profile#notifications` : null,
+    },
+  };
+}
+
+async function sendEmail(bundle: EmailBundle) {
   if (!emailOutbound().configured) {
     return { status: "not_configured" as const, detail: "email" };
   }
@@ -69,10 +118,12 @@ async function sendEmail(bundle: { notificationId: string; title: string; body: 
     return { status: "skipped" as const, detail: "no_address" };
   }
   const link = alertLink(bundle);
-  const rendered = alertEmail(bundle.brand ?? NIDUS_BRAND, { title: bundle.title, body: bundle.body, link });
+  const extras = await alertEmailExtras(bundle);
+  const rendered = alertEmail(bundle.brand ?? NIDUS_BRAND, { title: bundle.title, body: bundle.body, link, footer: extras.footer });
   const result = await sendMail({
     to: bundle.email,
     ...rendered,
+    ...(extras.headers ? { headers: extras.headers } : {}),
     category: "alert",
     idempotencyKey: `alert:${bundle.notificationId}`,
   });

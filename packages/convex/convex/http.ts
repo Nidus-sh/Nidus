@@ -64,6 +64,35 @@ http.route({
 });
 
 /**
+ * One-click unsubscribe (RFC 8058) from the `List-Unsubscribe` header on
+ * alert, digest and billing reminder emails. POST unsubscribes; a GET (a
+ * person opening the link) goes to the company's confirm page instead.
+ */
+http.route({
+  path: "/email/unsubscribe",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const token = new URL(request.url).searchParams.get("token") ?? "";
+    const ok = await ctx.runMutation(internal.emails.unsubscribeOneClick, { token: token.slice(0, 200) });
+    return new Response(ok ? "Unsubscribed." : "This link does not work.", {
+      status: ok ? 200 : 400,
+      headers: { "content-type": "text/plain; charset=utf-8" },
+    });
+  }),
+});
+http.route({
+  path: "/email/unsubscribe",
+  method: "GET",
+  handler: httpAction(async (ctx, request) => {
+    const token = new URL(request.url).searchParams.get("token") ?? "";
+    const page = await ctx.runQuery(internal.emails.unsubscribePageUrl, { token: token.slice(0, 200) });
+    return page
+      ? new Response(null, { status: 303, headers: { location: page } })
+      : new Response("This link does not work.", { status: 400, headers: { "content-type": "text/plain; charset=utf-8" } });
+  }),
+});
+
+/**
  * Stripe webhook (#98). The raw body and signature go to `stripe.receiveWebhook`,
  * which checks the signature before reading anything. Stripe retries on 5xx.
  */

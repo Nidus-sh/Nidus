@@ -379,6 +379,7 @@ export const ROBOTS_DISALLOW: readonly string[] = [
   "/accept-invite",
   "/verify-email",
   "/sign-receipt",
+  "/unsubscribe",
   "/signup",
   "/start",
   "/access-denied",

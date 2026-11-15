@@ -13,6 +13,8 @@ export type EmailMessage = {
   category: string;
   /** Printed with the dry-run line on a localhost bypass deployment only. */
   devLink?: string;
+  /** Extra headers, such as `List-Unsubscribe` (see `unsubscribe.ts`). */
+  headers?: Record<string, string>;
 };
 
 export type EmailResult =
@@ -111,6 +113,7 @@ async function deliver(message: EmailMessage): Promise<EmailResult> {
     html: message.html,
     text: message.text,
     tags: [{ name: "category", value: message.category.replace(/[^A-Za-z0-9_-]/g, "_").slice(0, 256) }],
+    ...(message.headers ? { headers: message.headers } : {}),
   });
   let last: EmailResult = { status: "failed", reason: "network" };
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
