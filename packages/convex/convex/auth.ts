@@ -30,6 +30,7 @@ import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
 import { operatorSignInPlugin } from "./lib/operatorSignInPlugin";
 import { companySignInPlugin } from "./lib/companySignInPlugin";
+import { demoSignInPlugin } from "./lib/demoSignInPlugin";
 import { ownerRecoveryPlugin } from "./lib/ownerRecoveryPlugin";
 import { emailLinksPlugin } from "./lib/emailLinksPlugin";
 import { mobileAuthPlugin } from "./lib/mobileAuthPlugin";
@@ -360,6 +361,8 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       operatorSignInPlugin(ctx),
       // Company email/password sign-in (company-scoped credentials, Better Auth session).
       companySignInPlugin(ctx),
+      // The public demo company (demo.ts): one shared Manager, no credentials.
+      demoSignInPlugin(ctx),
       // Owner break-glass. Does not enable emailAndPassword for company users.
       ownerRecoveryPlugin(ctx),
       // Forgot password + reset / invite links (company users and operators).

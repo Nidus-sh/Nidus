@@ -18,7 +18,7 @@
  *   pnpm exec convex run devSeedInvoices:run '{"slug":"acme"}'
  *   pnpm exec convex run devSeedInvoices:clear '{"slug":"acme"}'
  */
-import { LOCAL_PREVIEW_SLUG, readFileReceipt, tenantFilePrefix } from "@itam/shared";
+import { DEMO_COMPANY_SLUG, LOCAL_PREVIEW_SLUG, readFileReceipt, tenantFilePrefix } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -103,8 +103,14 @@ async function companyBySlug(ctx: QueryCtx | MutationCtx, slug: string) {
   return company;
 }
 
-function assertDev() {
-  if (!localDevBypassEnabled()) throw new Error("devSeedInvoices only runs on a dev deployment (local dev bypass).");
+/** Dev deployments, plus the public demo company on any deployment (demo.ts). */
+function assertDev(slug?: string) {
+  if (slug === DEMO_COMPANY_SLUG) return;
+  if (!localDevBypassEnabled()) throw new Error("devSeedInvoices only runs on a dev deployment (local dev bypass) or for the demo company.");
+}
+
+async function assertDevCompany(ctx: QueryCtx | MutationCtx, companyId: Id<"tenants">) {
+  assertDev((await ctx.db.get(companyId))?.slug);
 }
 
 /* ----------------------------------- plan ------------------------------------ */
@@ -127,7 +133,7 @@ type Plan = {
 export const priceStock = internalMutation({
   args: { slug: v.string() },
   handler: async (ctx, args) => {
-    assertDev();
+    assertDev(args.slug);
     const company = await companyBySlug(ctx, args.slug);
     const items = await ctx.db
       .query("stockItems")
@@ -147,7 +153,7 @@ export const priceStock = internalMutation({
 export const plan = internalQuery({
   args: { slug: v.string() },
   handler: async (ctx, args): Promise<{ companyId: Id<"tenants">; companyName: string; plans: Plan[] }> => {
-    assertDev();
+    assertDev(args.slug);
     const company = await companyBySlug(ctx, args.slug);
     const tenantId = company._id;
     const plans: Plan[] = [];
@@ -294,7 +300,7 @@ export const insert = internalMutation({
     receiptIds: v.array(v.id("stockMovements")),
   },
   handler: async (ctx, args) => {
-    assertDev();
+    await assertDevCompany(ctx, args.companyId);
     const tenantId = args.companyId;
     if (!args.fileKey.startsWith(tenantFilePrefix(tenantId))) throw new Error("File belongs to another company.");
     const taken =
@@ -371,7 +377,7 @@ async function recordReceipts(ctx: MutationCtx, tenantId: Id<"tenants">, invoice
 export const linkReceipts = internalMutation({
   args: { companyId: v.id("tenants"), invoiceNumber: v.string(), receiptIds: v.array(v.id("stockMovements")) },
   handler: async (ctx, args) => {
-    assertDev();
+    await assertDevCompany(ctx, args.companyId);
     const invoice = await ctx.db
       .query("invoices")
       .withIndex("by_company_and_number", (q) => q.eq("tenantId", args.companyId).eq("invoiceNumber", args.invoiceNumber))
@@ -403,8 +409,8 @@ function totals(plan: Plan) {
 export const run = internalAction({
   args: { slug: v.optional(v.string()), created: v.optional(v.number()) },
   handler: async (ctx, args): Promise<{ created: number; remaining: number; done: boolean; receiptsLinked: number }> => {
-    assertDev();
     const slug = args.slug ?? LOCAL_PREVIEW_SLUG;
+    assertDev(slug);
     const config = requireFilesConfig();
     if (!args.created) await ctx.runMutation(internal.devSeedInvoices.priceStock, { slug });
     const { companyId, companyName, plans } = await ctx.runQuery(internal.devSeedInvoices.plan, { slug });
@@ -600,7 +606,7 @@ function wrap(value: string, width: number) {
 export const clear = internalMutation({
   args: { slug: v.optional(v.string()) },
   handler: async (ctx, args) => {
-    assertDev();
+    assertDev(args.slug ?? LOCAL_PREVIEW_SLUG);
     const company = await companyBySlug(ctx, args.slug ?? LOCAL_PREVIEW_SLUG);
     const invoices = await ctx.db
       .query("invoices")

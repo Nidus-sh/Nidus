@@ -3,7 +3,7 @@ import { ArrowRight, Check, ChevronRight } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { cn } from "~/lib/utils";
-import { breadcrumbTrail, CONTACT_EMAIL, TAGLINE } from "~/lib/seo";
+import { breadcrumbTrail, TAGLINE } from "~/lib/seo";
 
 export function Eyebrow({ children, className }: { children: ReactNode; className?: string }) {
   return (
@@ -241,7 +241,7 @@ export function CtaBand({
               variant="outline"
               className="border-white/25 bg-transparent text-white hover:bg-white/10 hover:text-white dark:bg-transparent"
             >
-              <a href={`mailto:${CONTACT_EMAIL}`}>Email us</a>
+              <Link to="/demo">Try the live demo</Link>
             </Button>
           </div>
         </div>

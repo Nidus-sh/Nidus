@@ -1248,3 +1248,15 @@ From the 14 November 2026 code review.
 - **Limits.** 10 reports per person and 40 per company per day. Summary 4–120 characters, details 10–4000.
 - **Email.** With `ITAM_BUG_REPORT_EMAIL` set on Convex, each new report emails that address (category `bug_report`, logged in `emailLog`). Unset sends nothing.
 - **Not in v1.** The iOS app has no report screen, and reporters get no email when the status changes.
+
+## Public demo company (2026-11-14)
+
+The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bottom call to action) open `/demo`. That page calls `POST /api/auth/demo/sign-in` (`lib/demoSignInPlugin.ts`) and sends the visitor to `demo.nidus.sh`, signed in as one shared demo user. There is no password and no form.
+
+- **One shared company, rebuilt nightly.** `demo:provision` makes it once per deployment. The `demo company reset` cron (08:00 UTC) deletes it the normal way (archive, release the slug, `tenantLifecycle.deleteBatch`, which also removes its R2 files) and makes a fresh copy right away. Until `provision` has run, the cron and the sign-in do nothing. We chose this over one sandbox per visitor because a full seed is about 4,000 rows and the invoice PDFs in R2.
+- **Same data as dev's `acme`.** `devSeed:run`'s catalog moved to `lib/demoSeed.ts` and both use it. The demo also gets acme's colors, time zone and modules (projects, tasks, costs, mileage), and its invoice PDFs come from `devSeedInvoices`, which now also runs for the `demo` slug outside dev. No Graph sync runs on prod, so the same fake directory is written straight into `directoryPeople`.
+- **Manager, not Admin.** Admin would let anyone set integrations, invite users by email, add webhooks or API keys, enter AI keys, or start Stripe checkout. The demo user has no password credential, so two-step verification and passkeys don't apply. It also can't rename itself or sign out other sessions, since every visitor shares it.
+- **No mail.** The demo's people use `DEMO_EMAIL_DOMAIN` (`acme.example`) instead of `contoso.example`, and `sendEmail` skips that domain. Receipts, acknowledgments and alerts therefore never go out.
+- **Slug.** `demo` is refused by `requireSlug` (provisioning and slug changes). It is not in `RESERVED_COMPANY_SLUGS`, because reserved labels don't route as companies.
+- **Abuse limits.** Each IP can launch the demo 30 times an hour, with 2,000 an hour overall (`rateLimitBuckets`).
+- **Existing session.** The session cookie is shared across `.nidus.sh`, so the demo session replaces any current one. `/demo` asks first when someone is already signed in.

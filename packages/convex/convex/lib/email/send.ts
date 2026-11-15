@@ -1,3 +1,4 @@
+import { DEMO_EMAIL_DOMAIN } from "@itam/shared";
 import { localDevBypassEnabled } from "../localDevBypass";
 import { emailOutbound, notifyDryRun } from "../notifyMode";
 
@@ -23,6 +24,12 @@ const MAX_ATTEMPTS = 3;
 
 function validAddress(value: string) {
   return value.includes("@") && value.length <= 254 && !/\s/.test(value);
+}
+
+/** The public demo company's people (demo.ts): nothing a visitor does there sends mail. */
+export function undeliverableAddress(value: string) {
+  const domain = value.trim().toLowerCase().split("@").pop() ?? "";
+  return domain === DEMO_EMAIL_DOMAIN || domain.endsWith(`.${DEMO_EMAIL_DOMAIN}`);
 }
 
 /** True when a real message would leave this deployment. */
@@ -77,7 +84,7 @@ function reportProblem(category: string, result: EmailResult) {
 }
 
 async function deliver(message: EmailMessage): Promise<EmailResult> {
-  if (!validAddress(message.to)) {
+  if (!validAddress(message.to) || undeliverableAddress(message.to)) {
     return { status: "skipped", reason: "no_address" };
   }
   const outbound = emailOutbound();

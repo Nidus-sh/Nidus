@@ -1,6 +1,7 @@
 import {
   DEFAULT_ACCENT_COLOR,
   DEFAULT_PRIMARY_COLOR,
+  DEMO_COMPANY_SLUG,
   LOCAL_PREVIEW_SLUG,
   PRODUCT_NAME,
   isCompanySlug,
@@ -72,9 +73,14 @@ export async function faviconFor(ctx: Reader, company: Doc<"tenants">) {
   };
 }
 
+/** The public demo company (demo.ts). A released old demo no longer matches. */
+export function isDemoCompany(company: Pick<Doc<"tenants">, "slug">) {
+  return company.slug === DEMO_COMPANY_SLUG;
+}
+
 export function requireSlug(value: string) {
   const slug = normalizeCompanySlug(value);
-  if (isReservedCompanySlug(slug)) {
+  if (isReservedCompanySlug(slug) || slug === DEMO_COMPANY_SLUG) {
     throw itamError("BAD_REQUEST", "That subdomain is reserved.");
   }
   if (!isCompanySlug(slug)) {

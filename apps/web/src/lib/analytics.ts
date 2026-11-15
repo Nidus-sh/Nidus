@@ -22,7 +22,7 @@ export const ANALYTICS_EVENTS = [
 
 export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number];
 
-export type SignInMethod = "password" | "microsoft" | "passkey";
+export type SignInMethod = "password" | "microsoft" | "passkey" | "demo";
 
 export type AnalyticsEventProps = {
   signup_started: Record<string, never>;
@@ -40,7 +40,7 @@ const ALLOWED_PROPS: Record<AnalyticsEvent, readonly string[]> = {
   user_added: [],
 };
 
-const SIGN_IN_METHODS: readonly SignInMethod[] = ["password", "microsoft", "passkey"];
+const SIGN_IN_METHODS: readonly SignInMethod[] = ["password", "microsoft", "passkey", "demo"];
 
 export type AnalyticsClient = {
   capture: (event: string, properties?: Record<string, unknown>) => void;

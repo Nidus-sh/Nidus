@@ -1,6 +1,16 @@
 /** Reserved for the localhost preview admin. Not a customer company. */
 export const LOCAL_PREVIEW_SLUG = "local-preview";
 
+/**
+ * The public demo company (`demo.nidus.sh`), launched from the marketing site.
+ * Not in RESERVED_COMPANY_SLUGS: the host must still route to it. Provisioning
+ * refuses the slug instead (`requireSlug`), so only `demo:provision` makes it.
+ */
+export const DEMO_COMPANY_SLUG = "demo";
+
+/** Every person in the demo company has an address here. Email to it is never sent. */
+export const DEMO_EMAIL_DOMAIN = "acme.example";
+
 /** Default product name. Tenant `brandName` still overrides this on a company host. */
 export const PRODUCT_NAME = "Nidus";
 
