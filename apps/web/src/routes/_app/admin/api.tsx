@@ -364,6 +364,7 @@ function Webhooks() {
 
 function ScimSection() {
   const tokens = useQuery(api.scim.listTokens, {});
+  const groups = useQuery(api.scim.groupsOverview, {});
   const create = useMutation(api.scim.createToken);
   const revoke = useMutation(api.scim.revokeToken);
   const [issued, setIssued] = useState<string | null>(null);
@@ -402,6 +403,12 @@ function ScimSection() {
         ) : (
           <p className="rounded-lg border p-4 text-sm text-muted-foreground">No SCIM token yet.</p>
         )}
+        {groups?.groups.length ? (
+          <p className="text-sm text-muted-foreground">
+            Groups pushed: {groups.groups.map((group) => `${group.displayName} (${group.members})`).join(", ")}. Nidus roles still come from your
+            Entra group mappings.
+          </p>
+        ) : null}
         <div>
           <Button
             type="button"

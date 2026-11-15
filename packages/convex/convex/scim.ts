@@ -22,9 +22,13 @@ import { itamError } from "./lib/errors";
 import { assertFeature, hasFeature, loadModules } from "./lib/features";
 import { startFromDirectory } from "./lib/lifecycle";
 import {
+  SCIM_GROUP_MEMBERS_MAX,
   SCIM_LIST_SCHEMA,
   SCIM_MAX_COUNT,
+  applyGroupPatch,
   applyScimPatch,
+  memberIdsFrom,
+  presentScimGroup,
   inputFromPerson,
   parseScimUser,
   presentScimUser,
@@ -264,5 +268,116 @@ export const deleteUser = internalMutation({
     if (!person || person.status === "departed") return scimError(404, "User not found.");
     await markDeparted(ctx, person, Date.now());
     return { status: 204, body: null };
+  },
+});
+
+/* ------------------------------------ groups ----------------------------------- */
+
+async function validMembers(ctx: QueryCtx | MutationCtx, tenantId: Id<"tenants">, ids: string[]) {
+  const members: Array<Id<"directoryPeople">> = [];
+  for (const id of ids.slice(0, SCIM_GROUP_MEMBERS_MAX)) {
+    const person = await loadScimPerson(ctx, tenantId, id);
+    if (person && !members.includes(person._id)) members.push(person._id);
+  }
+  return members;
+}
+
+async function loadGroup(ctx: QueryCtx | MutationCtx, tenantId: Id<"tenants">, id: string) {
+  const groupId = ctx.db.normalizeId("scimGroups", id);
+  const group = groupId ? await ctx.db.get(groupId) : null;
+  return group && group.tenantId === tenantId ? group : null;
+}
+
+export const listGroups = internalQuery({
+  args: { tenantId: v.id("tenants"), baseUrl: v.string(), filter: v.optional(v.string()), startIndex: v.optional(v.number()), count: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const match = args.filter ? /^\s*(displayName|externalId)\s+eq\s+"([^"]*)"\s*$/i.exec(args.filter) : null;
+    if (args.filter && !match) return scimError(400, "Only displayName eq and externalId eq filters are supported.", "invalidFilter");
+    let rows = await ctx.db.query("scimGroups").withIndex("by_company", (q) => q.eq("tenantId", args.tenantId)).take(1000);
+    if (match) {
+      const wanted = match[2]!;
+      rows = rows.filter((row) => (match[1]!.toLowerCase() === "displayname" ? row.displayName === wanted : row.externalId === wanted));
+    }
+    const count = Math.max(0, Math.min(SCIM_MAX_COUNT, Math.floor(args.count ?? SCIM_MAX_COUNT)));
+    const startIndex = Math.max(1, Math.floor(args.startIndex ?? 1));
+    const page = rows.slice(startIndex - 1, startIndex - 1 + count);
+    return {
+      status: 200,
+      body: { schemas: [SCIM_LIST_SCHEMA], totalResults: rows.length, startIndex, itemsPerPage: page.length, Resources: page.map((row) => presentScimGroup(row, args.baseUrl)) },
+    };
+  },
+});
+
+export const getGroup = internalQuery({
+  args: { tenantId: v.id("tenants"), baseUrl: v.string(), id: v.string() },
+  handler: async (ctx, args) => {
+    const group = await loadGroup(ctx, args.tenantId, args.id);
+    return group ? { status: 200, body: presentScimGroup(group, args.baseUrl) } : scimError(404, "Group not found.");
+  },
+});
+
+export const createGroup = internalMutation({
+  args: { tenantId: v.id("tenants"), baseUrl: v.string(), body: v.any() },
+  handler: async (ctx, args) => {
+    const body = args.body && typeof args.body === "object" ? (args.body as Record<string, unknown>) : {};
+    const displayName = typeof body.displayName === "string" ? body.displayName.trim().slice(0, 200) : "";
+    if (!displayName) return scimError(400, "displayName is required.", "invalidValue");
+    const existing = await ctx.db.query("scimGroups").withIndex("by_company", (q) => q.eq("tenantId", args.tenantId)).take(1000);
+    if (existing.some((row) => row.displayName === displayName)) return scimError(409, "A group with that displayName already exists.", "uniqueness");
+    const now = Date.now();
+    const groupId = await ctx.db.insert("scimGroups", {
+      tenantId: args.tenantId,
+      displayName,
+      ...(typeof body.externalId === "string" && body.externalId ? { externalId: body.externalId.slice(0, 200) } : {}),
+      memberIds: await validMembers(ctx, args.tenantId, memberIdsFrom(body.members)),
+      createdAt: now,
+      updatedAt: now,
+    });
+    return { status: 201, body: presentScimGroup((await ctx.db.get(groupId))!, args.baseUrl) };
+  },
+});
+
+export const replaceGroup = internalMutation({
+  args: { tenantId: v.id("tenants"), baseUrl: v.string(), id: v.string(), body: v.any() },
+  handler: async (ctx, args) => {
+    const group = await loadGroup(ctx, args.tenantId, args.id);
+    if (!group) return scimError(404, "Group not found.");
+    const body = args.body && typeof args.body === "object" ? (args.body as Record<string, unknown>) : {};
+    const displayName = typeof body.displayName === "string" && body.displayName.trim() ? body.displayName.trim().slice(0, 200) : group.displayName;
+    await ctx.db.patch(group._id, { displayName, memberIds: await validMembers(ctx, args.tenantId, memberIdsFrom(body.members)), updatedAt: Date.now() });
+    return { status: 200, body: presentScimGroup((await ctx.db.get(group._id))!, args.baseUrl) };
+  },
+});
+
+export const patchGroup = internalMutation({
+  args: { tenantId: v.id("tenants"), baseUrl: v.string(), id: v.string(), body: v.any() },
+  handler: async (ctx, args) => {
+    const group = await loadGroup(ctx, args.tenantId, args.id);
+    if (!group) return scimError(404, "Group not found.");
+    const body = args.body && typeof args.body === "object" ? (args.body as Record<string, unknown>) : {};
+    const next = applyGroupPatch({ displayName: group.displayName, members: group.memberIds }, body.Operations);
+    await ctx.db.patch(group._id, { displayName: next.displayName, memberIds: await validMembers(ctx, args.tenantId, next.members), updatedAt: Date.now() });
+    // Entra expects 204 for a group PATCH; returning the group is also allowed.
+    return { status: 200, body: presentScimGroup((await ctx.db.get(group._id))!, args.baseUrl) };
+  },
+});
+
+export const deleteGroup = internalMutation({
+  args: { tenantId: v.id("tenants"), id: v.string() },
+  handler: async (ctx, args) => {
+    const group = await loadGroup(ctx, args.tenantId, args.id);
+    if (!group) return scimError(404, "Group not found.");
+    await ctx.db.delete(group._id);
+    return { status: 204, body: null };
+  },
+});
+
+/** Groups and member counts, for Administration → API and webhooks. */
+export const groupsOverview = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requireScimAdmin(ctx);
+    const rows = await ctx.db.query("scimGroups").withIndex("by_company", (q) => q.eq("tenantId", access.company._id)).take(200);
+    return { groups: rows.map((row) => ({ id: row._id, displayName: row.displayName, members: row.memberIds.length })) };
   },
 });

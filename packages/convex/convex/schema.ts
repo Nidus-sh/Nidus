@@ -2154,6 +2154,16 @@ export default defineSchema({
     .index("by_user", ["userId"])
     .index("by_token", ["token"]),
 
+  /** Groups an identity provider pushes over SCIM, with their directory-people members. */
+  scimGroups: defineTable({
+    tenantId: v.id("tenants"),
+    displayName: v.string(),
+    externalId: v.optional(v.string()),
+    memberIds: v.array(v.id("directoryPeople")),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company", ["tenantId"]),
+
   /** SCIM bearer tokens (module `scim`). Only the SHA-256 hash is stored. */
   scimTokens: defineTable({
     tenantId: v.id("tenants"),

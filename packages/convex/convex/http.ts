@@ -423,7 +423,7 @@ http.route({
 
 /**
  * SCIM 2.0 (module `scim`), proxied by the web Worker from
- * https://<site>/scim/v2/*. Users only; Groups are not supported.
+ * https://<site>/scim/v2/*. Users and Groups.
  */
 function scimJson(status: number, body: unknown) {
   return new Response(body === null ? null : JSON.stringify(body), {
@@ -448,7 +448,7 @@ const scimHandler = httpAction(async (ctx, request) => {
   const [resource = "", id] = parts;
   const method = request.method.toUpperCase();
   if (resource === "ServiceProviderConfig" && method === "GET") return scimJson(200, SERVICE_PROVIDER_CONFIG);
-  if (resource !== "Users") return scimJson(404, scimError(404, "Only /Users is supported.").body);
+  if (resource !== "Users" && resource !== "Groups") return scimJson(404, scimError(404, "Only /Users and /Groups are supported.").body);
   let body: unknown = null;
   if (method === "POST" || method === "PUT" || method === "PATCH") {
     const text = await request.text();
@@ -461,6 +461,25 @@ const scimHandler = httpAction(async (ctx, request) => {
   }
   const tenantId = auth.tenantId;
   let result: { status: number; body: unknown };
+  if (resource === "Groups") {
+    const startIndex = Number(url.searchParams.get("startIndex") ?? "1");
+    const count = Number(url.searchParams.get("count") ?? "100");
+    if (method === "GET" && !id) {
+      result = await ctx.runQuery(internal.scim.listGroups, {
+        tenantId,
+        baseUrl,
+        ...(url.searchParams.get("filter") ? { filter: url.searchParams.get("filter")!.slice(0, 300) } : {}),
+        ...(Number.isFinite(startIndex) ? { startIndex } : {}),
+        ...(Number.isFinite(count) ? { count } : {}),
+      });
+    } else if (method === "GET" && id) result = await ctx.runQuery(internal.scim.getGroup, { tenantId, baseUrl, id });
+    else if (method === "POST" && !id) result = await ctx.runMutation(internal.scim.createGroup, { tenantId, baseUrl, body });
+    else if (method === "PUT" && id) result = await ctx.runMutation(internal.scim.replaceGroup, { tenantId, baseUrl, id, body });
+    else if (method === "PATCH" && id) result = await ctx.runMutation(internal.scim.patchGroup, { tenantId, baseUrl, id, body });
+    else if (method === "DELETE" && id) result = await ctx.runMutation(internal.scim.deleteGroup, { tenantId, id });
+    else result = scimError(405, "Method not allowed.");
+    return scimJson(result.status, result.body);
+  }
   if (method === "GET" && !id) {
     const startIndex = Number(url.searchParams.get("startIndex") ?? "1");
     const count = Number(url.searchParams.get("count") ?? "100");

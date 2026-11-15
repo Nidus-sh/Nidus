@@ -78,3 +78,37 @@ describe("SCIM provisioning", () => {
     expect((await t.query(internal.scim.getUser, { tenantId: northwind, baseUrl: BASE, id })).status).toBe(404);
   });
 });
+
+describe("SCIM groups", () => {
+  test("create, Entra add/remove members, Okta replace, filter, delete", async () => {
+    const { t, admin } = await bootTwoCompanies(["scim"]);
+    const { token } = await admin.mutation(api.scim.createToken, {});
+    const auth = await t.mutation(internal.scim.authorize, { tokenHash: await (await import("@itam/shared")).sha256Hex(new TextEncoder().encode(token)) });
+    if (!auth.ok) throw new Error("no auth");
+    const tenantId = auth.tenantId;
+    const user = async (userName: string) =>
+      ((await t.mutation(internal.scim.createUser, { tenantId, baseUrl: BASE, body: { userName, active: true } })).body as { id: string }).id;
+    const ada = await user("ada@contoso.example");
+    const bob = await user("bob@contoso.example");
+
+    const created = await t.mutation(internal.scim.createGroup, { tenantId, baseUrl: BASE, body: { displayName: "IT Staff", externalId: "g-1", members: [{ value: ada }, { value: "not-a-user" }] } });
+    expect(created.status).toBe(201);
+    const id = (created.body as { id: string }).id;
+    expect((created.body as { members: unknown[] }).members).toHaveLength(1);
+    expect((await t.mutation(internal.scim.createGroup, { tenantId, baseUrl: BASE, body: { displayName: "IT Staff" } })).status).toBe(409);
+
+    const added = await t.mutation(internal.scim.patchGroup, { tenantId, baseUrl: BASE, id, body: { Operations: [{ op: "Add", path: "members", value: [{ value: bob }] }] } });
+    expect((added.body as { members: Array<{ value: string }> }).members.map((row) => row.value).sort()).toEqual([ada, bob].sort());
+    const removed = await t.mutation(internal.scim.patchGroup, { tenantId, baseUrl: BASE, id, body: { Operations: [{ op: "Remove", path: `members[value eq "${ada}"]` }] } });
+    expect((removed.body as { members: Array<{ value: string }> }).members.map((row) => row.value)).toEqual([bob]);
+    const replaced = await t.mutation(internal.scim.patchGroup, { tenantId, baseUrl: BASE, id, body: { Operations: [{ op: "replace", value: { displayName: "IT", members: [{ value: ada }] } }] } });
+    expect(replaced.body).toMatchObject({ displayName: "IT", members: [{ value: ada }] });
+
+    const filtered = await t.query(internal.scim.listGroups, { tenantId, baseUrl: BASE, filter: 'externalId eq "g-1"' });
+    expect(filtered.body).toMatchObject({ totalResults: 1 });
+    expect((await admin.query(api.scim.groupsOverview, {})).groups).toEqual([{ id, displayName: "IT", members: 1 }]);
+    const northwind = await t.run(async (ctx) => (await ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", "northwind")).unique())!._id);
+    expect((await t.query(internal.scim.getGroup, { tenantId: northwind, baseUrl: BASE, id })).status).toBe(404);
+    expect((await t.mutation(internal.scim.deleteGroup, { tenantId, id })).status).toBe(204);
+  });
+});
