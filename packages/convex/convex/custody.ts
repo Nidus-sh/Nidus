@@ -1,5 +1,5 @@
 import { ASSIGNMENT_ACK_TEXT_VERSION, LIST_CAP, type EmailDeliveryStatus } from "@itam/shared";
-import { v } from "convex/values";
+import { v, type ObjectType } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
@@ -154,175 +154,134 @@ export const intuneSuggestion = query({
   },
 });
 
+const assignArgs = {
+  assetId: v.id("assets"),
+  /** An account holder. Pass this or `assigneePersonId`. */
+  assigneeId: v.optional(v.id("users")),
+  /** A directory person, with or without a Nidus account (#65). */
+  assigneePersonId: v.optional(v.id("directoryPeople")),
+  notes: v.optional(v.string()),
+  acceptIntuneSuggestion: v.optional(v.boolean()),
+  /**
+   * Also ask the assignee to sign a staff receipt for it (#74). The link is
+   * emailed, so directory people without a Nidus sign-in can sign too.
+   */
+  requestReceipt: v.optional(v.boolean()),
+};
+
 export const assign = mutation({
-  args: {
-    assetId: v.id("assets"),
-    /** An account holder. Pass this or `assigneePersonId`. */
-    assigneeId: v.optional(v.id("users")),
-    /** A directory person, with or without a Nidus account (#65). */
-    assigneePersonId: v.optional(v.id("directoryPeople")),
-    notes: v.optional(v.string()),
-    acceptIntuneSuggestion: v.optional(v.boolean()),
-    /**
-     * Also ask the assignee to sign a staff receipt for it (#74). The link is
-     * emailed, so directory people without a Nidus sign-in can sign too.
-     */
-    requestReceipt: v.optional(v.boolean()),
-  },
+  args: assignArgs,
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.assign");
-    const asset = await requireCompanyDoc(
-      await ctx.db.get(args.assetId),
-      access.company._id,
-      "Asset was not found.",
-    );
-    assertInScope(
-      access.scope,
-      asset.locationId,
-      denialFor(access, "custody.assigned"),
-      "That asset is in a location outside the ones you can work in.",
-    );
-    if (asset.isArchived) {
-      throw itamError("BAD_REQUEST", "Archived assets cannot be assigned.");
-    }
-    const active = await ctx.db
-      .query("custodyAssignments")
-      .withIndex("by_company_asset_status", (q) =>
-        q.eq("tenantId", access.company._id).eq("assetId", asset._id).eq("status", "active"),
+    return await assignAsset(ctx, access, args, { inCart: false, requestReceipt: args.requestReceipt === true });
+  },
+});
+
+type AssignAccess = Awaited<ReturnType<typeof requireScoped>>;
+
+/**
+ * Assigns one asset to a person. `inCart` (checkout, #cart): the asset goes on one checkout
+ * receipt that the caller requests afterwards, so no per-asset receipt, inbox item or
+ * acknowledgment email is sent here. The acknowledgment row is kept, and signing the receipt completes it.
+ */
+export async function assignAsset(
+  ctx: MutationCtx,
+  access: AssignAccess,
+  args: ObjectType<typeof assignArgs>,
+  options: { inCart: boolean; requestReceipt: boolean },
+) {
+  const asset = await requireCompanyDoc(
+    await ctx.db.get(args.assetId),
+    access.company._id,
+    "Asset was not found.",
+  );
+  assertInScope(
+    access.scope,
+    asset.locationId,
+    denialFor(access, "custody.assigned"),
+    "That asset is in a location outside the ones you can work in.",
+  );
+  if (asset.isArchived) {
+    throw itamError("BAD_REQUEST", "Archived assets cannot be assigned.");
+  }
+  const active = await ctx.db
+    .query("custodyAssignments")
+    .withIndex("by_company_asset_status", (q) =>
+      q.eq("tenantId", access.company._id).eq("assetId", asset._id).eq("status", "active"),
+    )
+    .take(1);
+  if (active.length > 0 || asset.assigneeId || asset.assigneePersonId) {
+    throw itamError("BAD_REQUEST", "Return the asset before assigning it again.");
+  }
+  // Never creates an account: a directory-only person is stored by their directory id.
+  const holder = await resolveHolder(ctx, access.company._id, {
+    userId: args.assigneeId,
+    personId: args.assigneePersonId,
+  });
+  const assignee = holder.userId ? await ctx.db.get(holder.userId) : null;
+  const receiptRecipient = options.requestReceipt
+    ? await resolveRecipient(
+        ctx,
+        access.company._id,
+        holder.userId ? { userId: holder.userId } : { personId: holder.personId },
       )
-      .take(1);
-    if (active.length > 0 || asset.assigneeId || asset.assigneePersonId) {
-      throw itamError("BAD_REQUEST", "Return the asset before assigning it again.");
-    }
-    // Never creates an account: a directory-only person is stored by their directory id.
-    const holder = await resolveHolder(ctx, access.company._id, {
-      userId: args.assigneeId,
-      personId: args.assigneePersonId,
-    });
-    const assignee = holder.userId ? await ctx.db.get(holder.userId) : null;
-    const receiptRecipient = args.requestReceipt
-      ? await resolveRecipient(
-          ctx,
-          access.company._id,
-          holder.userId ? { userId: holder.userId } : { personId: holder.personId },
-        )
+    : null;
+  const sendReceipt = async (assignmentId: Id<"custodyAssignments">) =>
+    receiptRecipient
+      ? await insertReceipt(ctx, {
+          tenantId: access.company._id,
+          actorUserId: access.user._id,
+          recipient: receiptRecipient,
+          lines: await buildLines(
+            ctx,
+            access.company._id,
+            receiptRecipient,
+            { assignmentIds: [assignmentId], stockMovementIds: [] },
+            access,
+          ),
+        })
       : null;
-    const sendReceipt = async (assignmentId: Id<"custodyAssignments">) =>
-      receiptRecipient
-        ? await insertReceipt(ctx, {
-            tenantId: access.company._id,
-            actorUserId: access.user._id,
-            recipient: receiptRecipient,
-            lines: await buildLines(
-              ctx,
-              access.company._id,
-              receiptRecipient,
-              { assignmentIds: [assignmentId], stockMovementIds: [] },
-              access,
-            ),
-          })
-        : null;
-    const suggestion = await findIntuneSuggestion(ctx, access.company._id, asset._id);
-    let suggestedFromIntune = false;
-    if (args.acceptIntuneSuggestion) {
-      const matches = assignee
-        ? suggestion?.user?._id === assignee._id
-        : Boolean(holder.personId && suggestion?.person?._id === holder.personId);
-      if (!matches) {
-        throw itamError(
-          "BAD_REQUEST",
-          "Intune did not suggest that person. Confirm the primary user, or assign someone else without the Intune flag.",
-        );
-      }
-      suggestedFromIntune = true;
+  const suggestion = await findIntuneSuggestion(ctx, access.company._id, asset._id);
+  let suggestedFromIntune = false;
+  if (args.acceptIntuneSuggestion) {
+    const matches = assignee
+      ? suggestion?.user?._id === assignee._id
+      : Boolean(holder.personId && suggestion?.person?._id === holder.personId);
+    if (!matches) {
+      throw itamError(
+        "BAD_REQUEST",
+        "Intune did not suggest that person. Confirm the primary user, or assign someone else without the Intune flag.",
+      );
     }
-    const now = Date.now();
-    const tenets = await loadTenets(ctx, access.company._id);
-    const acknowledgmentRequired = tenets.custody.acknowledgmentRequired;
-    const assignmentId = await ctx.db.insert("custodyAssignments", {
-      tenantId: access.company._id,
-      assetId: asset._id,
-      ...(holder.userId ? { assigneeId: holder.userId } : {}),
-      ...(holder.personId ? { assigneePersonId: holder.personId } : {}),
-      assignedByUserId: access.user._id,
-      status: "active",
-      assignedAt: now,
-      suggestedFromIntune,
-      ...(acknowledgmentRequired ? {} : { acknowledgedAt: now }),
-      ...(asset.locationId ? { locationId: asset.locationId } : {}),
-      ...(args.notes?.trim() ? { notes: args.notes.trim().slice(0, 400) } : {}),
-    });
-    await ctx.db.patch(asset._id, {
-      assigneeId: holder.userId,
-      assigneePersonId: holder.personId,
-      status: "assigned",
-      updatedAt: now,
-    });
-    if (!assignee) {
-      // Directory-only: nobody can sign in to acknowledge, so no request or
-      // inbox item. When they first sign in, linking opens the request. A
-      // requested receipt is emailed and can be signed without a sign-in.
-      const directoryReceipt = await sendReceipt(assignmentId);
-      await writeAudit(ctx, {
-        tenantId: access.company._id,
-        actorUserId: access.user._id,
-        action: "custody.assigned",
-        entityTable: "assets",
-        entityId: asset._id,
-        beforeJson: JSON.stringify({ status: asset.status, assigneeId: null }),
-        afterJson: JSON.stringify({
-          status: "assigned",
-          assigneeId: null,
-          assigneePersonId: holder.personId,
-          assigneeKind: "directory",
-          assignmentId,
-          acknowledgmentId: null,
-          suggestedFromIntune,
-          handoffComplete: !acknowledgmentRequired,
-          receiptId: directoryReceipt?.receiptId ?? null,
-        }),
-      });
-      return {
-        assignmentId,
-        acknowledgmentId: null,
-        handoffComplete: !acknowledgmentRequired,
-        emailDelivery: null,
-        assigneeKind: "directory" as const,
-        receiptId: directoryReceipt?.receiptId ?? null,
-      };
-    }
-    const emailDelivery: EmailDeliveryStatus = assignee.email?.includes("@") ? "queued" : "no_address";
-    const acknowledgmentId = await ctx.db.insert("acknowledgments", {
-      tenantId: access.company._id,
-      custodyAssignmentId: assignmentId,
-      userId: assignee._id,
-      status: acknowledgmentRequired ? "pending" : "signed",
-      requestedAt: now,
-      ...(acknowledgmentRequired ? {} : { signedAt: now }),
-      acknowledgmentTextVersion: ASSIGNMENT_ACK_TEXT_VERSION,
-      emailDelivery: acknowledgmentRequired ? emailDelivery : "not_configured",
-    });
-    const storedDelivery = acknowledgmentRequired ? emailDelivery : ("not_configured" as const);
-    // A receipt brings its own inbox item, and signing it completes this acknowledgment too.
-    const receipt = await sendReceipt(assignmentId);
-    if (!receipt) {
-      await ctx.db.insert("notifications", {
-        tenantId: access.company._id,
-        userId: assignee._id,
-        channel: "in_app",
-        severity: "info",
-        title: acknowledgmentRequired ? "Confirm this assignment" : "Assignment recorded",
-        body: acknowledgmentRequired
-          ? `${asset.assetTag} ${asset.name} is waiting for your acknowledgment.`
-          : `${asset.assetTag} ${asset.name} was assigned without a signature because acknowledgment is not required.`,
-        href: `/asset/${asset._id}`,
-        isRead: false,
-        createdAt: now,
-      });
-    }
-    if (acknowledgmentRequired && emailDelivery === "queued") {
-      await ctx.scheduler.runAfter(0, internal.custody.dispatchAcknowledgmentEmail, { acknowledgmentId });
-    }
+    suggestedFromIntune = true;
+  }
+  const now = Date.now();
+  const tenets = await loadTenets(ctx, access.company._id);
+  const acknowledgmentRequired = tenets.custody.acknowledgmentRequired;
+  const assignmentId = await ctx.db.insert("custodyAssignments", {
+    tenantId: access.company._id,
+    assetId: asset._id,
+    ...(holder.userId ? { assigneeId: holder.userId } : {}),
+    ...(holder.personId ? { assigneePersonId: holder.personId } : {}),
+    assignedByUserId: access.user._id,
+    status: "active",
+    assignedAt: now,
+    suggestedFromIntune,
+    ...(acknowledgmentRequired ? {} : { acknowledgedAt: now }),
+    ...(asset.locationId ? { locationId: asset.locationId } : {}),
+    ...(args.notes?.trim() ? { notes: args.notes.trim().slice(0, 400) } : {}),
+  });
+  await ctx.db.patch(asset._id, {
+    assigneeId: holder.userId,
+    assigneePersonId: holder.personId,
+    status: "assigned",
+    updatedAt: now,
+  });
+  if (!assignee) {
+    // Directory-only: nobody can sign in to acknowledge, so no request or
+    // inbox item. When they first sign in, linking opens the request. A
+    // requested receipt is emailed and can be signed without a sign-in.
+    const directoryReceipt = await sendReceipt(assignmentId);
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
@@ -332,27 +291,86 @@ export const assign = mutation({
       beforeJson: JSON.stringify({ status: asset.status, assigneeId: null }),
       afterJson: JSON.stringify({
         status: "assigned",
-        assigneeId: assignee._id,
-        assigneePersonId: holder.personId ?? null,
-        assigneeKind: "account",
+        assigneeId: null,
+        assigneePersonId: holder.personId,
+        assigneeKind: "directory",
         assignmentId,
-        acknowledgmentId,
+        acknowledgmentId: null,
         suggestedFromIntune,
         handoffComplete: !acknowledgmentRequired,
-        emailDelivery: storedDelivery,
-        receiptId: receipt?.receiptId ?? null,
+        receiptId: directoryReceipt?.receiptId ?? null,
       }),
     });
     return {
       assignmentId,
+      acknowledgmentId: null,
+      handoffComplete: !acknowledgmentRequired,
+      emailDelivery: null,
+      assigneeKind: "directory" as const,
+      receiptId: directoryReceipt?.receiptId ?? null,
+    };
+  }
+  const emailDelivery: EmailDeliveryStatus = assignee.email?.includes("@") ? "queued" : "no_address";
+  const acknowledgmentId = await ctx.db.insert("acknowledgments", {
+    tenantId: access.company._id,
+    custodyAssignmentId: assignmentId,
+    userId: assignee._id,
+    status: acknowledgmentRequired ? "pending" : "signed",
+    requestedAt: now,
+    ...(acknowledgmentRequired ? {} : { signedAt: now }),
+    acknowledgmentTextVersion: ASSIGNMENT_ACK_TEXT_VERSION,
+    emailDelivery: acknowledgmentRequired ? (options.inCart ? "skipped" : emailDelivery) : "not_configured",
+  });
+  const storedDelivery = acknowledgmentRequired ? (options.inCart ? "skipped" : emailDelivery) : ("not_configured" as const);
+  // A receipt brings its own inbox item, and signing it completes this acknowledgment too.
+  const receipt = await sendReceipt(assignmentId);
+  if (!receipt && !options.inCart) {
+    await ctx.db.insert("notifications", {
+      tenantId: access.company._id,
+      userId: assignee._id,
+      channel: "in_app",
+      severity: "info",
+      title: acknowledgmentRequired ? "Confirm this assignment" : "Assignment recorded",
+      body: acknowledgmentRequired
+        ? `${asset.assetTag} ${asset.name} is waiting for your acknowledgment.`
+        : `${asset.assetTag} ${asset.name} was assigned without a signature because acknowledgment is not required.`,
+      href: `/asset/${asset._id}`,
+      isRead: false,
+      createdAt: now,
+    });
+  }
+  if (acknowledgmentRequired && emailDelivery === "queued" && !options.inCart) {
+    await ctx.scheduler.runAfter(0, internal.custody.dispatchAcknowledgmentEmail, { acknowledgmentId });
+  }
+  await writeAudit(ctx, {
+    tenantId: access.company._id,
+    actorUserId: access.user._id,
+    action: "custody.assigned",
+    entityTable: "assets",
+    entityId: asset._id,
+    beforeJson: JSON.stringify({ status: asset.status, assigneeId: null }),
+    afterJson: JSON.stringify({
+      status: "assigned",
+      assigneeId: assignee._id,
+      assigneePersonId: holder.personId ?? null,
+      assigneeKind: "account",
+      assignmentId,
       acknowledgmentId,
+      suggestedFromIntune,
       handoffComplete: !acknowledgmentRequired,
       emailDelivery: storedDelivery,
-      assigneeKind: "account" as const,
       receiptId: receipt?.receiptId ?? null,
-    };
-  },
-});
+    }),
+  });
+  return {
+    assignmentId,
+    acknowledgmentId,
+    handoffComplete: !acknowledgmentRequired,
+    emailDelivery: storedDelivery,
+    assigneeKind: "account" as const,
+    receiptId: receipt?.receiptId ?? null,
+  };
+}
 
 export const returnToStock = mutation({
   args: {

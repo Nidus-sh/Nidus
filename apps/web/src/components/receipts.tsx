@@ -11,10 +11,11 @@ import {
 } from "@itam/shared";
 import { Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, FileSignature } from "lucide-react";
-import { useState } from "react";
+import { ChevronRight, FileSignature, ShoppingCart } from "lucide-react";
+import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
+import { OptionSelect } from "~/components/option-select";
 import { Section, TableFrame, TableMessage, clickableRow, formatDate } from "~/components/page-kit";
 import { SignaturePad } from "~/components/signature-pad";
 import { ToneBadge } from "~/components/status-badges";
@@ -355,25 +356,33 @@ function PersonReceiptsGated({ userId, personId }: { userId?: Id<"users">; perso
   const access = useQuery(api.authz.getMyAccess, {});
   const listed = useQuery(api.receipts.forPerson, { ...(userId ? { userId } : {}), ...(personId ? { personId } : {}) });
   const [requesting, setRequesting] = useState(false);
-  const canRequest = (access?.permissions ?? []).some((permission) => permission === "assets.assign" || permission === "inventory.write");
+  const [checkingOut, setCheckingOut] = useState(false);
+  const permissions = access?.permissions ?? [];
+  const canRequest = permissions.some((permission) => permission === "assets.assign" || permission === "inventory.write");
   if (!canRequest && listed?.receipts.length === 0) return null;
+  const target = userId ? { userId } : { personId: personId! };
   return (
     <Section
       title="Signed receipts"
       description="Receipts this person signs for what IT handed them, from an emailed link or signed in."
       actions={
         canRequest ? (
-          <Button type="button" variant="outline" onClick={() => setRequesting(true)}>
-            <FileSignature />
-            Request receipt
-          </Button>
+          <div className="flex flex-wrap gap-2">
+            <Button type="button" variant="outline" onClick={() => setCheckingOut(true)}>
+              <ShoppingCart />
+              Check out
+            </Button>
+            <Button type="button" variant="outline" onClick={() => setRequesting(true)}>
+              <FileSignature />
+              Request receipt
+            </Button>
+          </div>
         ) : null
       }
     >
       <ReceiptsTable receipts={listed?.receipts} showRecipient={false} empty="No receipts yet." />
-      {requesting ? (
-        <RequestReceiptDialog target={userId ? { userId } : { personId: personId! }} onClose={() => setRequesting(false)} />
-      ) : null}
+      {requesting ? <RequestReceiptDialog target={target} onClose={() => setRequesting(false)} /> : null}
+      {checkingOut ? <CheckoutDialog target={target} onClose={() => setCheckingOut(false)} /> : null}
     </Section>
   );
 }
@@ -550,6 +559,295 @@ export function PendingReceiptsPrompt({ receipts }: { receipts: ReceiptSummary[]
           </li>
         ))}
       </ul>
+    </div>
+  );
+}
+
+// --- Checkout cart -----------------------------------------------------------------
+
+/** `available`: what the chosen location holds, reported by its row. Undefined until the balances load. */
+type CartStock = {
+  stockItemId: string;
+  sku: string;
+  name: string;
+  unit: string;
+  quantity: string;
+  fromLocationId: string;
+  available?: number;
+};
+
+/** A whole number of at least 1, or null. The location's balance is checked in CartStockRow and again by the server. */
+function cartQuantity(quantityText: string) {
+  const quantity = Number(quantityText);
+  return Number.isInteger(quantity) && quantity >= 1 ? quantity : null;
+}
+
+/**
+ * Assets and stock for one person in one cart. Check out assigns the assets,
+ * issues the stock, and sends one receipt for all of it. Hidden while the
+ * receipts module is off (#86), like the request dialog.
+ */
+export function CheckoutDialog({
+  target,
+  onClose,
+}: {
+  target: { userId: Id<"users"> } | { personId: Id<"directoryPeople"> };
+  onClose: () => void;
+}) {
+  const access = useQuery(api.authz.getMyAccess, {});
+  const permissions = access?.permissions ?? [];
+  const canAssets = permissions.includes("assets.assign") && permissions.includes("assets.read");
+  const canStock = permissions.includes("inventory.write") && permissions.includes("inventory.read");
+  const recipient = useQuery(api.receipts.candidates, target);
+  const assetRows = useQuery(api.assets.list, canAssets ? {} : "skip");
+  const stockRows = useQuery(api.stock.list, canStock ? {} : "skip");
+  const checkout = useMutation(api.receipts.checkout);
+  const navigate = useNavigate();
+  const [search, setSearch] = useState("");
+  const [assetCart, setAssetCart] = useState<Map<string, string>>(new Map());
+  const [stockCart, setStockCart] = useState<Map<string, CartStock>>(new Map());
+  const [note, setNote] = useState("");
+  const [busy, setBusy] = useState(false);
+
+  const needle = search.trim().toLowerCase();
+  const matches = (...values: Array<string | null | undefined>) =>
+    needle === "" || values.some((value) => value?.toLowerCase().includes(needle));
+  // Only assets nobody holds and that are in stock can be handed out.
+  const freeAssets = (assetRows?.assets ?? []).filter(
+    (row) =>
+      row.status === "in_stock" &&
+      !row.assigneeId &&
+      !row.assigneePersonId &&
+      matches(row.assetTag, row.name, row.make, row.model),
+  );
+  const stockItems = (stockRows?.items ?? []).filter((row) => row.onHand > 0 && matches(row.sku, row.name));
+
+  const toggleAsset = (id: string, label: string, on: boolean) => {
+    setAssetCart((prev) => {
+      const next = new Map(prev);
+      if (on) next.set(id, label);
+      else next.delete(id);
+      return next;
+    });
+  };
+  const toggleStock = (row: { id: string; sku: string; name: string; unit: string }, on: boolean) => {
+    setStockCart((prev) => {
+      const next = new Map(prev);
+      if (on) next.set(row.id, { stockItemId: row.id, sku: row.sku, name: row.name, unit: row.unit, quantity: "1", fromLocationId: "" });
+      else next.delete(row.id);
+      return next;
+    });
+  };
+  // Stable, so the cart rows' effects do not re-run on every render. Skips no-op updates.
+  const patchStock = useCallback((stockItemId: string, patch: Partial<CartStock>) => {
+    setStockCart((prev) => {
+      const current = prev.get(stockItemId);
+      if (!current) return prev;
+      const changed = (Object.keys(patch) as Array<keyof CartStock>).some((key) => current[key] !== patch[key]);
+      if (!changed) return prev;
+      const next = new Map(prev);
+      next.set(stockItemId, { ...current, ...patch });
+      return next;
+    });
+  }, []);
+
+  const itemCount = assetCart.size + stockCart.size;
+  const stockLines = [...stockCart.values()];
+  // A stock line is ready when it has a location, a whole quantity, and that location holds at least that much.
+  const stockReady = stockLines.every((line) => {
+    const quantity = cartQuantity(line.quantity);
+    return line.fromLocationId !== "" && quantity !== null && line.available !== undefined && quantity <= line.available;
+  });
+
+  async function submit() {
+    setBusy(true);
+    try {
+      const created = await checkout({
+        ...target,
+        assetIds: [...assetCart.keys()] as Id<"assets">[],
+        stock: stockLines.map((line) => ({
+          stockItemId: line.stockItemId as Id<"stockItems">,
+          fromLocationId: line.fromLocationId as Id<"locations">,
+          quantity: Number(line.quantity),
+        })),
+        ...(note.trim() ? { note: note.trim() } : {}),
+      });
+      toast.success(created.emailed ? `Receipt ${created.reference} emailed to them` : `Receipt ${created.reference} sent to their inbox`);
+      onClose();
+      void navigate({ to: "/receipts/$receiptId", params: { receiptId: created.receiptId } });
+    } catch (error) {
+      toast.error(readConvexError(error, "Could not check out the cart. Nothing was assigned or issued."));
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const nothingToPick = assetRows !== undefined && stockRows !== undefined && freeAssets.length === 0 && stockItems.length === 0 && needle === "";
+  return (
+    <Dialog open onOpenChange={(open) => (open ? null : onClose())}>
+      <DialogContent className="max-h-[90vh] overflow-y-auto sm:max-w-2xl">
+        <DialogHeader>
+          <DialogTitle>Check out to {recipient?.recipientName ?? "this person"}</DialogTitle>
+          <DialogDescription>
+            Pick assets and stock for them. Check out assigns the assets, issues the stock, and sends one receipt to sign
+            {recipient?.emailTo ? ` to ${recipient.emailTo}` : " to their Nidus inbox"}. Nothing is changed unless the whole cart goes through.
+          </DialogDescription>
+        </DialogHeader>
+        {recipient && !recipient.reachable ? <p className="text-sm text-destructive">{recipient.reason}</p> : null}
+
+        <Field>
+          <FieldLabel htmlFor="checkout-search">Find an asset or stock item</FieldLabel>
+          <Input id="checkout-search" value={search} onChange={(event) => setSearch(event.target.value)} placeholder="Tag, name, SKU" />
+        </Field>
+
+        {canAssets ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">Assets in stock</legend>
+            {assetRows === undefined ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+            {assetRows && freeAssets.length === 0 ? <p className="text-sm text-muted-foreground">No free assets match.</p> : null}
+            {freeAssets.map((row) => (
+              <PickRow
+                key={row.id}
+                id={`ca:${row.id}`}
+                checked={assetCart.has(row.id)}
+                onChange={(_key, on) => toggleAsset(row.id, `${row.assetTag} ${row.name}`, on)}
+                title={row.name}
+                detail={`${row.assetTag}${row.locationName ? ` · ${row.locationName}` : ""}`}
+                onReceipt={null}
+              />
+            ))}
+          </fieldset>
+        ) : null}
+
+        {canStock ? (
+          <fieldset className="flex flex-col gap-2">
+            <legend className="mb-1 text-sm font-medium">Stock on hand</legend>
+            {stockRows === undefined ? <p className="text-sm text-muted-foreground">Loading…</p> : null}
+            {stockRows && stockItems.length === 0 ? <p className="text-sm text-muted-foreground">No stock on hand matches.</p> : null}
+            {stockItems.map((row) => (
+              <PickRow
+                key={row.id}
+                id={`cs:${row.id}`}
+                checked={stockCart.has(row.id)}
+                onChange={(_key, on) => toggleStock({ id: row.id, sku: row.sku, name: row.name, unit: row.unit }, on)}
+                title={row.name}
+                detail={`${row.sku} · ${row.onHand} ${row.unit} on hand`}
+                onReceipt={null}
+              />
+            ))}
+          </fieldset>
+        ) : null}
+
+        {nothingToPick ? <p className="text-sm text-muted-foreground">Nothing is free to hand out right now.</p> : null}
+
+        <div className="flex flex-col gap-2 rounded-md border bg-muted/30 p-3">
+          <div className="text-sm font-medium">Cart ({itemCount})</div>
+          {itemCount === 0 ? <p className="text-sm text-muted-foreground">Add assets or stock above.</p> : null}
+          {[...assetCart].map(([id, label]) => (
+            <div key={id} className="flex items-center justify-between gap-2 text-sm">
+              <span>{label}</span>
+              <Button type="button" variant="ghost" size="sm" onClick={() => toggleAsset(id, label, false)}>
+                Remove
+              </Button>
+            </div>
+          ))}
+          {stockLines.map((line) => (
+            <CartStockRow
+              key={line.stockItemId}
+              line={line}
+              onPatch={patchStock}
+              onRemove={() => toggleStock({ id: line.stockItemId, sku: line.sku, name: line.name, unit: line.unit }, false)}
+            />
+          ))}
+        </div>
+
+        <Field>
+          <FieldLabel htmlFor="checkout-note">Note for them (optional)</FieldLabel>
+          <Textarea id="checkout-note" value={note} maxLength={400} onChange={(event) => setNote(event.target.value)} />
+        </Field>
+        <DialogFooter>
+          <Button type="button" variant="outline" onClick={onClose}>
+            Cancel
+          </Button>
+          <Button
+            type="button"
+            disabled={busy || itemCount === 0 || !stockReady || !recipient?.reachable}
+            onClick={() => void submit()}
+          >
+            <ShoppingCart />
+            Check out and send receipt ({itemCount})
+          </Button>
+        </DialogFooter>
+      </DialogContent>
+    </Dialog>
+  );
+}
+
+/** One stock line in the cart: quantity and the location it leaves from. Reads that location's balance. */
+function CartStockRow({
+  line,
+  onPatch,
+  onRemove,
+}: {
+  line: CartStock;
+  onPatch: (stockItemId: string, patch: Partial<CartStock>) => void;
+  onRemove: () => void;
+}) {
+  const onChange = (patch: Partial<CartStock>) => onPatch(line.stockItemId, patch);
+  const detail = useQuery(api.stock.get, { stockItemId: line.stockItemId as Id<"stockItems"> });
+  const balances = (detail?.balances ?? []).filter((row) => row.quantity > 0);
+  const options = balances.map((row) => ({ value: row.locationId, label: `${row.locationName ?? "Unknown location"} · ${row.quantity} on hand` }));
+  const available = balances.find((row) => row.locationId === line.fromLocationId)?.quantity;
+
+  // Start from the location holding the most, once the balances load.
+  const largestLocation = balances.reduce<string | null>((best, row) => {
+    const current = balances.find((entry) => entry.locationId === best);
+    return !current || row.quantity > current.quantity ? row.locationId : best;
+  }, null);
+  useEffect(() => {
+    if (line.fromLocationId === "" && largestLocation) onPatch(line.stockItemId, { fromLocationId: largestLocation });
+  }, [line.stockItemId, line.fromLocationId, largestLocation, onPatch]);
+  // Tell the dialog what this location holds, so Check out waits for a line that fits.
+  useEffect(() => {
+    onPatch(line.stockItemId, { available });
+  }, [line.stockItemId, available, onPatch]);
+
+  const quantity = cartQuantity(line.quantity);
+  const invalid = line.fromLocationId !== "" && (quantity === null || available === undefined || quantity > available);
+  return (
+    <div className="grid gap-2 rounded-md border bg-background p-2 sm:grid-cols-[1fr_6rem_1fr_auto] sm:items-end">
+      <div className="min-w-0 text-sm">
+        <div className="font-medium">{line.name}</div>
+        <div className="font-mono text-xs text-muted-foreground">{line.sku}</div>
+      </div>
+      <Field>
+        <FieldLabel htmlFor={`cart-qty-${line.stockItemId}`}>Qty ({line.unit})</FieldLabel>
+        <Input
+          id={`cart-qty-${line.stockItemId}`}
+          inputMode="numeric"
+          value={line.quantity}
+          onChange={(event) => onChange({ quantity: event.target.value })}
+          aria-invalid={invalid}
+        />
+      </Field>
+      <Field>
+        <FieldLabel htmlFor={`cart-from-${line.stockItemId}`}>From</FieldLabel>
+        <OptionSelect
+          id={`cart-from-${line.stockItemId}`}
+          value={line.fromLocationId}
+          onValueChange={(value) => onChange({ fromLocationId: value })}
+          options={options}
+          placeholder={balances.length === 0 ? "Nothing on hand" : "Pick a location"}
+        />
+        {invalid ? (
+          <FieldDescription className="text-destructive">
+            {available === undefined ? "Pick a location with stock." : `Enter 1 to ${available}, what this location holds.`}
+          </FieldDescription>
+        ) : null}
+      </Field>
+      <Button type="button" variant="ghost" size="sm" onClick={onRemove} aria-label={`Remove ${line.name}`}>
+        Remove
+      </Button>
     </div>
   );
 }
