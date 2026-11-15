@@ -5,7 +5,7 @@
  * as one shared demo user. No password, no email.
  *
  * - Same data as dev's `acme`: lib/demoSeed.ts, the acme branding and
- *   modules below, and the invoice PDFs from devSeedInvoices. People are at
+ *   every module switched on, and the invoice PDFs from devSeedInvoices. People are at
  *   DEMO_EMAIL_DOMAIN instead of contoso.example, and mail to it is never
  *   sent (lib/email/send.ts).
  * - The demo user holds the Manager role: everything except Admin, so no
@@ -20,7 +20,7 @@
  *
  * Until then the cron and the sign-in do nothing.
  */
-import { DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN, type CompanyFeature } from "@itam/shared";
+import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -41,7 +41,8 @@ const DEMO_COMPANY = {
   primaryColor: "#ffab01",
   accentColor: "#ff6a00",
   timeZone: "America/New_York",
-  modules: ["projects", "projectTasks", "projectCosts", "mileage"] satisfies CompanyFeature[],
+  /** Every module, so visitors can try them all (acme itself has only projects and mileage). */
+  modules: COMPANY_FEATURES,
 };
 
 const HOUR = 60 * 60 * 1000;
@@ -54,7 +55,7 @@ export async function demoCompany(ctx: QueryCtx | MutationCtx) {
   return company && company.status === "active" ? company : null;
 }
 
-/** The company row, the demo user (Manager) and the acme modules. Data comes after, in `seed`. */
+/** The company row, the demo user (Manager) and every module. Data comes after, in `seed`. */
 async function createDemoCompany(ctx: MutationCtx, now: number) {
   const tenantId = await ctx.db.insert("tenants", {
     slug: DEMO_COMPANY_SLUG,
