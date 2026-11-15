@@ -12,6 +12,7 @@ import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { last4 } from "./discoverySettings";
 import { itamError } from "./errors";
 import type { MdmRuntime } from "./mdmFetch";
+import { openSecret } from "./secretBox";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -133,7 +134,7 @@ export function describeMdmRow(provider: MdmSource, row: Doc<"integrationConfigs
   const parsed = parseFields(row);
   const fields: Record<string, string | null> = {};
   for (const key of FIELD_KEYS[provider]) fields[key] = typeof parsed[key] === "string" ? (parsed[key] as string) : null;
-  const secret = row?.secretValue?.trim() ?? "";
+  const secret = openSecret(row?.secretValue, "integration")?.trim() ?? "";
   const runtime = row ? mdmRuntimeFromRow(provider, row) : null;
   return {
     provider,
@@ -149,7 +150,7 @@ export function describeMdmRow(provider: MdmSource, row: Doc<"integrationConfigs
 /** Everything a sync needs, or null when anything is missing or invalid. */
 export function mdmRuntimeFromRow(provider: MdmSource, row: Doc<"integrationConfigs">): MdmRuntime | null {
   const parsed = parseFields(row);
-  const secret = row.secretValue?.trim() ?? "";
+  const secret = openSecret(row.secretValue, "integration")?.trim() ?? "";
   if (secret.length < MIN_SECRET) return null;
   try {
     if (provider === "jamf") {

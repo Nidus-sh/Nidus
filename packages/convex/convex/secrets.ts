@@ -10,6 +10,7 @@ const tables = v.union(
   v.literal("platformOperators"),
   v.literal("companyCredentials"),
   v.literal("ownerRecovery"),
+  v.literal("webhookEndpoints"),
 );
 
 /**
@@ -34,6 +35,9 @@ export const encryptExisting = internalMutation({
       if (args.table === "integrationConfigs") {
         const value = (row as { secretValue?: string }).secretValue;
         if (value && !isSealed(value)) patch.secretValue = sealSecret(value, "integration");
+      } else if (args.table === "webhookEndpoints") {
+        const value = (row as { secret?: string }).secret;
+        if (value && !isSealed(value)) patch.secret = sealSecret(value, "integration");
       } else if (args.table === "aiSettings") {
         const value = (row as { apiKey?: string }).apiKey;
         if (value && !isSealed(value)) patch.apiKey = sealSecret(value, "ai_key");

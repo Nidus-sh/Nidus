@@ -1232,3 +1232,9 @@ From the 14 November 2026 code review.
 - **No per-item emails.** In cart mode `assignAsset` skips the per-asset receipt, the "Confirm this assignment" inbox item, and the acknowledgment email. Each acknowledgment row is kept with `emailDelivery: "skipped"`, and signing the receipt completes it, as with any receipt. Assign with **Email them a receipt to sign** still works exactly as before.
 - **Limits.** One receipt holds at most `RECEIPT_MAX_LINES` lines, and each asset appears once. Assets must be in stock (`status: in_stock`) and unheld. Permissions: `assets.assign` and `assets.read` for assets, `inventory.write` and `inventory.read` for stock. The Receipts module must be on. Location scope applies to both kinds of line.
 - **Not in v1.** Projects and "issued to a location" on a cart stock line, per-line serials or sub-units, and the iOS app (native checkout is not in the app).
+
+## Webhook and device-source secrets sealed at rest (2026-11-14)
+
+- Webhook signing secrets (`webhookEndpoints.secret`) and Jamf, Kandji, and Google device-source secrets (`integrationConfigs.secretValue`) are sealed with `ITAM_SECRETS_KEY`, as AGENTS.md requires. Before this, they were stored in plain text on `main`.
+- Writes seal (`sealSecret`), and reads open (`openSecret`) in `deliveryMaterial` and `describeMdmRow`/`mdmRuntimeFromRow`. The shown-once signing secret is never returned by listings.
+- `secrets:encryptExisting` seals rows written before the key was set. It now accepts `table: "webhookEndpoints"`. Run it on prod once after deploy, with `ITAM_SECRETS_KEY` set.
