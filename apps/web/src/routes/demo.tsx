@@ -8,7 +8,6 @@ import { Button } from "~/components/ui/button";
 import { track } from "~/lib/analytics";
 import { authClient } from "~/lib/auth-client";
 import { apexFromEnv } from "~/lib/company-host";
-import { setCompanySlug } from "~/lib/company-session";
 
 export const Route = createFileRoute("/demo")({
   head: () => ({
@@ -46,7 +45,6 @@ function DemoPage() {
 
   async function launch() {
     setState({ kind: "launching" });
-    setCompanySlug(DEMO_COMPANY_SLUG);
     try {
       const response = await fetch("/api/auth/demo/sign-in", {
         method: "POST",
