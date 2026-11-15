@@ -11,8 +11,11 @@ import { itamError } from "./lib/errors";
 import { generateRecoveryCodes, hashRecoveryCode, hashRecoveryCodes, looksLikeRecoveryCode } from "./lib/recoveryCodes";
 import { passwordSignInEnabled } from "./lib/sso";
 import { signupPolicy } from "./lib/tenets";
-import { generateTotpSecret, otpauthUrl, totpMatches } from "./lib/totp";
+import { generateTotpSecret, otpauthUrl, totpCounterFresh, totpMatchCounter } from "./lib/totp";
 import { decodeBounded, readClientData, verifyAssertion, verifyRegistration } from "./lib/webauthn";
+import { openSecret, sealSecret } from "./lib/secretBox";
+import { endOtherSessions } from "./lib/authCleanup";
+import { identitySessionId } from "./lib/platformAuth";
 
 /**
  * Self-service account security for company password users: two-step
@@ -80,7 +83,13 @@ async function matchSecondFactor(ctx: MutationCtx, cred: Doc<"companyCredentials
     await ctx.db.patch(cred._id, { recoveryCodeHashes: hashes.filter((value) => value !== hash), updatedAt: now });
     return "recovery" as const;
   }
-  return (await totpMatches(cred.totpSecret, trimmed, now)) ? ("totp" as const) : null;
+  const counter = await totpMatchCounter(openSecret(cred.totpSecret, "totp"), trimmed, now);
+  // Each code works once: a code at or below the last accepted step is a replay.
+  if (!totpCounterFresh(counter, cred.totpLastCounter)) {
+    return null;
+  }
+  await ctx.db.patch(cred._id, { totpLastCounter: counter ?? undefined, updatedAt: now });
+  return "totp" as const;
 }
 
 const codeResult = v.object({
@@ -181,6 +190,7 @@ const ACTIVITY_ACTIONS = new Set([
   "auth.company_recovery_codes_regenerated",
   "auth.company_passkey_added",
   "auth.company_passkey_removed",
+  "auth.other_sessions_ended",
   "auth.password_reset_completed",
   "auth.invite_accepted",
   "auth.email_verified",
@@ -256,7 +266,7 @@ export const beginTotpEnrollment = mutation({
       throw itamError("BAD_REQUEST", "Two-step verification is already on. Turn it off first to switch apps.");
     }
     const secret = generateTotpSecret();
-    await ctx.db.patch(cred._id, { totpSecret: secret, updatedAt: Date.now() });
+    await ctx.db.patch(cred._id, { totpSecret: sealSecret(secret, "totp"), updatedAt: Date.now() });
     return {
       secret,
       otpauthUrl: otpauthUrl(cred.email, secret, `${PRODUCT_NAME} ${actor.company.slug}`),
@@ -281,7 +291,8 @@ export const confirmTotpEnrollment = mutation({
     if (locked) {
       return { status: "locked" as const, retryAt: locked, recoveryCodes: [] };
     }
-    if (!(await totpMatches(cred.totpSecret, args.code, now))) {
+    const counter = await totpMatchCounter(openSecret(cred.totpSecret, "totp"), args.code, now);
+    if (counter === null) {
       const noted = await noteAllowedFailure(ctx, key, now);
       return { status: "mismatch" as const, retryAt: noted.until ?? null, recoveryCodes: [] };
     }
@@ -289,6 +300,7 @@ export const confirmTotpEnrollment = mutation({
     const codes = generateRecoveryCodes();
     await ctx.db.patch(cred._id, {
       totpEnrolledAt: now,
+      totpLastCounter: counter,
       recoveryCodeHashes: await hashRecoveryCodes(codes),
       updatedAt: now,
     });
@@ -320,6 +332,7 @@ export const disableTotp = mutation({
     await ctx.db.patch(cred._id, {
       totpSecret: undefined,
       totpEnrolledAt: undefined,
+      totpLastCounter: undefined,
       recoveryCodeHashes: undefined,
       updatedAt: now,
     });
@@ -396,6 +409,15 @@ export const verifySignInSecondFactor = internalMutation({
     const matched = await matchSecondFactor(ctx, cred, args.code, now);
     if (!matched) {
       const noted = await noteAllowedFailure(ctx, key, now);
+      if (noted.shouldAudit) {
+        await writeAudit(ctx, {
+          tenantId: cred.tenantId,
+          action: "auth.company_sign_in_locked",
+          entityTable: "users",
+          entityId: cred.userId,
+          metadataJson: JSON.stringify({ step: "second_factor", retryAt: noted.until ?? null }),
+        });
+      }
       return { status: "mismatch" as const, retryAt: noted.until ?? null, method: null };
     }
     await clearAttemptWindow(ctx, key);
@@ -743,5 +765,32 @@ export const consumePasskeyAssertion = internalMutation({
       metadataJson: JSON.stringify({ method: "passkey" }),
     });
     return { betterAuthUserId: user.betterAuthUserId, mustChangePassword: cred.mustChangePassword === true };
+  },
+});
+
+/**
+ * Signs this person out everywhere except the device making the request
+ * (Profile → Security). Works for Microsoft and password users alike: it ends
+ * Nidus sessions, not the Microsoft account.
+ */
+export const signOutOtherSessions = mutation({
+  args: {},
+  returns: v.object({ ended: v.number() }),
+  handler: async (ctx) => {
+    const actor = await requireActor(ctx);
+    const current = identitySessionId(await ctx.auth.getUserIdentity());
+    if (!current) {
+      throw itamError("BAD_REQUEST", "Sign in again, then try once more.");
+    }
+    const result = await endOtherSessions(ctx, actor.user.betterAuthUserId, current);
+    await writeAudit(ctx, {
+      tenantId: actor.company._id,
+      actorUserId: actor.user._id,
+      action: "auth.other_sessions_ended",
+      entityTable: "users",
+      entityId: actor.user._id,
+      metadataJson: JSON.stringify({ ended: result.ended, complete: result.complete }),
+    });
+    return { ended: result.ended };
   },
 });

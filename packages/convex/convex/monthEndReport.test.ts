@@ -520,7 +520,7 @@ describe("month-end report", () => {
       const links = await admin.query(api.dataExports.invoiceFiles, { jobId });
       expect(links.missing).toEqual([]);
       expect(links.files).toEqual([
-        { path: "invoices/2026-10-02_INV-1.pdf", invoiceNumber: "INV-1", url: expect.stringMatching(/^https:\/\/files\.example\.test\/files\/test\/inv-1\?sig=/) },
+        { path: "invoices/2026-10-02_INV-1.pdf", invoiceNumber: "INV-1", url: expect.stringMatching(/^https:\/\/files\.example\.test\/files\/test\/inv-1\?exp=\d+&sig=/) },
       ]);
       // A deleted invoice is reported missing rather than failing the download.
       await t.run(async (ctx) => {

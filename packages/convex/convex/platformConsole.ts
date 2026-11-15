@@ -24,6 +24,7 @@ import { sendTemporaryPasswordEmail, type TempPasswordDelivery } from "./lib/tem
 import { normalizeCompanyEmail, validCompanyEmail } from "./companyUsers";
 import { loadCompanyOverride, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
+import { revokeOperatorSessionFactors } from "./lib/platformAuth";
 import { addonKey, billingInterval, planKey } from "./validators";
 
 const COMPANY_SCAN = 200;
@@ -786,6 +787,7 @@ export const resetOwnerRecovery = mutation({
       passwordHash: undefined,
       passwordSetAt: undefined,
       totpSecret: undefined,
+      totpLastCounter: undefined,
       totpEnrolled: false,
       totpVerifiedAt: undefined,
       disabledAt: now,
@@ -844,6 +846,7 @@ export const transferOwner = mutation({
         passwordHash: undefined,
         passwordSetAt: undefined,
         totpSecret: undefined,
+        totpLastCounter: undefined,
         totpEnrolled: false,
         totpVerifiedAt: undefined,
         disabledAt: now,
@@ -1002,10 +1005,12 @@ export const revokeOperator = mutation({
       disabledAt: now,
       setupCodeHash: undefined,
       totpSecret: undefined,
+      totpLastCounter: undefined,
       totpVerifiedAt: undefined,
       passkeyVerifiedAt: undefined,
       updatedAt: now,
     });
+    await revokeOperatorSessionFactors(ctx, target._id);
     const passkeys = await ctx.db
       .query("platformPasskeys")
       .withIndex("by_operator", (q) => q.eq("operatorId", target._id))

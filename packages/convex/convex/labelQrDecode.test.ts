@@ -2,7 +2,20 @@
 import { ASSET_TAG_MAX, LABEL_SIZE_IDS, assetLabelPayload, labelLayout, type LabelSizeId } from "@itam/shared";
 import { encode } from "uqr";
 import { describe, expect, test } from "vitest";
-import { readBarcodes } from "zxing-wasm/reader";
+import { readFileSync } from "node:fs";
+import { createRequire } from "node:module";
+import { prepareZXingModule, readBarcodes } from "zxing-wasm/reader";
+
+// Load the reader's .wasm from node_modules instead of the jsDelivr CDN the
+// package defaults to, so these tests run without network access.
+const wasmPath = createRequire(import.meta.url).resolve("zxing-wasm/reader/zxing_reader.wasm");
+const wasmBytes = readFileSync(wasmPath);
+prepareZXingModule({
+  overrides: {
+    wasmBinary: wasmBytes.buffer.slice(wasmBytes.byteOffset, wasmBytes.byteOffset + wasmBytes.byteLength),
+  },
+  fireImmediately: true,
+});
 
 const DPI = 300; // LabelWriter 450/550 print head
 

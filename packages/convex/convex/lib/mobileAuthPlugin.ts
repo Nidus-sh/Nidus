@@ -19,6 +19,100 @@ function exchangeFailure() {
   });
 }
 
+/**
+ * Binds `/finish` to a sign-in that this same browser started at `/start`.
+ * Without it, any app that registers the nidus:// scheme could open
+ * `/finish?challenge=<its own>` in a browser that already has a web session
+ * and receive a code for that session.
+ */
+export const MOBILE_SSO_COOKIE = "nidus_mobile_sso";
+const MOBILE_SSO_COOKIE_TTL_S = 10 * 60;
+/** Clock slack between the start stamp and the session's createdAt. */
+const SESSION_CREATED_SLACK_MS = 5_000;
+
+export function mobileSsoCookieValue(challenge: string, startedAt: number) {
+  return `${challenge}.${startedAt}`;
+}
+
+export function readMobileSsoCookie(value: string | null | undefined) {
+  if (!value) return null;
+  const dot = value.lastIndexOf(".");
+  if (dot <= 0) return null;
+  const challenge = value.slice(0, dot);
+  const startedAt = Number(value.slice(dot + 1));
+  if (!isChallenge(challenge) || !Number.isSafeInteger(startedAt)) return null;
+  return { challenge, startedAt };
+}
+
+/**
+ * True when the finish request belongs to a start in this browser and the
+ * session was created after that start (a new Microsoft sign-in), not an
+ * older web session that happened to be in the cookie jar.
+ */
+export function finishAllowed(
+  cookie: { challenge: string; startedAt: number } | null,
+  challenge: string,
+  sessionCreatedAt: number,
+  now: number,
+) {
+  if (!cookie || cookie.challenge !== challenge) return false;
+  if (now - cookie.startedAt > MOBILE_SSO_COOKIE_TTL_S * 1000 || cookie.startedAt > now + SESSION_CREATED_SLACK_MS) return false;
+  return sessionCreatedAt + SESSION_CREATED_SLACK_MS >= cookie.startedAt;
+}
+
+const encoder = new TextEncoder();
+
+async function cookieKey(secret: string) {
+  return await crypto.subtle.importKey("raw", encoder.encode(`mobile-sso-cookie:${secret}`), { name: "HMAC", hash: "SHA-256" }, false, [
+    "sign",
+    "verify",
+  ]);
+}
+
+function toBase64Url(bytes: Uint8Array) {
+  let binary = "";
+  for (const byte of bytes) binary += String.fromCharCode(byte);
+  return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+
+function fromBase64Url(value: string) {
+  const binary = atob(value.replace(/-/g, "+").replace(/_/g, "/"));
+  return Uint8Array.from(binary, (char) => char.charCodeAt(0));
+}
+
+export async function signMobileSsoCookie(secret: string, value: string) {
+  const signature = await crypto.subtle.sign("HMAC", await cookieKey(secret), encoder.encode(value));
+  return `${value}~${toBase64Url(new Uint8Array(signature))}`;
+}
+
+export async function verifyMobileSsoCookie(secret: string, cookie: string | null) {
+  if (!cookie || cookie.length > 300) return null;
+  const split = cookie.lastIndexOf("~");
+  if (split <= 0) return null;
+  const value = cookie.slice(0, split);
+  try {
+    const ok = await crypto.subtle.verify(
+      "HMAC",
+      await cookieKey(secret),
+      fromBase64Url(cookie.slice(split + 1)) as BufferSource,
+      encoder.encode(value),
+    );
+    return ok ? value : null;
+  } catch {
+    return null;
+  }
+}
+
+function cookieValue(request: Request | undefined, name: string) {
+  const header = request?.headers.get("cookie");
+  if (!header) return null;
+  for (const part of header.split(";")) {
+    const [key, ...rest] = part.trim().split("=");
+    if (key === name) return rest.join("=");
+  }
+  return null;
+}
+
 function field(body: unknown, key: string) {
   if (!body || typeof body !== "object") return null;
   const value = (body as Record<string, unknown>)[key];
@@ -52,9 +146,12 @@ export function mobileAuthPlugin() {
           throw authCtx.redirect(appCallbackUrl({ error: "invalid_request" }));
         }
         const nonce = generateRandomString(24, "a-z", "A-Z", "0-9");
+        const signed = await signMobileSsoCookie(authCtx.context.secret, mobileSsoCookieValue(challenge, Date.now()));
+        const secure = authCtx.context.baseURL.startsWith("https:") ? "; Secure" : "";
         return new Response(startPage({ slug, challenge, nonce }), {
           status: 200,
           headers: {
+            "set-cookie": `${MOBILE_SSO_COOKIE}=${signed}; Path=/api/auth/mobile/sso; Max-Age=${MOBILE_SSO_COOKIE_TTL_S}; HttpOnly; SameSite=Lax${secure}`,
             "content-type": "text/html; charset=utf-8",
             "cache-control": "no-store",
             "referrer-policy": "no-referrer",
@@ -76,6 +173,13 @@ export function mobileAuthPlugin() {
         if (!session) {
           throw authCtx.redirect(appCallbackUrl({ error: "no_session" }));
         }
+        const started = readMobileSsoCookie(
+          await verifyMobileSsoCookie(authCtx.context.secret, cookieValue(authCtx.request, MOBILE_SSO_COOKIE)),
+        );
+        if (!finishAllowed(started, challenge, new Date(session.session.createdAt).getTime(), Date.now())) {
+          throw authCtx.redirect(appCallbackUrl({ error: "not_started_here" }));
+        }
+        authCtx.setCookie(MOBILE_SSO_COOKIE, "", { path: "/api/auth/mobile/sso", maxAge: 0 });
         const code = generateRandomString(40, "a-z", "A-Z", "0-9");
         const stored = await authCtx.context.internalAdapter.createVerificationValue({
           identifier: `${MOBILE_HANDOFF_PREFIX}${code}`,

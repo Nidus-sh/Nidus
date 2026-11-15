@@ -18,6 +18,7 @@ import { itamError } from "./errors";
 import { hashPassword, isStoredPasswordHash } from "./password";
 import { seedSystemRoles } from "./seed";
 import { publicCompanyUrl } from "./tenets";
+import { sealSecret } from "./secretBox";
 
 export type ProvisionArgs = {
   name: string;
@@ -120,7 +121,7 @@ export async function provisionCompany(
       enabled: true,
       settingsJson: entra.settingsJson,
       secretEnvName: "MICROSOFT_CLIENT_SECRET",
-      secretValue: entra.clientSecret,
+      secretValue: sealSecret(entra.clientSecret, "integration"),
       updatedAt: now,
     });
   }

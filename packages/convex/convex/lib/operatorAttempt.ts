@@ -2,9 +2,16 @@ import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { writeAudit } from "./audit";
 import { queueSecurityNotice } from "./email/notices";
-import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./attemptWindow";
+import { clearAttemptWindow, lockedUntilForKeys, noteAllowedFailure } from "./attemptWindow";
 import { normalizeClientIp } from "./clientIp";
-import { operatorByEmail, operatorBySubject } from "./platformAuth";
+import {
+  operatorByEmail,
+  operatorBySubject,
+  recordOperatorSessionFactor,
+  revokeOperatorSessionFactors,
+} from "./platformAuth";
+import { totpCounterFresh } from "./totp";
+import { openSecret } from "./secretBox";
 
 type DbCtx = QueryCtx | MutationCtx;
 
@@ -43,13 +50,7 @@ export function totpAttemptKeys(operatorId: string, clientIp: string | null) {
 }
 
 export async function gateForKeys(ctx: DbCtx, keys: string[], now: number) {
-  let retryAt: number | null = null;
-  for (const key of keys) {
-    const until = await attemptLockedUntil(ctx, key, now);
-    if (until !== null && (retryAt === null || until > retryAt)) {
-      retryAt = until;
-    }
-  }
+  const retryAt = await lockedUntilForKeys(ctx, keys, now);
   return { allowed: retryAt === null, retryAt };
 }
 
@@ -150,6 +151,7 @@ export async function commitPasswordAttempt(
     return { status: "unavailable" as const, retryAt: null, next: null, email: null };
   }
   await clearKeys(ctx, keys);
+  await revokeOperatorSessionFactors(ctx, operator._id);
   await ctx.db.patch(operator._id, {
     ...(args.betterAuthUserId ? { betterAuthUserId: args.betterAuthUserId } : {}),
     totpVerifiedAt: undefined,
@@ -187,7 +189,7 @@ export async function loadTotpMaterial(
   }
   const pending =
     purpose === "enroll" ? !operator.totpEnrolled : operator.totpEnrolled;
-  return { pending, secret: pending ? operator.totpSecret : null };
+  return { pending, secret: pending ? (openSecret(operator.totpSecret, "totp") ?? null) : null };
 }
 
 export async function commitTotpAttempt(
@@ -197,6 +199,10 @@ export async function commitTotpAttempt(
     email?: string;
     purpose: "enroll" | "verify" | "replace";
     matched: boolean;
+    /** Time-step counter the code matched. Required for a match to count. */
+    counter?: number | null;
+    /** Better Auth session that entered the code. Only it gets console access. */
+    sessionId?: string | null;
     clientIp: string | null;
     now: number;
   },
@@ -221,7 +227,9 @@ export async function commitTotpAttempt(
   if (!pending) {
     return { status: "unavailable" as const, retryAt: null };
   }
-  if (!args.matched) {
+  // A code that was already accepted once (same or older time step) is a replay.
+  const fresh = args.matched && totpCounterFresh(args.counter, operator.totpLastCounter);
+  if (!fresh) {
     const retryAt = await recordFailures(ctx, keys, operator._id, "totp", args.now);
     return { status: "mismatch" as const, retryAt };
   }
@@ -230,8 +238,12 @@ export async function commitTotpAttempt(
     await ctx.db.patch(operator._id, {
       totpEnrolled: true,
       totpVerifiedAt: args.now,
+      totpLastCounter: args.counter ?? undefined,
       updatedAt: args.now,
     });
+    if (args.sessionId) {
+      await recordOperatorSessionFactor(ctx, { operatorId: operator._id, sessionId: args.sessionId, method: "totp", now: args.now });
+    }
     await writeAudit(ctx, {
       actorOperatorId: operator._id,
       action: "platform.totp_enrolled",
@@ -244,8 +256,10 @@ export async function commitTotpAttempt(
       totpSecret: undefined,
       totpEnrolled: false,
       totpVerifiedAt: undefined,
+      totpLastCounter: undefined,
       updatedAt: args.now,
     });
+    await revokeOperatorSessionFactors(ctx, operator._id);
     await writeAudit(ctx, {
       actorOperatorId: operator._id,
       action: "platform.totp_reset",
@@ -255,7 +269,14 @@ export async function commitTotpAttempt(
     });
     await queueSecurityNotice(ctx, { to: operator.email, event: "two_step_disabled", detail: "Authenticator app removed so a new one can be added" });
   } else {
-    await ctx.db.patch(operator._id, { totpVerifiedAt: args.now, updatedAt: args.now });
+    await ctx.db.patch(operator._id, {
+      totpVerifiedAt: args.now,
+      totpLastCounter: args.counter ?? undefined,
+      updatedAt: args.now,
+    });
+    if (args.sessionId) {
+      await recordOperatorSessionFactor(ctx, { operatorId: operator._id, sessionId: args.sessionId, method: "totp", now: args.now });
+    }
   }
   return { status: "ok" as const, retryAt: null };
 }

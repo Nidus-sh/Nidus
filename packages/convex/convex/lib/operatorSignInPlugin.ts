@@ -5,7 +5,7 @@ import { internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import { clientIpFromRequest } from "./clientIp";
 import { verifyPassword } from "./password";
-import { totpMatches } from "./totp";
+import { totpMatchCounter } from "./totp";
 
 const MAX_EMAIL = 120;
 const MAX_PASSWORD = 128;
@@ -112,7 +112,7 @@ export function operatorSignInPlugin(ctx: GenericCtx<DataModel>) {
             throw failure();
           }
           const nowMs = Date.now();
-          const clientIp = clientIpFromRequest(authCtx.request) ?? undefined;
+          const clientIp = (await clientIpFromRequest(authCtx.request)) ?? undefined;
           try {
             const gate = (await bridge.runQuery(internal.operatorSignIn.signInGate, {
               email,
@@ -166,7 +166,7 @@ function totpEndpoint(ctx: GenericCtx<DataModel>, path: string, purpose: "enroll
       throw failure();
     }
     const nowMs = Date.now();
-    const clientIp = clientIpFromRequest(authCtx.request) ?? undefined;
+    const clientIp = (await clientIpFromRequest(authCtx.request)) ?? undefined;
     try {
       const gate = (await bridge.runQuery(internal.operatorSignIn.totpGate, {
         betterAuthUserId: session.user.id,
@@ -180,11 +180,14 @@ function totpEndpoint(ctx: GenericCtx<DataModel>, path: string, purpose: "enroll
         betterAuthUserId: session.user.id,
         purpose,
       })) as { pending: boolean; secret: string | null };
-      const matched = Boolean(material.pending && material.secret && (await totpMatches(material.secret, code, nowMs)));
+      const counter =
+        material.pending && material.secret ? await totpMatchCounter(material.secret, code, nowMs) : null;
       const committed = (await bridge.runMutation(internal.operatorSignIn.commitTotp, {
         betterAuthUserId: session.user.id,
         purpose,
-        matched,
+        matched: counter !== null,
+        ...(counter !== null ? { counter } : {}),
+        sessionId: session.session.id,
         clientIp,
         nowMs,
       })) as TotpCommit;

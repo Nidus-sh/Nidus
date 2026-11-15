@@ -67,8 +67,8 @@ describe("what people see", () => {
 
 async function readyOperator(t: ReturnType<typeof convexTest>) {
   process.env.ITAM_PLATFORM_ADMIN_EMAIL = OPERATOR;
-  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
-  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen" });
+  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
+  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
   const started = await operator.mutation(api.platform.beginTotpEnrollment, {});
   await operator.mutation(api.platform.confirmTotp, { code: await totpCode(started.secret, Date.now()) });
@@ -130,5 +130,47 @@ describe("recorded codes", () => {
     expect((await operator.query(api.clientErrors.list, { search: "6c3b0f2a1e9d" })).total).toBe(1);
     expect(await operator.query(api.clientErrors.get, { code: "6C3B0F2A" })).toMatchObject({ functionName: "assets:create" });
     expect(await operator.query(api.clientErrors.get, { code: "NX-FFFFFFFF" })).toBeNull();
+  });
+
+  test("a signed-out flood does not block reports from signed-in users", async () => {
+    process.env.MICROSOFT_TENANT_ID = TENANT_A;
+    process.env.ITAM_BOOTSTRAP_ADMIN_GROUP_ID = ADMIN_GROUP;
+    const t = convexTest(schema, modules);
+    await t.mutation(api.authz.ensureSystemRoles, {});
+    await t.mutation(internal.authz.applyDirectorySync, {
+      betterAuthUserId: "ba-admin",
+      entraObjectId: ADMIN_OID,
+      entraTenantId: TENANT_A,
+      displayName: "Ada Admin",
+      groupIds: [ADMIN_GROUP],
+      source: "graph",
+    });
+    const admin = t.withIdentity({ subject: "ba-admin" });
+    const operator = await readyOperator(t);
+    const hex = (n: number) => n.toString(16).toUpperCase().padStart(8, "0");
+    for (let index = 0; index < 40; index += 1) {
+      await t.mutation(api.clientErrors.report, { code: `NX-${hex(index + 1)}` });
+    }
+    const anon = await t.run(async (ctx) => (await ctx.db.query("clientErrors").collect()).length);
+    expect(anon).toBe(20);
+    await admin.mutation(api.clientErrors.report, { code: "NX-ABCDEF01" });
+    expect(await operator.query(api.clientErrors.get, { code: "NX-ABCDEF01" })).not.toBeNull();
+  });
+});
+
+describe("security events", () => {
+  test("operators see lockouts and 2FA changes; others cannot", async () => {
+    const t = convexTest(schema, modules);
+    const operator = await readyOperator(t);
+    await t.run(async (ctx) => {
+      await ctx.db.insert("auditEvents", { action: "auth.company_sign_in_locked", entityTable: "users", entityId: "x", createdAt: 2 });
+      await ctx.db.insert("auditEvents", { action: "auth.company_totp_disabled", entityTable: "users", entityId: "y", createdAt: 3 });
+      await ctx.db.insert("auditEvents", { action: "asset.created", entityTable: "assets", entityId: "z", createdAt: 4 });
+    });
+    const { events } = await operator.query(api.clientErrors.securityEvents, {});
+    // The operator's own enrollment is a security event too; the asset change is not.
+    expect(events.map((event) => event.action)).toEqual(["platform.totp_enrolled", "auth.company_totp_disabled", "auth.company_sign_in_locked"]);
+    expect(events[2]!.label).toMatch(/slowed/);
+    await expect(t.query(api.clientErrors.securityEvents, {})).rejects.toThrow();
   });
 });

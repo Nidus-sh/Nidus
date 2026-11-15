@@ -4,6 +4,7 @@ import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import { createAuth, loadMicrosoftProviderOptions } from "./auth";
 import schema from "./schema";
+import { openSecret } from "./lib/secretBox";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -212,7 +213,7 @@ describe("entra settings", () => {
           .take(5);
         return rows[0] ?? null;
       });
-      expect(stored?.secretValue).toBe(ROTATED_SECRET);
+      expect(openSecret(stored?.secretValue, "integration")).toBe(ROTATED_SECRET);
       expect(stored?.settingsJson).not.toContain(STORED_SECRET);
       expect(stored?.settingsJson).not.toContain(ROTATED_SECRET);
       expect(stored?.settingsJson).not.toContain(ENV_SECRET);

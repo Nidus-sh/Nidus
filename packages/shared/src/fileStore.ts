@@ -37,7 +37,12 @@ export type FileObject = {
 export type FileBucket = {
   head(key: string): Promise<unknown | null>;
   get(key: string): Promise<FileObject | null>;
-  put(key: string, value: ArrayBuffer, options: { httpMetadata: { contentType: string } }): Promise<unknown>;
+  /** Resolves to null when `onlyIf` fails (R2 semantics), so a key is written once. */
+  put(
+    key: string,
+    value: ArrayBuffer,
+    options: { httpMetadata: { contentType: string }; onlyIf?: { etagDoesNotMatch: string } },
+  ): Promise<unknown | null>;
   delete(keys: string | string[]): Promise<void>;
   list(options: { prefix: string; cursor?: string; limit?: number }): Promise<{
     objects: { key: string }[];
@@ -163,7 +168,7 @@ export async function handleFileRequest(request: Request, deps: FileStoreDeps): 
     return await remove(request, bucket, secret, now);
   }
   if ((method === "GET" || method === "HEAD") && isFileKey(rest)) {
-    return await read(method, rest, url, bucket, secret, encryptionKey);
+    return await read(method, rest, url, bucket, secret, encryptionKey, now);
   }
   return fail(404, "Not found.");
 }
@@ -196,13 +201,21 @@ async function upload(
   if (bytes.byteLength > ticket.maxBytes) {
     return fail(413, "That file is too large.");
   }
-  // Tickets are single use: a key is written once and never replaced.
+  // Tickets are single use: a key is written once and never replaced. The head
+  // check is a fast path; the conditional put below is what stops two uploads
+  // with the same ticket from racing.
   if (await bucket.head(ticket.key)) {
     return fail(409, "This upload link was already used.");
   }
   const sealed = await encryptFile(encryptionKey, ticket.key, contentType, bytes);
   // The stored type is deliberately generic; the real one is inside the ciphertext.
-  await bucket.put(ticket.key, sealed, { httpMetadata: { contentType: "application/octet-stream" } });
+  const written = await bucket.put(ticket.key, sealed, {
+    httpMetadata: { contentType: "application/octet-stream" },
+    onlyIf: { etagDoesNotMatch: "*" },
+  });
+  if (written === null) {
+    return fail(409, "This upload link was already used.");
+  }
   const storageId = await signFileReceipt(secret, {
     key: ticket.key,
     size: bytes.byteLength,
@@ -263,9 +276,18 @@ async function remove(request: Request, bucket: FileBucket, secret: string, now:
   return json(200, { ok: true, deleted, more });
 }
 
-async function read(method: string, key: string, url: URL, bucket: FileBucket, secret: string, encryptionKey: string) {
-  if (!(await verifyFileRead(secret, key, url.searchParams.get("sig") ?? ""))) {
-    return fail(403, "This file link is invalid.");
+async function read(
+  method: string,
+  key: string,
+  url: URL,
+  bucket: FileBucket,
+  secret: string,
+  encryptionKey: string,
+  now: number,
+) {
+  const expiresAt = await verifyFileRead(secret, key, url.searchParams.get("sig") ?? "", url.searchParams.get("exp"), now);
+  if (expiresAt === false) {
+    return fail(403, "This file link is invalid or has expired.");
   }
   const object = await bucket.get(key);
   if (!object || !object.body) {
@@ -282,8 +304,12 @@ async function read(method: string, key: string, url: URL, bucket: FileBucket, s
     ...CORS_HEADERS,
     "content-type": contentType,
     "content-length": String(opened.bytes.byteLength),
-    // Keys never change content, and the signed link is the only way in.
-    "cache-control": "private, max-age=31536000, immutable",
+    // Keys never change content. Expiring links are cached no longer than they
+    // last; permanent (branding) links can be cached for a year.
+    "cache-control":
+      expiresAt === null
+        ? "private, max-age=31536000, immutable"
+        : `private, max-age=${Math.max(0, Math.min(3600, Math.floor((expiresAt - now) / 1000)))}`,
     "x-content-type-options": "nosniff",
     "cross-origin-resource-policy": "cross-origin",
     "referrer-policy": "no-referrer",

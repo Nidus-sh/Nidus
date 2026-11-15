@@ -1,6 +1,7 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { handler } from "~/lib/auth-server";
 import { stampCompanyHost } from "~/lib/company-host";
+import { withWorkerProof } from "~/lib/worker-proxy";
 
 /** Better Auth's own error page is unbranded; send people to ours on the same host. */
 function brandedErrorRedirect(request: Request) {
@@ -15,8 +16,9 @@ function brandedErrorRedirect(request: Request) {
 export const Route = createFileRoute("/api/auth/$")({
   server: {
     handlers: {
-      GET: ({ request }) => brandedErrorRedirect(request) ?? handler(stampCompanyHost(request)),
-      POST: ({ request }) => handler(stampCompanyHost(request)),
+      GET: async ({ request }) =>
+        brandedErrorRedirect(request) ?? handler(await withWorkerProof(stampCompanyHost(request))),
+      POST: async ({ request }) => handler(await withWorkerProof(stampCompanyHost(request))),
     },
   },
 });

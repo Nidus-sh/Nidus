@@ -4,7 +4,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { requirePermission } from "./lib/access";
-import { attemptLockedUntil, clearAttemptWindow, noteAllowedFailure } from "./lib/attemptWindow";
+import { attemptLockedUntil, clearAttemptWindow, lockedUntilForKeys, noteAllowedFailure } from "./lib/attemptWindow";
 import { writeAudit } from "./lib/audit";
 import { continueRevokingSessions, deleteOneSession, revokeSessionsAfterCredentialChange } from "./lib/authCleanup";
 import { companyBySlug } from "./lib/company";
@@ -382,12 +382,7 @@ function signInKeys(slug: string, email: string, clientIp: string | null) {
   return keys;
 }
 async function lockedFor(ctx: Ctx, keys: string[], now: number) {
-  let retryAt: number | null = null;
-  for (const k of keys) {
-    const until = await attemptLockedUntil(ctx, k, now);
-    if (until && (!retryAt || until > retryAt)) retryAt = until;
-  }
-  return retryAt;
+  return await lockedUntilForKeys(ctx, keys, now);
 }
 async function credentialFor(ctx: Ctx, company: Doc<"tenants">, email: string) {
   const cred = await ctx.db.query("companyCredentials").withIndex("by_company_and_email", (q) => q.eq("tenantId", company._id).eq("email", email)).unique();
@@ -457,7 +452,20 @@ export const commitSignIn = internalMutation({
     }
     if (!args.matched) {
       let retryAt: number | null = null;
-      for (const k of keys) { const r = await noteAllowedFailure(ctx, k, now); if (r.until) retryAt = r.until; }
+      let reachedTier = false;
+      for (const k of keys) {
+        const r = await noteAllowedFailure(ctx, k, now);
+        if (r.until) retryAt = r.until;
+        // Record only the account (email) key crossing a tier, so one lockout is one audit row.
+        if (r.shouldAudit && k.includes(":email:")) reachedTier = true;
+      }
+      if (reachedTier) {
+        await writeAudit(ctx, {
+          tenantId: company._id, action: "auth.company_sign_in_locked",
+          entityTable: "users", entityId: found.user._id,
+          metadataJson: JSON.stringify({ step: "password", retryAt }),
+        });
+      }
       return { status: "mismatch" as const, betterAuthUserId: null, email: null, displayName: null, userId: null, retryAt };
     }
     for (const k of keys) await clearAttemptWindow(ctx, k);

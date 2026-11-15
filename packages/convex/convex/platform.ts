@@ -1,17 +1,24 @@
 import { v } from "convex/values";
+import type { Doc } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
+import { hashPassword } from "./lib/password";
+import { endOtherSessions } from "./lib/authCleanup";
 import { queueSecurityNotice } from "./lib/email/notices";
 import { itamError } from "./lib/errors";
 import { bytesToBase64Url, resolvePasskeyCeremony } from "@itam/shared";
 import {
   consoleUnlocked,
+  identitySessionId,
   normalizeOperatorEmail,
   operatorByEmail,
   operatorBySubject,
   platformAdminEmail,
   platformEmailDecision,
+  recordOperatorSessionFactor,
+  revokeOperatorSessionFactors,
+  sessionFactorFor,
 } from "./lib/platformAuth";
 import { decodeBounded, readClientData, verifyAssertion, verifyRegistration } from "./lib/webauthn";
 import {
@@ -23,8 +30,9 @@ import {
   signupPolicy,
 } from "./lib/tenets";
 import { commitTotpAttempt } from "./lib/operatorAttempt";
-import { generateTotpSecret, otpauthUrl, totpMatches } from "./lib/totp";
+import { generateTotpSecret, otpauthUrl, totpMatchCounter } from "./lib/totp";
 import { mergeTenets, normalizeCompanyOverride, normalizeTenets } from "@itam/shared";
+import { openSecret, sealSecret } from "./lib/secretBox";
 
 const TOTP_CODE = v.string();
 
@@ -54,7 +62,7 @@ async function operatorForIdentity(ctx: QueryCtx | MutationCtx) {
   if (operator.betterAuthUserId && operator.betterAuthUserId !== identity.subject) {
     throw itamError("FORBIDDEN", "This session is not a platform operator.");
   }
-  return { identity, operator };
+  return { identity, operator, sessionId: identitySessionId(identity) };
 }
 
 export async function requireReadyOperator(ctx: QueryCtx | MutationCtx) {
@@ -62,19 +70,17 @@ export async function requireReadyOperator(ctx: QueryCtx | MutationCtx) {
   if (!found.operator.totpEnrolled) {
     throw itamError("FORBIDDEN", "Enroll two-factor authentication before using the operator console.");
   }
-  if (!consoleUnlocked(found.operator)) {
+  const factor = await sessionFactorFor(ctx, found.sessionId);
+  if (!consoleUnlocked(found.operator, factor)) {
     throw itamError("FORBIDDEN", "Enter the current two-factor code before using the operator console.");
   }
   return found;
 }
 
-function sessionState(operator: {
-  email: string;
-  displayName: string;
-  totpEnrolled: boolean;
-  totpVerifiedAt?: number;
-  passkeyVerifiedAt?: number;
-}) {
+function sessionState(
+  operator: Doc<"platformOperators">,
+  factor: Doc<"operatorSessionFactors"> | null,
+) {
   if (!operator.totpEnrolled) {
     return {
       state: "needs_enrollment" as const,
@@ -82,7 +88,7 @@ function sessionState(operator: {
       displayName: operator.displayName,
     };
   }
-  if (!consoleUnlocked(operator)) {
+  if (!consoleUnlocked(operator, factor)) {
     return {
       state: "needs_totp" as const,
       email: operator.email,
@@ -112,9 +118,30 @@ export const bootstrapStatus = query({
   handler: async (ctx) => {
     const emailConfigured = platformAdminEmail().length > 0;
     const existing = await ctx.db.query("platformOperators").take(1);
-    return { open: emailConfigured && existing.length === 0, emailConfigured };
+    return { open: emailConfigured && platformBootstrapCode() !== null && existing.length === 0, emailConfigured };
   },
 });
+
+/**
+ * Deploy-time secret that must accompany the first operator's creation and
+ * first sign-in. Knowing ITAM_PLATFORM_ADMIN_EMAIL alone is not enough to
+ * claim the console on a fresh deployment. Unset means bootstrap is closed.
+ */
+function platformBootstrapCode() {
+  const code = process.env.ITAM_PLATFORM_BOOTSTRAP_CODE?.trim() ?? "";
+  return code.length >= 16 ? code : null;
+}
+
+function sameSecret(left: string, right: string) {
+  if (left.length !== right.length) {
+    return false;
+  }
+  let mismatch = 0;
+  for (let index = 0; index < left.length; index += 1) {
+    mismatch |= left.charCodeAt(index) ^ right.charCodeAt(index);
+  }
+  return mismatch === 0;
+}
 
 export const session = query({
   args: {},
@@ -129,19 +156,23 @@ export const session = query({
     if (!operator || operator.disabledAt) {
       return { state: "not_operator" as const, email: identity.email ?? "" };
     }
-    return sessionState(operator);
+    return sessionState(operator, await sessionFactorFor(ctx, identitySessionId(identity)));
   },
 });
 
 export const bootstrap = mutation({
-  args: { email: v.string(), displayName: v.string() },
+  args: { email: v.string(), displayName: v.string(), bootstrapCode: v.string() },
   handler: async (ctx, args) => {
     const expected = platformAdminEmail();
-    if (!expected) {
+    const bootstrapCode = platformBootstrapCode();
+    if (!expected || !bootstrapCode) {
       throw itamError(
         "MISCONFIGURED",
-        "Set ITAM_PLATFORM_ADMIN_EMAIL before the first platform operator can be created.",
+        "Set ITAM_PLATFORM_ADMIN_EMAIL and ITAM_PLATFORM_BOOTSTRAP_CODE (16+ characters) before the first platform operator can be created.",
       );
+    }
+    if (!sameSecret(args.bootstrapCode.trim(), bootstrapCode)) {
+      throw itamError("FORBIDDEN", "That bootstrap code is not right.");
     }
     const existing = await ctx.db.query("platformOperators").take(1);
     if (existing.length > 0) {
@@ -156,6 +187,9 @@ export const bootstrap = mutation({
       email,
       displayName: cleanName(args.displayName),
       totpEnrolled: false,
+      // The first password sign-in must present the same code, so nobody else
+      // can set the password between bootstrap and that sign-in.
+      setupCodeHash: await hashPassword(bootstrapCode),
       createdAt: now,
       updatedAt: now,
     });
@@ -202,7 +236,7 @@ export const beginTotpEnrollment = mutation({
     }
     const secret = generateTotpSecret();
     await ctx.db.patch(operator._id, {
-      totpSecret: secret,
+      totpSecret: sealSecret(secret, "totp"),
       totpVerifiedAt: undefined,
       updatedAt: Date.now(),
     });
@@ -213,7 +247,7 @@ export const beginTotpEnrollment = mutation({
 export const confirmTotp = mutation({
   args: { code: TOTP_CODE },
   handler: async (ctx, args) => {
-    const { operator } = await operatorForIdentity(ctx);
+    const { operator, sessionId } = await operatorForIdentity(ctx);
     if (operator.totpEnrolled) {
       throw itamError("BAD_REQUEST", "Two-factor authentication is already enrolled.");
     }
@@ -221,11 +255,13 @@ export const confirmTotp = mutation({
       throw itamError("BAD_REQUEST", "Start two-factor setup before confirming a code.");
     }
     const now = Date.now();
-    const matched = await totpMatches(operator.totpSecret, args.code, now);
+    const counter = await totpMatchCounter(openSecret(operator.totpSecret, "totp"), args.code, now);
     const result = await commitTotpAttempt(ctx, {
       email: operator.email,
       purpose: "enroll",
-      matched,
+      matched: counter !== null,
+      counter,
+      sessionId,
       clientIp: null,
       now,
     });
@@ -236,16 +272,18 @@ export const confirmTotp = mutation({
 export const verifyTotp = mutation({
   args: { code: TOTP_CODE },
   handler: async (ctx, args) => {
-    const { operator } = await operatorForIdentity(ctx);
+    const { operator, sessionId } = await operatorForIdentity(ctx);
     if (!operator.totpEnrolled || !operator.totpSecret) {
       throw itamError("BAD_REQUEST", "Enroll a verification app first.");
     }
     const now = Date.now();
-    const matched = await totpMatches(operator.totpSecret, args.code, now);
+    const counter = await totpMatchCounter(openSecret(operator.totpSecret, "totp"), args.code, now);
     const result = await commitTotpAttempt(ctx, {
       email: operator.email,
       purpose: "verify",
-      matched,
+      matched: counter !== null,
+      counter,
+      sessionId,
       clientIp: null,
       now,
     });
@@ -493,6 +531,9 @@ export const clearTotpForEmail = internalMutation({
   args: { email: v.string() },
   handler: async (ctx, args) => {
     const operator = await operatorByEmail(ctx, args.email);
+    if (operator) {
+      await revokeOperatorSessionFactors(ctx, operator._id);
+    }
     if (!operator?.totpVerifiedAt && !operator?.passkeyVerifiedAt) {
       return { cleared: false as const };
     }
@@ -845,6 +886,36 @@ export const consumePasskeyAssertion = internalMutation({
   },
 });
 
+/**
+ * Called by the passkey HTTP route right after it creates the Better Auth
+ * session, so only that new session gets console access. The assertion must
+ * have been consumed in the last minute.
+ */
+export const recordPasskeySession = internalMutation({
+  args: { betterAuthUserId: v.string(), sessionId: v.string() },
+  returns: v.object({ recorded: v.boolean() }),
+  handler: async (ctx, args) => {
+    const operator = await operatorBySubject(ctx, args.betterAuthUserId);
+    const now = Date.now();
+    if (
+      !operator ||
+      operator.disabledAt ||
+      operator.passkeyVerifiedAt === undefined ||
+      now - operator.passkeyVerifiedAt > 60_000 ||
+      now < operator.passkeyVerifiedAt
+    ) {
+      return { recorded: false };
+    }
+    await recordOperatorSessionFactor(ctx, {
+      operatorId: operator._id,
+      sessionId: args.sessionId,
+      method: "passkey",
+      now,
+    });
+    return { recorded: true };
+  },
+});
+
 function rejectPasskeySignIn(): never {
   throw itamError("FORBIDDEN", "Passkey sign-in failed.");
 }
@@ -961,3 +1032,33 @@ export async function companyBySlugUnsafe(ctx: QueryCtx | MutationCtx, slug: str
     .withIndex("by_slug", (q) => q.eq("slug", normalized))
     .unique();
 }
+
+/** Signs this operator out everywhere except the current session, and locks the console on them. */
+export const signOutOtherSessions = mutation({
+  args: {},
+  returns: v.object({ ended: v.number() }),
+  handler: async (ctx) => {
+    const { operator, sessionId } = await requireReadyOperator(ctx);
+    if (!sessionId || !operator.betterAuthUserId) {
+      throw itamError("BAD_REQUEST", "Sign in again, then try once more.");
+    }
+    const result = await endOtherSessions(ctx, operator.betterAuthUserId, sessionId);
+    const factors = await ctx.db
+      .query("operatorSessionFactors")
+      .withIndex("by_operator", (q) => q.eq("operatorId", operator._id))
+      .take(200);
+    for (const factor of factors) {
+      if (factor.sessionId !== sessionId) {
+        await ctx.db.delete(factor._id);
+      }
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.other_sessions_ended",
+      entityTable: "platformOperators",
+      entityId: operator._id,
+      afterJson: JSON.stringify({ ended: result.ended, complete: result.complete }),
+    });
+    return { ended: result.ended };
+  },
+});

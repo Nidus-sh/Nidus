@@ -638,6 +638,9 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "Connect Freshdesk on **Administration → Integrations** with your domain, an API key, and the ticket field that holds the asset tag. Tickets that name a tag show on that asset's **Support** tab. You can also link a ticket by its number.",
           ),
+          p(
+            "The Freshdesk sidebar app uses the **Sidebar token** shown on the same page, not the webhook secret. The token can look up assets and link tickets but cannot create tickets, and it changes when you rotate the webhook secret.",
+          ),
         ],
       },
       {

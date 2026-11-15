@@ -39,8 +39,8 @@ async function setup() {
   const t = convexTest(schema, modules);
   betterAuthTest.register(t);
   await t.mutation(api.authz.ensureSystemRoles, {});
-  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
-  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen" });
+  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
+  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
   const started = await operator.mutation(api.platform.beginTotpEnrollment, {});
   await operator.mutation(api.platform.confirmTotp, { code: await totpCode(started.secret, Date.now()) });
@@ -65,7 +65,8 @@ async function setup() {
 
 async function enroll(owner: Awaited<ReturnType<typeof setup>>["owner"]) {
   const started = await owner.mutation(api.account.beginTotpEnrollment, {});
-  const confirmed = await owner.mutation(api.account.confirmTotpEnrollment, { code: await totpCode(started.secret, Date.now()) });
+  // The previous time step: still accepted, and leaves the current step free for the test's next code.
+  const confirmed = await owner.mutation(api.account.confirmTotpEnrollment, { code: await totpCode(started.secret, Date.now() - 30_000) });
   return { secret: started.secret, recoveryCodes: confirmed.recoveryCodes, status: confirmed.status };
 }
 
@@ -137,6 +138,13 @@ describe("two-step verification for company password users", () => {
         code: await totpCode(secret, Date.now()),
       });
       expect(viaApp).toMatchObject({ status: "ok", method: "totp" });
+      // The same authenticator code cannot be used twice.
+      const replayed = await t.mutation(internal.account.verifySignInSecondFactor, {
+        slug: "contoso",
+        email: OWNER_EMAIL,
+        code: await totpCode(secret, Date.now()),
+      });
+      expect(replayed.status).toBe("mismatch");
 
       const code = recoveryCodes[3]!.toUpperCase();
       const first = await t.mutation(internal.account.verifySignInSecondFactor, { slug: "contoso", email: OWNER_EMAIL, code });

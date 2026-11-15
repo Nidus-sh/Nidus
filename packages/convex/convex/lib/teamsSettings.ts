@@ -1,6 +1,7 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { last4 } from "./discoverySettings";
+import { openSecret } from "./secretBox";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -44,11 +45,12 @@ async function teamsRow(ctx: Reader, tenantId: Id<"tenants">) {
 export async function publicTeams(ctx: Reader, company: Doc<"tenants">) {
   const row = await teamsRow(ctx, company._id);
   if (row) {
+    const webhook = openSecret(row.secretValue, "integration");
     return {
       enabled: row.enabled,
       source: "database" as const,
-      configured: Boolean(row.secretValue && row.secretValue.length >= MIN_URL),
-      last4: last4(row.secretValue),
+      configured: Boolean(webhook && webhook.length >= MIN_URL),
+      last4: last4(webhook),
       updatedAt: row.updatedAt,
     };
   }
@@ -82,7 +84,7 @@ export async function teamsWebhookForSend(ctx: Reader, tenantId: Id<"tenants">) 
     if (!row.enabled || !row.secretValue) {
       return null;
     }
-    return row.secretValue;
+    return openSecret(row.secretValue, "integration");
   }
   if (!teamsEnvMatchesCompany(company.slug)) {
     return null;

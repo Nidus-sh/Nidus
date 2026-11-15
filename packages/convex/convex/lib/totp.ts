@@ -22,19 +22,35 @@ export async function totpCode(secret: string, nowMs: number) {
 }
 
 export async function totpMatches(secret: string, code: string, nowMs: number) {
+  return (await totpMatchCounter(secret, code, nowMs)) !== null;
+}
+
+/**
+ * The time-step counter the code matched (±1 step), or null. Callers store the
+ * last accepted counter and pass it to `totpCounterFresh`, so a code works once.
+ */
+export async function totpMatchCounter(secret: string, code: string, nowMs: number) {
   const normalized = code.replace(/\s+/g, "");
   if (!/^\d{6}$/.test(normalized)) {
-    return false;
+    return null;
   }
   const counter = Math.floor(nowMs / 1000 / STEP_SECONDS);
   const key = base32Decode(secret);
   for (const offset of [-1, 0, 1]) {
     const expected = await hotp(key, counter + offset);
     if (timingSafeEqual(expected, normalized)) {
-      return true;
+      return counter + offset;
     }
   }
-  return false;
+  return null;
+}
+
+/** True when `counter` is newer than the last accepted one (replay guard). */
+export function totpCounterFresh(counter: number | null | undefined, lastCounter: number | undefined) {
+  if (counter === null || counter === undefined) {
+    return false;
+  }
+  return lastCounter === undefined || counter > lastCounter;
 }
 
 export async function hotp(key: Uint8Array, counter: number) {

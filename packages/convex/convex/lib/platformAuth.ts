@@ -1,5 +1,5 @@
 import { internal } from "../_generated/api";
-import type { Doc } from "../_generated/dataModel";
+import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { itamError } from "./errors";
 import { isLocalAdminEmail, localDevBypassEnabled } from "./localDevBypass";
@@ -91,13 +91,8 @@ export async function platformEmailDecision(ctx: Reader, email: string) {
   if (active(operator)) {
     return null;
   }
-  const bootstrap = platformAdminEmail();
-  if (bootstrap && normalized === bootstrap) {
-    const existing = await ctx.db.query("platformOperators").take(1);
-    if (existing.length === 0) {
-      return null;
-    }
-  }
+  // The first operator is created with platform.bootstrap and the bootstrap
+  // code, never through Better Auth's own email sign-up.
   if (localDevBypassEnabled()) {
     return "Local email sign-in is only the preview admin account.";
   }
@@ -127,9 +122,6 @@ export async function emailCredentialRejection(ctx: unknown, path: string, email
     const result = await ctx.runQuery(internal.platform.emailSignInAllowed, { email: normalized });
     return result.allowed ? null : result.reason;
   }
-  if (platformAdminEmail() && normalized === platformAdminEmail()) {
-    return null;
-  }
   if (localDevBypassEnabled()) {
     return "Local email sign-in is only the preview admin account.";
   }
@@ -151,7 +143,11 @@ export async function clearPlatformTotp(ctx: unknown, email: unknown) {
   }
   if (hasDb(ctx)) {
     const operator = await operatorByEmail(ctx, normalized);
-    if (!operator?.totpVerifiedAt && !operator?.passkeyVerifiedAt) {
+    if (!operator) {
+      return;
+    }
+    await revokeOperatorSessionFactors(ctx as MutationCtx, operator._id);
+    if (!operator.totpVerifiedAt && !operator.passkeyVerifiedAt) {
       return;
     }
     await (ctx as MutationCtx).db.patch(operator._id, {
@@ -170,19 +166,81 @@ function freshFactor(at: number | undefined, now: number) {
   return at !== undefined && now >= at && now - at < TOTP_SATISFACTION_MS;
 }
 
-export function totpSatisfied(
-  operator: { totpEnrolled: boolean; totpVerifiedAt?: number },
-  now = Date.now(),
-) {
-  return operator.totpEnrolled && freshFactor(operator.totpVerifiedAt, now);
+/** The Better Auth session id carried in the Convex JWT (`sessionId` claim). */
+export function identitySessionId(identity: { [key: string]: unknown } | null | undefined) {
+  const value = identity?.sessionId;
+  return typeof value === "string" && value.length > 0 && value.length <= 200 ? value : null;
 }
 
-/** Password+TOTP or a passkey assertion in the last 12 hours. TOTP must already be enrolled. */
+export async function sessionFactorFor(ctx: Reader, sessionId: string | null) {
+  if (!sessionId) {
+    return null;
+  }
+  return await ctx.db
+    .query("operatorSessionFactors")
+    .withIndex("by_session", (q) => q.eq("sessionId", sessionId))
+    .unique();
+}
+
+/** Marks one session as having passed TOTP or a passkey. Other sessions stay locked. */
+export async function recordOperatorSessionFactor(
+  ctx: MutationCtx,
+  args: { operatorId: Id<"platformOperators">; sessionId: string; method: "totp" | "passkey"; now: number },
+) {
+  const existing = await sessionFactorFor(ctx, args.sessionId);
+  if (existing) {
+    if (existing.operatorId !== args.operatorId) {
+      await ctx.db.delete(existing._id);
+    } else {
+      await ctx.db.patch(existing._id, { method: args.method, verifiedAt: args.now });
+      return;
+    }
+  }
+  await ctx.db.insert("operatorSessionFactors", {
+    operatorId: args.operatorId,
+    sessionId: args.sessionId,
+    method: args.method,
+    verifiedAt: args.now,
+  });
+  // Drop rows that can no longer unlock anything so the table stays small.
+  const rows = await ctx.db
+    .query("operatorSessionFactors")
+    .withIndex("by_operator", (q) => q.eq("operatorId", args.operatorId))
+    .take(100);
+  for (const row of rows) {
+    if (!freshFactor(row.verifiedAt, args.now)) {
+      await ctx.db.delete(row._id);
+    }
+  }
+}
+
+/** Locks the console on every session of this operator. */
+export async function revokeOperatorSessionFactors(ctx: MutationCtx, operatorId: Id<"platformOperators">) {
+  const rows = await ctx.db
+    .query("operatorSessionFactors")
+    .withIndex("by_operator", (q) => q.eq("operatorId", operatorId))
+    .take(200);
+  for (const row of rows) {
+    await ctx.db.delete(row._id);
+  }
+}
+
+/**
+ * Password+TOTP or a passkey assertion on this same session in the last 12
+ * hours. TOTP must already be enrolled. A factor from another session does not count.
+ */
 export function consoleUnlocked(
-  operator: { email?: string; totpEnrolled: boolean; totpVerifiedAt?: number; passkeyVerifiedAt?: number },
+  operator: { _id?: Id<"platformOperators">; totpEnrolled: boolean },
+  factor: { operatorId: Id<"platformOperators">; verifiedAt: number } | null,
   now = Date.now(),
 ) {
-  return operator.totpEnrolled && (freshFactor(operator.totpVerifiedAt, now) || freshFactor(operator.passkeyVerifiedAt, now));
+  if (!operator.totpEnrolled || !factor) {
+    return false;
+  }
+  if (operator._id !== undefined && factor.operatorId !== operator._id) {
+    return false;
+  }
+  return freshFactor(factor.verifiedAt, now);
 }
 
 export async function assertNotPlatformOperator(

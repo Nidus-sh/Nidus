@@ -291,6 +291,7 @@ function FreshdeskForm({
     problem: string | null;
     webhookPath: string | null;
     sidebarPath: string | null;
+    sidebarToken?: string | null;
     sampleAllowed: boolean;
     fixtureTags: { link: string; review: string; unknown: string };
     lastSync: { status: string; error: string | null } | null;
@@ -334,6 +335,7 @@ function FreshdeskForm({
           <FreshdeskSetupSteps
             webhookPath={settings.webhookPath}
             sidebarPath={settings.sidebarPath}
+            sidebarToken={settings.sidebarToken ?? null}
             assetTagField={settings.assetTagField}
           />
         ) : null}
@@ -482,10 +484,12 @@ function siteUrl(path: string) {
 function FreshdeskSetupSteps({
   webhookPath,
   sidebarPath,
+  sidebarToken,
   assetTagField,
 }: {
   webhookPath: string;
   sidebarPath: string | null;
+  sidebarToken: string | null;
   assetTagField: string | null;
 }) {
   const webhookUrl = siteUrl(webhookPath);
@@ -519,6 +523,19 @@ function FreshdeskSetupSteps({
       </ol>
       {sidebarPath ? (
         <p className="break-all font-mono text-xs text-muted-foreground">Sidebar app {siteUrl(sidebarPath)}</p>
+      ) : null}
+      {sidebarPath && sidebarToken ? (
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="font-medium">Sidebar token</span>
+          <code className="min-w-0 break-all font-mono text-xs">{sidebarToken}</code>
+          <Button type="button" size="sm" variant="ghost" onClick={() => copy(sidebarToken, "Sidebar token")}>
+            Copy
+          </Button>
+          <p className="w-full text-xs text-muted-foreground">
+            Use this in the Freshdesk sidebar app, not the webhook secret. It can look up assets and link tickets but
+            cannot create tickets, and it changes when you rotate the webhook secret.
+          </p>
+        </div>
       ) : null}
     </div>
   );

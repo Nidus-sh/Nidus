@@ -61,7 +61,7 @@ export function companySignInPlugin(ctx: GenericCtx<DataModel>) {
         const password = field(authCtx.body, "password", 128);
         if (!bridge || !slug || !email || !password) throw failure();
         const nowMs = Date.now();
-        const clientIp = clientIpFromRequest(authCtx.request) ?? undefined;
+        const clientIp = (await clientIpFromRequest(authCtx.request)) ?? undefined;
         try {
           const gate = (await bridge.runQuery(internal.companyUsers.signInGate, { slug, email, clientIp, nowMs })) as { allowed: boolean };
           if (!gate.allowed) throw failure();

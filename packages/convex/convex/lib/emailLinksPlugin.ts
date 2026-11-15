@@ -47,7 +47,7 @@ export function emailLinksPlugin(ctx: GenericCtx<DataModel>) {
         const slug = currentCompanySlug();
         const email = field(authCtx.body, "email", 120)?.trim().toLowerCase() ?? null;
         if (bridge && slug && email) {
-          const clientIp = clientIpFromRequest(authCtx.request) ?? undefined;
+          const clientIp = (await clientIpFromRequest(authCtx.request)) ?? undefined;
           await bridge.runMutation(internal.passwordReset.requestCompanyReset, { slug, email, clientIp }).catch(() => null);
         }
         return authCtx.json({ ok: true });
@@ -78,7 +78,7 @@ export function emailLinksPlugin(ctx: GenericCtx<DataModel>) {
         const bridge = caller(ctx);
         const email = field(authCtx.body, "email", 120)?.trim().toLowerCase() ?? null;
         if (bridge && email) {
-          const clientIp = clientIpFromRequest(authCtx.request) ?? undefined;
+          const clientIp = (await clientIpFromRequest(authCtx.request)) ?? undefined;
           await bridge.runMutation(internal.passwordReset.requestOperatorReset, { email, clientIp }).catch(() => null);
         }
         return authCtx.json({ ok: true });

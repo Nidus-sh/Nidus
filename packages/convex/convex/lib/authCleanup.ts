@@ -177,6 +177,24 @@ export async function continueRevokingSessions(ctx: MutationCtx, betterAuthUserI
   return (await deleteOwnedCounted(ctx, "session", betterAuthUserId, exceptSessionId)).done;
 }
 
+/**
+ * "Sign out of other devices": ends every session of this Better Auth user
+ * except the one making the request. Schedules more passes if needed.
+ */
+export async function endOtherSessions(ctx: MutationCtx, betterAuthUserId: string, currentSessionId: string) {
+  if (isPendingAuthId(betterAuthUserId)) {
+    return { ended: 0, complete: true };
+  }
+  const result = await deleteOwnedCounted(ctx, "session", betterAuthUserId, currentSessionId);
+  if (!result.done) {
+    await ctx.scheduler.runAfter(0, internal.companyUsers.continueSessionRevocation, {
+      betterAuthUserId,
+      exceptSessionId: currentSessionId,
+    });
+  }
+  return { ended: result.count, complete: result.done };
+}
+
 /** Deletes one session, only if it still belongs to this Better Auth user. */
 export async function deleteOneSession(ctx: MutationCtx, betterAuthUserId: string, sessionId: string) {
   try {

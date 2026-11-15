@@ -45,8 +45,8 @@ async function setup() {
   const t = convexTest(schema, modules);
   betterAuthTest.register(t);
   await t.mutation(api.authz.ensureSystemRoles, {});
-  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen" });
-  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen" });
+  await t.mutation(api.platform.bootstrap, { email: OPERATOR, displayName: "Jonathen", bootstrapCode: "test-bootstrap-code-0123456789" });
+  const operator = t.withIdentity({ subject: "op-1", email: OPERATOR, name: "Jonathen", sessionId: "sess-op-1" });
   await operator.mutation(api.platform.linkSession, {});
   const started = await operator.mutation(api.platform.beginTotpEnrollment, {});
   await operator.mutation(api.platform.confirmTotp, { code: await totpCode(started.secret, Date.now()) });
@@ -226,6 +226,24 @@ describe("session revocation after a password change", () => {
       expect(await other.query(api.authz.getMyAccess, {})).toMatchObject({ status: "signed_out", sessionRevoked: true });
       const legacy = t.withIdentity({ subject: baUserId, email: OWNER_EMAIL });
       expect((await legacy.query(api.authz.getMyAccess, {})).status).toBe("allowed");
+    });
+  });
+});
+
+describe("sign out of other devices", () => {
+  test("a company user keeps this session and ends the rest", async () => {
+    await withEnv(async () => {
+      const { t, ids, baUserId } = await setup();
+      const current = await addSession(t, baUserId, "this-laptop");
+      await addSession(t, baUserId, "phone");
+      await addSession(t, baUserId, "stolen");
+      const me = t.withIdentity({ subject: baUserId, email: OWNER_EMAIL, sessionId: current });
+      expect(await me.mutation(api.account.signOutOtherSessions, {})).toEqual({ ended: 2 });
+      expect(await sessionIds(t, baUserId)).toEqual([current]);
+      const audit = await t.run(async (ctx) =>
+        (await ctx.db.query("auditEvents").collect()).find((row) => row.action === "auth.other_sessions_ended"),
+      );
+      expect(audit?.entityId).toBe(ids.userId);
     });
   });
 });

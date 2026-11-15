@@ -2,6 +2,7 @@ import { canonicalFreshdeskDomain } from "@itam/shared";
 import type { Doc } from "../_generated/dataModel";
 import { itamError } from "./errors";
 import { assertSecretOmitted, auditSecret, last4 } from "./discoverySettings";
+import { openSecret } from "./secretBox";
 
 const MIN_SECRET = 8;
 const MAX_SECRET = 512;
@@ -214,7 +215,7 @@ export function describeFreshdeskRow(
     };
   }
   const stored = parseFreshdeskSettings(row.settingsJson);
-  const secrets = parseSecrets(row.secretValue);
+  const secrets = parseSecrets(openSecret(row.secretValue, "integration"));
   let problem: string | null = null;
   if (row.enabled) {
     if (!stored.domain) {
@@ -245,7 +246,7 @@ export function describeFreshdeskRow(
 }
 
 export function existingFreshdeskSecrets(row: Doc<"integrationConfigs"> | null) {
-  return parseSecrets(row?.secretValue);
+  return parseSecrets(openSecret(row?.secretValue, "integration"));
 }
 
 export function readFreshdeskEnv(): Omit<FreshdeskRuntime, "ingestSince" | "persistWatermark"> | null {
@@ -277,7 +278,7 @@ export function freshdeskRuntimeFromRow(row: Doc<"integrationConfigs">, now: num
   if (described.problem || !described.domain) {
     return null;
   }
-  const secrets = parseSecrets(row.secretValue);
+  const secrets = parseSecrets(openSecret(row.secretValue, "integration"));
   if (!secrets.apiKey || !secrets.webhookSecret) {
     return null;
   }

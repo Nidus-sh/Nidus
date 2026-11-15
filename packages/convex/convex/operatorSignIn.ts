@@ -141,6 +141,8 @@ export const commitTotp = internalMutation({
     email: v.optional(v.string()),
     purpose: totpPurpose,
     matched: v.boolean(),
+    counter: v.optional(v.number()),
+    sessionId: v.optional(v.string()),
     clientIp: v.optional(v.string()),
     nowMs: v.optional(v.number()),
   },
@@ -154,6 +156,8 @@ export const commitTotp = internalMutation({
       email: args.email,
       purpose: args.purpose,
       matched: args.matched,
+      counter: args.counter ?? null,
+      sessionId: args.sessionId ?? null,
       clientIp: cleanAttemptIp(args.clientIp),
       now: boundedAttemptNow(args.nowMs),
     });

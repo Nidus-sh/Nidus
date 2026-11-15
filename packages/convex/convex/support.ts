@@ -64,6 +64,8 @@ import {
 } from "./lib/freshdeskSettings";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { ticketClassification } from "./validators";
+import { sealSecret } from "./lib/secretBox";
+import { sidebarTokenFor } from "./lib/freshdeskAuth";
 
 type Reader = QueryCtx | MutationCtx;
 
@@ -138,7 +140,7 @@ async function saveFreshdesk(
     enabled: args.enabled,
     settingsJson: args.settingsJson,
     secretEnvName: "FRESHDESK_API_KEY",
-    ...(args.secretValue ? { secretValue: args.secretValue } : { secretValue: undefined }),
+    ...(args.secretValue ? { secretValue: sealSecret(args.secretValue, "integration") } : { secretValue: undefined }),
     updatedByUserId: args.actorUserId,
     updatedAt: args.now,
   };
@@ -259,8 +261,12 @@ export const getSettings = query({
       .take(1);
     const run = recent[0] ?? null;
     const secrets = existingFreshdeskSecrets(rows[0] ?? null);
+    const envSecrets = !rows[0] && freshdeskEnvMatchesCompany(access.company.slug) ? readFreshdeskEnv() : null;
+    const webhookSecret = secrets.webhookSecret ?? envSecrets?.webhookSecret ?? null;
     const payload = {
       ...settings,
+      /** Paste into the Freshdesk sidebar app. Not the webhook secret, and it cannot create tickets. */
+      sidebarToken: webhookSecret ? await sidebarTokenFor(webhookSecret) : null,
       sampleAllowed: freshdeskDryRun() === "fixtures",
       fixtureTags: {
         link: FRESHDESK_FIXTURE_LINK_TAG,
@@ -276,7 +282,7 @@ export const getSettings = query({
           }
         : null,
     };
-    assertSecretOmitted(payload, [secrets.apiKey, secrets.webhookSecret]);
+    assertSecretOmitted(payload, [secrets.apiKey, secrets.webhookSecret, envSecrets?.apiKey, envSecrets?.webhookSecret]);
     return payload;
   },
 });

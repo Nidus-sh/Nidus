@@ -30,7 +30,7 @@ import { itamError } from "./errors";
  * ITAM_FILES_ENCRYPTION_KEY, which exists only on the Worker.
  *
  * Rows written before the move may still hold a Convex `storageId`; those keep
- * working until `files:migrateLegacy` copies them to R2.
+ * reading until `files:migrateLegacy` copies them to R2. New uploads must be R2.
  */
 
 type FilesConfig = { origin: string; secret: string };
@@ -85,9 +85,9 @@ export type UploadedFile =
   | { kind: "convex"; storageId: Id<"_storage">; size: number; sha256: string | null; contentType: string };
 
 /**
- * Resolves the `storageId` a client got back from an upload. New uploads are
+ * Resolves the `storageId` a client got back from an upload. Uploads are
  * signed R2 receipts; the key must belong to this company and purpose. A plain
- * Convex storage id is still accepted (seeded data, files from before the move).
+ * Convex storage id is refused outside tests (see below).
  */
 export async function resolveUpload(
   ctx: QueryCtx | MutationCtx,
@@ -108,6 +108,12 @@ export async function resolveUpload(
       sha256: receipt.sha256,
       contentType: normalizeFileContentType(receipt.contentType),
     };
+  }
+  // A plain Convex storage id carries no company, so any caller could attach
+  // another company's legacy file. Every upload URL Nidus hands out is R2 now,
+  // so these are refused unless ITAM_ALLOW_LEGACY_UPLOADS=true (tests only).
+  if (process.env.ITAM_ALLOW_LEGACY_UPLOADS !== "true") {
+    throw itamError("BAD_REQUEST", "That upload is not valid. Try again.");
   }
   const storageId = ctx.db.system.normalizeId("_storage", token);
   if (!storageId) {
