@@ -29,6 +29,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
 import { requirePermission } from "./lib/access";
+import { createAssetAs, updateAssetAs, type CreateAssetArgs, type UpdateAssetArgs } from "./assets";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { assertFeature, hasFeature, loadModules } from "./lib/features";
@@ -132,7 +133,10 @@ export const revokeKey = mutation({
 /** Checks a key for one request: active, module on, and within the per-minute limit. */
 export const authorize = internalMutation({
   args: { keyHash: v.string() },
-  handler: async (ctx, args): Promise<{ ok: true; tenantId: Id<"tenants">; scopes: string[] } | { ok: false; status: number; message: string }> => {
+  handler: async (
+    ctx,
+    args,
+  ): Promise<{ ok: true; tenantId: Id<"tenants">; scopes: string[]; keyId: Id<"apiKeys"> } | { ok: false; status: number; message: string }> => {
     const row = await ctx.db
       .query("apiKeys")
       .withIndex("by_hash", (q) => q.eq("keyHash", args.keyHash))
@@ -147,7 +151,7 @@ export const authorize = internalMutation({
     const count = sameWindow ? (row.windowCount ?? 0) + 1 : 1;
     if (count > API_RATE_PER_MINUTE) return { ok: false, status: 429, message: "Too many requests. Slow down to 120 a minute." };
     await ctx.db.patch(row._id, { windowStart: sameWindow ? row.windowStart : now, windowCount: count, lastUsedAt: now });
-    return { ok: true, tenantId: row.tenantId, scopes: row.scopes };
+    return { ok: true, tenantId: row.tenantId, scopes: row.scopes, keyId: row._id };
   },
 });
 
@@ -543,5 +547,143 @@ export const pruneDeliveries = internalMutation({
       .take(500);
     for (const row of old) await ctx.db.delete(row._id);
     return { deleted: old.length };
+  },
+});
+
+/* ----------------------------------- writing ---------------------------------- */
+
+function isoToMs(value: unknown, label: string) {
+  if (value === undefined || value === null || value === "") return undefined;
+  const ms = typeof value === "string" ? Date.parse(value) : Number.NaN;
+  if (!Number.isFinite(ms)) throw itamError("BAD_REQUEST", `${label} must be an ISO date, like 2027-01-31.`);
+  return ms;
+}
+
+function optionalText(value: unknown) {
+  return typeof value === "string" ? value : undefined;
+}
+
+async function resolveCategory(ctx: QueryCtx, tenantId: Id<"tenants">, body: Record<string, unknown>) {
+  if (typeof body.categoryId === "string") {
+    const id = ctx.db.normalizeId("categories", body.categoryId);
+    const row = id ? await ctx.db.get(id) : null;
+    if (row && row.tenantId === tenantId) return row._id;
+  }
+  if (typeof body.category === "string") {
+    const wanted = body.category.trim().toLowerCase();
+    const rows = await ctx.db.query("categories").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(500);
+    const row = rows.find((candidate) => candidate.name.toLowerCase() === wanted && candidate.kind !== "stock");
+    if (row) return row._id;
+  }
+  throw itamError("BAD_REQUEST", "Give an asset category by `category` (its name) or `categoryId`.");
+}
+
+async function resolveLocation(ctx: QueryCtx, tenantId: Id<"tenants">, body: Record<string, unknown>) {
+  if (typeof body.locationId === "string") {
+    const id = ctx.db.normalizeId("locations", body.locationId);
+    const row = id ? await ctx.db.get(id) : null;
+    if (row && row.tenantId === tenantId) return row._id;
+    throw itamError("BAD_REQUEST", "That locationId is not in this company.");
+  }
+  if (typeof body.location === "string") {
+    const wanted = body.location.trim().toLowerCase();
+    const rows = await ctx.db.query("locations").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false)).take(2000);
+    const row = rows.find((candidate) => candidate.path.toLowerCase() === wanted || candidate.name.toLowerCase() === wanted);
+    if (!row) throw itamError("BAD_REQUEST", `No location named ${body.location}.`);
+    return row._id;
+  }
+  return undefined;
+}
+
+function customFieldsFrom(value: unknown) {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return undefined;
+  return Object.entries(value as Record<string, unknown>).map(([key, field]) => ({ key, valueJson: JSON.stringify(field) }));
+}
+
+/**
+ * POST /api/v1/assets and PATCH /api/v1/assets/{tag}. Runs the same checks as
+ * the app (tags, categories, serials, custom fields, status rules) as the
+ * admin who issued the key, and writes the audit log with `via: api`.
+ * Errors throw, so nothing is half-written; http.ts turns them into 400s.
+ */
+export const write = internalMutation({
+  args: { keyId: v.id("apiKeys"), method: v.union(v.literal("POST"), v.literal("PATCH")), id: v.optional(v.string()), body: v.any() },
+  handler: async (ctx, args): Promise<{ status: number; body: unknown }> => {
+    const key = await ctx.db.get(args.keyId);
+    if (!key || key.revokedAt) return { status: 401, body: { error: "Invalid API key." } };
+    if (!key.scopes.includes("assets.write")) return { status: 403, body: { error: "This key cannot change assets." } };
+    const company = await ctx.db.get(key.tenantId);
+    const user = await ctx.db.get(key.createdByUserId);
+    if (!company || !user || user.tenantId !== key.tenantId || user.isArchived || !user.accountEnabled) {
+      return { status: 403, body: { error: "The admin who created this key no longer has access. Create a new key." } };
+    }
+    const actor = { company, user, scope: { all: true as const }, via: "api" as const };
+    const body = args.body && typeof args.body === "object" && !Array.isArray(args.body) ? (args.body as Record<string, unknown>) : {};
+    const serials = Array.isArray(body.serials)
+      ? body.serials.filter((value): value is string => typeof value === "string").map((serialRaw, index) => ({ serialRaw, isPrimary: index === 0 }))
+      : undefined;
+    const money =
+      body.purchaseCostMinor !== undefined
+        ? { purchaseCostMinor: Number(body.purchaseCostMinor), purchaseCurrency: optionalText(body.purchaseCurrency) }
+        : {};
+
+    if (args.method === "POST") {
+      if (args.id) return { status: 405, body: { error: "POST to /api/v1/assets without a tag." } };
+      const created = await createAssetAs(ctx, actor, {
+        assetTag: optionalText(body.assetTag) ?? "",
+        categoryId: await resolveCategory(ctx, key.tenantId, body),
+        name: optionalText(body.name) ?? "",
+        make: optionalText(body.make),
+        model: optionalText(body.model),
+        condition: (optionalText(body.condition) ?? "good") as CreateAssetArgs["condition"],
+        status: (optionalText(body.status) ?? "in_stock") as CreateAssetArgs["status"],
+        locationId: await resolveLocation(ctx, key.tenantId, body),
+        purchaseDate: isoToMs(body.purchaseDate, "purchaseDate"),
+        ...money,
+        vendor: optionalText(body.vendor),
+        costCenter: optionalText(body.costCenter),
+        warrantyExpiresAt: isoToMs(body.warrantyExpires, "warrantyExpires"),
+        notes: optionalText(body.notes),
+        serials: serials ?? [],
+        customFields: customFieldsFrom(body.customFields) ?? [],
+      });
+      const asset = (await ctx.db.get(created.assetId))!;
+      return { status: 201, body: await presentAsset(ctx, asset) };
+    }
+
+    if (!args.id) return { status: 405, body: { error: "PATCH /api/v1/assets/{assetTag}." } };
+    const asset = await ctx.db
+      .query("assets")
+      .withIndex("by_company_and_tag", (q) => q.eq("tenantId", key.tenantId).eq("assetTag", args.id!.toUpperCase()))
+      .first();
+    if (!asset) return { status: 404, body: { error: "Asset was not found." } };
+    const currentSerials = await ctx.db.query("assetSerials").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(20);
+    const has = (field: string) => Object.prototype.hasOwnProperty.call(body, field);
+    await updateAssetAs(ctx, actor, {
+      assetId: asset._id,
+      assetTag: optionalText(body.assetTag) ?? asset.assetTag,
+      categoryId: has("category") || has("categoryId") ? await resolveCategory(ctx, key.tenantId, body) : asset.categoryId,
+      name: optionalText(body.name) ?? asset.name,
+      make: has("make") ? optionalText(body.make) : asset.make,
+      model: has("model") ? optionalText(body.model) : asset.model,
+      condition: (optionalText(body.condition) ?? asset.condition) as UpdateAssetArgs["condition"],
+      status: (optionalText(body.status) ?? asset.status) as UpdateAssetArgs["status"],
+      locationId: has("location") || has("locationId") ? await resolveLocation(ctx, key.tenantId, body) : asset.locationId,
+      purchaseDate: has("purchaseDate") ? isoToMs(body.purchaseDate, "purchaseDate") : asset.purchaseDate,
+      ...(has("purchaseCostMinor") ? money : { purchaseCostMinor: asset.purchaseCostMinor, purchaseCurrency: asset.purchaseCurrency }),
+      vendor: has("vendor") ? optionalText(body.vendor) : asset.vendor,
+      ...(has("costCenter") ? { costCenter: optionalText(body.costCenter) ?? null } : {}),
+      warrantyExpiresAt: has("warrantyExpires") ? isoToMs(body.warrantyExpires, "warrantyExpires") : asset.warrantyExpiresAt,
+      notes: has("notes") ? optionalText(body.notes) : asset.notes,
+      serials: serials ?? currentSerials.map((row) => ({ serialRaw: row.serialRaw, isPrimary: row.isPrimary })),
+      customFields: (() => {
+        const changes = customFieldsFrom(body.customFields);
+        if (!changes) return asset.customFields;
+        const merged = new Map(asset.customFields.map((row) => [row.key, row.valueJson]));
+        for (const row of changes) merged.set(row.key, row.valueJson);
+        return [...merged].map(([key, valueJson]) => ({ key, valueJson }));
+      })(),
+    });
+    return { status: 200, body: await presentAsset(ctx, (await ctx.db.get(asset._id))!) };
   },
 });

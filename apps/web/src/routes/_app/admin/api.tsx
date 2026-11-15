@@ -99,7 +99,7 @@ function ApiKeys() {
       <div className="flex flex-col gap-1">
         <h2 className="font-medium">API keys</h2>
         <p className="text-sm text-muted-foreground">
-          Send a key as <span className="font-mono">Authorization: Bearer nds_…</span>. Keys are read-only and limited to 120 requests a minute.
+          Send a key as <span className="font-mono">Authorization: Bearer nds_…</span>. Keys read what you allow; with Create and update assets they can also <span className="font-mono">POST /assets</span> and <span className="font-mono">PATCH /assets/&#123;tag&#125;</span>, acting as you. Limited to 120 requests a minute.
           Endpoints: <span className="font-mono">/assets</span>, <span className="font-mono">/assets/&#123;tag&#125;</span>, <span className="font-mono">/people</span>,{" "}
           <span className="font-mono">/stock</span>, <span className="font-mono">/licenses</span>, <span className="font-mono">/contracts</span>, each with{" "}
           <span className="font-mono">?cursor=</span> and <span className="font-mono">?limit=</span>.

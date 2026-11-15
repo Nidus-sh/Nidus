@@ -360,6 +360,39 @@ function apiJson(status: number, body: unknown) {
   });
 }
 
+async function apiWrite(
+  ctx: Parameters<Parameters<typeof httpAction>[0]>[0],
+  request: Request,
+  method: "POST" | "PATCH",
+) {
+  const header = request.headers.get("authorization") ?? "";
+  const key = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
+  if (!key.startsWith("nds_") || key.length > 100) return apiJson(401, { error: "Send an API key as Authorization: Bearer nds_…" });
+  const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash: await sha256Hex(new TextEncoder().encode(key)) });
+  if (!auth.ok) return apiJson(auth.status, { error: auth.message });
+  const url = new URL(request.url);
+  const [resource = "", id] = url.pathname.slice("/api/v1/".length).split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+  if (resource !== "assets") return apiJson(405, { error: "Only assets can be created or changed." });
+  const text = await request.text();
+  if (text.length > 50_000) return apiJson(413, { error: "Request is too large." });
+  let body: unknown;
+  try {
+    body = JSON.parse(text);
+  } catch {
+    return apiJson(400, { error: "Send JSON." });
+  }
+  try {
+    const result = await ctx.runMutation(internal.publicApi.write, { keyId: auth.keyId, method, ...(id ? { id: id.slice(0, 120) } : {}), body });
+    return apiJson(result.status, result.body);
+  } catch (error) {
+    const data = (error as { data?: { message?: unknown } }).data;
+    return apiJson(400, { error: typeof data?.message === "string" ? data.message : "That change was not accepted." });
+  }
+}
+
+http.route({ pathPrefix: "/api/v1/", method: "POST", handler: httpAction(async (ctx, request) => apiWrite(ctx, request, "POST")) });
+http.route({ pathPrefix: "/api/v1/", method: "PATCH", handler: httpAction(async (ctx, request) => apiWrite(ctx, request, "PATCH")) });
+
 http.route({
   pathPrefix: "/api/v1/",
   method: "GET",

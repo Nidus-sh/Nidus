@@ -89,3 +89,29 @@ describe("webhooks", () => {
     await expect(admin.query(api.publicApi.listWebhooks, {})).rejects.toThrow(/turned off/i);
   });
 });
+
+describe("API writes", () => {
+  test("create and patch assets with an assets.write key, attributed to the key's admin", async () => {
+    const { t, admin, userId } = await bootTwoCompanies(["api"]);
+    await admin.mutation(api.categories.create, { name: "Laptops", kind: "asset" });
+    const readOnly = await admin.mutation(api.publicApi.createKey, { name: "BI", scopes: ["assets.read"] });
+    const writer = await admin.mutation(api.publicApi.createKey, { name: "Procurement", scopes: ["assets.read", "assets.write"] });
+    expect(await t.mutation(internal.publicApi.write, { keyId: readOnly.keyId, method: "POST", body: {} })).toMatchObject({ status: 403 });
+
+    const created = await t.mutation(internal.publicApi.write, {
+      keyId: writer.keyId,
+      method: "POST",
+      body: { assetTag: "api-100", name: "MacBook Air", category: "laptops", serials: ["C02API100"], purchaseDate: "2026-11-01", warrantyExpires: "2029-11-01" },
+    });
+    expect(created).toMatchObject({ status: 201, body: { assetTag: "API-100", serials: ["C02API100"], status: "in_stock", category: "Laptops" } });
+    await expect(t.mutation(internal.publicApi.write, { keyId: writer.keyId, method: "POST", body: { assetTag: "API-100", name: "Dup", category: "Laptops" } })).rejects.toThrow(/already used/);
+    await expect(t.mutation(internal.publicApi.write, { keyId: writer.keyId, method: "POST", body: { assetTag: "X-1", name: "X", category: "Nope" } })).rejects.toThrow(/category/);
+
+    const patched = await t.mutation(internal.publicApi.write, { keyId: writer.keyId, method: "PATCH", id: "api-100", body: { name: "MacBook Air 13", status: "in_repair", notes: "Keyboard" } });
+    expect(patched).toMatchObject({ status: 200, body: { name: "MacBook Air 13", status: "in_repair", serials: ["C02API100"] } });
+
+    const audit = await t.run(async (ctx) => (await ctx.db.query("auditEvents").collect()).filter((row) => row.action.startsWith("catalog.asset_")));
+    expect(audit.every((row) => row.actorUserId === undefined || row.metadataJson?.includes('"via":"api"'))).toBe(true);
+    expect(audit[0]!.actorUserId).toBe(await userId("ba-admin"));
+  });
+});

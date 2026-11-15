@@ -1135,7 +1135,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     slug: "api",
     group: "admin",
     title: "API and webhooks",
-    summary: "Read your Nidus data from other tools with a company API key, and get signed webhooks when assets, stock, licenses and more change.",
+    summary: "Read and update your Nidus data from other tools with a company API key, and get signed webhooks when assets, stock, licenses and more change.",
     sections: [
       {
         id: "keys",
@@ -1148,7 +1148,8 @@ export const DOC_PAGES: readonly DocPage[] = [
             "`GET /api/v1/assets` and `/api/v1/assets/{tag}`: assets with status, holder, serials, cost and warranty.",
             "`GET /api/v1/people`, `/stock`, `/licenses`, `/contracts`.",
             "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
-            "Keys are read-only and limited to 120 requests a minute. Revoke a key at any time.",
+            "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
+            "Keys are limited to 120 requests a minute. Revoke a key at any time.",
           ),
         ],
       },

@@ -7,11 +7,12 @@
  * Webhook events are a stable public contract mapped from internal audit
  * actions, so internal renames never break subscribers.
  */
-export const API_SCOPES = ["assets.read", "people.read", "inventory.read", "licenses.read", "contracts.read"] as const;
+export const API_SCOPES = ["assets.read", "assets.write", "people.read", "inventory.read", "licenses.read", "contracts.read"] as const;
 export type ApiScope = (typeof API_SCOPES)[number];
 
 export const API_SCOPE_LABELS: Record<ApiScope, string> = {
   "assets.read": "Assets",
+  "assets.write": "Create and update assets",
   "people.read": "Directory people",
   "inventory.read": "Stock items",
   "licenses.read": "Software licenses",
