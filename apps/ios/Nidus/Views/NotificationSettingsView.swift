@@ -10,6 +10,8 @@ struct NotificationSettingsView: View {
     @State private var prefs = NotificationPreferencesUpdate(digest: true, email: true, push: true, mutedRules: [])
     @State private var error: String?
     @State private var systemDenied = false
+    @State private var testing = false
+    @State private var testResult: String?
 
     var body: some View {
         Form {
@@ -24,6 +26,18 @@ struct NotificationSettingsView: View {
                 Section {
                     Toggle("Email", isOn: binding(\.email))
                     Toggle("Push to this app", isOn: binding(\.push))
+                    Button {
+                        Task { await sendTest() }
+                    } label: {
+                        HStack {
+                            Label("Send a test notification", systemImage: "bell.badge")
+                            if testing { Spacer(); ProgressView() }
+                        }
+                    }
+                    .disabled(testing)
+                    if let testResult {
+                        Text(testResult).font(.footnote).foregroundStyle(.secondary)
+                    }
                 } header: {
                     Text("How alerts reach you")
                 } footer: {
@@ -75,6 +89,32 @@ struct NotificationSettingsView: View {
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
         .refreshable { await load() }
+    }
+
+    /// Registers this device again (in case it never did), then asks Nidus to push to the person's own devices.
+    private func sendTest() async {
+        testing = true
+        testResult = nil
+        defer { testing = false }
+        let settings = await UNUserNotificationCenter.current().notificationSettings()
+        if settings.authorizationStatus == .denied {
+            testResult = "Notifications are off for Nidus in Settings. Turn them on, then try again."
+            return
+        }
+        await PushRegistration.start(store)
+        // Give APNs a moment to hand over the device token before Nidus looks for this device.
+        try? await Task.sleep(for: .seconds(2))
+        do {
+            let result = try await store.convex.sendTestPush()
+            testResult = switch result.status {
+            case "sent": "Sent to \(result.detail). It should arrive in a few seconds."
+            case "not_configured": "Push isn't set up on this Nidus server yet. Alerts still reach your inbox and email."
+            case "skipped": "This device hasn't registered for push yet. Allow notifications, wait a moment, and try again."
+            default: "Apple didn't deliver it (\(result.detail)). Sign out and back in to register this device again."
+            }
+        } catch {
+            testResult = error.localizedDescription
+        }
     }
 
     private func binding(_ keyPath: WritableKeyPath<NotificationPreferencesUpdate, Bool>) -> Binding<Bool> {

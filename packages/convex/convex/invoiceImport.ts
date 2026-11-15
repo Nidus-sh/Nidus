@@ -1,4 +1,4 @@
-import { canonicalSku, normalizeSerial, type InvoiceExtraction } from "@itam/shared";
+import { INVOICE_READ_MAX_LINES, canonicalSku, normalizeInvoiceRead, normalizeSerial, type InvoiceExtraction } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -47,6 +47,77 @@ export const start = mutation({
       tenantId: invoice.tenantId,
       actorUserId: access.user._id,
       action: "catalog.invoice_read_started",
+      entityTable: "invoices",
+      entityId: invoice._id,
+    });
+    return { extractionId };
+  },
+});
+
+const nullableString = v.union(v.string(), v.null());
+const nullableNumber = v.union(v.number(), v.null());
+
+/** Who read on the device: `apple:` and a short model name, e.g. `apple:on-device`. */
+const DEVICE_READER = /^apple:[a-z0-9._-]{1,40}$/;
+
+/**
+ * Saves an invoice read done on the person's Apple device (Foundation Models in the iOS/Mac app). The file never
+ * leaves the device for reading and no company AI key is used, so this works whether or not Administration → AI is
+ * set up. The result is cleaned exactly like a cloud read and waits for review the same way: nothing is created
+ * until a person confirms it, on the device or on the web.
+ */
+export const saveDeviceRead = mutation({
+  args: {
+    invoiceId: v.id("invoices"),
+    readBy: v.string(),
+    read: v.object({
+      vendor: nullableString,
+      invoiceNumber: nullableString,
+      invoiceDate: nullableString,
+      currency: nullableString,
+      total: nullableNumber,
+      lines: v.array(
+        v.object({
+          description: v.string(),
+          kind: v.union(v.literal("asset"), v.literal("stock"), v.literal("other")),
+          quantity: v.number(),
+          unitPrice: nullableNumber,
+          lineTotal: nullableNumber,
+          manufacturer: nullableString,
+          model: nullableString,
+          partNumber: nullableString,
+          serialNumbers: v.array(v.string()),
+          categoryName: nullableString,
+        }),
+      ),
+    }),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
+    await assertModuleOn(ctx, access.company._id, "invoices");
+    const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
+    if (!DEVICE_READER.test(args.readBy)) {
+      throw itamError("BAD_REQUEST", "Device reads must name an Apple on-device model.");
+    }
+    if (args.read.lines.length > INVOICE_READ_MAX_LINES * 2) {
+      throw itamError("BAD_REQUEST", "That read has too many lines.");
+    }
+    const result = normalizeInvoiceRead(args.read);
+    const now = Date.now();
+    const extractionId = await ctx.db.insert("invoiceExtractions", {
+      tenantId: invoice.tenantId,
+      invoiceId: invoice._id,
+      status: "ready",
+      readBy: args.readBy,
+      resultJson: JSON.stringify(result),
+      requestedByUserId: access.user._id,
+      createdAt: now,
+      updatedAt: now,
+    });
+    await writeAudit(ctx, {
+      tenantId: invoice.tenantId,
+      actorUserId: access.user._id,
+      action: "catalog.invoice_read_on_device",
       entityTable: "invoices",
       entityId: invoice._id,
     });

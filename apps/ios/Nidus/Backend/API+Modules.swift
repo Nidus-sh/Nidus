@@ -241,9 +241,69 @@ nonisolated struct Invoice: Decodable, Identifiable {
     let createdAt: Double
     let assets: [LinkedAsset]
     let stock: [LinkedStock]
+    /// Amount, date and vendor (#70); missing from older servers.
+    var amountMinor: Double?
+    var currency: String?
+    var invoiceDate: Double?
+    var vendor: String?
 }
 
 nonisolated struct InvoiceList: Decodable { let invoices: [Invoice] }
+
+/// `invoiceImport:latest`: the newest read of an invoice. `enabled` is the company's cloud reader only.
+nonisolated struct InvoiceReadState: Decodable {
+    nonisolated struct Line: Decodable, Hashable {
+        let description: String
+        let kind: String
+        let quantity: Double
+        let unitPriceMinor: Double?
+        let lineTotalMinor: Double?
+        let manufacturer: String?
+        let model: String?
+        let partNumber: String?
+        let serialNumbers: [String]
+        let categoryName: String?
+    }
+
+    nonisolated struct Result: Decodable {
+        let vendor: String?
+        let invoiceNumber: String?
+        let invoiceDate: Double?
+        let currency: String?
+        let totalMinor: Double?
+        let lines: [Line]
+    }
+
+    nonisolated struct Match: Decodable {
+        nonisolated struct ExistingAsset: Decodable, Hashable { let serial: String; let assetId: ConvexID; let assetTag: String; let name: String }
+        nonisolated struct StockMatch: Decodable, Hashable { let id: ConvexID; let sku: String; let name: String; let exactSku: Bool }
+        let existingAssets: [ExistingAsset]
+        let stockItem: StockMatch?
+        let categoryId: ConvexID?
+    }
+
+    nonisolated struct Summary: Decodable { let assets: Double?; let linked: Double?; let stockLines: Double? }
+
+    nonisolated struct Extraction: Decodable {
+        let id: ConvexID
+        let status: String
+        let readBy: String?
+        let error: String?
+        let createdAt: Double
+        let result: Result?
+        let matches: [Match]
+        let appliedSummary: Summary?
+
+        /// "Apple Intelligence on a device", "anthropic claude-opus-5-5", …
+        var readByLabel: String? {
+            guard let readBy else { return nil }
+            return readBy.hasPrefix("apple:") ? "Apple Intelligence on a device" : readBy.replacingOccurrences(of: ":", with: " ")
+        }
+    }
+
+    let enabled: Bool
+    let extraction: Extraction?
+}
 
 // MARK: - Discovery
 
@@ -849,6 +909,61 @@ extension ConvexClient {
         let upload: Upload = try await mutation("invoices:generateUploadUrl")
         let storageId = try await uploadToStorage(upload.uploadUrl, data: data, contentType: contentType)
         let _: Ignored = try await mutation("invoices:save", A(storageId: storageId, fileName: fileName, contentType: contentType, invoiceNumber: number, assetId: assetId, stockItemId: stockItemId))
+    }
+
+    /// The newest read of an invoice (cloud or on-device) with matches against what the company already has.
+    func invoiceRead(_ invoiceId: ConvexID) async throws -> InvoiceReadState? {
+        struct A: Encodable { let invoiceId: ConvexID }
+        return try await query("invoiceImport:latest", A(invoiceId: invoiceId))
+    }
+
+    /// Starts a read with the company's own AI key (Administration → AI). The result lands on `invoiceRead`.
+    func startInvoiceRead(_ invoiceId: ConvexID) async throws {
+        struct A: Encodable { let invoiceId: ConvexID }
+        let _: Ignored = try await mutation("invoiceImport:start", A(invoiceId: invoiceId))
+    }
+
+    /// Saves a read done on this device with Apple's on-device model, for review.
+    func saveDeviceInvoiceRead(_ invoiceId: ConvexID, read: DeviceInvoiceRead) async throws {
+        struct A: Encodable { let invoiceId: ConvexID; let readBy: String; let read: DeviceInvoiceRead }
+        let _: Ignored = try await mutation("invoiceImport:saveDeviceRead", A(invoiceId: invoiceId, readBy: OnDeviceInvoiceReader.readBy, read: read))
+    }
+
+    func markInvoiceReadApplied(_ extractionId: ConvexID, assets: Int, linked: Int, stockLines: Int) async throws {
+        struct Summary: Encodable { let assets: Int; let linked: Int; let stockLines: Int }
+        struct A: Encodable { let extractionId: ConvexID; let summaryJson: String }
+        let json = String(decoding: try JSONEncoder().encode(Summary(assets: assets, linked: linked, stockLines: stockLines)), as: UTF8.self)
+        let _: Ignored = try await mutation("invoiceImport:markApplied", A(extractionId: extractionId, summaryJson: json))
+    }
+
+    /// Sets the invoice's amount, date and vendor; nil clears a field (all four are sent).
+    func setInvoiceDetails(_ invoiceId: ConvexID, amountMinor: Double?, currency: String?, invoiceDate: Double?, vendor: String?) async throws {
+        struct A: Encodable {
+            let invoiceId: ConvexID; let amountMinor: Double?; let currency: String?; let invoiceDate: Double?; let vendor: String?
+            func encode(to encoder: Encoder) throws {
+                enum K: String, CodingKey { case invoiceId, amountMinor, currency, invoiceDate, vendor }
+                var c = encoder.container(keyedBy: K.self)
+                try c.encode(invoiceId, forKey: .invoiceId)
+                try c.encode(amountMinor, forKey: .amountMinor)
+                try c.encode(currency, forKey: .currency)
+                try c.encode(invoiceDate, forKey: .invoiceDate)
+                try c.encode(vendor, forKey: .vendor)
+            }
+        }
+        let _: Ignored = try await mutation("invoices:setDetails", A(invoiceId: invoiceId, amountMinor: amountMinor, currency: currency, invoiceDate: invoiceDate, vendor: vendor))
+    }
+
+    /// A new stock item from an invoice line, with its unit cost when known.
+    func createStockItem(sku: String, name: String, categoryId: ConvexID?, unitCostMinor: Double?, unitCurrency: String?) async throws -> ConvexID {
+        struct A: Encodable { let sku: String; let name: String; let categoryId: ConvexID?; let unitCostMinor: Double?; let unitCurrency: String? }
+        struct R: Decodable { let stockItemId: ConvexID }
+        let r: R = try await mutation("stock:create", A(sku: sku, name: name, categoryId: categoryId, unitCostMinor: unitCostMinor, unitCurrency: unitCurrency))
+        return r.stockItemId
+    }
+
+    func setStockUnitCost(_ stockItemId: ConvexID, unitCostMinor: Double, unitCurrency: String) async throws {
+        struct A: Encodable { let stockItemId: ConvexID; let unitCostMinor: Double; let unitCurrency: String }
+        let _: Ignored = try await mutation("stock:setUnitCost", A(stockItemId: stockItemId, unitCostMinor: unitCostMinor, unitCurrency: unitCurrency))
     }
 
     func linkInvoice(_ id: ConvexID, assetId: ConvexID? = nil, stockItemId: ConvexID? = nil, unlink: Bool = false) async throws {

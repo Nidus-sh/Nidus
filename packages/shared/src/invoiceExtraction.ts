@@ -48,3 +48,58 @@ export function cleanQuantity(value: number | null | undefined) {
   const rounded = Math.round(value);
   return Math.min(Math.max(rounded, 1), 10_000);
 }
+
+/** A raw read, as a model returns it: amounts in major units, the date as `yyyy-mm-dd`. */
+export type RawInvoiceRead = {
+  vendor: string | null;
+  invoiceNumber: string | null;
+  invoiceDate: string | null;
+  currency: string | null;
+  total: number | null;
+  lines: Array<{
+    description: string;
+    kind: InvoiceLineKind;
+    quantity: number;
+    unitPrice: number | null;
+    lineTotal: number | null;
+    manufacturer: string | null;
+    model: string | null;
+    partNumber: string | null;
+    serialNumbers: string[];
+    categoryName: string | null;
+  }>;
+};
+
+function cleanText(value: string | null | undefined, max: number) {
+  const text = value?.trim().replace(/\s+/g, " ");
+  return text ? text.slice(0, max) : null;
+}
+
+/**
+ * Cleans a raw read into what is stored for review. Used for reads by the company's cloud provider and for reads
+ * done on an Apple device, so both are held to the same lengths and limits.
+ */
+export function normalizeInvoiceRead(parsed: RawInvoiceRead): InvoiceExtraction {
+  const currency = parsed.currency?.trim().toUpperCase();
+  return {
+    vendor: cleanText(parsed.vendor, 120),
+    invoiceNumber: cleanText(parsed.invoiceNumber, 64),
+    invoiceDate: isoDateToUtc(parsed.invoiceDate),
+    currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : null,
+    totalMinor: majorToMinor(parsed.total),
+    lines: parsed.lines.slice(0, INVOICE_READ_MAX_LINES).map((line) => ({
+      description: cleanText(line.description, 200) ?? "Line item",
+      kind: line.kind,
+      quantity: cleanQuantity(line.quantity),
+      unitPriceMinor: majorToMinor(line.unitPrice),
+      lineTotalMinor: majorToMinor(line.lineTotal),
+      manufacturer: cleanText(line.manufacturer, 80),
+      model: cleanText(line.model, 80),
+      partNumber: cleanText(line.partNumber, 40),
+      serialNumbers: [
+        ...new Set(line.serialNumbers.map((serial) => serial.trim()).filter((serial) => serial.length > 0 && serial.length <= 80)),
+      ].slice(0, 200),
+      categoryName: cleanText(line.categoryName, 80),
+    })),
+  };
+}

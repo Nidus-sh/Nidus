@@ -280,7 +280,7 @@ export const deliveryBundle = internalQuery({
       companyName: company ? company.brandName?.trim() || company.name : null,
       pushDevices: devices
         .filter((row) => row.tenantId === notification.tenantId && !row.disabledAt)
-        .map((row) => ({ token: row.token, environment: row.environment })),
+        .map((row) => ({ token: row.token, environment: row.environment, bundleId: row.bundleId ?? null })),
       href: notification.href ?? null,
       title: notification.title,
       body: notification.body,

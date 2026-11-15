@@ -33,6 +33,19 @@ export async function apnsProviderToken(config: ApnsConfig, nowSeconds: number) 
   return `${signingInput}.${bytesToBase64Url(signature)}`;
 }
 
+/**
+ * The APNs topic for a device: its own bundle id when it is the configured app or a sibling build of it
+ * (`sh.nidus.app.devbuild` beside `sh.nidus.app.prod`), so a Debug build signed in to prod still gets alerts.
+ * The team's APNs key covers every app in the team. Anything else falls back to `APNS_BUNDLE_ID`.
+ */
+export function apnsTopic(config: ApnsConfig, deviceBundleId: string | null | undefined) {
+  if (!deviceBundleId || deviceBundleId === config.bundleId) return config.bundleId;
+  const family = config.bundleId.slice(0, config.bundleId.lastIndexOf(".") + 1);
+  return family.length > 1 && deviceBundleId.startsWith(family) && !deviceBundleId.slice(family.length).includes(".")
+    ? deviceBundleId
+    : config.bundleId;
+}
+
 export function apnsPayload(args: { title: string; body: string; href: string | null; notificationId: string }) {
   return JSON.stringify({
     aps: { alert: { title: args.title.slice(0, 140), body: args.body.slice(0, 400) }, sound: "default" },

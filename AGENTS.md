@@ -18,7 +18,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `MARKETING_VERSION`: a new feature bumps the minor version and drops the patch (`1.0` → `1.1`, `1.1.2` → `1.2`). A bug fix only bumps the patch (`1.1` → `1.1.1` → `1.1.2`).
   - A change with both features and fixes counts as a feature. Bump once per change set, not once per file.
 - iOS signs in with a Better Auth bearer token (`bearer` plugin plus `lib/mobileAuthPlugin.ts` for Microsoft). Release builds can reach only prod Convex; Debug builds can pick dev.
-- Push alerts go to iOS through APNs (`push.ts`, `pushNode.ts` over HTTP/2, `lib/apns.ts`). Without `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` and `APNS_BUNDLE_ID` on Convex, the `push` channel records `not_configured`. The app registers its token after sign-in (`Push/PushRegistration.swift`).
+- Push alerts go to iOS through APNs (`push.ts`, `pushNode.ts` over HTTP/2, `lib/apns.ts`). Without `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` and `APNS_BUNDLE_ID` on Convex, the `push` channel records `not_configured`. The app registers its token after sign-in (`Push/PushRegistration.swift`), with its APNs gateway read from the signed provisioning profile (never from `DEBUG`) and its bundle id, which is the push topic when it is a sibling of `APNS_BUNDLE_ID`.
 - Platform-operator features are **web only**.
 
 ## Deployments
@@ -66,7 +66,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `lib/locationScope.ts`: per-user location scope (#66); use `requireScoped` for asset/stock endpoints
   - `imports.ts` with shared `csvImport.ts`: asset and stock CSV import (dry-run query, all-or-nothing commit)
   - `ai.ts` + `lib/aiConfig.ts`: each company's own Anthropic/OpenAI key (Nidus supplies no AI)
-  - `invoiceImport.ts` + `invoiceImportRead.ts` (Node action, Anthropic and OpenAI SDKs): read an invoice, review in `components/invoice-review.tsx`
+  - `invoiceImport.ts` + `invoiceImportRead.ts` (Node action, Anthropic and OpenAI SDKs): read an invoice, review in `components/invoice-review.tsx`. The iOS/Mac app reads on the device with Apple Foundation Models (`apps/ios/Nidus/Invoices/OnDeviceInvoiceReader.swift`) and saves with `invoiceImport:saveDeviceRead` (no company key)
   - `fiscal.ts` with `lib/fiscal.ts` and shared `fiscal.ts`: depreciation policy, fiscal year, cost center budgets (#70)
   - `dataExports.ts` with shared `dataExport.ts` and `xlsx.ts`: export center (background CSV or XLSX jobs in file storage, 7-day retention)
   - `reportSchedules.ts` with `lib/reportSchedules.ts`: scheduled reports (#71), run by the 15-minute cron as the owner

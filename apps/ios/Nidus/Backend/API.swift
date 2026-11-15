@@ -420,6 +420,8 @@ nonisolated struct StockMoveInput: Encodable {
     var recipientPersonId: ConvexID?
     /// Issue only (#88): the project the stock is used on.
     var projectId: ConvexID?
+    /// Receipt only: the invoice the stock arrived on.
+    var invoiceId: ConvexID?
 }
 
 // MARK: - Locations and categories
@@ -608,6 +610,9 @@ extension ConvexClient {
     func updateNotificationPreferences(_ prefs: NotificationPreferencesUpdate) async throws {
         let _: Ignored = try await mutation("notifications:updateMyPreferences", prefs)
     }
+    /// Pushes a test alert to the signed-in person's devices; `status` is sent, failed, not_configured or skipped.
+    func sendTestPush() async throws -> PushTestResult { try await action("pushNode:sendTest") }
+
     func markRead(_ id: ConvexID) async throws { let _: Ignored = try await mutation("notifications:markRead", IDArgs(notificationId: id)) }
     func markUnread(_ id: ConvexID) async throws { let _: Ignored = try await mutation("notifications:markUnread", IDArgs(notificationId: id)) }
     func dismissNotification(_ id: ConvexID) async throws { let _: Ignored = try await mutation("notifications:dismiss", IDArgs(notificationId: id)) }
@@ -816,3 +821,5 @@ extension ConvexClient {
         let _: Ignored = try await mutation("profile:updateMyDisplayName", Args(displayName: name))
     }
 }
+
+nonisolated struct PushTestResult: Decodable { let status: String; let detail: String }

@@ -132,7 +132,7 @@ export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invo
       <Section title="Reading the invoice">
         <p className="flex items-center gap-2 rounded-lg border px-4 py-6 text-sm text-muted-foreground">
           <Spinner />
-          Pulling out the vendor, totals, and line items{extraction.readBy ? ` with ${extraction.readBy.replace(":", " ")}` : ""}. This
+          Pulling out the vendor, totals, and line items{extraction.readBy ? ` with ${readerLabel(extraction.readBy)}` : ""}. This
           usually takes under a minute.
         </p>
       </Section>
@@ -410,7 +410,7 @@ function ReviewForm({
       title={extractionId ? "Review what was read" : "Add items by hand"}
       description={
         extractionId
-          ? `Check each line. Nothing is created until you press Create and link.${readBy ? ` Read by ${readBy.replace(":", " ")}.` : ""}`
+          ? `Check each line. Nothing is created until you press Create and link.${readBy ? ` Read by ${readerLabel(readBy)}.` : ""}`
           : "Add a line for each thing on the invoice. Search for items already in Nidus, or create new ones. Nothing is created until you press Create and link."
       }
       actions={actions}
@@ -812,4 +812,9 @@ function LineCard({
       ) : null}
     </div>
   );
+}
+
+/** "anthropic:claude-opus-5-5" → "anthropic claude-opus-5-5"; reads done in the Apple app say so. */
+function readerLabel(readBy: string) {
+  return readBy.startsWith("apple:") ? "Apple Intelligence on a device" : readBy.replace(":", " ");
 }

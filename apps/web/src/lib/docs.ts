@@ -716,7 +716,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "data",
     title: "Invoices",
     summary:
-      "Upload purchase invoices, link them to assets and stock, record amounts and vendors, and let your own AI key read an invoice to fill in the details.",
+      "Upload purchase invoices, link them to assets and stock, record amounts and vendors, and have AI (your own key, or Apple Intelligence on a device) read the details.",
     sections: [
       {
         id: "upload",
@@ -733,6 +733,9 @@ export const DOC_PAGES: readonly DocPage[] = [
         blocks: [
           p(
             "If your admin has added an Anthropic or OpenAI API key on **Administration → AI**, Nidus can read an uploaded invoice and propose its lines. You review every line before anything is created. Nidus does not provide AI itself; the invoice goes only to your company's own provider.",
+          ),
+          p(
+            "In the Nidus app on iPhone, iPad, or Mac, open an invoice and tap **Read on this device**. Apple Intelligence reads the file on the device itself: it is not sent to any AI provider, and no API key is needed. Then tap **Review** to check each line and create or link the assets and stock. A read done on a device also shows on the invoice's web page, so you can review it there instead. It needs a device with Apple Intelligence turned on. The app can also read with your company's AI key, or you can tap **Add items by hand** and search for assets already in Nidus.",
           ),
         ],
       },

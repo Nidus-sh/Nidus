@@ -8,8 +8,7 @@ func color(_ hex: UInt32, _ a: CGFloat = 1) -> CGColor {
     CGColor(srgbRed: CGFloat((hex >> 16) & 0xff) / 255, green: CGFloat((hex >> 8) & 0xff) / 255, blue: CGFloat(hex & 0xff) / 255, alpha: a)
 }
 
-func render(_ variant: Variant, to path: String) {
-    let size = 1024
+func render(_ variant: Variant, to path: String, size: Int = 1024) {
     let space = CGColorSpace(name: CGColorSpace.sRGB)!
     let alpha: CGImageAlphaInfo = variant == .light ? .noneSkipLast : .premultipliedLast
     let ctx = CGContext(data: nil, width: size, height: size, bitsPerComponent: 8, bytesPerRow: 0, space: space,
@@ -27,7 +26,7 @@ func render(_ variant: Variant, to path: String) {
     }
 
     // 32-unit viewBox mapped to 880 px, centered; the mark is ~58% of the icon.
-    let scale: CGFloat = 860 / 32
+    let scale: CGFloat = 860 / 32 * CGFloat(size) / 1024
     let offset = (CGFloat(size) - 32 * scale) / 2
     ctx.translateBy(x: offset, y: offset + 0.4 * scale) // nudge down: the mark sits a little high in its box
     ctx.scaleBy(x: scale, y: scale)
@@ -76,3 +75,11 @@ let dir = CommandLine.arguments[1]
 render(.light, to: dir + "/AppIcon.png")
 render(.dark, to: dir + "/AppIcon-Dark.png")
 render(.tinted, to: dir + "/AppIcon-Tinted.png")
+
+// Launch screen and splash (`LaunchMark` image set): the mark alone, 120 pt, on the `LaunchBackground` color.
+if CommandLine.arguments.count > 2 {
+    let launch = CommandLine.arguments[2]
+    render(.dark, to: launch + "/LaunchMark.png", size: 120)
+    render(.dark, to: launch + "/LaunchMark@2x.png", size: 240)
+    render(.dark, to: launch + "/LaunchMark@3x.png", size: 360)
+}

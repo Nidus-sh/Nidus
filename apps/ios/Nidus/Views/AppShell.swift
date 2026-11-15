@@ -189,6 +189,7 @@ final class Router {
 /// owns what both share: the router, the scanner and the unread count.
 struct AppShell: View {
     @Environment(SessionStore.self) private var store
+    @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var router = Router()
 
@@ -208,8 +209,26 @@ struct AppShell: View {
             }
         }
         .task(id: "\(router.tab)-\(router.item)") { await refreshUnread() }
+        .onChange(of: PushTaps.shared.pending, initial: true) { _, tap in
+            if let tap { Task { await openPush(tap) } }
+        }
         .onChange(of: store.access?.user?.id, initial: true) { _, userId in
             router.recents.use(backend: store.backend, userId: userId)
+        }
+    }
+
+    /// Opens a tapped push alert like a tap in the inbox, and marks it read. One without a link opens the inbox.
+    private func openPush(_ tap: PushTap) async {
+        PushTaps.shared.pending = nil
+        switch LinkTarget(href: tap.href) {
+        case let .external(url)?: openURL(url)
+        case let target?: router.follow(target)
+        case nil: router.open(.inbox)
+        }
+        // Test notifications (Profile → Notifications) have no inbox row.
+        if let id = tap.notificationId, !id.hasPrefix("test-") {
+            try? await store.convex.markRead(id)
+            await refreshUnread()
         }
     }
 

@@ -33,4 +33,4 @@ Home, Assets, Inventory, People and Search tabs on the system (Liquid Glass) tab
 - Dev Microsoft sign-in needs the local web server (`pnpm dev:web`, port 43123) and the Simulator.
 - Push: the `push` alert channel records `not_configured` until APNs registration and send are added.
 - Scanning: AVFoundation reads the types in `packages/shared/src/scan.ts`; codes go through `ScanCode.normalize` (same rules as `normalizeScanCode`) before `scan:identify`. An asset's QR content is exactly its asset tag.
-- App icon: the web's nest mark (`apps/web/src/components/brand-mark.tsx`) drawn at 1024 px in brand colors, with dark and tinted variants. Regenerate with `swift apps/ios/scripts/render-app-icon.swift apps/ios/Nidus/Assets.xcassets/AppIcon.appiconset`.
+- App icon: the web's nest mark (`apps/web/src/components/brand-mark.tsx`) drawn at 1024 px in brand colors, with dark and tinted variants. Regenerate with `swift apps/ios/scripts/render-app-icon.swift apps/ios/Nidus/Assets.xcassets/AppIcon.appiconset apps/ios/Nidus/Assets.xcassets/LaunchMark.imageset` (the second folder also renders the launch screen mark).

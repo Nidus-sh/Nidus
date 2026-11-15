@@ -1,7 +1,7 @@
 import { afterEach, describe, expect, test } from "vitest";
 import { bootTwoCompanies } from "../test/kit";
 import { api, internal } from "./_generated/api";
-import { apnsConfig, apnsPayload, apnsProviderToken } from "./lib/apns";
+import { apnsConfig, apnsPayload, apnsProviderToken, apnsTopic } from "./lib/apns";
 
 const TOKEN = "a".repeat(64);
 
@@ -22,12 +22,49 @@ describe("push devices", () => {
     expect((await t.run(async (ctx) => ctx.db.query("pushDevices").first()))!.disabledAt).toBeTypeOf("number");
   });
 
+  test("records the app's bundle id, and refuses one that is not a bundle id", async () => {
+    const { t, admin } = await bootTwoCompanies();
+    await expect(
+      admin.mutation(api.push.registerDevice, { token: TOKEN, environment: "sandbox", bundleId: "not a bundle" }),
+    ).rejects.toThrow(/bundle id/);
+    await admin.mutation(api.push.registerDevice, { token: TOKEN, environment: "sandbox", bundleId: "sh.nidus.app.devbuild" });
+    expect(await t.run(async (ctx) => ctx.db.query("pushDevices").first())).toMatchObject({
+      environment: "sandbox",
+      bundleId: "sh.nidus.app.devbuild",
+    });
+  });
+
+  test("a device's own build is the topic when it is a sibling of the configured app", () => {
+    const config = { keyId: "ABCDE12345", teamId: "5NGS826ZP7", privateKeyPem: "", bundleId: "sh.nidus.app.prod" };
+    expect(apnsTopic(config, null)).toBe("sh.nidus.app.prod");
+    expect(apnsTopic(config, "sh.nidus.app.prod")).toBe("sh.nidus.app.prod");
+    expect(apnsTopic(config, "sh.nidus.app.devbuild")).toBe("sh.nidus.app.devbuild");
+    expect(apnsTopic(config, "com.other.app")).toBe("sh.nidus.app.prod");
+    expect(apnsTopic(config, "sh.nidus.app.dev.extra")).toBe("sh.nidus.app.prod");
+  });
+
   test("without APNs keys the channel is not configured", async () => {
     const { t } = await bootTwoCompanies();
     expect(apnsConfig()).toBeNull();
     expect(
       await t.action(internal.pushNode.sendApns, { devices: [{ token: TOKEN, environment: "production" }], title: "x", body: "y", href: null, notificationId: "n1" }),
     ).toEqual({ status: "not_configured", detail: "push" });
+  });
+});
+
+describe("test notification", () => {
+  test("reports the setup, then no device, for the signed-in person only", async () => {
+    const { admin, tech } = await bootTwoCompanies();
+    expect(await admin.action(api.pushNode.sendTest, {})).toEqual({ status: "not_configured", detail: "push" });
+    const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+    const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+    process.env.APNS_KEY_ID = "ABCDE12345";
+    process.env.APNS_TEAM_ID = "5NGS826ZP7";
+    process.env.APNS_PRIVATE_KEY = `-----BEGIN PRIVATE KEY-----\\n${btoa(String.fromCharCode(...pkcs8))}\\n-----END PRIVATE KEY-----`;
+    process.env.APNS_BUNDLE_ID = "sh.nidus.app.prod";
+    // Another person's device is never a target.
+    await tech.mutation(api.push.registerDevice, { token: TOKEN, environment: "sandbox" });
+    expect(await admin.action(api.pushNode.sendTest, {})).toEqual({ status: "skipped", detail: "no_device" });
   });
 });
 

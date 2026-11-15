@@ -2203,6 +2203,8 @@ export default defineSchema({
     /** APNs device token, lowercase hex. */
     token: v.string(),
     environment: v.union(v.literal("production"), v.literal("sandbox")),
+    /** The app's bundle id (Debug and Release builds differ); the APNs topic. Unset on older apps. */
+    bundleId: v.optional(v.string()),
     createdAt: v.number(),
     lastSeenAt: v.number(),
     /** Set when APNs answers that the token is no longer valid. */

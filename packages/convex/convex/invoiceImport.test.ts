@@ -261,6 +261,77 @@ describe("invoice reading (#70 follow-up)", () => {
     }
   });
 
+  test("a read done on an Apple device is saved for review without a company AI key", async () => {
+    const { t, admin, viewer, other, companyA } = await boot();
+    const invoiceId = await makeInvoice(t, companyA);
+    const laptops = await admin.mutation(api.categories.create, { name: "Laptops", kind: "asset" });
+    const read = {
+      vendor: "  CDW   Direct ",
+      invoiceNumber: "INV-9",
+      invoiceDate: "2026-11-01",
+      currency: "usd",
+      total: 2129.9,
+      lines: [
+        {
+          description: "Latitude laptop",
+          kind: "asset" as const,
+          quantity: 2.4,
+          unitPrice: 1000,
+          lineTotal: 2000,
+          manufacturer: "Dell",
+          model: "Latitude 7450",
+          partNumber: null,
+          serialNumbers: ["SN-1", " SN-1 ", "", "SN-2"],
+          categoryName: "laptops",
+        },
+        {
+          description: "Shipping",
+          kind: "other" as const,
+          quantity: 0,
+          unitPrice: -5,
+          lineTotal: null,
+          manufacturer: null,
+          model: null,
+          partNumber: null,
+          serialNumbers: [],
+          categoryName: null,
+        },
+      ],
+    };
+    // No AI key is set: cloud reading is off, but a device read is still accepted.
+    expect(await admin.query(api.invoiceImport.enabled, {})).toBe(false);
+    await expect(viewer.mutation(api.invoiceImport.saveDeviceRead, { invoiceId, readBy: "apple:on-device", read })).rejects.toThrow(
+      /assets.write or inventory.write/,
+    );
+    await expect(other.mutation(api.invoiceImport.saveDeviceRead, { invoiceId, readBy: "apple:on-device", read })).rejects.toThrow(
+      /not found/,
+    );
+    await expect(admin.mutation(api.invoiceImport.saveDeviceRead, { invoiceId, readBy: "anthropic:claude-opus-5-5", read })).rejects.toThrow(
+      /Apple on-device/,
+    );
+    const { extractionId } = await admin.mutation(api.invoiceImport.saveDeviceRead, { invoiceId, readBy: "apple:on-device", read });
+    const latest = await admin.query(api.invoiceImport.latest, { invoiceId });
+    expect(latest?.enabled).toBe(false);
+    expect(latest?.extraction).toMatchObject({
+      id: extractionId,
+      status: "ready",
+      readBy: "apple:on-device",
+      result: {
+        vendor: "CDW Direct",
+        invoiceDate: Date.UTC(2026, 10, 1),
+        currency: "USD",
+        totalMinor: 212990,
+        lines: [
+          { quantity: 2, unitPriceMinor: 100000, serialNumbers: ["SN-1", "SN-2"] },
+          { quantity: 1, unitPriceMinor: null },
+        ],
+      },
+    });
+    expect(latest?.extraction?.matches[0]?.categoryId).toBe(laptops.categoryId);
+    await admin.mutation(api.invoiceImport.markApplied, { extractionId, summaryJson: JSON.stringify({ assets: 2 }) });
+    expect((await admin.query(api.invoiceImport.latest, { invoiceId }))?.extraction?.status).toBe("applied");
+  });
+
   test("a failed read reports why", async () => {
     const { t, admin, companyA } = await boot();
     await useKey(admin);

@@ -3,14 +3,7 @@
 
 import Anthropic from "@anthropic-ai/sdk";
 import { betaZodOutputFormat } from "@anthropic-ai/sdk/helpers/beta/zod";
-import {
-  INVOICE_READ_MAX_BYTES,
-  INVOICE_READ_MAX_LINES,
-  cleanQuantity,
-  isoDateToUtc,
-  majorToMinor,
-  type InvoiceExtraction,
-} from "@itam/shared";
+import { INVOICE_READ_MAX_BYTES, normalizeInvoiceRead, type InvoiceExtraction } from "@itam/shared";
 import { v } from "convex/values";
 import OpenAI from "openai";
 import { zodTextFormat } from "openai/helpers/zod";
@@ -112,28 +105,7 @@ export const read = internalAction({
       await fail(outcome.error);
       return;
     }
-    const parsed = outcome.parsed;
-
-    const currency = parsed.currency?.trim().toUpperCase();
-    const result: InvoiceExtraction = {
-      vendor: clean(parsed.vendor, 120),
-      invoiceNumber: clean(parsed.invoiceNumber, 64),
-      invoiceDate: isoDateToUtc(parsed.invoiceDate),
-      currency: currency && /^[A-Z]{3}$/.test(currency) ? currency : null,
-      totalMinor: majorToMinor(parsed.total),
-      lines: parsed.lines.slice(0, INVOICE_READ_MAX_LINES).map((line) => ({
-        description: clean(line.description, 200) ?? "Line item",
-        kind: line.kind,
-        quantity: cleanQuantity(line.quantity),
-        unitPriceMinor: majorToMinor(line.unitPrice),
-        lineTotalMinor: majorToMinor(line.lineTotal),
-        manufacturer: clean(line.manufacturer, 80),
-        model: clean(line.model, 80),
-        partNumber: clean(line.partNumber, 40),
-        serialNumbers: [...new Set(line.serialNumbers.map((serial) => serial.trim()).filter((serial) => serial.length > 0 && serial.length <= 80))].slice(0, 200),
-        categoryName: clean(line.categoryName, 80),
-      })),
-    };
+    const result: InvoiceExtraction = normalizeInvoiceRead(outcome.parsed);
     await ctx.runMutation(internal.invoiceImport.finishRead, {
       extractionId: args.extractionId,
       resultJson: JSON.stringify(result),
@@ -217,11 +189,6 @@ async function readWithOpenAI(apiKey: string, model: string, file: FileInput, pr
     if (error instanceof OpenAI.APIError) return { ok: false, error: `OpenAI returned an error (${error.status ?? "network"}). Try again.` };
     return { ok: false, error: "Invoice reading failed. Try again." };
   }
-}
-
-function clean(value: string | null | undefined, max: number) {
-  const text = value?.trim().replace(/\s+/g, " ");
-  return text ? text.slice(0, max) : null;
 }
 
 function toBase64(bytes: Uint8Array) {

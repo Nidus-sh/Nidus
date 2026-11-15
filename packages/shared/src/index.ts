@@ -520,9 +520,11 @@ export {
   cleanQuantity,
   isoDateToUtc,
   majorToMinor,
+  normalizeInvoiceRead,
   type InvoiceExtraction,
   type InvoiceExtractionLine,
   type InvoiceLineKind,
+  type RawInvoiceRead,
 } from "./invoiceExtraction";
 export {
   AI_MODEL_SUGGESTIONS,

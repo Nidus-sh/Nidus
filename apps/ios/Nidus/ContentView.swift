@@ -7,7 +7,8 @@ struct ContentView: View {
         Group {
             switch store.phase {
             case .restoring:
-                ProgressView("Signing in…")
+                SplashView()
+                    .transition(.opacity)
             case .signedOut:
                 SignInView()
             case .signedIn:

@@ -553,6 +553,7 @@ struct InvoiceDetailView: View {
                         ShareLink(item: url) { Label("Share", systemImage: "square.and.arrow.up") }
                     }
                 }
+                InvoiceItemsSection(invoice: invoice) { Task { await load() } }
                 Section("Assets") {
                     ForEach(invoice.assets) { asset in
                         RouteLink(Route.asset(asset.id)) { LabeledContent(asset.name, value: asset.assetTag) }
@@ -583,6 +584,7 @@ struct InvoiceDetailView: View {
         .navigationTitle(invoice?.invoiceNumber ?? "Invoice")
         .navigationBarTitleDisplayMode(.inline)
         .task { await load() }
+        .refreshable { await load() }
         .sheet(isPresented: $linkingStock) {
             NavigationStack {
                 StockPicker { item in

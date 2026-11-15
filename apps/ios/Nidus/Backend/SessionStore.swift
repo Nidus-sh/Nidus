@@ -221,9 +221,10 @@ final class SessionStore {
 
     // MARK: Private
 
+    /// A fresh sign-in stays on the sign-in screen (its button shows progress) until access loads; only a
+    /// restore at launch shows the splash.
     private func begin(_ token: String) async {
         store(token)
-        phase = .restoring
         await loadAccess()
     }
 
@@ -235,13 +236,9 @@ final class SessionStore {
 
     /// Registers this device's APNs token so alerts with the push channel reach it.
     func registerPushDevice(_ token: String) async {
-        struct Args: Encodable { let token: String; let environment: String }
-        #if DEBUG
-        let environment = "sandbox"
-        #else
-        let environment = "production"
-        #endif
-        let _: Ignored? = try? await convex.mutation("push:registerDevice", Args(token: token, environment: environment))
+        struct Args: Encodable { let token: String; let environment: String; let bundleId: String? }
+        let args = Args(token: token, environment: APNsEnvironment.current, bundleId: Bundle.main.bundleIdentifier)
+        let _: Ignored? = try? await convex.mutation("push:registerDevice", args)
     }
 
     private func endSession(callServer: Bool) async {
