@@ -1319,3 +1319,11 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - **Send a test notification** (app: Profile → Notifications): registers the device again, then `pushNode:sendTest` pushes straight to the person's own active devices (`push:testTargets`, same company only) and says what happened: sent, push not set up on the server, no device registered, or APNs's rejection reason. A test alert opens the inbox and has no inbox row to mark read.
 - Not verified on a device: there is no signed-in test account here. To check, sign in on a phone, allow notifications, and use **Send a test notification**.
 
+
+## iOS sign-in redesign and demo (iOS 1.8 build 12, 2026-11-15)
+
+- The sign-in screen is a card on the launch screen's dark background (a faint tint glow behind it), in dark mode only. Compact windows stack the mark and the card. Wide windows put a brand panel (mark, tagline, three features) beside the card, and drop back to the stacked layout when the window is too narrow for both.
+- **Try the demo** (below the company step) calls `POST /api/auth/demo/sign-in` on the Convex site (`lib/demoSignInPlugin.ts`) and reads the bearer plugin's `set-auth-token` header, like company sign-in.
+- **The demo token is never saved to the Keychain.** It lives only in `SessionStore`, so quitting the app ends the demo and the next launch shows sign-in. Closing the last window (Mac, iPad) or app termination also calls server sign-out, as far as the system allows. A demo session never registers for push, since every visitor shares the demo user.
+- While in the demo, a bar above the app (both layouts) says so and has **Exit demo**; Account's Sign out reads Exit demo too.
+- `demo:provision` was run on dev (`flippant-puma-801`) so the demo can be tested there.

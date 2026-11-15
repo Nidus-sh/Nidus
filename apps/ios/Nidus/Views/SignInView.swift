@@ -26,62 +26,114 @@ struct SignInView: View {
     private var slug: String { company.trimmingCharacters(in: .whitespaces).lowercased() }
     private var emailLooksValid: Bool { email.contains("@") && email.contains(".") && !email.contains(" ") }
 
-    var body: some View {
-        NavigationStack {
-            Form {
-                header
+    @Environment(\.horizontalSizeClass) private var sizeClass
+    @State private var openingDemo = false
 
+    var body: some View {
+        ZStack {
+            SignInBackground()
+            if sizeClass == .regular {
+                // iPad, iPhone Duo unfolded, Mac: the brand beside the sign-in card.
+                GeometryReader { proxy in
+                    ScrollView {
+                        ViewThatFits(in: .horizontal) {
+                            HStack(alignment: .center, spacing: 56) {
+                                BrandPanel(large: true)
+                                    .frame(maxWidth: 380, alignment: .leading)
+                                card
+                                    .frame(width: 420)
+                            }
+                            // A narrow wide window (split view, small Mac window): stacked.
+                            VStack(spacing: 28) {
+                                BrandPanel(large: false)
+                                card.frame(maxWidth: 460)
+                            }
+                        }
+                        .padding(40)
+                        .frame(maxWidth: .infinity, minHeight: proxy.size.height)
+                    }
+                    .scrollBounceBehavior(.basedOnSize)
+                }
+            } else {
+                ScrollView {
+                    VStack(spacing: 28) {
+                        BrandPanel(large: false)
+                            .padding(.top, 36)
+                        card
+                    }
+                    .padding(.horizontal, 20)
+                    .padding(.bottom, 32)
+                    .frame(maxWidth: 480)
+                    .frame(maxWidth: .infinity)
+                }
+                .scrollBounceBehavior(.basedOnSize)
+                .scrollDismissesKeyboard(.interactively)
+            }
+        }
+        .preferredColorScheme(.dark)
+        .onChange(of: store.backend) { reset() }
+        .avoidsDuoKeyboard()
+    }
+
+    // MARK: Card
+
+    private var card: some View {
+        VStack(alignment: .leading, spacing: 20) {
+            VStack(alignment: .leading, spacing: 6) {
+                if step != .identify {
+                    Button {
+                        reset()
+                    } label: {
+                        Label("Change company", systemImage: "chevron.backward")
+                            .font(.subheadline.weight(.medium))
+                    }
+                    .buttonStyle(.plain)
+                    .foregroundStyle(.tint)
+                    .padding(.bottom, 6)
+                }
+                Text(brandName.map { "Sign in to \($0)" } ?? "Sign in")
+                    .font(.title2.bold())
+                Text(subtitle)
+                    .font(.subheadline)
+                    .foregroundStyle(.secondary)
+                    .fixedSize(horizontal: false, vertical: true)
+            }
+
+            Group {
                 switch step {
                 case .identify: identifySection
                 case .microsoft: microsoftSection
                 case .password: passwordSection
                 case .code: codeSection
                 }
-
-                if let error {
-                    Section {
-                        Label(error, systemImage: "exclamationmark.triangle.fill")
-                            .foregroundStyle(.red)
-                    }
-                }
-
-                if Backend.isSelectable {
-                    BackendSection()
-                }
             }
-            .disabled(busy)
-            // A sign-in card, not a full-width form, on iPad and Mac.
-            .readableWidth(560, alignment: .center)
-            .navigationTitle(step == .identify ? "Sign in" : brandName ?? slug)
-            .navigationBarTitleDisplayMode(.inline)
-            .toolbar {
-                if step != .identify {
-                    ToolbarItem(placement: .topBarLeading) {
-                        Button("Back", systemImage: "chevron.backward") { reset() }
-                    }
-                }
+            .disabled(busy || openingDemo)
+
+            if let error {
+                Label(error, systemImage: "exclamationmark.triangle.fill")
+                    .font(.footnote)
+                    .foregroundStyle(.red)
+                    .fixedSize(horizontal: false, vertical: true)
+                    .transition(.opacity)
             }
-            .onChange(of: store.backend) { reset() }
-            .avoidsDuoKeyboard()
+
+            if step == .identify {
+                demoSection
+            }
+
+            if Backend.isSelectable {
+                BackendSection()
+            }
         }
-    }
-
-    private var header: some View {
-        Section {
-            VStack(spacing: 8) {
-                Image(systemName: "shippingbox.fill")
-                    .font(.system(size: 44))
-                    .foregroundStyle(.tint)
-                Text(brandName.map { "Sign in to \($0)" } ?? "Sign in to Nidus")
-                    .font(.title2.bold())
-                Text(subtitle)
-                    .font(.subheadline)
-                    .foregroundStyle(.secondary)
-                    .multilineTextAlignment(.center)
-            }
-            .frame(maxWidth: .infinity)
-            .listRowBackground(Color.clear)
+        .padding(24)
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 28))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28)
+                .strokeBorder(.white.opacity(0.08))
         }
+        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+        .animation(.snappy, value: step)
+        .animation(.snappy, value: error)
     }
 
     private var subtitle: String {
@@ -94,66 +146,58 @@ struct SignInView: View {
     }
 
     @ViewBuilder private var identifySection: some View {
-        Section {
-            TextField("Company", text: $company, prompt: Text("your-company"))
-                .textContentType(.organizationName)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focus, equals: .company)
-                .submitLabel(.continue)
-                .onSubmit { Task { await continueFromIdentify() } }
-        } footer: {
-            Text("Your company is the first part of its Nidus address: **company**.nidus.sh.")
-        }
-        Section {
-            Button {
-                Task { await continueFromIdentify() }
-            } label: {
-                ProgressLabel("Continue", busy: busy)
+        VStack(alignment: .leading, spacing: 8) {
+            SignInField(systemImage: "building.2") {
+                HStack(spacing: 0) {
+                    TextField("Company", text: $company, prompt: Text("your-company"))
+                        .textContentType(.organizationName)
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                        .focused($focus, equals: .company)
+                        .submitLabel(.continue)
+                        .onSubmit { Task { await continueFromIdentify() } }
+                    Text(".nidus.sh")
+                        .foregroundStyle(.tertiary)
+                        .accessibilityHidden(true)
+                }
             }
-            .disabled(slug.count < 2)
+            Text("The first part of your company's Nidus address.")
+                .font(.caption)
+                .foregroundStyle(.secondary)
         }
+        primaryButton("Continue", disabled: slug.count < 2) { await continueFromIdentify() }
     }
 
     /// Shown when the Microsoft sheet was closed or failed, to try again.
     @ViewBuilder private var microsoftSection: some View {
-        Section {
-            Button {
-                Task { await startMicrosoft() }
-            } label: {
-                ProgressLabel("Continue with Microsoft", busy: busy)
-            }
-        }
+        primaryButton("Continue with Microsoft", systemImage: "person.badge.key", disabled: false) { await startMicrosoft() }
     }
 
     @ViewBuilder private var passwordSection: some View {
-        Section {
-            TextField("Work email", text: $email, prompt: Text("you@company.com"))
-                .textContentType(.username)
-                .keyboardType(.emailAddress)
-                .textInputAutocapitalization(.never)
-                .autocorrectionDisabled()
-                .focused($focus, equals: .email)
-                .submitLabel(.next)
-                .onSubmit { focus = .password }
-            SecureField("Password", text: $password)
-                .textContentType(.password)
-                .focused($focus, equals: .password)
-                .submitLabel(.go)
-                .onSubmit { Task { await submitPassword() } }
-        }
-        Section {
-            Button {
-                Task { await submitPassword() }
-            } label: {
-                ProgressLabel("Sign in", busy: busy)
+        VStack(spacing: 10) {
+            SignInField(systemImage: "envelope") {
+                TextField("Work email", text: $email, prompt: Text("you@company.com"))
+                    .textContentType(.username)
+                    .keyboardType(.emailAddress)
+                    .textInputAutocapitalization(.never)
+                    .autocorrectionDisabled()
+                    .focused($focus, equals: .email)
+                    .submitLabel(.next)
+                    .onSubmit { focus = .password }
             }
-            .disabled(password.isEmpty || !emailLooksValid)
+            SignInField(systemImage: "lock") {
+                SecureField("Password", text: $password)
+                    .textContentType(.password)
+                    .focused($focus, equals: .password)
+                    .submitLabel(.go)
+                    .onSubmit { Task { await submitPassword() } }
+            }
         }
+        primaryButton("Sign in", disabled: password.isEmpty || !emailLooksValid) { await submitPassword() }
     }
 
     @ViewBuilder private var codeSection: some View {
-        Section {
+        SignInField(systemImage: "number") {
             TextField("Verification code", text: $code)
                 .textContentType(.oneTimeCode)
                 .keyboardType(.asciiCapable)
@@ -163,17 +207,91 @@ struct SignInView: View {
                 .submitLabel(.go)
                 .onSubmit { Task { await submitPassword() } }
         }
-        Section {
-            Button {
-                Task { await submitPassword() }
-            } label: {
-                ProgressLabel("Verify", busy: busy)
+        primaryButton("Verify", disabled: code.count < 6) { await submitPassword() }
+    }
+
+    private func primaryButton(
+        _ title: String,
+        systemImage: String? = nil,
+        disabled: Bool,
+        action: @escaping () async -> Void
+    ) -> some View {
+        Button {
+            Task { await action() }
+        } label: {
+            HStack(spacing: 8) {
+                if busy {
+                    ProgressView()
+                } else {
+                    if let systemImage { Image(systemName: systemImage) }
+                    Text(title).bold()
+                }
             }
-            .disabled(code.count < 6)
+            .frame(maxWidth: .infinity, minHeight: 28)
+        }
+        .buttonStyle(.borderedProminent)
+        .buttonBorderShape(.roundedRectangle(radius: 14))
+        .controlSize(.large)
+        .disabled(disabled)
+    }
+
+    /// The public demo: no account needed.
+    private var demoSection: some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(spacing: 12) {
+                Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
+                Text("or").font(.footnote).foregroundStyle(.secondary)
+                Rectangle().fill(.white.opacity(0.12)).frame(height: 1)
+            }
+            Button {
+                Task { await openDemo() }
+            } label: {
+                HStack(spacing: 12) {
+                    Image(systemName: "play.rectangle.on.rectangle.fill")
+                        .font(.title3)
+                        .foregroundStyle(.tint)
+                        .frame(width: 40, height: 40)
+                        .background(.tint.opacity(0.15), in: .rect(cornerRadius: 10))
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text("Try the demo").font(.subheadline.weight(.semibold))
+                        Text("Explore a sample company. No account needed.")
+                            .font(.caption)
+                            .foregroundStyle(.secondary)
+                            .multilineTextAlignment(.leading)
+                    }
+                    Spacer(minLength: 0)
+                    if openingDemo {
+                        ProgressView()
+                    } else {
+                        Image(systemName: "chevron.forward")
+                            .font(.footnote.weight(.semibold))
+                            .foregroundStyle(.tertiary)
+                    }
+                }
+                .padding(12)
+                .background(.white.opacity(0.05), in: .rect(cornerRadius: 16))
+                .overlay { RoundedRectangle(cornerRadius: 16).strokeBorder(.white.opacity(0.08)) }
+                .contentShape(.rect(cornerRadius: 16))
+            }
+            .buttonStyle(.plain)
+            .disabled(busy || openingDemo)
+            .accessibilityHint("Opens a shared sample company that resets every night.")
         }
     }
 
     // MARK: Actions
+
+    private func openDemo() async {
+        guard !busy, !openingDemo else { return }
+        openingDemo = true
+        error = nil
+        defer { openingDemo = false }
+        do {
+            try await store.signInDemo()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
 
     private func continueFromIdentify() async {
         guard slug.count >= 2, !busy else { return }
@@ -254,19 +372,101 @@ private struct BackendSection: View {
     @Environment(SessionStore.self) private var store
 
     var body: some View {
-        Section {
-            Picker("Backend", selection: Binding(get: { store.backend }, set: { store.select($0) })) {
-                ForEach(Backend.allCases) { backend in
-                    Text(backend.label).tag(backend)
+        VStack(alignment: .leading, spacing: 6) {
+            HStack {
+                Label("Developer backend", systemImage: "hammer")
+                    .font(.footnote.weight(.medium))
+                    .foregroundStyle(.secondary)
+                Spacer()
+                Picker("Backend", selection: Binding(get: { store.backend }, set: { store.select($0) })) {
+                    ForEach(Backend.allCases) { backend in
+                        Text(backend.label).tag(backend)
+                    }
                 }
+                .pickerStyle(.menu)
             }
-            LabeledContent("Deployment", value: store.backend.deployment)
-                .font(.footnote)
-        } header: {
-            Text("Developer")
-        } footer: {
-            Text("Release builds only contain Production. Each backend keeps its own sign-in.")
+            Text("\(store.backend.deployment). Release builds only contain Production. Each backend keeps its own sign-in.")
+                .font(.caption2)
+                .foregroundStyle(.tertiary)
+                .fixedSize(horizontal: false, vertical: true)
         }
+        .padding(.top, 4)
+    }
+}
+
+/// A rounded input row with a leading symbol.
+private struct SignInField<Content: View>: View {
+    let systemImage: String
+    @ViewBuilder var content: Content
+
+    var body: some View {
+        HStack(spacing: 12) {
+            Image(systemName: systemImage)
+                .foregroundStyle(.secondary)
+                .frame(width: 20)
+                .accessibilityHidden(true)
+            content
+        }
+        .padding(.horizontal, 14)
+        .frame(minHeight: 50)
+        .background(.white.opacity(0.06), in: .rect(cornerRadius: 14))
+        .overlay { RoundedRectangle(cornerRadius: 14).strokeBorder(.white.opacity(0.1)) }
+    }
+}
+
+/// The mark, name and what Nidus is for.
+private struct BrandPanel: View {
+    let large: Bool
+
+    var body: some View {
+        VStack(alignment: large ? .leading : .center, spacing: large ? 20 : 12) {
+            Image("LaunchMark")
+                .resizable()
+                .scaledToFit()
+                .frame(width: large ? 84 : 64, height: large ? 84 : 64)
+                .accessibilityHidden(true)
+            VStack(alignment: large ? .leading : .center, spacing: 6) {
+                Text("Nidus")
+                    .font(large ? .system(size: 44, weight: .bold, design: .rounded) : .largeTitle.bold())
+                Text("Built by IT, for IT.")
+                    .font(large ? .title3 : .headline)
+                    .foregroundStyle(.secondary)
+            }
+            if large {
+                VStack(alignment: .leading, spacing: 16) {
+                    feature("qrcode.viewfinder", "Scan and track", "Every asset tag is a QR code. Scan to find, check out or move it.")
+                    feature("shippingbox", "Count stock", "Inventory counts, low-stock alerts and receipts on the go.")
+                    feature("person.2", "Synced with Entra", "People, devices and sign-in come from your directory.")
+                }
+                .padding(.top, 12)
+            }
+        }
+        .multilineTextAlignment(large ? .leading : .center)
+    }
+
+    private func feature(_ symbol: String, _ title: String, _ detail: String) -> some View {
+        HStack(alignment: .top, spacing: 14) {
+            Image(systemName: symbol)
+                .font(.title3)
+                .foregroundStyle(.tint)
+                .frame(width: 28)
+            VStack(alignment: .leading, spacing: 2) {
+                Text(title).font(.headline)
+                Text(detail).font(.subheadline).foregroundStyle(.secondary)
+            }
+        }
+    }
+}
+
+/// The launch screen's dark background, with a soft glow of the app tint.
+private struct SignInBackground: View {
+    var body: some View {
+        ZStack {
+            Color("LaunchBackground")
+            RadialGradient(colors: [Color.accentColor.opacity(0.28), .clear], center: .topLeading, startRadius: 0, endRadius: 520)
+            RadialGradient(colors: [Color.accentColor.opacity(0.14), .clear], center: .bottomTrailing, startRadius: 0, endRadius: 600)
+        }
+        .ignoresSafeArea()
     }
 }
 

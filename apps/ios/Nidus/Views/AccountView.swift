@@ -77,10 +77,10 @@ struct AccountView: View {
                 }
 
                 Section {
-                    Button("Sign out", role: .destructive) {
+                    Button(store.isDemo ? "Exit demo" : "Sign out", role: .destructive) {
                         signingOut = true
                         Task {
-                            await store.signOut()
+                            if store.isDemo { await store.exitDemo() } else { await store.signOut() }
                             signingOut = false
                         }
                     }

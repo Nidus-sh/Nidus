@@ -24,6 +24,13 @@ final class SessionStore {
 
     private var sessionToken: String?
 
+    /// This session is the public demo (`demo.nidus.sh`). Its token lives only in memory, never in the
+    /// Keychain, so quitting the app (or closing its window) leaves the demo.
+    private var demoSession = false
+    var isDemo: Bool { demoSession || access?.company?.slug == Self.demoSlug }
+    /// `DEMO_COMPANY_SLUG` in packages/shared/src/company.ts.
+    static let demoSlug = "demo"
+
     /// Unsaved colors from the "My colors" editor, painted live until saved or discarded.
     var previewTheme: BrandTheme?
 
@@ -180,6 +187,20 @@ final class SessionStore {
         await begin(token)
     }
 
+    /// Opens the shared demo company. Nothing is saved to the Keychain.
+    func signInDemo() async throws {
+        let token = try await auth.signInDemo()
+        demoSession = true
+        sessionToken = token
+        convex.resetToken()
+        await loadAccess()
+    }
+
+    /// Leaves the demo and returns to sign-in.
+    func exitDemo() async {
+        await endSession(callServer: true)
+    }
+
     func changePassword(current: String, new: String) async throws {
         guard let sessionToken else { throw NidusError.unauthorized }
         if let rotated = try await auth.changePassword(session: sessionToken, current: current, new: new) {
@@ -224,18 +245,22 @@ final class SessionStore {
     /// A fresh sign-in stays on the sign-in screen (its button shows progress) until access loads; only a
     /// restore at launch shows the splash.
     private func begin(_ token: String) async {
+        demoSession = false
         store(token)
         await loadAccess()
     }
 
     private func store(_ token: String) {
         sessionToken = token
-        SessionKeychain.save(token, for: backend)
+        // A rotated demo token stays in memory too.
+        if !demoSession { SessionKeychain.save(token, for: backend) }
         convex.resetToken()
     }
 
     /// Registers this device's APNs token so alerts with the push channel reach it.
     func registerPushDevice(_ token: String) async {
+        // The demo user is shared by every visitor: its alerts must not reach this device.
+        guard !isDemo else { return }
         struct Args: Encodable { let token: String; let environment: String; let bundleId: String? }
         let args = Args(token: token, environment: APNsEnvironment.current, bundleId: Bundle.main.bundleIdentifier)
         let _: Ignored? = try? await convex.mutation("push:registerDevice", args)
@@ -250,6 +275,7 @@ final class SessionStore {
             await auth.signOut(session: sessionToken)
         }
         sessionToken = nil
+        demoSession = false
         SessionKeychain.clear(for: backend)
         convex.resetToken()
         access = nil

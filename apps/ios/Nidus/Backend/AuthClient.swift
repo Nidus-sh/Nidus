@@ -69,6 +69,17 @@ struct AuthClient {
         return response.value(forHTTPHeaderField: "set-auth-token")
     }
 
+    // MARK: Public demo
+
+    /// Signs in as the shared demo user (`lib/demoSignInPlugin.ts`). No credentials; the server rate limits it.
+    func signInDemo() async throws -> String {
+        let (_, response) = try await send("demo/sign-in", method: "POST", json: [String: String]())
+        guard let token = response.value(forHTTPHeaderField: "set-auth-token"), !token.isEmpty else {
+            throw NidusError(message: "The demo could not open. Try again in a minute.")
+        }
+        return token
+    }
+
     // MARK: Microsoft (ASWebAuthenticationSession handoff)
 
     /// The page the sign-in sheet opens. See `packages/convex/convex/lib/mobileAuthPlugin.ts`.

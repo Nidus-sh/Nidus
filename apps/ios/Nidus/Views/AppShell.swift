@@ -196,8 +196,12 @@ struct AppShell: View {
     var body: some View {
         @Bindable var router = router
         let wide = sizeClass == .regular
-        Group {
-            if wide { WideShell() } else { MainTabView() }
+        // The demo banner sits above the app, not over it, so the top bar's buttons stay reachable.
+        VStack(spacing: 0) {
+            if store.isDemo { DemoBanner() }
+            Group {
+                if wide { WideShell() } else { MainTabView() }
+            }
         }
         .environment(router)
         .environment(\.wideShell, wide)
@@ -237,6 +241,42 @@ struct AppShell: View {
               let count = try? await store.convex.unreadCount()
         else { return }
         router.unread = Int(count.count)
+    }
+}
+
+/// Says this is the shared public demo, with a way out (like the web's demo banner).
+private struct DemoBanner: View {
+    @Environment(SessionStore.self) private var store
+    @State private var exiting = false
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Image(systemName: "play.rectangle.fill")
+                .foregroundStyle(.tint)
+                .accessibilityHidden(true)
+            VStack(alignment: .leading, spacing: 1) {
+                Text("Nidus demo").font(.subheadline.weight(.semibold))
+                Text("Shared, and resets every night.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            }
+            .lineLimit(1)
+            .frame(maxWidth: .infinity, alignment: .leading)
+            Button {
+                exiting = true
+                Task { await store.exitDemo() }
+            } label: {
+                if exiting { ProgressView() } else { Label("Exit demo", systemImage: "rectangle.portrait.and.arrow.right") }
+            }
+            .buttonStyle(.borderedProminent)
+            .buttonBorderShape(.capsule)
+            .controlSize(.small)
+            .disabled(exiting)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar, ignoresSafeAreaEdges: .top)
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 
