@@ -1,4 +1,5 @@
-import { sha256Hex } from "@itam/shared";
+import { bytesToBase64Url, sha256Hex } from "@itam/shared";
+import { openSecret } from "./lib/secretBox";
 import { afterEach, describe, expect, test, vi } from "vitest";
 import { bootTwoCompanies, makeAsset } from "../test/kit";
 import { api, internal } from "./_generated/api";
@@ -80,6 +81,24 @@ describe("webhooks", () => {
     const endpoints = await admin.query(api.publicApi.listWebhooks, {});
     expect(endpoints.endpoints[0]!.recent[0]).toMatchObject({ status: "sent", attempts: 2 });
     expect(JSON.stringify(endpoints)).not.toContain(secret);
+  });
+
+  test("with ITAM_SECRETS_KEY set, the signing secret is stored sealed and opens to the value shown once", async () => {
+    process.env.ITAM_SECRETS_KEY = bytesToBase64Url(new Uint8Array(32).fill(7));
+    try {
+      const { t, admin } = await bootTwoCompanies(["api"]);
+      const { endpointId, secret } = await admin.mutation(api.publicApi.createWebhook, {
+        url: "https://hooks.example.com/sealed",
+        events: ["asset.created"],
+      });
+      const row = await t.run(async (ctx) => await ctx.db.get(endpointId));
+      expect(row!.secret.startsWith("enc:v1:")).toBe(true);
+      expect(row!.secret).not.toContain(secret);
+      expect(openSecret(row!.secret, "integration")).toBe(secret);
+      expect(JSON.stringify(await admin.query(api.publicApi.listWebhooks, {}))).not.toContain(secret);
+    } finally {
+      delete process.env.ITAM_SECRETS_KEY;
+    }
   });
 
   test("no endpoints or module off: nothing is queued", async () => {

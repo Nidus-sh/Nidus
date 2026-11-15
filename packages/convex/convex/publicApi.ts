@@ -35,6 +35,7 @@ import { itamError } from "./lib/errors";
 import { assertFeature, hasFeature, loadModules } from "./lib/features";
 import { publicHttpsOrigin } from "./lib/mdmSources";
 import { queueDeliveries } from "./lib/webhooks";
+import { openSecret, sealSecret } from "./lib/secretBox";
 
 const DISABLE_AFTER_FAILURES = 50;
 const DELIVERY_TIMEOUT_MS = 10_000;
@@ -389,7 +390,7 @@ export const createWebhook = mutation({
     const endpointId = await ctx.db.insert("webhookEndpoints", {
       tenantId,
       url,
-      secret,
+      secret: sealSecret(secret, "integration"),
       events,
       enabled: true,
       description: args.description?.trim().slice(0, 120) || undefined,
@@ -461,7 +462,7 @@ export const deliveryMaterial = internalQuery({
     if (!delivery || delivery.status !== "pending") return null;
     const endpoint = await ctx.db.get(delivery.endpointId);
     if (!endpoint || !endpoint.enabled) return null;
-    return { url: endpoint.url, secret: endpoint.secret, payloadJson: delivery.payloadJson, event: delivery.event, attempts: delivery.attempts };
+    return { url: endpoint.url, secret: openSecret(endpoint.secret, "integration"), payloadJson: delivery.payloadJson, event: delivery.event, attempts: delivery.attempts };
   },
 });
 
