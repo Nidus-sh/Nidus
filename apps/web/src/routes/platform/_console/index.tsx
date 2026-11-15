@@ -162,6 +162,7 @@ function OverviewPage() {
             <ul className="mt-2 grid text-sm">
               {[
                 { to: "/platform/messages", label: "Contact messages" },
+                { to: "/platform/demo-feedback", label: "Demo feedback" },
                 { to: "/platform/operators", label: "Operators and passkeys" },
                 { to: "/platform/settings", label: "Global tenets" },
               ].map((link) => (

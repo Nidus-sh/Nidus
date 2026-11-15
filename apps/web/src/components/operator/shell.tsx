@@ -44,6 +44,11 @@ const sections: Array<{ label: string; items: OperatorNavItem[] }> = [
     items: [
       { to: "/platform", label: "Overview", icon: LayoutDashboard, exact: true },
       { to: "/platform/tenants", label: "Tenants", icon: Building2 },
+    ],
+  },
+  {
+    label: "Feedback",
+    items: [
       { to: "/platform/messages", label: "Messages", icon: Inbox },
       { to: "/platform/feature-requests", label: "Feature requests", icon: Lightbulb },
       { to: "/platform/bug-reports", label: "Bug reports", icon: Bug },
