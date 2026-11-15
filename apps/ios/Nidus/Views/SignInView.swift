@@ -50,6 +50,8 @@ struct SignInView: View {
                 }
             }
             .disabled(busy)
+            // A sign-in card, not a full-width form, on iPad and Mac.
+            .readableWidth(560, alignment: .center)
             .navigationTitle(step == .identify ? "Sign in" : brandName ?? slug)
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {

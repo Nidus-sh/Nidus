@@ -72,7 +72,7 @@ struct AssetListView: View {
                     Toggle("Include archived", isOn: $includeArchived)
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() }
+            ScanToolbarItem()
             if store.can("assets.write") {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {

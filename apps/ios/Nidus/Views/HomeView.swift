@@ -31,7 +31,7 @@ struct HomeView: View {
                     .accessibilityLabel("Account")
                 }
             }
-            // The sidebar already shows DEV and Scan in the wide layout.
+            // The sidebar already shows DEV in the wide layout.
             if !wide {
                 if !store.backend.isProduction {
                     ToolbarItem(placement: .topBarTrailing) {
@@ -40,8 +40,8 @@ struct HomeView: View {
                             .foregroundStyle(.orange)
                     }
                 }
-                ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() }
             }
+            ScanToolbarItem()
         }
         .sheet(isPresented: $showingAccount) { AccountView() }
         .sheet(item: $signing) { ack in
@@ -94,7 +94,8 @@ struct HomeView: View {
                     LazyVGrid(columns: [GridItem(.adaptive(minimum: 150), spacing: 12)], spacing: 12) {
                         kpiTiles(kpis)
                     }
-                    .listRowInsets(EdgeInsets(top: 12, leading: 12, bottom: 12, trailing: 12))
+                    // No side insets, so the tiles line up with the cards below.
+                    .listRowInsets(EdgeInsets(top: 4, leading: 0, bottom: 4, trailing: 0))
                     .listRowBackground(Color.clear)
                 }
             }
@@ -282,7 +283,8 @@ private struct KpiTile: View {
         Button(action: action) {
             VStack(alignment: .leading, spacing: 6) {
                 HStack {
-                    Image(systemName: systemImage).foregroundStyle(tint)
+                    // A fixed height, so tall and short symbols give tiles the same height.
+                    Image(systemName: systemImage).foregroundStyle(tint).frame(height: 22)
                     Spacer()
                     Image(systemName: "chevron.right")
                         .font(.caption.weight(.semibold))
@@ -296,7 +298,8 @@ private struct KpiTile: View {
             .contentShape(.rect(cornerRadius: 16))
         }
         .buttonStyle(.plain)
-        .glassEffect(.regular.interactive(), in: .rect(cornerRadius: 16))
+        // Content, not a control: the same card fill as the list rows below.
+        .background(Color(.secondarySystemGroupedBackground), in: .rect(cornerRadius: 16))
         .accessibilityLabel("\(title), \(value.whole)")
         .accessibilityHint("Shows these assets")
     }

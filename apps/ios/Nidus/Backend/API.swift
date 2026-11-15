@@ -506,6 +506,31 @@ nonisolated struct InboxNotification: Decodable, Identifiable {
     let createdAt: Double
 }
 
+/// Profile → Notifications (`notifications:myPreferences`).
+nonisolated struct NotificationPreferences: Decodable {
+    struct Rule: Decodable, Identifiable {
+        let key: String
+        let label: String
+        let description: String
+        let severity: String
+        let companyEnabled: Bool
+        let muted: Bool
+        var id: String { key }
+    }
+    let digest: Bool
+    let email: Bool
+    let push: Bool
+    let rules: [Rule]
+    let digestTimeUtc: String
+}
+
+nonisolated struct NotificationPreferencesUpdate: Encodable, Equatable {
+    var digest: Bool
+    var email: Bool
+    var push: Bool
+    var mutedRules: [String]
+}
+
 nonisolated struct UnreadCount: Decodable {
     let count: Double
     let capped: Bool
@@ -577,6 +602,12 @@ extension ConvexClient {
         return try await query("notifications:inbox", Args(paginationOpts: .init(numItems: 30, cursor: cursor), view: unreadOnly ? "unread" : "all"))
     }
 
+    func notificationPreferences() async throws -> NotificationPreferences {
+        try await query("notifications:myPreferences")
+    }
+    func updateNotificationPreferences(_ prefs: NotificationPreferencesUpdate) async throws {
+        let _: Ignored = try await mutation("notifications:updateMyPreferences", prefs)
+    }
     func markRead(_ id: ConvexID) async throws { let _: Ignored = try await mutation("notifications:markRead", IDArgs(notificationId: id)) }
     func markUnread(_ id: ConvexID) async throws { let _: Ignored = try await mutation("notifications:markUnread", IDArgs(notificationId: id)) }
     func dismissNotification(_ id: ConvexID) async throws { let _: Ignored = try await mutation("notifications:dismiss", IDArgs(notificationId: id)) }

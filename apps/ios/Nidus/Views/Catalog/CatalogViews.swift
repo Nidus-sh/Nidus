@@ -528,6 +528,19 @@ struct InventoryActivityView: View {
 
     var body: some View {
         List {
+            // In the list, not the toolbar: a toolbar picker overflows the
+            // narrow list column of the wide layout.
+            Section {
+                Picker("View", selection: $tab) {
+                    Text("Discrepancies").tag(0)
+                    Text("Counts").tag(1)
+                    Text("Moves").tag(2)
+                }
+                .pickerStyle(.segmented)
+                .labelsHidden()
+                .listRowInsets(EdgeInsets())
+                .listRowBackground(Color.clear)
+            }
             ErrorSection(message: runner.error)
             switch tab {
             case 0:
@@ -597,17 +610,6 @@ struct InventoryActivityView: View {
             }
         }
         .navigationTitle("Activity")
-        .toolbar {
-            ToolbarItem(placement: .principal) {
-                Picker("View", selection: $tab) {
-                    Text("Discrepancies").tag(0)
-                    Text("Counts").tag(1)
-                    Text("Moves").tag(2)
-                }
-                .pickerStyle(.segmented)
-                .fixedSize()
-            }
-        }
         .task(id: "\(tab)|\(status)") { await load() }
         .refreshable { await load() }
     }

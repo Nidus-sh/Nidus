@@ -196,6 +196,7 @@ struct WideShell: View {
                         item.root.routes()
                     }
                     .environment(\.routeSelection, RouteSelection(current: router.selection) { router.select($0) })
+                    .environment(\.sidebarShowsScan, sidebarShown(threeColumns, columns: 3))
                     .navigationSplitViewColumnWidth(min: 320, ideal: 380, max: 460)
                     .id(item)
                 } detail: {
@@ -213,6 +214,7 @@ struct WideShell: View {
                         }
                         .routes()
                     }
+                    .environment(\.sidebarShowsScan, sidebarShown(threeColumns, columns: 3))
                 }
             } else {
                 NavigationSplitView(columnVisibility: $twoColumns) {
@@ -221,12 +223,23 @@ struct WideShell: View {
                     NavigationStack(path: $router.widePath) {
                         item.root.routes()
                     }
+                    .environment(\.sidebarShowsScan, sidebarShown(twoColumns, columns: 2))
                     // Fresh state for each section, like switching tabs.
                     .id(item)
                 }
             }
         }
         .background { KeyboardShortcuts() }
+    }
+
+    /// Whether the sidebar, and so its Scan button, is on screen. In three
+    /// columns `.doubleColumn` means the list and record without the sidebar.
+    private func sidebarShown(_ visibility: NavigationSplitViewVisibility, columns: Int) -> Bool {
+        switch visibility {
+        case .detailOnly: false
+        case .doubleColumn: columns == 2
+        default: true
+        }
     }
 
     private var sidebar: some View {
@@ -256,6 +269,17 @@ private struct Sidebar: View {
                     }
                 }
             }
+            // The narrow sidebar toolbar has no room for a DEV badge beside
+            // the account, scan and sidebar buttons, so it ends the list.
+            if !store.backend.isProduction {
+                Section {
+                    Label("Development backend", systemImage: "hammer")
+                        .font(.caption.bold())
+                        .foregroundStyle(.orange)
+                        .listRowBackground(Color.clear)
+                        .selectionDisabled()
+                }
+            }
         }
         .listStyle(.sidebar)
         .navigationTitle(store.access?.company?.brandName ?? "Nidus")
@@ -266,13 +290,11 @@ private struct Sidebar: View {
                 }
                 .accessibilityLabel("Account")
             }
-            if !store.backend.isProduction {
-                ToolbarItem(placement: .topBarTrailing) {
-                    Text("DEV").font(.caption.bold()).foregroundStyle(.orange)
-                }
-            }
             ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() }
         }
+        // Rows scrolled under the floating toolbar buttons fade out instead
+        // of showing between them.
+        .scrollEdgeEffectStyle(.soft, for: .top)
         .sheet(isPresented: $showingAccount) { AccountView() }
         // Module switches can change while the app is open.
         .task { await store.loadModules() }

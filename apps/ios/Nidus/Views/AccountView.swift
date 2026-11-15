@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Who you are, which company and backend, display name, and sign out.
+/// Who you are, which company and backend, display name, notifications, and sign out.
 struct AccountView: View {
     @Environment(SessionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -39,6 +39,7 @@ struct AccountView: View {
                         }
                     }
                     Section {
+                        NavigationLink { NotificationSettingsView() } label: { Label("Notifications", systemImage: "bell.badge") }
                         NavigationLink { SecurityView() } label: { Label("Security", systemImage: "lock.shield") }
                     }
                     if let company = access.company {

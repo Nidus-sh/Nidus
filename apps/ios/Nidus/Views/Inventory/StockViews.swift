@@ -34,7 +34,7 @@ struct StockListView: View {
                     Label("Low stock only", systemImage: "exclamationmark.triangle")
                 }
             }
-            ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() }
+            ScanToolbarItem()
             if store.can("inventory.write") {
                 ToolbarSpacer(.fixed, placement: .topBarTrailing)
                 ToolbarItem(placement: .topBarTrailing) {

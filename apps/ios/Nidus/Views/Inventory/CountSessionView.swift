@@ -106,7 +106,11 @@ struct CountSessionView: View {
                 .disabled(syncing || pending.isEmpty)
             }
             .controlSize(.large)
-            .padding()
+            // The same column as the form above it in wide windows.
+            .frame(maxWidth: 900)
+            .padding(.horizontal, 20)
+            .padding(.vertical)
+            .frame(maxWidth: .infinity, alignment: .leading)
         }
         .toolbar {
             ToolbarItem(placement: .topBarTrailing) {

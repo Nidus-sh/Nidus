@@ -224,6 +224,9 @@ struct AppShell: View {
 extension EnvironmentValues {
     /// True in the sidebar layout (iPad, iPhone Duo unfolded, Mac).
     @Entry var wideShell = false
+    /// The wide layout's sidebar is open and has its own Scan button, so a
+    /// screen beside it leaves Scan out of its toolbar (one Scan, not two).
+    @Entry var sidebarShowsScan = false
 }
 
 /// The compact layout: the system tab bar (Liquid Glass on iOS 26 and later)
@@ -354,6 +357,18 @@ struct ScanToolbarButton: View {
 
     var body: some View {
         Button("Scan", systemImage: "barcode.viewfinder") { router.scan() }
+    }
+}
+
+/// A screen's Scan button. Left out while the sidebar is open beside the
+/// screen, since the sidebar has one.
+struct ScanToolbarItem: ToolbarContent {
+    @Environment(\.sidebarShowsScan) private var sidebarShowsScan
+
+    var body: some ToolbarContent {
+        if !sidebarShowsScan {
+            ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() }
+        }
     }
 }
 

@@ -173,6 +173,7 @@ struct InboxView: View {
     @State private var loading = true
     @State private var error: String?
     @State private var undo: InboxNotification?
+    @State private var showSettings = false
 
     var body: some View {
         List {
@@ -260,12 +261,25 @@ struct InboxView: View {
                 .fixedSize()
             }
             ToolbarItem(placement: .topBarTrailing) {
+                Button("Notification settings", systemImage: "gearshape") { showSettings = true }
+            }
+            ToolbarItem(placement: .topBarTrailing) {
                 Button("Mark all read", systemImage: "checkmark.circle") {
                     Task {
                         try? await store.convex.markAllRead()
                         await fetch(more: false)
                     }
                 }
+            }
+        }
+        .sheet(isPresented: $showSettings) {
+            NavigationStack {
+                NotificationSettingsView()
+                    .toolbar {
+                        ToolbarItem(placement: .confirmationAction) {
+                            Button("Done", role: .close) { showSettings = false }
+                        }
+                    }
             }
         }
         .task(id: unreadOnly) { await fetch(more: false) }
@@ -464,7 +478,7 @@ private struct SearchChrome: ViewModifier {
                 .searchable(text: $router.searchText, placement: .navigationBarDrawer(displayMode: .always), prompt: "Assets, stock, people, places, invoices")
                 .searchFocused($focused)
                 .onSubmit(of: .search) { router.recents.remember(search: router.searchText) }
-                .toolbar { ToolbarItem(placement: .topBarTrailing) { ScanToolbarButton() } }
+                .toolbar { ScanToolbarItem() }
                 .onAppear { focused = true }
         } else {
             content
