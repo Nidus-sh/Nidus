@@ -67,7 +67,7 @@ describe("mobile SSO finish is bound to a start in the same browser", () => {
     const value = mobileSsoCookieValue(CHALLENGE, 1_700_000_000_000);
     const signed = await signMobileSsoCookie(SECRET, value);
     expect(await verifyMobileSsoCookie(SECRET, signed)).toBe(value);
-    expect(readMobileSsoCookie(value)).toEqual({ challenge: CHALLENGE, startedAt: 1_700_000_000_000 });
+    expect(readMobileSsoCookie(value)).toEqual({ challenge: CHALLENGE, startedAt: 1_700_000_000_000, https: false });
     expect(await verifyMobileSsoCookie("another-secret-0123456789abcdef", signed)).toBeNull();
     expect(await verifyMobileSsoCookie(SECRET, `${mobileSsoCookieValue(CHALLENGE, 1)}~${signed.split("~")[1]}`)).toBeNull();
     expect(await verifyMobileSsoCookie(SECRET, null)).toBeNull();
@@ -87,5 +87,23 @@ describe("mobile SSO finish is bound to a start in the same browser", () => {
     expect(finishAllowed(started, CHALLENGE, now - 3_600_000, now)).toBe(false);
     // A stale start.
     expect(finishAllowed({ challenge: CHALLENGE, startedAt: now - 20 * 60_000 }, CHALLENGE, now - 60_000, now)).toBe(false);
+  });
+});
+
+describe("Universal Link callback", () => {
+  test("the https choice is part of the signed cookie and needs an https site", async () => {
+    const { mobileSsoCookieValue, readMobileSsoCookie } = await import("./lib/mobileAuthPlugin");
+    const { httpsCallbackUrl } = await import("./lib/mobileAuth");
+    const challenge = "E9Melhoa2OwvFrEMTJguCHaoeK1t8URWbuGJSstw-cM";
+    expect(readMobileSsoCookie(mobileSsoCookieValue(challenge, 5, true))).toEqual({ challenge, startedAt: 5, https: true });
+    expect(readMobileSsoCookie(mobileSsoCookieValue(challenge, 5))).toEqual({ challenge, startedAt: 5, https: false });
+    expect(readMobileSsoCookie(`${challenge}.5.x`)).toBeNull();
+    const saved = process.env.SITE_URL;
+    process.env.SITE_URL = "https://nidus.sh";
+    expect(httpsCallbackUrl({ code: "abc" })).toBe("https://nidus.sh/mobile/sso/callback?code=abc");
+    process.env.SITE_URL = "http://127.0.0.1:43123";
+    expect(httpsCallbackUrl({ code: "abc" })).toBeNull();
+    if (saved === undefined) delete process.env.SITE_URL;
+    else process.env.SITE_URL = saved;
   });
 });

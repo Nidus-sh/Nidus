@@ -57,6 +57,12 @@ enum Backend: String, CaseIterable, Identifiable {
         }
     }
 
+    /// Microsoft sign-in returns to https://nidus.sh/mobile/sso/callback (a
+    /// Universal Link, see apple-app-site-association on the web) instead of
+    /// nidus://, which any app could register. Dev's local web server is not
+    /// https, so it keeps the custom scheme.
+    var usesUniversalLinkCallback: Bool { self == .production }
+
     /// True when this build can talk to more than one backend.
     static var isSelectable: Bool { allCases.count > 1 }
 

@@ -32,6 +32,7 @@ import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StartRouteImport } from './routes/start'
 import { Route as TermsRouteImport } from './routes/terms'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
+import { Route as DotwellKnownAppleAppSiteAssociationRouteImport } from './routes/[.]well-known.apple-app-site-association'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppApprovalsRouteImport } from './routes/_app/approvals'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
@@ -107,6 +108,7 @@ import { Route as AppReceiptsReceiptIdRouteImport } from './routes/_app/receipts
 import { Route as AppVehiclesVehicleIdRouteImport } from './routes/_app/vehicles_.$vehicleId'
 import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
+import { Route as MobileSsoCallbackRouteImport } from './routes/mobile.sso.callback'
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
 import { Route as PlatformConsoleFeatureRequestsRouteImport } from './routes/platform/_console/feature-requests'
@@ -235,6 +237,12 @@ const VerifyEmailRoute = VerifyEmailRouteImport.update({
   path: '/verify-email',
   getParentRoute: () => rootRouteImport,
 } as any)
+const DotwellKnownAppleAppSiteAssociationRoute =
+  DotwellKnownAppleAppSiteAssociationRouteImport.update({
+    id: '/.well-known/apple-app-site-association',
+    path: '/.well-known/apple-app-site-association',
+    getParentRoute: () => rootRouteImport,
+  } as any)
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
   id: '/admin',
   path: '/admin',
@@ -610,6 +618,11 @@ const ApiV1SplatRoute = ApiV1SplatRouteImport.update({
   path: '/api/v1/$',
   getParentRoute: () => rootRouteImport,
 } as any)
+const MobileSsoCallbackRoute = MobileSsoCallbackRouteImport.update({
+  id: '/mobile/sso/callback',
+  path: '/mobile/sso/callback',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const PlatformConsoleIndexRoute = PlatformConsoleIndexRouteImport.update({
   id: '/',
   path: '/',
@@ -706,6 +719,7 @@ export interface FileRoutesByFullPath {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
+  '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
@@ -780,6 +794,7 @@ export interface FileRoutesByFullPath {
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
@@ -818,6 +833,7 @@ export interface FileRoutesByTo {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
+  '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
@@ -891,6 +907,7 @@ export interface FileRoutesByTo {
   '/vehicles/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/messages': typeof PlatformConsoleMessagesRoute
@@ -931,6 +948,7 @@ export interface FileRoutesById {
   '/terms': typeof TermsRoute
   '/verify-email': typeof VerifyEmailRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
+  '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
   '/_app/approvals': typeof AppApprovalsRoute
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/budgets': typeof AppBudgetsRoute
@@ -1005,6 +1023,7 @@ export interface FileRoutesById {
   '/_app/vehicles_/$vehicleId': typeof AppVehiclesVehicleIdRoute
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
+  '/mobile/sso/callback': typeof MobileSsoCallbackRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
   '/platform/_console/feature-requests': typeof PlatformConsoleFeatureRequestsRoute
   '/platform/_console/messages': typeof PlatformConsoleMessagesRoute
@@ -1045,6 +1064,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/admin'
+    | '/.well-known/apple-app-site-association'
     | '/approvals'
     | '/assets'
     | '/budgets'
@@ -1119,6 +1139,7 @@ export interface FileRouteTypes {
     | '/vehicles/$vehicleId'
     | '/api/auth/$'
     | '/api/v1/$'
+    | '/mobile/sso/callback'
     | '/platform/audit'
     | '/platform/feature-requests'
     | '/platform/messages'
@@ -1157,6 +1178,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/admin'
+    | '/.well-known/apple-app-site-association'
     | '/approvals'
     | '/assets'
     | '/budgets'
@@ -1230,6 +1252,7 @@ export interface FileRouteTypes {
     | '/vehicles/$vehicleId'
     | '/api/auth/$'
     | '/api/v1/$'
+    | '/mobile/sso/callback'
     | '/platform/audit'
     | '/platform/feature-requests'
     | '/platform/messages'
@@ -1269,6 +1292,7 @@ export interface FileRouteTypes {
     | '/terms'
     | '/verify-email'
     | '/_app/admin'
+    | '/.well-known/apple-app-site-association'
     | '/_app/approvals'
     | '/_app/assets'
     | '/_app/budgets'
@@ -1343,6 +1367,7 @@ export interface FileRouteTypes {
     | '/_app/vehicles_/$vehicleId'
     | '/api/auth/$'
     | '/api/v1/$'
+    | '/mobile/sso/callback'
     | '/platform/_console/audit'
     | '/platform/_console/feature-requests'
     | '/platform/_console/messages'
@@ -1382,6 +1407,7 @@ export interface RootRouteChildren {
   StartRoute: typeof StartRoute
   TermsRoute: typeof TermsRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
+  DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
   ApiContactRoute: typeof ApiContactRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
   DocSlugRoute: typeof DocSlugRoute
@@ -1399,6 +1425,7 @@ export interface RootRouteChildren {
   FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
+  MobileSsoCallbackRoute: typeof MobileSsoCallbackRoute
   ScimV2SplatRoute: typeof ScimV2SplatRoute
 }
 
@@ -1563,6 +1590,13 @@ declare module '@tanstack/react-router' {
       path: '/verify-email'
       fullPath: '/verify-email'
       preLoaderRoute: typeof VerifyEmailRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/apple-app-site-association': {
+      id: '/.well-known/apple-app-site-association'
+      path: '/.well-known/apple-app-site-association'
+      fullPath: '/.well-known/apple-app-site-association'
+      preLoaderRoute: typeof DotwellKnownAppleAppSiteAssociationRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/admin': {
@@ -2090,6 +2124,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ApiV1SplatRouteImport
       parentRoute: typeof rootRouteImport
     }
+    '/mobile/sso/callback': {
+      id: '/mobile/sso/callback'
+      path: '/mobile/sso/callback'
+      fullPath: '/mobile/sso/callback'
+      preLoaderRoute: typeof MobileSsoCallbackRouteImport
+      parentRoute: typeof rootRouteImport
+    }
     '/platform/_console/': {
       id: '/platform/_console/'
       path: '/'
@@ -2468,6 +2509,8 @@ const rootRouteChildren: RootRouteChildren = {
   StartRoute: StartRoute,
   TermsRoute: TermsRoute,
   VerifyEmailRoute: VerifyEmailRoute,
+  DotwellKnownAppleAppSiteAssociationRoute:
+    DotwellKnownAppleAppSiteAssociationRoute,
   ApiContactRoute: ApiContactRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
   DocSlugRoute: DocSlugRoute,
@@ -2485,6 +2528,7 @@ const rootRouteChildren: RootRouteChildren = {
   FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
+  MobileSsoCallbackRoute: MobileSsoCallbackRoute,
   ScimV2SplatRoute: ScimV2SplatRoute,
 }
 export const routeTree = rootRouteImport

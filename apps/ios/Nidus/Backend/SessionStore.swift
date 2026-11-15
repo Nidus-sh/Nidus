@@ -160,7 +160,9 @@ final class SessionStore {
         do {
             callback = try await webAuth.authenticate(
                 using: start,
-                callback: .customScheme("nidus"),
+                callback: backend.usesUniversalLinkCallback
+                    ? .https(host: "nidus.sh", path: "/mobile/sso/callback")
+                    : .customScheme("nidus"),
                 preferredBrowserSession: .ephemeral,
                 additionalHeaderFields: [:]
             )

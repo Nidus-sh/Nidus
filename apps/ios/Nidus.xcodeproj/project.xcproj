@@ -39,7 +39,7 @@
         "CODE_SIGN_ENTITLEMENTS[sdk=macosx*]": "Nidus-macOS.entitlements",
         "CODE_SIGN_IDENTITY[config=Release]": "Apple Development",
         "CODE_SIGN_STYLE": "Automatic",
-        "CURRENT_PROJECT_VERSION": "5",
+        "CURRENT_PROJECT_VERSION": "6",
         "DEVELOPMENT_TEAM": "5NGS826ZP7",
         "ENABLE_PREVIEWS": "YES",
         "GENERATE_INFOPLIST_FILE": "YES",
