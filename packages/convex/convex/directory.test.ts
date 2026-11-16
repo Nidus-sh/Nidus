@@ -90,8 +90,8 @@ async function boot() {
     betterAuthUserId: "ba-root", entraObjectId: ADMIN_OID, entraTenantId: TENANT_A, displayName: "Root", groupIds: [ADMIN_GROUP], source: "graph",
   });
   const root = t.withIdentity({ subject: "ba-root" });
-  await root.mutation(api.tenants.provision, { name: "Northwind", slug: "northwind", entraDirectoryId: TENANT_B, clientId: CLIENT_B, clientSecret: "northwind-secret-value" });
-  await root.mutation(api.tenants.provision, { name: "Contoso", slug: "contoso", entraDirectoryId: TENANT_C, clientId: CLIENT_C, clientSecret: "contoso-secret-value" });
+  await root.mutation(internal.tenants.provision, { name: "Northwind", slug: "northwind", entraDirectoryId: TENANT_B, clientId: CLIENT_B, clientSecret: "northwind-secret-value" });
+  await root.mutation(internal.tenants.provision, { name: "Contoso", slug: "contoso", entraDirectoryId: TENANT_C, clientId: CLIENT_C, clientSecret: "contoso-secret-value" });
   // First Microsoft sign-in in a company becomes its Admin.
   await t.mutation(internal.authz.applyDirectorySync, {
     betterAuthUserId: "ba-owner", entraObjectId: OWNER_OID, entraTenantId: TENANT_B, displayName: "Nora Owner", groupIds: [], source: "graph",

@@ -132,7 +132,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Request access",
     title: "Request access or get in touch · Nidus",
     description:
-      "Company signup on Nidus is by invitation right now. Tell us about your IT team and we will set up your company subdomain or answer your questions.",
+      "Tell Nidus about your IT team: questions, a walkthrough, Enterprise terms, or help setting up your company subdomain.",
     parent: "/",
     changefreq: "yearly",
     priority: 0.6,

@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useSignupCta } from "~/lib/signup-cta";
 import { ArrowRight, BarChart3, Boxes, ChevronDown, Menu, ScanLine, UserCheck, X } from "lucide-react";
 import type { ReactNode } from "react";
 import { BrandLockup } from "~/components/brand-mark";
@@ -44,6 +45,7 @@ const navLinkClass =
 
 /** Floating bar, the same shape as the app's floating sidebar. */
 export function MarketingHeader() {
+  const cta = useSignupCta();
   return (
     <header className="sticky top-0 z-40 px-3 pt-3 sm:px-4">
       <div className="mx-auto flex h-14 max-w-6xl items-center gap-1 rounded-xl border bg-background/80 pr-2 pl-3 shadow-sm backdrop-blur-md supports-[backdrop-filter]:bg-background/65">
@@ -71,8 +73,8 @@ export function MarketingHeader() {
             <Link to="/demo">Live demo</Link>
           </Button>
           <Button asChild size="sm" className="hidden sm:inline-flex">
-            <Link to="/contact">
-              Request access <ArrowRight aria-hidden />
+            <Link to={cta.to}>
+              {cta.label} <ArrowRight aria-hidden />
             </Link>
           </Button>
           <MobileMenu />
@@ -115,6 +117,7 @@ function FeaturesMenu() {
 }
 
 function MobileMenu() {
+  const cta = useSignupCta();
   return (
     <Sheet>
       <SheetTrigger asChild>
@@ -187,7 +190,7 @@ function MobileMenu() {
           </SheetClose>
           <SheetClose asChild>
             <Button asChild>
-              <Link to="/contact">Request access</Link>
+              <Link to={cta.to}>{cta.label}</Link>
             </Button>
           </SheetClose>
         </div>

@@ -57,7 +57,7 @@ async function readyOperator(t: ReturnType<typeof convexTest>) {
 
 async function companyAdmin(t: ReturnType<typeof convexTest>) {
   await t.mutation(api.authz.ensureSystemRoles, {});
-  await t.mutation(api.tenants.provision, {
+  await t.mutation(internal.tenants.provision, {
     name: "Northwind",
     slug: "northwind",
     entraDirectoryId: TENANT,
@@ -133,7 +133,7 @@ describe("operator console", () => {
         },
       });
       await expect(
-        t.mutation(api.tenants.provision, {
+        t.mutation(internal.tenants.provision, {
           name: "Contoso",
           slug: "contoso",
           entraDirectoryId: "44444444-4444-4444-8444-444444444444",

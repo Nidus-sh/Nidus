@@ -204,6 +204,22 @@ export const paymentNotice = query({
   },
 });
 
+/**
+ * The app shell's trial banner (#99): days left on a trial Nidus runs (no
+ * live Stripe subscription yet), for admins, who can choose a plan.
+ */
+export const trialNotice = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requireActor(ctx).catch(() => null);
+    if (!access || !access.permissions.includes("admin.access")) return null;
+    const row = await loadBillingRow(ctx, access.company._id);
+    if (!row || row.status !== "trialing" || !row.trialEndsAt) return null;
+    if (row.stripeSubscriptionId && stripeSubscriptionIsLive(row.stripeStatus)) return null;
+    return { plan: row.plan, planLabel: PLANS[row.plan].label, trialEndsAt: row.trialEndsAt };
+  },
+});
+
 /* ------------------------------- operator views ------------------------------ */
 
 async function operatorCompany(ctx: Reader, slug: string) {

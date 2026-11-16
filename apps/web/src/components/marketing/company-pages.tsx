@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useSignupOpen } from "~/lib/signup-cta";
 import {
   ArrowRight,
   Building2,
@@ -28,6 +29,7 @@ import {
   ADDONS,
   formatPriceMinor,
   planPriceMinor,
+  SIGNUP_TRIAL_DAYS,
   PLANS,
   type PlanKey,
 } from "@itam/shared";
@@ -77,6 +79,8 @@ export function PricingPage() {
   const [yearly, setYearly] = useState(false);
   const interval = yearly ? "year" : "month";
   const plans = (["free", "starter", "team", "business"] as const).map((key) => ({ key, ...PLANS[key] }));
+  // While signup is closed (or unknown), every button goes to Contact.
+  const open = useSignupOpen();
   return (
     <MarketingLayout>
       <PageHero
@@ -96,6 +100,15 @@ export function PricingPage() {
           </Button>
           <span className="text-muted-foreground">Yearly is ten months for twelve.</span>
         </div>
+        {open ? (
+          <p className="mb-6 text-sm">
+            Not sure yet?{" "}
+            <Link to="/start" className="font-medium text-primary underline-offset-4 hover:underline">
+              Start a {SIGNUP_TRIAL_DAYS}-day Business trial
+            </Link>
+            , no card needed.
+          </p>
+        ) : null}
         <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
           {plans.map((plan) => {
             const featured = plan.key === "team";
@@ -132,9 +145,15 @@ export function PricingPage() {
                   ))}
                 </ul>
                 <Button asChild variant={featured ? "default" : "outline"} className="mt-8">
-                  <Link to="/contact">
-                    Get started <ArrowRight aria-hidden />
-                  </Link>
+                  {open ? (
+                    <Link to="/start" search={plan.key === "free" ? { plan: "free" } : { plan: plan.key, interval }}>
+                      Get started <ArrowRight aria-hidden />
+                    </Link>
+                  ) : (
+                    <Link to="/contact">
+                      Get started <ArrowRight aria-hidden />
+                    </Link>
+                  )}
                 </Button>
               </div>
             );
@@ -377,7 +396,7 @@ export function AboutPage() {
       <Section eyebrow="Where we are" title="Early access, growing on purpose">
         <Split title="Asset and inventory management is the first chapter" visual={<TenantMock />}>
           <p>
-            Nidus is onboarding early IT teams by invitation. We set up each company ourselves, listen closely, and ship what those teams need
+            Nidus is onboarding early IT teams. We work with each company closely, listen, and ship what those teams need
             next.
           </p>
           <CheckList
@@ -417,6 +436,7 @@ const fieldIds: Record<string, string> = {
 };
 
 export function ContactPage() {
+  const signupOpen = useSignupOpen();
   const [state, setState] = useState<ContactState>({ kind: "idle" });
   const sending = state.kind === "sending";
   const fieldError = state.kind === "error" ? state.field : undefined;
@@ -467,9 +487,13 @@ export function ContactPage() {
     <MarketingLayout>
       <PageHero
         path="/contact"
-        eyebrow="Request access"
+        eyebrow={signupOpen ? "Contact" : "Request access"}
         title="Bring Nidus to your IT team"
-        lead="Company signup is by invitation while we onboard early teams. Tell us a little about your environment and we will reply by email to set up your company subdomain."
+        lead={
+          signupOpen
+            ? "Questions, a walkthrough, or Enterprise terms: tell us a little about your environment and we will reply by email. To start right away, create your company at nidus.sh/start."
+            : "Company signup is by invitation while we onboard early teams. Tell us a little about your environment and we will reply by email to set up your company subdomain."
+        }
       />
 
       <section className="pb-20">

@@ -178,7 +178,7 @@ async function readyOperator(t: T) {
 }
 
 async function company(t: T, slug = "acme", billing: Record<string, unknown> | null = { plan: "starter", status: "trialing", trialEndsAt: Date.now() + 10 * DAY }) {
-  await t.mutation(api.tenants.provision, {
+  await t.mutation(internal.tenants.provision, {
     name: "Acme",
     slug,
     ssoAddonEnabled: false,

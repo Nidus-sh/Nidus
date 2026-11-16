@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useSignupCta } from "~/lib/signup-cta";
 import { ArrowRight, Check, ChevronRight } from "lucide-react";
 import type { ComponentType, ReactNode } from "react";
 import { Button } from "~/components/ui/button";
@@ -214,11 +215,17 @@ export function Split({
 
 export function CtaBand({
   title = "Bring Nidus to your IT team",
-  body = "Company signup is by invitation while we onboard early teams. Tell us about your environment and we will set up your company subdomain.",
+  body,
 }: {
   title?: string;
   body?: string;
 }) {
+  const cta = useSignupCta();
+  const text =
+    body ??
+    (cta.open
+      ? "Start your company on its own subdomain in a few minutes: 14 days of Business, no card needed."
+      : "Company signup is by invitation while we onboard early teams. Tell us about your environment and we will set up your company subdomain.");
   return (
     <section className="px-3 py-16 sm:px-4 lg:py-24">
       <div className="mk-cta relative mx-auto max-w-6xl overflow-hidden rounded-3xl px-6 py-12 text-white sm:px-12 sm:py-16">
@@ -227,12 +234,12 @@ export function CtaBand({
           <div className="max-w-xl">
             <p className="font-mono text-xs tracking-[0.18em] text-[#fbbf24] uppercase">{TAGLINE}</p>
             <h2 className="mt-3 text-3xl font-semibold tracking-tight text-balance">{title}</h2>
-            <p className="mt-3 text-base leading-7 text-white/75">{body}</p>
+            <p className="mt-3 text-base leading-7 text-white/75">{text}</p>
           </div>
           <div className="flex flex-col gap-3 sm:flex-row">
             <Button asChild size="lg" className="bg-[#fbbf24] text-[#18181b] hover:bg-[#fcd34d]">
-              <Link to="/contact">
-                Request access <ArrowRight aria-hidden />
+              <Link to={cta.to}>
+                {cta.label} <ArrowRight aria-hidden />
               </Link>
             </Button>
             <Button

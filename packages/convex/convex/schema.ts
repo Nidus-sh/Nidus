@@ -154,6 +154,11 @@ export default defineSchema({
     deletionByOperatorId: v.optional(v.id("platformOperators")),
     deletionTable: v.optional(v.string()),
     deletionDeletedRows: v.optional(v.number()),
+    /**
+     * Self-service signup (#99): true while the dashboard shows the getting
+     * started checklist. Cleared when the owner dismisses it.
+     */
+    onboardingOpen: v.optional(v.boolean()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
@@ -1317,6 +1322,40 @@ export default defineSchema({
     .index("by_user_and_purpose", ["userId", "purpose"])
     .index("by_operator_and_purpose", ["operatorId", "purpose"])
     .index("by_expires", ["expiresAt"]),
+
+  /**
+   * A company signup waiting for its email confirmation (#99, signup.ts).
+   * The company does not exist until the link is used; then `tenantId` is
+   * set. Only the SHA-256 of the token is stored, and `tokenHash` is empty
+   * until the delivery action makes the token. Old rows are pruned daily.
+   */
+  signupRequests: defineTable({
+    tokenHash: v.string(),
+    name: v.string(),
+    slug: v.string(),
+    ownerName: v.string(),
+    email: v.string(),
+    /** PBKDF2 hash of the owner's password; the plaintext never reaches a Convex function. */
+    passwordHash: v.string(),
+    plan: v.union(
+      v.object({ kind: v.literal("trial") }),
+      v.object({ kind: v.literal("free") }),
+      v.object({
+        kind: v.literal("paid"),
+        plan: v.union(v.literal("starter"), v.literal("team"), v.literal("business")),
+        interval: v.union(v.literal("month"), v.literal("year")),
+      }),
+    ),
+    expiresAt: v.number(),
+    usedAt: v.optional(v.number()),
+    /** Set when a newer request for the same email replaced this one. */
+    revokedAt: v.optional(v.number()),
+    tenantId: v.optional(v.id("tenants")),
+    createdAt: v.number(),
+  })
+    .index("by_token_hash", ["tokenHash"])
+    .index("by_email", ["email"])
+    .index("by_created", ["createdAt"]),
 
   /** Outbound email log: what was sent, to whom, and the provider id. Never the body. */
   emailLog: defineTable({

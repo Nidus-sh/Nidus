@@ -75,7 +75,7 @@ async function provision(
   t: ReturnType<typeof convexTest>,
   args: { name: string; slug: string; entraDirectoryId: string; clientId: string },
 ) {
-  await t.mutation(api.tenants.provision, {
+  await t.mutation(internal.tenants.provision, {
     ...args,
     clientSecret: "company-client-secret",
   });

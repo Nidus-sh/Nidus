@@ -94,7 +94,7 @@ async function readyOperator(t: ReturnType<typeof convexTest>) {
 
 async function companyAdmin(t: ReturnType<typeof convexTest>) {
   await t.mutation(api.authz.ensureSystemRoles, {});
-  await t.mutation(api.tenants.provision, {
+  await t.mutation(internal.tenants.provision, {
     name: "Northwind",
     slug: "northwind",
     entraDirectoryId: TENANT,
@@ -342,11 +342,11 @@ describe("platform operator", () => {
         kind: "apex",
         slug: null,
       });
-      const reserved = await t.query(api.tenants.previewSignup, { name: "Web", slug: "www" });
-      expect(reserved.ok).toBe(false);
+      const reserved = await t.query(api.signup.check, { slug: "www" });
+      expect(reserved.status).toBe("reserved");
       expect(reserved.message).toMatch(/reserved/i);
       await expect(
-        t.mutation(api.tenants.provision, {
+        t.mutation(internal.tenants.provision, {
           name: "Web",
           slug: "admin",
           entraDirectoryId: TENANT,
@@ -354,7 +354,7 @@ describe("platform operator", () => {
           clientSecret: SECRET,
         }),
       ).rejects.toThrow(/reserved/i);
-      const created = await t.mutation(api.tenants.provision, {
+      const created = await t.mutation(internal.tenants.provision, {
         name: "Northwind",
         slug: "northwind",
         entraDirectoryId: TENANT,
@@ -363,7 +363,7 @@ describe("platform operator", () => {
       });
       expect(created.url).toBe("https://northwind.nidus.sh");
       await expect(
-        t.mutation(api.tenants.provision, {
+        t.mutation(internal.tenants.provision, {
           name: "Northwind two",
           slug: "Northwind",
           entraDirectoryId: "44444444-4444-4444-8444-444444444444",
@@ -390,7 +390,7 @@ describe("platform operator", () => {
         slug: null,
       });
       await expect(
-        t.mutation(api.tenants.provision, {
+        t.mutation(internal.tenants.provision, {
           name: "Contoso",
           slug: "contoso",
           entraDirectoryId: "55555555-5555-4555-8555-555555555555",

@@ -1,280 +1,347 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import {
+  CHECKOUT_PLANS,
+  formatPriceMinor,
+  planPriceMinor,
+  PLANS,
+  SIGNUP_TRIAL_DAYS,
+  signupPlanProps,
+  type BillingInterval,
+} from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
-import { useState } from "react";
+import { useQuery } from "convex/react";
+import { Check, MailCheck } from "lucide-react";
+import { useState, type ReactNode } from "react";
 import { MarketingFooter, MarketingHeader } from "~/components/marketing/site-header";
-import { Alert, AlertDescription } from "~/components/ui/alert";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
-import { Checkbox } from "~/components/ui/checkbox";
-import { Field, FieldGroup, FieldLabel } from "~/components/ui/field";
+import { Field, FieldError, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { ToggleGroup, ToggleGroupItem } from "~/components/ui/toggle-group";
 import { track } from "~/lib/analytics";
-import { setCompanySlug } from "~/lib/company-session";
+import { apexFromEnv } from "~/lib/company-host";
+import {
+  canSubmit,
+  cleanSlugInput,
+  planChoice,
+  signupProblems,
+  signupRequestBody,
+  slugFromName,
+  slugHint,
+  type PlanPick,
+  type SignupField,
+  type SignupForm,
+} from "~/lib/signup-form";
+import { useDebounced } from "~/lib/use-debounced";
+import { cn } from "~/lib/utils";
+
+type StartSearch = { plan?: PlanPick; interval?: BillingInterval };
+
+const PICKS: readonly PlanPick[] = ["trial", "free", ...CHECKOUT_PLANS];
 
 export const Route = createFileRoute("/start")({
   head: () => ({
     meta: [
-      { title: "Start a company · Nidus" },
+      { title: "Start your company · Nidus" },
       { name: "robots", content: "noindex, nofollow" },
       {
         name: "description",
-        content: "Reserve a company subdomain and sign in with email and password. Microsoft Entra single sign-on is an optional paid add-on.",
+        content: `Create your company on Nidus with email and password. ${SIGNUP_TRIAL_DAYS}-day Business trial, no card needed.`,
       },
     ],
+  }),
+  validateSearch: (search: Record<string, unknown>): StartSearch => ({
+    ...(typeof search.plan === "string" && (PICKS as readonly string[]).includes(search.plan) ? { plan: search.plan as PlanPick } : {}),
+    ...(search.interval === "month" || search.interval === "year" ? { interval: search.interval } : {}),
   }),
   component: StartPage,
 });
 
+async function responseProblem(response: Response) {
+  const payload = (await response.json().catch(() => null)) as { message?: unknown; field?: unknown } | null;
+  return {
+    message: typeof payload?.message === "string" && payload.message ? payload.message : "Signup did not go through. Try again.",
+    field: typeof payload?.field === "string" ? (payload.field as SignupField | "closed") : null,
+  };
+}
+
 function StartPage() {
-  const provision = useMutation(api.tenants.provision);
-  const [name, setName] = useState("");
-  const [slug, setSlug] = useState("");
-  const [contactName, setContactName] = useState("");
-  const [contactEmail, setContactEmail] = useState("");
-  const [ssoAddon, setSsoAddon] = useState(false);
-  const [ownerPassword, setOwnerPassword] = useState("");
-  const [entraDirectoryId, setDirectory] = useState("");
-  const [clientId, setClientId] = useState("");
-  const [clientSecret, setSecret] = useState("");
-  const [primaryColor, setPrimary] = useState("");
-  const [accentColor, setAccent] = useState("");
-  const [error, setError] = useState<string | null>(null);
+  const search = Route.useSearch();
+  const [form, setForm] = useState<SignupForm>({
+    name: "",
+    slug: "",
+    ownerName: "",
+    email: "",
+    password: "",
+    pick: search.plan ?? "trial",
+    interval: search.interval ?? "month",
+  });
+  const [slugEdited, setSlugEdited] = useState(false);
+  const [touched, setTouched] = useState<Partial<Record<SignupField, boolean>>>({});
+  const [serverProblem, setServerProblem] = useState<{ message: string; field: SignupField | "closed" | null } | null>(null);
   const [pending, setPending] = useState(false);
-  const [created, setCreated] = useState<{ slug: string; url: string; ssoAddonEnabled?: boolean } | null>(null);
-  const preview = useQuery(api.tenants.previewSignup, slug.trim().length >= 2 ? { name, slug } : "skip");
+  const [sentTo, setSentTo] = useState<string | null>(null);
+
+  const checkedSlug = useDebounced(form.slug, 300);
+  const check = useQuery(api.signup.check, checkedSlug.length >= 1 ? { slug: checkedSlug } : "skip");
+  const closed = check?.signupEnabled === false;
+  const problems = signupProblems(form, check, checkedSlug);
+  const ready = canSubmit(form, check, checkedSlug);
+  const hint = slugHint(form.slug, check, checkedSlug);
+  const apex = apexFromEnv();
+
+  function update<K extends keyof SignupForm>(key: K, value: SignupForm[K]) {
+    setForm((current) => {
+      const next = { ...current, [key]: value };
+      if (key === "name" && !slugEdited) next.slug = slugFromName(String(value));
+      return next;
+    });
+    if (serverProblem?.field === key) setServerProblem(null);
+  }
+
+  function problemFor(field: SignupField) {
+    if (serverProblem?.field === field) return serverProblem.message;
+    return touched[field] ? problems[field] : undefined;
+  }
+
+  async function submit() {
+    setTouched({ name: true, slug: true, ownerName: true, email: true, password: true });
+    if (!ready) return;
+    const props = signupPlanProps(planChoice(form.pick, form.interval));
+    track("signup_started", props);
+    setPending(true);
+    setServerProblem(null);
+    try {
+      const response = await fetch("/api/auth/signup/request", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json" },
+        body: JSON.stringify(signupRequestBody(form)),
+      });
+      if (!response.ok) {
+        setServerProblem(await responseProblem(response));
+        return;
+      }
+      const payload = (await response.json().catch(() => null)) as { email?: string } | null;
+      setSentTo(payload?.email ?? form.email.trim().toLowerCase());
+    } catch {
+      setServerProblem({ message: "Signup did not go through. Check your connection and try again.", field: null });
+    } finally {
+      setPending(false);
+    }
+  }
 
   return (
     <div className="min-h-screen bg-background text-foreground">
       <MarketingHeader />
-      <main className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[0.85fr_1.15fr]">
+      <main className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[0.8fr_1.2fr]">
         <section>
-          <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Onboarding</p>
-          <h1 className="mt-3 text-4xl font-semibold tracking-tight text-balance">Reserve a company subdomain.</h1>
+          <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Get started</p>
+          <h1 className="mt-3 text-4xl font-semibold tracking-tight text-balance">Start your company on Nidus.</h1>
           <p className="mt-4 text-sm leading-6 text-muted-foreground">
-            By default your company signs in with email and password. Set an owner password below and that contact becomes the first admin and owner, who can then add people and assign roles. Microsoft Entra single sign-on is an optional paid add-on: tick the box only if you want it, and you will add your directory details next.
+            {SIGNUP_TRIAL_DAYS} days of Business, every add-on included. No card needed. When the trial ends you pick a plan, or
+            carry on with Free.
           </p>
-          <ol className="mt-6 list-decimal space-y-2 pl-5 text-sm text-muted-foreground">
-            <li>Choose a slug that is not reserved.</li>
-            <li>Set the first owner sign-in (email and password, or Entra if you add the add-on).</li>
-            <li>Sign in on the new host and add your team.</li>
-          </ol>
-          <p className="mt-6 text-sm">
-            <Link to="/" className="underline">
-              Back to the overview
+          <ul className="mt-6 space-y-2 text-sm">
+            {[
+              "Your own subdomain, sign-in and branding",
+              "Email and password sign-in. Microsoft Entra SSO can be turned on later in Admin.",
+              "Assets, stock, people, audits and reports from day one",
+            ].map((line) => (
+              <li key={line} className="flex gap-2">
+                <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
+                <span>{line}</span>
+              </li>
+            ))}
+          </ul>
+          <p className="mt-6 text-sm text-muted-foreground">
+            Already have a company?{" "}
+            <Link to="/sign-in" className="font-medium text-foreground underline underline-offset-4">
+              Sign in
             </Link>
+            . Want a look first?{" "}
+            <Link to="/demo" className="font-medium text-foreground underline underline-offset-4">
+              Try the demo
+            </Link>
+            .
           </p>
         </section>
-        {created ? (
+
+        {sentTo ? (
           <Card>
             <CardHeader>
-              <CardTitle>Company reserved</CardTitle>
+              <MailCheck aria-hidden className="size-8 text-primary" />
+              <CardTitle className="mt-2">Check your email</CardTitle>
               <CardDescription>
-                Sign in at{" "}
-                <a className="font-mono underline" href={created.url}>
-                  {created.url}
-                </a>{" "}
-                {created.ssoAddonEnabled
-                  ? "with a Microsoft account in that directory. That first sign-in is the admin and owner until group mappings replace it. After signing in, check Administration → Entra for the exact redirect URIs to register."
-                  : "with the contact email and the owner password you just set. Then add people and assign roles from Administration → Users."}
+                We sent a link to <span className="font-medium text-foreground">{sentTo}</span>. Open it on this device to create{" "}
+                {form.name.trim() || "your company"} and sign in. It works once and expires in 24 hours.
               </CardDescription>
             </CardHeader>
-            <CardContent>
-              <Button
-                type="button"
-                onClick={() => {
-                  setCompanySlug(created.slug);
-                  window.location.assign(`/sign-in?company=${encodeURIComponent(created.slug)}`);
-                }}
-              >
-                Continue to company sign-in
-              </Button>
+            <CardContent className="flex flex-col gap-3 text-sm text-muted-foreground">
+              <p>
+                Your subdomain is not reserved until you confirm, so do it soon. Nothing arrived after a few minutes? Check spam, or send
+                it again.
+              </p>
+              <div className="flex flex-wrap gap-2">
+                <Button type="button" variant="outline" disabled={pending} onClick={() => void submit()}>
+                  {pending ? "Sending…" : "Send it again"}
+                </Button>
+                <Button type="button" variant="ghost" onClick={() => setSentTo(null)}>
+                  Change details
+                </Button>
+              </div>
+              {serverProblem ? (
+                <Alert variant="destructive">
+                  <AlertDescription>{serverProblem.message}</AlertDescription>
+                </Alert>
+              ) : null}
             </CardContent>
           </Card>
         ) : (
           <Card>
             <form
+              noValidate
               className="px-6 pb-6"
               onSubmit={(event) => {
                 event.preventDefault();
-                track("signup_started");
-                setPending(true);
-                setError(null);
-                void provision({
-                  name,
-                  slug,
-                  ssoAddonEnabled: ssoAddon,
-                  ...(ssoAddon
-                    ? { entraDirectoryId, clientId, clientSecret }
-                    : { ownerPassword }),
-                  primaryContactName: contactName || undefined,
-                  primaryContactEmail: contactEmail || undefined,
-                  primaryColor: primaryColor || undefined,
-                  accentColor: accentColor || undefined,
-                })
-                  .then((result) => {
-                    track("signup_completed", { ssoAddon: result.ssoAddonEnabled ?? ssoAddon });
-                    setCompanySlug(result.slug);
-                    setCreated(result);
-                  })
-                  .catch((caught: unknown) => {
-                    setError(readConvexError(caught, "Signup failed."));
-                    setPending(false);
-                  });
+                void submit();
               }}
             >
               <FieldGroup>
                 <fieldset className="grid gap-4">
-                  <legend className="text-sm font-medium">Company</legend>
-                  <Field>
+                  <legend className="mb-1 text-sm font-medium">Company</legend>
+                  <Field data-invalid={Boolean(problemFor("name")) || undefined}>
                     <FieldLabel htmlFor="start-name">Company name</FieldLabel>
-                    <Input id="start-name" value={name} onChange={(event) => setName(event.target.value)} required autoComplete="organization" />
-                  </Field>
-                  <Field>
-                    <FieldLabel htmlFor="start-slug">Subdomain</FieldLabel>
                     <Input
-                      id="start-slug"
-                      value={slug}
-                      autoComplete="off"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      placeholder="northwind"
-                      onChange={(event) => setSlug(event.target.value)}
-                      required
+                      id="start-name"
+                      value={form.name}
+                      autoComplete="organization"
+                      maxLength={80}
+                      onChange={(event) => update("name", event.target.value)}
+                      onBlur={() => setTouched((current) => ({ ...current, name: true }))}
+                      aria-invalid={Boolean(problemFor("name")) || undefined}
                     />
-                    <p className="text-xs text-muted-foreground">
-                      {preview?.url ?? "Letters, numbers, and hyphens. www, app, admin, api, platform, auth, mail, status, and docs are reserved."}
-                      {preview ? ` ${preview.message}` : ""}
+                    <FieldError>{problemFor("name")}</FieldError>
+                  </Field>
+                  <Field data-invalid={Boolean(problemFor("slug")) || undefined}>
+                    <FieldLabel htmlFor="start-slug">Subdomain</FieldLabel>
+                    <div className="flex items-center rounded-md border border-input bg-transparent shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50">
+                      <Input
+                        id="start-slug"
+                        value={form.slug}
+                        autoComplete="off"
+                        autoCapitalize="none"
+                        autoCorrect="off"
+                        spellCheck={false}
+                        placeholder="northwind"
+                        className="border-0 shadow-none focus-visible:ring-0"
+                        onChange={(event) => {
+                          setSlugEdited(true);
+                          update("slug", cleanSlugInput(event.target.value));
+                        }}
+                        onBlur={() => setTouched((current) => ({ ...current, slug: true }))}
+                        aria-invalid={Boolean(problemFor("slug")) || undefined}
+                        aria-describedby="start-slug-hint"
+                      />
+                      <span className="shrink-0 pr-3 font-mono text-sm text-muted-foreground">.{apex}</span>
+                    </div>
+                    <p
+                      id="start-slug-hint"
+                      aria-live="polite"
+                      className={cn(
+                        "text-xs",
+                        hint.tone === "ok" ? "text-emerald-700 dark:text-emerald-400" : hint.tone === "bad" ? "text-destructive" : "text-muted-foreground",
+                      )}
+                    >
+                      {serverProblem?.field === "slug" ? serverProblem.message : hint.text}
                     </p>
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="start-contact-name">Primary contact</FieldLabel>
+                </fieldset>
+
+                <fieldset className="grid gap-4">
+                  <legend className="mb-1 text-sm font-medium">You (the owner)</legend>
+                  <Field data-invalid={Boolean(problemFor("ownerName")) || undefined}>
+                    <FieldLabel htmlFor="start-owner">Your name</FieldLabel>
                     <Input
-                      id="start-contact-name"
-                      value={contactName}
+                      id="start-owner"
+                      value={form.ownerName}
                       autoComplete="name"
-                      onChange={(event) => setContactName(event.target.value)}
-                      required
+                      maxLength={80}
+                      onChange={(event) => update("ownerName", event.target.value)}
+                      onBlur={() => setTouched((current) => ({ ...current, ownerName: true }))}
+                      aria-invalid={Boolean(problemFor("ownerName")) || undefined}
                     />
+                    <FieldError>{problemFor("ownerName")}</FieldError>
                   </Field>
-                  <Field>
-                    <FieldLabel htmlFor="start-contact-email">Contact email</FieldLabel>
+                  <Field data-invalid={Boolean(problemFor("email")) || undefined}>
+                    <FieldLabel htmlFor="start-email">Work email</FieldLabel>
                     <Input
-                      id="start-contact-email"
+                      id="start-email"
                       type="email"
+                      value={form.email}
                       autoComplete="email"
-                      value={contactEmail}
-                      onChange={(event) => setContactEmail(event.target.value)}
-                      required
+                      maxLength={120}
+                      onChange={(event) => update("email", event.target.value)}
+                      onBlur={() => setTouched((current) => ({ ...current, email: true }))}
+                      aria-invalid={Boolean(problemFor("email")) || undefined}
                     />
+                    <FieldError>{problemFor("email")}</FieldError>
+                  </Field>
+                  <Field data-invalid={Boolean(problemFor("password")) || undefined}>
+                    <FieldLabel htmlFor="start-password">Password</FieldLabel>
+                    <Input
+                      id="start-password"
+                      type="password"
+                      value={form.password}
+                      autoComplete="new-password"
+                      maxLength={128}
+                      onChange={(event) => update("password", event.target.value)}
+                      onBlur={() => setTouched((current) => ({ ...current, password: true }))}
+                      aria-invalid={Boolean(problemFor("password")) || undefined}
+                    />
+                    {problemFor("password") ? (
+                      <FieldError>{problemFor("password")}</FieldError>
+                    ) : (
+                      <p className="text-xs text-muted-foreground">At least 12 characters. You sign in with this email and password.</p>
+                    )}
                   </Field>
                 </fieldset>
-                <fieldset className="grid gap-4">
-                  <legend className="text-sm font-medium">Sign-in</legend>
-                  <label className="flex items-start gap-3 text-sm" htmlFor="start-sso-addon">
-                    <Checkbox
-                      id="start-sso-addon"
-                      checked={ssoAddon}
-                      onCheckedChange={(value) => setSsoAddon(value === true)}
-                    />
-                    <span>
-                      Add Microsoft Entra single sign-on (paid add-on)
-                      <span className="block text-xs leading-5 text-muted-foreground">
-                        Optional. Leave this unticked to use email and password sign-in only. No charge is made now.
-                      </span>
-                    </span>
-                  </label>
-                  {ssoAddon ? (
-                    <>
-                      <Field>
-                        <FieldLabel htmlFor="start-directory">Entra directory ID</FieldLabel>
-                        <Input
-                          id="start-directory"
-                          value={entraDirectoryId}
-                          onChange={(event) => setDirectory(event.target.value)}
-                          required
-                        />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="start-client">Application client ID</FieldLabel>
-                        <Input id="start-client" value={clientId} onChange={(event) => setClientId(event.target.value)} required />
-                      </Field>
-                      <Field>
-                        <FieldLabel htmlFor="start-secret">Client secret</FieldLabel>
-                        <Input
-                          id="start-secret"
-                          type="password"
-                          autoComplete="new-password"
-                          value={clientSecret}
-                          onChange={(event) => setSecret(event.target.value)}
-                          required
-                        />
-                      </Field>
-                      <p className="text-xs leading-5 text-muted-foreground">
-                        After the company is created, sign in with Microsoft on the company host. Administration → Entra lists the exact redirect URIs for the app registration and the sign-in callback guidance.
+
+                <PlanStep form={form} onPick={(pick) => update("pick", pick)} onInterval={(value) => update("interval", value)} />
+
+                {closed ? (
+                  <Alert>
+                    <AlertTitle>Signup is closed right now</AlertTitle>
+                    <AlertDescription>
+                      <p>
+                        <Link to="/contact" className="font-medium text-primary underline-offset-4 hover:underline">
+                          Get in touch
+                        </Link>{" "}
+                        and we will set up your company.
                       </p>
-                    </>
-                  ) : (
-                    <Field>
-                      <FieldLabel htmlFor="start-owner-password">Owner password</FieldLabel>
-                      <Input
-                        id="start-owner-password"
-                        type="password"
-                        autoComplete="new-password"
-                        minLength={12}
-                        value={ownerPassword}
-                        onChange={(event) => setOwnerPassword(event.target.value)}
-                        required
-                      />
-                      <p className="text-xs text-muted-foreground">
-                        For the primary contact above. This is the first admin and owner sign-in for this company only.
-                      </p>
-                    </Field>
-                  )}
-                </fieldset>
-                <fieldset className="grid gap-4">
-                  <legend className="text-sm font-medium">Brand colors</legend>
-                  <div className="grid gap-4 sm:grid-cols-2">
-                    <Field>
-                      <FieldLabel htmlFor="start-primary">Primary color</FieldLabel>
-                      <Input
-                        id="start-primary"
-                        value={primaryColor}
-                        placeholder="#18181b"
-                        onChange={(event) => setPrimary(event.target.value)}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="start-accent">Accent color</FieldLabel>
-                      <Input
-                        id="start-accent"
-                        value={accentColor}
-                        placeholder="#d7a15f"
-                        onChange={(event) => setAccent(event.target.value)}
-                      />
-                    </Field>
-                  </div>
-                  <p className="text-xs text-muted-foreground">Optional. The marketing site stays on the Nidus brand.</p>
-                </fieldset>
-                {preview && !preview.signupEnabled ? (
-                  <p className="text-sm">
-                    Public signup is closed. The address above is a dry run and will not be reserved.{" "}
-                    <Link to="/contact" className="font-medium text-primary underline-offset-4 hover:underline">
-                      Request access
-                    </Link>{" "}
-                    and we will set up your company.
-                  </p>
-                ) : null}
-                {error ? (
-                  <Alert variant="destructive">
-                    <AlertDescription>{error}</AlertDescription>
+                    </AlertDescription>
                   </Alert>
                 ) : null}
-                <Button type="submit" disabled={pending || preview?.signupEnabled === false || preview?.ok === false}>
-                  {pending ? "Reserving…" : "Reserve company"}
+                {serverProblem && serverProblem.field !== "slug" && !(serverProblem.field && serverProblem.field in problems) ? (
+                  <Alert variant="destructive">
+                    <AlertDescription>{serverProblem.message}</AlertDescription>
+                  </Alert>
+                ) : null}
+                <Button type="submit" size="lg" disabled={pending || closed}>
+                  {pending ? "Sending…" : form.pick === "trial" ? "Start free trial" : form.pick === "free" ? "Create free company" : "Continue"}
                 </Button>
+                <p className="text-xs text-muted-foreground">
+                  We email you a link to confirm. By continuing you agree to the{" "}
+                  <Link to="/terms" className="underline underline-offset-2">
+                    terms
+                  </Link>{" "}
+                  and{" "}
+                  <Link to="/privacy" className="underline underline-offset-2">
+                    privacy policy
+                  </Link>
+                  .
+                </p>
               </FieldGroup>
             </form>
           </Card>
@@ -282,5 +349,70 @@ function StartPage() {
       </main>
       <MarketingFooter />
     </div>
+  );
+}
+
+function PlanOption({ selected, onSelect, title, price, children }: { selected: boolean; onSelect: () => void; title: string; price: string; children: ReactNode }) {
+  return (
+    <button
+      type="button"
+      role="radio"
+      aria-checked={selected}
+      onClick={onSelect}
+      className={cn(
+        "flex flex-col gap-1 rounded-lg border p-3 text-left text-sm transition-colors outline-none focus-visible:ring-[3px] focus-visible:ring-ring/50",
+        selected ? "border-primary bg-primary/5" : "hover:bg-muted/50",
+      )}
+    >
+      <span className="flex items-center justify-between gap-2 font-medium">
+        {title}
+        {selected ? <Check aria-hidden className="size-4 text-primary" /> : null}
+      </span>
+      <span className="font-semibold tabular-nums">{price}</span>
+      <span className="text-xs text-muted-foreground">{children}</span>
+    </button>
+  );
+}
+
+function PlanStep({ form, onPick, onInterval }: { form: SignupForm; onPick: (pick: PlanPick) => void; onInterval: (value: BillingInterval) => void }) {
+  const paid = form.pick !== "trial" && form.pick !== "free";
+  const per = form.interval === "year" ? "/ year" : "/ month";
+  return (
+    <fieldset className="grid gap-3">
+      <legend className="mb-1 text-sm font-medium">How do you want to start?</legend>
+      <div role="radiogroup" aria-label="Start with" className="grid gap-3 sm:grid-cols-3">
+        <PlanOption selected={form.pick === "trial"} onSelect={() => onPick("trial")} title={`${SIGNUP_TRIAL_DAYS}-day Business trial`} price="Free, no card">
+          {PLANS.business.summary} Choose a plan before it ends, or drop to Free.
+        </PlanOption>
+        <PlanOption selected={form.pick === "free"} onSelect={() => onPick("free")} title="Free" price="$0, no end date">
+          {PLANS.free.summary}
+        </PlanOption>
+        <PlanOption selected={paid} onSelect={() => onPick(paid ? form.pick : "team")} title="Pick a plan now" price="Pay by card">
+          Go straight to a secure Stripe checkout after you confirm your email.
+        </PlanOption>
+      </div>
+      {paid ? (
+        <div className="flex flex-col gap-3 rounded-lg border p-3">
+          <ToggleGroup
+            type="single"
+            variant="outline"
+            value={form.interval}
+            onValueChange={(value) => value && onInterval(value as BillingInterval)}
+            className="w-fit"
+            aria-label="Billing period"
+          >
+            <ToggleGroupItem value="month">Monthly</ToggleGroupItem>
+            <ToggleGroupItem value="year">Yearly (2 months free)</ToggleGroupItem>
+          </ToggleGroup>
+          <div role="radiogroup" aria-label="Plan" className="grid gap-2 sm:grid-cols-3">
+            {CHECKOUT_PLANS.map((key) => (
+              <PlanOption key={key} selected={form.pick === key} onSelect={() => onPick(key)} title={PLANS[key].label} price={`${formatPriceMinor(planPriceMinor(key, form.interval))} ${per}`}>
+                {PLANS[key].summary}
+              </PlanOption>
+            ))}
+          </div>
+        </div>
+      ) : null}
+    </fieldset>
   );
 }

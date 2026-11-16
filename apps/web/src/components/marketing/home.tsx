@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useSignupCta } from "~/lib/signup-cta";
 import {
   ArrowRight,
   Bell,
@@ -76,6 +77,7 @@ const principles = [
 ];
 
 export function MarketingHome() {
+  const cta = useSignupCta();
   return (
     <MarketingLayout>
       <section className="relative">
@@ -84,15 +86,14 @@ export function MarketingHome() {
           <h1 className="mx-auto mt-6 max-w-4xl text-4xl font-semibold tracking-tight text-balance sm:text-6xl sm:leading-[1.04]">
             Know every device, every box of stock, and who has it.
           </h1>
-          <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-muted-foreground">
-            Nidus is a platform for IT teams. It starts with asset and inventory management: tracking, scanning, labels, custody, and
-            counts, connected to Intune, Datto, Freshdesk, and your Entra directory. Each company runs on its own branded subdomain, and
-            more of the IT toolkit is on the way.
+          <p className="mx-auto mt-6 max-w-2xl text-lg leading-8 text-balance text-muted-foreground">
+            Scan it, label it, assign it, count it. Nidus pulls devices from Intune and Datto, people from Entra, and tickets from
+            Freshdesk, so your inventory stays right without the spreadsheet.
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
-              <Link to="/contact">
-                Request access <ArrowRight aria-hidden />
+              <Link to={cta.to}>
+                {cta.label} <ArrowRight aria-hidden />
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="bg-background/60">
@@ -102,7 +103,7 @@ export function MarketingHome() {
             </Button>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
-            Company signup is by invitation right now.{" "}
+            {cta.open ? `${cta.hint}.` : "Company signup is by invitation right now."}{" "}
             <Link to="/sign-in" className="font-medium text-foreground underline-offset-4 hover:underline">
               Already have a company? Sign in
             </Link>

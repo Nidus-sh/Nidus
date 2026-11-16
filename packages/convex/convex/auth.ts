@@ -31,6 +31,7 @@ import { operatorPasskeyPlugin } from "./lib/operatorPasskeyPlugin";
 import { operatorSignInPlugin } from "./lib/operatorSignInPlugin";
 import { companySignInPlugin } from "./lib/companySignInPlugin";
 import { demoSignInPlugin } from "./lib/demoSignInPlugin";
+import { signupPlugin } from "./lib/signupPlugin";
 import { ownerRecoveryPlugin } from "./lib/ownerRecoveryPlugin";
 import { emailLinksPlugin } from "./lib/emailLinksPlugin";
 import { mobileAuthPlugin } from "./lib/mobileAuthPlugin";
@@ -363,6 +364,8 @@ export const createAuth = (ctx: GenericCtx<DataModel>) => {
       companySignInPlugin(ctx),
       // The public demo company (demo.ts): one shared Manager, no credentials.
       demoSignInPlugin(ctx),
+      // Self-service company signup (signup.ts): request a link, then confirm and sign in.
+      signupPlugin(ctx),
       // Owner break-glass. Does not enable emailAndPassword for company users.
       ownerRecoveryPlugin(ctx),
       // Forgot password + reset / invite links (company users and operators).

@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
-import { CreditCard, TriangleAlert, X } from "lucide-react";
+import { CreditCard, Sparkles, TriangleAlert, X } from "lucide-react";
 import { useState } from "react";
 import { formatDate } from "~/components/page-kit";
 import { Button } from "~/components/ui/button";
@@ -95,6 +95,71 @@ export function PaymentBanner() {
           {notice.canManage ? "Update your card" : "Open billing"}
         </Link>
       </p>
+    </div>
+  );
+}
+
+const TRIAL_DISMISS_KEY = "itam-trial-banner-dismissed";
+const DAY_MS = 24 * 60 * 60 * 1000;
+
+/**
+ * Days left on a trial Nidus runs (#99), for admins, with the upgrade link.
+ * It can be hidden for the session until the last three days.
+ */
+export function TrialBanner() {
+  const notice = useQuery(api.billing.trialNotice, {});
+  const [dismissed, setDismissed] = useState(() => {
+    if (typeof window === "undefined") return null;
+    try {
+      return window.sessionStorage.getItem(TRIAL_DISMISS_KEY);
+    } catch {
+      return null;
+    }
+  });
+  if (!notice) return null;
+  const days = Math.max(0, Math.ceil((notice.trialEndsAt - Date.now()) / DAY_MS));
+  const urgent = days <= 3;
+  const key = String(notice.trialEndsAt);
+  if (!urgent && dismissed === key) return null;
+  const left = days === 0 ? "ends today" : days === 1 ? "1 day left" : `${days} days left`;
+  return (
+    <div
+      role="status"
+      className={
+        urgent
+          ? "mb-3 flex items-start gap-3 rounded-lg border border-amber-300/60 bg-amber-50 px-3 py-2 text-sm text-amber-900 dark:border-amber-500/30 dark:bg-amber-950/40 dark:text-amber-100"
+          : "mb-3 flex items-start gap-3 rounded-lg border bg-muted/40 px-3 py-2 text-sm"
+      }
+    >
+      <Sparkles aria-hidden className="mt-0.5 size-4 shrink-0" />
+      <p className="min-w-0 flex-1">
+        <span className="font-medium">
+          {notice.planLabel} trial, {left}.
+        </span>{" "}
+        {urgent ? `After ${formatDate(notice.trialEndsAt)} this company moves to Free limits unless you choose a plan. Nothing is deleted. ` : null}
+        <Link to="/admin/billing" className="font-medium underline underline-offset-2">
+          Choose a plan
+        </Link>
+      </p>
+      {!urgent ? (
+        <Button
+          type="button"
+          size="icon"
+          variant="ghost"
+          className="-my-1 size-7 shrink-0"
+          aria-label="Hide until next visit"
+          onClick={() => {
+            try {
+              window.sessionStorage.setItem(TRIAL_DISMISS_KEY, key);
+            } catch {
+              // It comes back on the next page load; that is fine.
+            }
+            setDismissed(key);
+          }}
+        >
+          <X />
+        </Button>
+      ) : null}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useSignupCta } from "~/lib/signup-cta";
 import {
   ArrowRight,
   BarChart3,
@@ -78,11 +79,12 @@ function RelatedFeatures({ current }: { current: string }) {
 }
 
 function HeroActions({ secondary }: { secondary?: { to: string; label: string } }) {
+  const cta = useSignupCta();
   return (
     <div className="mt-8 flex flex-col gap-3 sm:flex-row">
       <Button asChild size="lg">
-        <Link to="/contact">
-          Request access <ArrowRight aria-hidden />
+        <Link to={cta.to}>
+          {cta.label} <ArrowRight aria-hidden />
         </Link>
       </Button>
       {secondary ? (

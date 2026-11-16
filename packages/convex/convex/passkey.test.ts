@@ -376,7 +376,7 @@ describe("platform operator passkeys", () => {
       ).rejects.toThrow(/origin is not allowed/i);
 
       await t.mutation(api.authz.ensureSystemRoles, {});
-      await t.mutation(api.tenants.provision, {
+      await t.mutation(internal.tenants.provision, {
         name: "Northwind",
         slug: "northwind",
         entraDirectoryId: TENANT,

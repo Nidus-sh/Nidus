@@ -56,7 +56,26 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "Every company on Nidus has its own address, such as `acme.nidus.sh`. Your data, branding, and sign-in settings live there and nowhere else. If you are not sure of the address, ask your IT admin, or go to **nidus.sh**, choose **Sign in**, and enter your work email.",
           ),
-          note("Company signup is by invitation. To set up a new company, use **Request access** on nidus.sh."),
+        ],
+      },
+      {
+        id: "start-a-company",
+        heading: "Starting a new company",
+        blocks: [
+          p(
+            "Go to **nidus.sh/start** and enter your company name, the subdomain you want (Nidus checks it is free as you type), your name, your work email, and a password. Then choose how to start:",
+          ),
+          list(
+            "**14-day Business trial** (the default): every plan feature and add-on, no card. Before it ends, choose a plan on the Billing page, or the company moves to the Free plan's limits. Nothing is deleted.",
+            "**Free**: one person and up to 50 assets, with no end date.",
+            "**Pick a plan now**: Starter, Team, or Business, monthly or yearly. After you confirm your email you go straight to a secure checkout, and the plan shows on the Billing page once the payment goes through.",
+          ),
+          p(
+            "Nidus emails you a link. Open it to create the company: you are signed in as its owner on your new address, and the dashboard shows a short **Get started** checklist (add a location, add an asset, invite a teammate). The subdomain is not reserved until you open the link, and the link works once and for 24 hours.",
+          ),
+          note(
+            "Everyone signs in with email and password to start. Microsoft Entra single sign-on can be set up later under **Administration → Entra**. If signup is closed, the page says so; use **Request access** on nidus.sh and we will set up your company.",
+          ),
         ],
       },
       {
@@ -1317,7 +1336,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Link (Stripe) is the seller of record for Nidus subscriptions. Receipts, invoices, and trial reminders come from Link, and the charge shows on your card statement as `LINK.COM* NIDUS`. You can also see your order and manage the subscription at [link.com](https://link.com), and Link support can help with payment questions.",
           ),
           list(
-            "A trial that ends with no plan chosen moves to the Free plan's limits. The owner gets an email three days before. Nothing is deleted.",
+            "During a trial that Nidus runs, admins see the days left at the top of the app, with a link to choose a plan. A trial that ends with no plan chosen moves to the Free plan's limits. The owner gets an email three days before. Nothing is deleted.",
             "If a payment fails, admins see a banner with a link to update the card. Everything keeps working while Stripe retries.",
             "Enterprise terms are set by contract; talk to us to change them.",
           ),

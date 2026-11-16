@@ -17,7 +17,7 @@ import {
 } from "@itam/shared";
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import schema from "./schema";
 
 const modules = import.meta.glob([
@@ -208,11 +208,11 @@ describe("tenants.provision reserved slugs", () => {
       const t = convexTest(schema, modules);
       expect(await t.query(api.system.signupAvailable, {})).toMatchObject({ apexDomain: "nidus.sh" });
       for (const slug of ["www", "app", "admin", "api", "platform", "auth", "mail", "status", "docs"]) {
-        const preview = await t.query(api.tenants.previewSignup, { name: "Reserved", slug });
-        expect(preview.ok).toBe(false);
+        const preview = await t.query(api.signup.check, { slug });
+        expect(preview.status).toBe("reserved");
         expect(preview.message).toMatch(/reserved/i);
         await expect(
-          t.mutation(api.tenants.provision, {
+          t.mutation(internal.tenants.provision, {
             name: "Reserved",
             slug,
             entraDirectoryId: TENANT,
@@ -221,7 +221,7 @@ describe("tenants.provision reserved slugs", () => {
           }),
         ).rejects.toThrow(/reserved/i);
       }
-      const created = await t.mutation(api.tenants.provision, {
+      const created = await t.mutation(internal.tenants.provision, {
         name: "Northwind",
         slug: "northwind",
         entraDirectoryId: TENANT,
@@ -231,7 +231,7 @@ describe("tenants.provision reserved slugs", () => {
       expect(created.url).toBe("https://northwind.nidus.sh");
 
       process.env.ITAM_APEX_DOMAIN = "nidus.localhost";
-      const local = await t.mutation(api.tenants.provision, {
+      const local = await t.mutation(internal.tenants.provision, {
         name: "Contoso",
         slug: "contoso",
         entraDirectoryId: "55555555-5555-4555-8555-555555555555",

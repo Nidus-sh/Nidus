@@ -290,6 +290,23 @@ export function verifyEmailEmail(brand: EmailBrand, input: { link: string; ttlMs
   });
 }
 
+/** Self-service signup (#99): the company is created when this link is used. */
+export function signupConfirmEmail(brand: EmailBrand, input: { link: string; ttlMs: number; companyName: string; companyUrl: string; trial: boolean }) {
+  return layout(brand, {
+    subject: `Confirm your email to create ${input.companyName} on ${PRODUCT_NAME}`,
+    preheader: "One click and your workspace is ready.",
+    heading: "Confirm your email",
+    blocks: [
+      { kind: "p", text: `Confirm this address to create ${input.companyName} on ${PRODUCT_NAME}. You will be signed in as its owner.` },
+      { kind: "button", label: "Confirm and open my workspace", href: input.link },
+      { kind: "facts", rows: [["Workspace", input.companyUrl], ...(input.trial ? ([["Plan", "Business, 14-day free trial, no card"]] as Array<[string, string]>) : [])] },
+      { kind: "note", text: `The link works once and expires in ${minutes(input.ttlMs)}. Until then the subdomain is not reserved.` },
+      { kind: "note", text: "If you did not sign up, ignore this email and nothing is created." },
+    ],
+    footer: { reason: `You got this because someone started a ${PRODUCT_NAME} signup with this address. Account emails like this one are always sent.` },
+  });
+}
+
 export type SecurityEvent =
   | "password_changed"
   | "password_reset"
