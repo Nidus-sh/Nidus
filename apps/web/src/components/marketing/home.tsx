@@ -1,4 +1,5 @@
 import { Link } from "@tanstack/react-router";
+import { useSignupCta } from "~/lib/signup-cta";
 import {
   ArrowRight,
   Bell,
@@ -76,6 +77,7 @@ const principles = [
 ];
 
 export function MarketingHome() {
+  const cta = useSignupCta();
   return (
     <MarketingLayout>
       <section className="relative">
@@ -91,8 +93,8 @@ export function MarketingHome() {
           </p>
           <div className="mt-8 flex flex-col justify-center gap-3 sm:flex-row">
             <Button asChild size="lg">
-              <Link to="/contact">
-                Request access <ArrowRight aria-hidden />
+              <Link to={cta.to}>
+                {cta.label} <ArrowRight aria-hidden />
               </Link>
             </Button>
             <Button asChild size="lg" variant="outline" className="bg-background/60">
@@ -102,7 +104,7 @@ export function MarketingHome() {
             </Button>
           </div>
           <p className="mt-4 text-sm text-muted-foreground">
-            Company signup is by invitation right now.{" "}
+            {cta.open ? `${cta.hint}.` : "Company signup is by invitation right now."}{" "}
             <Link to="/sign-in" className="font-medium text-foreground underline-offset-4 hover:underline">
               Already have a company? Sign in
             </Link>

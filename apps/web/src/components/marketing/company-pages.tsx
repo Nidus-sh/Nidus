@@ -1,8 +1,5 @@
-import { convexQuery } from "@convex-dev/react-query";
-import { api } from "@itam/convex/api";
-import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
-import { convexIsPlaceholder } from "~/lib/utils";
+import { useSignupOpen } from "~/lib/signup-cta";
 import {
   ArrowRight,
   Building2,
@@ -83,8 +80,7 @@ export function PricingPage() {
   const interval = yearly ? "year" : "month";
   const plans = (["free", "starter", "team", "business"] as const).map((key) => ({ key, ...PLANS[key] }));
   // While signup is closed (or unknown), every button goes to Contact.
-  const { data: signup } = useQuery(convexQuery(api.system.signupAvailable, convexIsPlaceholder() ? "skip" : {}));
-  const open = signup?.enabled === true;
+  const open = useSignupOpen();
   return (
     <MarketingLayout>
       <PageHero
@@ -400,7 +396,7 @@ export function AboutPage() {
       <Section eyebrow="Where we are" title="Early access, growing on purpose">
         <Split title="Asset and inventory management is the first chapter" visual={<TenantMock />}>
           <p>
-            Nidus is onboarding early IT teams by invitation. We set up each company ourselves, listen closely, and ship what those teams need
+            Nidus is onboarding early IT teams. We work with each company closely, listen, and ship what those teams need
             next.
           </p>
           <CheckList
@@ -440,6 +436,7 @@ const fieldIds: Record<string, string> = {
 };
 
 export function ContactPage() {
+  const signupOpen = useSignupOpen();
   const [state, setState] = useState<ContactState>({ kind: "idle" });
   const sending = state.kind === "sending";
   const fieldError = state.kind === "error" ? state.field : undefined;
@@ -490,9 +487,13 @@ export function ContactPage() {
     <MarketingLayout>
       <PageHero
         path="/contact"
-        eyebrow="Request access"
+        eyebrow={signupOpen ? "Contact" : "Request access"}
         title="Bring Nidus to your IT team"
-        lead="Company signup is by invitation while we onboard early teams. Tell us a little about your environment and we will reply by email to set up your company subdomain."
+        lead={
+          signupOpen
+            ? "Questions, a walkthrough, or Enterprise terms: tell us a little about your environment and we will reply by email. To start right away, create your company at nidus.sh/start."
+            : "Company signup is by invitation while we onboard early teams. Tell us a little about your environment and we will reply by email to set up your company subdomain."
+        }
       />
 
       <section className="pb-20">
