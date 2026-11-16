@@ -564,6 +564,7 @@ export {
   pdfText,
   previousMonthPeriod,
   recentMonthPeriods,
+  reportMonthPeriods,
   type MonthEndReport,
   type MonthEndRows,
   type MonthEndSectionKey,

@@ -17,7 +17,7 @@ import {
   EXPORT_FEATURES,
   isExportKind,
   monthPeriodLabel,
-  recentMonthPeriods,
+  reportMonthPeriods,
   readConvexError,
   type AssetStatus,
   type ExportFormat,
@@ -121,12 +121,9 @@ function ExportCard({
   const [format, setFormat] = useState<ExportFormat>(formats[0]!);
   const usesPeriod = exportUsesPeriod(kind);
   const optionalPeriod = exportPeriodOptional(kind);
-  // Finished months in the company time zone, newest first; optional-month exports also offer the current month.
-  const [months] = useState(() => {
-    const finished = recentMonthPeriods(Date.now(), 24, timeZone);
-    return optionalPeriod ? [new Date().toISOString().slice(0, 7), ...finished].filter((item, index, all) => all.indexOf(item) === index) : finished;
-  });
-  const [period, setPeriod] = useState(optionalPeriod ? "" : months[0]!);
+  // The current month and finished months in the company time zone, newest first; the current month is partial until it ends.
+  const [months] = useState(() => reportMonthPeriods(Date.now(), 24, timeZone));
+  const [period, setPeriod] = useState(optionalPeriod ? "" : months[1]!);
   const [busy, setBusy] = useState(false);
 
   async function run() {

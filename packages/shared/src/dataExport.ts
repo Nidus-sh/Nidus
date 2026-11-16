@@ -45,16 +45,16 @@ export const EXPORT_KIND_DESCRIPTIONS: Record<ExportKind, string> = {
   locations: "Every location with its code, kind, full path, and parent.",
   categories: "Asset and stock categories with their custom field keys.",
   month_end:
-    "One finished month: its invoices, what was received, where stock and assets went, and what the company held at month end with its value, holder or location.",
+    "One month: its invoices, what was received, where stock and assets went, and what the company held at month end with its value, holder or location.",
   mileage:
     "Every trip, newest first, with driver, project, vehicle, distance, rate, reimbursement, tolls and parking, and approval status. Pick a month to export only that month.",
   time_entries:
     "Every time entry, newest first, with person, project, task, hours, billable, labor cost, and approval status. Pick a month to export only that month.",
   projects: "One row per project with status, owner, dates, cost center, locations, budget, and linked record counts.",
   mileage_report:
-    "Your own trips for one finished month, with distance, rate, reimbursement, tolls and parking, and approval status, plus totals. Only trips you drove; each person gets their own.",
+    "Your own trips for one month, with distance, rate, reimbursement, tolls and parking, and approval status, plus totals. Only trips you drove; each person gets their own.",
   time_report:
-    "Your own time for one finished month, with project, task, hours, billable, labor cost, and approval status, plus totals. Only your entries; each person gets their own.",
+    "Your own time for one month, with project, task, hours, billable, labor cost, and approval status, plus totals. Only your entries; each person gets their own.",
 };
 
 /** The company module an export kind belongs to (#86); it is offered only while the module is on. */
@@ -134,7 +134,7 @@ export function exportPeriodOptional(kind: ExportKind) {
   return kind === "mileage" || kind === "time_entries";
 }
 
-/** Exports that cover one finished month and take a `period` (YYYY-MM). Scheduled, they run monthly and cover the month before. */
+/** Exports that cover one month and take a `period` (YYYY-MM). Scheduled, they run monthly and cover the month before. */
 export function exportUsesPeriod(kind: ExportKind) {
   return kind === "month_end" || exportIsPersonal(kind);
 }

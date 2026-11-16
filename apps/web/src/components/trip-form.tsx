@@ -1,6 +1,18 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { convertDistance, DISTANCE_UNIT_LABELS, readConvexError, roundDistance, TRIP_STOPS_MAX, tripDistance, type DistanceUnit } from "@itam/shared";
+import {
+  convertDistance,
+  DISTANCE_UNIT_LABELS,
+  formatMinor,
+  formatRate,
+  rateOn,
+  readConvexError,
+  reimbursementMinor,
+  roundDistance,
+  TRIP_STOPS_MAX,
+  tripDistance,
+  type DistanceUnit,
+} from "@itam/shared";
 import { Car, Loader2, Plus, X } from "lucide-react";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
@@ -136,6 +148,9 @@ export function TripForm({ initial, onDone }: { initial: TripDraft; onDone: (tri
     legs,
     roundTrip: draft.roundTrip,
   });
+  // The amount the server will save: distance times the rate in force on the trip's day (same helpers as mileage.ts).
+  const rate = rateOn(config.rates, unit, draft.day);
+  const amount = preview.ok && rate ? reimbursementMinor(preview.total, rate.rateMinor) : null;
   const setStop = (index: number, patch: Partial<TripDraft["stops"][number]>) =>
     setDraft((current) => ({ ...current, stops: current.stops.map((stop, at) => (at === index ? { ...stop, ...patch } : stop)) }));
   const locationByName = new Map((places?.places ?? []).map((row) => [row.name.toLowerCase(), row.id]));
@@ -405,6 +420,13 @@ export function TripForm({ initial, onDone }: { initial: TripDraft; onDone: (tri
         <SwitchField id="trip-round" label="Round trip (counts the distance twice)" checked={draft.roundTrip} onCheckedChange={(value) => set("roundTrip", value)} />
         <p className="text-sm text-muted-foreground">
           {preview.ok ? `Counts ${formatDistance(preview.total, unit)}.` : perLeg ? "Enter a distance for every leg." : "Enter a distance or both odometer readings."}
+        </p>
+        <p className="text-sm font-medium tabular-nums" aria-live="polite">
+          {amount !== null && rate
+            ? `Reimbursement ${formatMinor(amount, rate.currency)} at ${formatRate(rate.rateMinor, rate.currency, unit)}.`
+            : preview.ok
+              ? "No mileage rate covers this day, so the trip will have no amount."
+              : null}
         </p>
       </div>
 

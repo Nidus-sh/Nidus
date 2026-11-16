@@ -987,7 +987,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Month-end report",
         blocks: [
           p(
-            "The month-end report covers one finished month: what was received and what went out, with costs, cost centers, and the invoices behind each unit. Scheduled monthly, it covers the previous month.",
+            "The month-end report covers one month: what was received and what went out, with costs, cost centers, and the invoices behind each unit. You can print the current month too; it covers what is dated so far. Scheduled monthly, it covers the previous month.",
           ),
         ],
       },
@@ -1121,7 +1121,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "On the web, pick company locations or type addresses, then choose **Calculate driving distance**. Apple Maps fills in each leg. Either way, the trip notes say when the distance came from Apple Maps.",
           ),
           p(
-            "Each trip uses the rate in force on its day, so changing rates later never changes saved trips. **Statement** prints a reimbursement statement for one person and date range.",
+            "While you fill in a trip, the form shows its reimbursement: the distance times the rate in force on the trip's day. Each saved trip keeps that rate, so changing rates later never changes saved trips. **Statement** prints a reimbursement statement for one person and date range; **This month** or **Last month** fills in the dates.",
           ),
         ],
       },
@@ -1132,7 +1132,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "With **Time** on, log hours on **Time**, optionally against a project and task, and mark them billable. If the company sets an hourly cost, labor cost is worked out for you.",
           ),
-          p("**My report** on Mileage and Time downloads your own month as CSV, Excel, or PDF."),
+          p("**My report** on Mileage and Time downloads your own month as CSV, Excel, or PDF. The current month is listed too, and covers what is dated so far."),
         ],
       },
       {

@@ -199,8 +199,9 @@ describe("my mileage report", () => {
     await admin.mutation(api.mileage.decide, { tripIds: [approved.tripId], decision: "approve" });
 
     vi.setSystemTime(new Date("2026-11-10T12:00:00Z"));
-    // A month that has not ended is refused.
-    await expect(tech.mutation(api.dataExports.start, { kind: "mileage_report", format: "csv", period: "2026-11" })).rejects.toThrow(/ended/);
+    // A month that has not started is refused; the current month prints (what is dated so far).
+    await expect(tech.mutation(api.dataExports.start, { kind: "mileage_report", format: "csv", period: "2026-12" })).rejects.toThrow(/started/);
+    await expect(tech.mutation(api.dataExports.start, { kind: "mileage_report", format: "csv", period: "2026-11" })).resolves.toBeTruthy();
     const { jobId } = await tech.mutation(api.dataExports.start, { kind: "mileage_report", format: "csv", period: "2026-10" });
     const { job, text } = await file(t, jobId);
     expect(job.fileName).toMatch(/-mileage-report-2026-10\.csv$/);

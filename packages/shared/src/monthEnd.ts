@@ -72,11 +72,15 @@ export function monthPeriodRange(period: string, timeZone = DEFAULT_TIME_ZONE) {
   return { start: zonedToUtc(timeZone, year, month, 1), end: zonedToUtc(timeZone, year, month + 1, 1) };
 }
 
-/** Why a month cannot be reported on yet, or null when it can. */
+/**
+ * Why a month cannot be reported on, or null when it can. The current month
+ * can be printed too (it covers what is dated so far); a month that has not
+ * started yet cannot.
+ */
 export function monthPeriodError(period: string, now: number, timeZone = DEFAULT_TIME_ZONE) {
   const match = PERIOD.exec(period);
   if (!match || Number(match[1]) < FIRST_YEAR) return "Choose a month.";
-  if (monthPeriodRange(period, timeZone).end > now) return "Choose a month that has ended.";
+  if (monthPeriodRange(period, timeZone).start > now) return "Choose a month that has started.";
   return null;
 }
 
@@ -91,6 +95,11 @@ export function monthPeriodLabel(period: string) {
 export function recentMonthPeriods(now: number, count = 24, timeZone = DEFAULT_TIME_ZONE) {
   const p = zonedParts(now, timeZone);
   return Array.from({ length: count }, (_, i) => periodText(p.year, p.month - 2 - i));
+}
+
+/** The current month, then the last `count - 1` finished months, newest first: what a report can print. */
+export function reportMonthPeriods(now: number, count = 24, timeZone = DEFAULT_TIME_ZONE) {
+  return [monthPeriodOf(now, timeZone), ...recentMonthPeriods(now, count - 1, timeZone)];
 }
 
 /* --------------------------------- sections --------------------------------- */
