@@ -14,7 +14,7 @@ import {
   type EntryStatus,
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useConvex, useMutation, useQuery } from "convex/react";
 import { FileDown, Plus, Printer, Trash2 } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
@@ -24,6 +24,7 @@ import { OptionSelect } from "~/components/option-select";
 import { FilterSelect, Page, PageHeader, Section, StatGrid, StatTile, TableFrame, TableMessage, Toolbar } from "~/components/page-kit";
 import { ModuleOff, formatDay, formatDistance, todayDay } from "~/components/projects-kit";
 import { TripForm, newTripDraft } from "~/components/trip-form";
+import { AlertDialog, AlertDialogAction, AlertDialogCancel, AlertDialogContent, AlertDialogDescription, AlertDialogFooter, AlertDialogHeader, AlertDialogTitle } from "~/components/ui/alert-dialog";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogHeader, DialogTitle } from "~/components/ui/dialog";
 import { Field, FieldLabel } from "~/components/ui/field";
@@ -193,6 +194,7 @@ function Rates({
   canEdit: boolean;
   unit: DistanceUnit;
 }) {
+  const convex = useConvex();
   const add = useMutation(api.mileage.addRate);
   const remove = useMutation(api.mileage.removeRate);
   const [rateUnit, setRateUnit] = useState<DistanceUnit>(unit);
@@ -200,13 +202,36 @@ function Rates({
   const [rate, setRate] = useState("");
   const [from, setFrom] = useState(todayDay());
   const [busy, setBusy] = useState(false);
+  /** A rate waiting for the admin to decide about saved trips that have no amount. */
+  const [pending, setPending] = useState<{ unit: DistanceUnit; currency: string; rateMinor: number; from: string; count: number; truncated: boolean } | null>(null);
+
+  async function addRate(draft: { unit: DistanceUnit; currency: string; rateMinor: number; from: string }, fillMissing: boolean) {
+    setBusy(true);
+    try {
+      const result = await add({
+        unit: draft.unit,
+        currency: draft.currency,
+        rateMinor: draft.rateMinor,
+        effectiveFrom: draft.from,
+        fillMissing,
+      });
+      setPending(null);
+      setRate("");
+      toast.success(result.filled > 0 ? `Rate added. ${result.filled} saved trip${result.filled === 1 ? "" : "s"} got an amount.` : "Rate added.");
+      if (result.truncated) toast.message("Some trips were past the limit for one save and still have no amount. Edit each one to give it an amount.");
+    } catch (caught: unknown) {
+      toast.error(readConvexError(caught, "Could not add the rate."));
+    } finally {
+      setBusy(false);
+    }
+  }
   const today = todayDay();
   const current = rates.filter((row) => row.effectiveFrom <= today);
 
   return (
     <Section
       title="Mileage rates"
-      description="A rate applies from its start day until the next one for the same unit. Trips keep the rate they were saved with, so changing rates never changes old trips."
+      description="A rate applies from its start day until the next one for the same unit. Trips keep the rate they were saved with, so changing rates never changes old trips. A new rate can also give unpaid trips that have no amount one, after you confirm."
     >
       {canEdit ? (
         <form
@@ -219,13 +244,15 @@ function Rates({
               toast.error(error ?? "Enter the rate.");
               return;
             }
+            const draft = { unit: rateUnit, currency, rateMinor: minor, from };
             setBusy(true);
-            void add({ unit: rateUnit, currency, rateMinor: minor, effectiveFrom: from })
-              .then(() => {
-                toast.success("Rate added.");
-                setRate("");
+            void convex
+              .query(api.mileage.missingRateCount, { unit: rateUnit, effectiveFrom: from })
+              .then((missing) => {
+                if (missing.count === 0) return addRate(draft, false);
+                setPending({ ...draft, count: missing.count, truncated: missing.truncated });
               })
-              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not add the rate.")))
+              .catch((caught: unknown) => toast.error(readConvexError(caught, "Could not check saved trips.")))
               .finally(() => setBusy(false));
           }}
         >
@@ -250,6 +277,27 @@ function Rates({
           </Button>
         </form>
       ) : null}
+      <AlertDialog open={pending !== null} onOpenChange={(open) => !open && setPending(null)}>
+        <AlertDialogContent>
+          <AlertDialogHeader>
+            <AlertDialogTitle>Give saved trips an amount?</AlertDialogTitle>
+            <AlertDialogDescription>
+              {pending
+                ? `${pending.count}${pending.truncated ? " or more" : ""} saved trip${pending.count === 1 ? "" : "s"} from ${formatDay(pending.from)} on ${pending.count === 1 ? "has" : "have"} no amount. Filling them in uses this rate. Trips that already have an amount, and paid trips, do not change.`
+                : ""}
+            </AlertDialogDescription>
+          </AlertDialogHeader>
+          <AlertDialogFooter>
+            <AlertDialogCancel disabled={busy}>Cancel</AlertDialogCancel>
+            <Button variant="outline" disabled={busy} onClick={() => pending && void addRate(pending, false)}>
+              Add rate only
+            </Button>
+            <AlertDialogAction disabled={busy} onClick={() => pending && void addRate(pending, true)}>
+              Add rate and fill in trips
+            </AlertDialogAction>
+          </AlertDialogFooter>
+        </AlertDialogContent>
+      </AlertDialog>
       <TableFrame>
         <Table>
           <TableHeader>

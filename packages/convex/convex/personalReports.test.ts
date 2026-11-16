@@ -314,3 +314,46 @@ describe("my time report", () => {
     await file(t, job!._id);
   });
 });
+
+describe("rates fill in saved trips", () => {
+  test("a new rate gives unpaid trips with no amount one from their day, and only those", async () => {
+    const { t, admin, tech } = await boot();
+    await enable(admin);
+    const early = await tech.mutation(api.mileage.create, { day: "2026-09-30", distance: 3, roundTrip: false, purpose: "Before the rate" });
+    const unrated = await tech.mutation(api.mileage.create, { day: "2026-10-05", distance: 10, roundTrip: false, purpose: "No rate yet" });
+    const paid = await tech.mutation(api.mileage.create, { day: "2026-10-07", distance: 4, roundTrip: false, purpose: "Already paid" });
+    await t.run(async (ctx) => {
+      await ctx.db.patch(paid.tripId, { status: "paid" });
+    });
+    await expect(admin.query(api.mileage.missingRateCount, { unit: "mi", effectiveFrom: "2026-09-01" })).resolves.toEqual({ count: 2, truncated: false });
+
+    const added = await admin.mutation(api.mileage.addRate, {
+      unit: "mi",
+      currency: "USD",
+      rateMinor: 70,
+      effectiveFrom: "2026-10-01",
+      fillMissing: true,
+    });
+    expect(added).toEqual({ rateId: expect.any(String), filled: 1, truncated: false });
+
+    const trips = await t.run(async (ctx) => ({
+      early: await ctx.db.get(early.tripId),
+      unrated: await ctx.db.get(unrated.tripId),
+      paid: await ctx.db.get(paid.tripId),
+    }));
+    expect(trips.unrated).toMatchObject({ rateMinor: 70, currency: "USD", reimbursementMinor: 700 });
+    expect(trips.early?.rateMinor).toBeUndefined();
+    expect(trips.paid?.rateMinor).toBeUndefined();
+    await expect(admin.query(api.mileage.missingRateCount, { unit: "mi", effectiveFrom: "2026-09-01" })).resolves.toEqual({ count: 1, truncated: false });
+  });
+
+  test("adding a rate without filling in leaves saved trips alone", async () => {
+    const { t, admin, tech } = await boot();
+    await enable(admin);
+    const trip = await tech.mutation(api.mileage.create, { day: "2026-10-05", distance: 10, roundTrip: false, purpose: "No rate yet" });
+    const result = await admin.mutation(api.mileage.addRate, { unit: "mi", currency: "USD", rateMinor: 70, effectiveFrom: "2026-10-01" });
+    expect(result.filled).toBe(0);
+    const row = await t.run(async (ctx) => await ctx.db.get(trip.tripId));
+    expect(row?.rateMinor).toBeUndefined();
+  });
+});
