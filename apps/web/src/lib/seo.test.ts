@@ -7,6 +7,7 @@ import {
   buildRobotsTxt,
   buildSitemapXml,
   isMarketingPath,
+  MARKETING_LASTMOD,
   MARKETING_PAGES,
   normalizeOrigin,
   normalizePath,
@@ -65,7 +66,7 @@ test("buildMarketingHead emits canonical, Open Graph, Twitter, and breadcrumbs",
   const head = buildMarketingHead(ORIGIN, "/pricing");
   const byKey = (key: string) =>
     head.meta.find((meta) => meta.name === key || meta.property === key)?.content;
-  assert.equal(head.meta.find((meta) => "title" in meta)?.title, "Pricing · Nidus");
+  assert.equal(head.meta.find((meta) => "title" in meta)?.title, "Pricing: plans and add-ons · Nidus");
   assert.equal(head.links[0]?.rel, "canonical");
   assert.equal(head.links[0]?.href, "https://nidus.sh/pricing");
   assert.equal(byKey("og:url"), "https://nidus.sh/pricing");
@@ -121,4 +122,14 @@ test("only apex marketing paths are indexable", () => {
   assert.equal(shouldIndex("company", "/"), false);
   assert.equal(shouldIndex("company", "/pricing"), false);
   assert.equal(shouldIndex("platform", "/"), false);
+});
+
+test("sitemap gives every page a lastmod date", () => {
+  const xml = buildSitemapXml(ORIGIN, MARKETING_PAGES, MARKETING_LASTMOD);
+  assert.equal((xml.match(/<lastmod>\d{4}-\d{2}-\d{2}<\/lastmod>/g) ?? []).length, MARKETING_PAGES.length);
+});
+
+test("titles fit Google's search result display (about 60 characters)", () => {
+  const long = MARKETING_PAGES.filter((page) => page.title.length > 60).map((page) => `${page.path} (${page.title.length})`);
+  assert.deepEqual(long, []);
 });

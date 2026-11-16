@@ -27,44 +27,86 @@ import {
   ADDON_MONTHLY_MINOR,
   ADDON_YEARLY_MINOR,
   ADDONS,
+  addonsPurchasable,
+  CAP_GRACE_DAYS,
+  CAP_GRACE_RATIO,
+  CAP_WARN_RATIO,
+  ENTITLEMENT_LABELS,
+  entitlementAvailability,
+  entitlementSource,
   formatPriceMinor,
+  PLAN_KEYS,
   planPriceMinor,
   SIGNUP_TRIAL_DAYS,
   PLANS,
+  type Entitlement,
   type PlanKey,
+  YEARLY_MONTHS,
 } from "@itam/shared";
-import { useState, type FormEvent } from "react";
+import { useState, type FormEvent, type ReactNode } from "react";
 import { Button } from "~/components/ui/button";
 import { Input } from "~/components/ui/input";
 import { Label } from "~/components/ui/label";
 import { Textarea } from "~/components/ui/textarea";
 import { MarketingLayout } from "~/components/marketing/site-header";
 import { TenantMock } from "~/components/marketing/mocks";
-import { CheckList, CtaBand, Faq, FeatureCard, PageHero, Section, Split } from "~/components/marketing/sections";
+import { CheckList, CtaBand, Faq, FeatureCard, PageHero, Section, Split, type IconType } from "~/components/marketing/sections";
 import { CONTACT_EMAIL, TAGLINE } from "~/lib/seo";
 
 /* ----------------------------------- pricing ----------------------------------- */
 
+/** "A, B and C", for copy built from the catalog. */
+function listWords(items: readonly string[]) {
+  if (items.length <= 1) return items.join("");
+  return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
+}
+
+const ADDON_PRICE_TEXT = `${formatPriceMinor(ADDON_MONTHLY_MINOR)} a month or ${formatPriceMinor(ADDON_YEARLY_MINOR)} a year`;
+const ADDON_PLAN_LABELS = PLAN_KEYS.filter(addonsPurchasable).map((plan) => PLANS[plan].label);
+const ADDON_INCLUDED_LABELS = PLAN_KEYS.filter((plan) => PLANS[plan].includesAllAddons).map((plan) => PLANS[plan].label);
+const CAP_WARN_PERCENT = Math.round(CAP_WARN_RATIO * 100);
+const CAP_GRACE_PERCENT = Math.round(CAP_GRACE_RATIO * 100);
+
+function limitLabel(value: number | null, empty: string) {
+  return value === null ? empty : value.toLocaleString("en-US");
+}
+
 export const pricingFaq = [
   {
+    q: "Is there a free trial?",
+    a: `Yes. A new company can start a ${SIGNUP_TRIAL_DAYS}-day ${PLANS.business.label} trial with every add-on, and no card is needed. When it ends, pick a plan or drop to ${PLANS.free.label}'s limits. We email the owner before it does.`,
+  },
+  {
     q: "What happens if we go over our asset limit?",
-    a: "Nothing stops working. You see a reminder from 90% of your plan's assets, you can go up to 10% over for 30 days, and after that we keep reminding you to upgrade. Nidus never blocks you from adding or editing assets.",
+    a: `Nothing stops working. You see a reminder from ${CAP_WARN_PERCENT}% of your plan's assets, you can go up to ${CAP_GRACE_PERCENT}% over for ${CAP_GRACE_DAYS} days, and after that we keep reminding you to upgrade. Nidus never blocks you from adding or editing assets.`,
   },
   {
     q: "What happens at the user limit?",
-    a: "Free includes one user and Starter five. At the limit, inviting another person asks you to upgrade. Everyone who already has access keeps it. Team and above have unlimited users.",
+    a: `${PLANS.free.label} includes ${PLANS.free.userCap} user and ${PLANS.starter.label} ${PLANS.starter.userCap} users. At the limit, inviting another person asks you to upgrade. Everyone who already has access keeps it. ${PLANS.team.label} and above have unlimited users.`,
   },
   {
     q: "What are add-ons?",
-    a: "Microsoft Entra (single sign-on, directory sync and Intune discovery, together), Device management (Datto RMM, Jamf Pro, Kandji and Google Workspace ChromeOS devices), and Freshdesk are $20 a month or $200 a year each on Free, Starter and Team. Business and Enterprise include all three.",
+    a: `${listWords(ADDON_KEYS.map((addon) => ADDONS[addon].label))} are priced per company, at ${ADDON_PRICE_TEXT}, on ${listWords(ADDON_PLAN_LABELS)}. ${listWords(ADDON_INCLUDED_LABELS)} include all of them.`,
   },
   {
-    q: "Is there a discount for paying yearly?",
-    a: "Yes. Yearly billing is ten months for twelve, on plans and add-ons.",
+    q: "Can I have Intune without Entra?",
+    a: `No. Intune discovery is part of the ${ADDONS.entra.label} add-on, with single sign-on and directory sync. Datto and Freshdesk are separate add-ons.`,
   },
   {
     q: "Is single sign-on required?",
-    a: "No. Every company signs in with email and password by default. Microsoft Entra single sign-on comes with the Entra add-on or the Business plan.",
+    a: `No. Every company signs in with email and password by default. Microsoft Entra single sign-on comes with ${entitlementAvailability("sso")}.`,
+  },
+  {
+    q: "Is there a discount for paying yearly?",
+    a: `Yes. Yearly billing is ${YEARLY_MONTHS} months for twelve, on plans and add-ons.`,
+  },
+  {
+    q: "Can we change or cancel our plan?",
+    a: "Yes, any time from Administration → Billing. A plan change takes effect right away and is prorated on your next invoice. Cancelling keeps your plan until the end of the period you paid for, then moves you to Free's limits. Nothing is deleted when you cancel.",
+  },
+  {
+    q: "Are the prices before tax?",
+    a: "Yes. Prices exclude sales tax and VAT. Link, which sells paid plans, calculates and collects tax where it applies.",
   },
 ];
 
@@ -75,12 +117,144 @@ const PLAN_FEATURES: Record<Exclude<PlanKey, "enterprise">, string[]> = {
   business: ["Everything in Team", "Microsoft Entra SSO and Intune", "Device management and Freshdesk", "Audit export"],
 };
 
+/** Entitlements shown row by row in the comparison, in reading order. */
+const COMPARE_ENTITLEMENTS: readonly Entitlement[] = ["reports", "branding", "auditExport", "sso", "intune", "datto", "freshdesk"];
+
+function Included() {
+  return (
+    <>
+      <Check aria-hidden className="mx-auto size-4 text-primary" />
+      <span className="sr-only">Included</span>
+    </>
+  );
+}
+
+function IncludedCell({ plan, entitlement }: { plan: PlanKey; entitlement: Entitlement }) {
+  const details = PLANS[plan];
+  if (details.entitlements.includes(entitlement)) return <Included />;
+  if (entitlementSource(entitlement).kind === "addon") {
+    return details.includesAllAddons ? <Included /> : <span className="text-muted-foreground">Add-on</span>;
+  }
+  return (
+    <span className="text-muted-foreground">
+      <span aria-hidden>—</span>
+      <span className="sr-only">Not included</span>
+    </span>
+  );
+}
+
+function PlanComparison() {
+  return (
+    <div className="overflow-x-auto rounded-2xl border bg-card">
+      <table className="w-full min-w-[40rem] border-collapse text-sm">
+        <caption className="sr-only">What each plan includes</caption>
+        <thead>
+          <tr className="border-b bg-muted/40 text-left">
+            <th scope="col" className="p-4 font-medium">
+              Feature
+            </th>
+            {PLAN_KEYS.map((plan) => (
+              <th key={plan} scope="col" className="p-4 text-center font-semibold">
+                {PLANS[plan].label}
+              </th>
+            ))}
+          </tr>
+        </thead>
+        <tbody>
+          <tr className="border-b">
+            <th scope="row" className="p-4 text-left font-normal">
+              Assets (soft limit)
+            </th>
+            {PLAN_KEYS.map((plan) => (
+              <td key={plan} className="p-4 text-center">
+                {limitLabel(PLANS[plan].assetCap, "Custom")}
+              </td>
+            ))}
+          </tr>
+          <tr className="border-b">
+            <th scope="row" className="p-4 text-left font-normal">
+              Users
+            </th>
+            {PLAN_KEYS.map((plan) => (
+              <td key={plan} className="p-4 text-center">
+                {PLANS[plan].userCap === null ? "Unlimited" : PLANS[plan].userCap}
+              </td>
+            ))}
+          </tr>
+          {COMPARE_ENTITLEMENTS.map((entitlement) => (
+            <tr key={entitlement} className="border-b last:border-0">
+              <th scope="row" className="p-4 text-left font-normal">
+                {ENTITLEMENT_LABELS[entitlement]}
+              </th>
+              {PLAN_KEYS.map((plan) => (
+                <td key={plan} className="p-4 text-center">
+                  <IncludedCell plan={plan} entitlement={entitlement} />
+                </td>
+              ))}
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function AddonTable() {
+  return (
+    <div className="overflow-x-auto rounded-2xl border bg-card">
+      <table className="w-full border-collapse text-sm">
+        <caption className="sr-only">Add-ons, prices, and the plans that include them</caption>
+        <thead>
+          <tr className="border-b bg-muted/40 text-left">
+            <th scope="col" className="p-4 font-medium">
+              Add-on
+            </th>
+            <th scope="col" className="p-4 font-medium">
+              Price per company
+            </th>
+            <th scope="col" className="p-4 font-medium">
+              Included on
+            </th>
+          </tr>
+        </thead>
+        <tbody>
+          {ADDON_KEYS.map((addon) => (
+            <tr key={addon} className="border-b last:border-0 align-top">
+              <th scope="row" className="p-4 text-left font-normal">
+                <span className="block font-medium text-foreground">{ADDONS[addon].label}</span>
+                <span className="mt-1 block text-muted-foreground">{ADDONS[addon].description}</span>
+              </th>
+              <td className="p-4 whitespace-nowrap">{ADDON_PRICE_TEXT}</td>
+              <td className="p-4">
+                {listWords(ADDON_INCLUDED_LABELS)}
+              </td>
+            </tr>
+          ))}
+        </tbody>
+      </table>
+    </div>
+  );
+}
+
+function Callout({ icon: Icon, title, children }: { icon: IconType; title: string; children: ReactNode }) {
+  return (
+    <div className="rounded-3xl border bg-card p-6">
+      <span className="inline-flex size-10 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
+        <Icon aria-hidden className="size-5" />
+      </span>
+      <h3 className="mt-4 font-semibold tracking-tight">{title}</h3>
+      <p className="mt-2 text-sm leading-6 text-muted-foreground">{children}</p>
+    </div>
+  );
+}
+
 export function PricingPage() {
   const [yearly, setYearly] = useState(false);
   const interval = yearly ? "year" : "month";
   const plans = (["free", "starter", "team", "business"] as const).map((key) => ({ key, ...PLANS[key] }));
   // While signup is closed (or unknown), every button goes to Contact.
   const open = useSignupOpen();
+  const enterprise = PLANS.enterprise;
   return (
     <MarketingLayout>
       <PageHero
@@ -91,27 +265,18 @@ export function PricingPage() {
       />
 
       <Section title="Plans">
-        <div className="mb-6 flex items-center gap-3 text-sm" role="group" aria-label="Billing period">
+        <div className="mb-6 flex flex-wrap items-center gap-3 text-sm" role="group" aria-label="Billing period">
           <Button type="button" size="sm" variant={yearly ? "outline" : "default"} aria-pressed={!yearly} onClick={() => setYearly(false)}>
             Monthly
           </Button>
           <Button type="button" size="sm" variant={yearly ? "default" : "outline"} aria-pressed={yearly} onClick={() => setYearly(true)}>
             Yearly
           </Button>
-          <span className="text-muted-foreground">Yearly is ten months for twelve.</span>
+          <span className="text-muted-foreground">Yearly is {YEARLY_MONTHS} months for twelve.</span>
         </div>
-        {open ? (
-          <p className="mb-6 text-sm">
-            Not sure yet?{" "}
-            <Link to="/start" className="font-medium text-primary underline-offset-4 hover:underline">
-              Start a {SIGNUP_TRIAL_DAYS}-day Business trial
-            </Link>
-            , no card needed.
-          </p>
-        ) : null}
         <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
           {plans.map((plan) => {
-            const featured = plan.key === "team";
+            const featured = plan.key === "business";
             const price = planPriceMinor(plan.key, interval);
             return (
               <div
@@ -124,7 +289,7 @@ export function PricingPage() {
               >
                 {featured ? (
                   <span className="absolute -top-3 left-7 rounded-full bg-primary px-3 py-1 text-xs font-medium text-primary-foreground">
-                    Most teams
+                    Every add-on included
                   </span>
                 ) : null}
                 <h3 className="text-xl font-semibold tracking-tight">{plan.label}</h3>
@@ -134,10 +299,10 @@ export function PricingPage() {
                   {price ? <span className="text-base font-normal text-muted-foreground">/{yearly ? "yr" : "mo"}</span> : null}
                 </p>
                 <p className="text-sm text-muted-foreground">
-                  {plan.assetCap?.toLocaleString("en-US")} assets · {plan.userCap === null ? "unlimited users" : `${plan.userCap} ${plan.userCap === 1 ? "user" : "users"}`}
+                  {limitLabel(plan.assetCap, "Custom")} assets · {plan.userCap === null ? "unlimited users" : `${plan.userCap} ${plan.userCap === 1 ? "user" : "users"}`}
                 </p>
                 <ul className="mt-6 grid gap-2.5 text-sm">
-                  {PLAN_FEATURES[plan.key].map((item) => (
+                  {PLAN_FEATURES[plan.key as Exclude<PlanKey, "enterprise">].map((item) => (
                     <li key={item} className="flex gap-3">
                       <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
                       {item}
@@ -147,11 +312,11 @@ export function PricingPage() {
                 <Button asChild variant={featured ? "default" : "outline"} className="mt-8">
                   {open ? (
                     <Link to="/start" search={plan.key === "free" ? { plan: "free" } : { plan: plan.key, interval }}>
-                      Get started <ArrowRight aria-hidden />
+                      {plan.key === "free" ? "Start free" : "Get started"} <ArrowRight aria-hidden />
                     </Link>
                   ) : (
                     <Link to="/contact">
-                      Get started <ArrowRight aria-hidden />
+                      Contact us <ArrowRight aria-hidden />
                     </Link>
                   )}
                 </Button>
@@ -160,38 +325,67 @@ export function PricingPage() {
           })}
         </div>
 
-        <div className="mt-6 grid gap-6 lg:grid-cols-2">
-          <div className="flex flex-col rounded-3xl border bg-card p-7">
-            <h3 className="text-xl font-semibold tracking-tight">{PLANS.enterprise.label}</h3>
-            <p className="mt-1 text-sm text-muted-foreground">{PLANS.enterprise.summary}</p>
-            <p className="mt-5 text-3xl font-semibold tracking-tight">Custom</p>
-            <p className="text-sm text-muted-foreground">More than {PLANS.business.assetCap?.toLocaleString("en-US")} assets, several companies, or your own terms.</p>
-            <Button asChild variant="outline" className="mt-8 w-fit">
-              <Link to="/contact">Talk to us</Link>
+        <div className="mt-6 flex flex-col gap-6 rounded-3xl border bg-card p-7 md:flex-row md:items-center md:justify-between">
+          <div>
+            <h3 className="text-xl font-semibold tracking-tight">{enterprise.label}</h3>
+            <p className="mt-1 text-sm text-muted-foreground">{enterprise.summary}</p>
+            <p className="mt-3 text-sm text-muted-foreground">
+              More than {limitLabel(PLANS.business.assetCap, "")} assets, several companies, or your own terms.
+            </p>
+          </div>
+          <div className="flex shrink-0 items-center gap-6">
+            <p className="text-3xl font-semibold tracking-tight">Custom</p>
+            <Button asChild variant="outline">
+              <Link to="/contact">
+                Contact us <ArrowRight aria-hidden />
+              </Link>
             </Button>
           </div>
-          <div className="flex flex-col rounded-3xl border bg-card p-7">
-            <span className="inline-flex size-11 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15">
-              <Fingerprint aria-hidden className="size-5" />
-            </span>
-            <h3 className="mt-4 text-xl font-semibold tracking-tight">Add-ons</h3>
-            <p className="mt-1 text-sm text-muted-foreground">
-              {formatPriceMinor(ADDON_MONTHLY_MINOR)}/mo or {formatPriceMinor(ADDON_YEARLY_MINOR)}/yr each on Free, Starter and Team. Business and Enterprise include all three.
-            </p>
-            <ul className="mt-5 grid gap-2.5 text-sm">
-              {ADDON_KEYS.map((addon) => (
-                <li key={addon} className="flex gap-3">
-                  <Check aria-hidden className="mt-0.5 size-4 shrink-0 text-primary" />
-                  <span>
-                    <span className="font-medium">{ADDONS[addon].label}:</span> {ADDONS[addon].description}
-                  </span>
-                </li>
-              ))}
-            </ul>
+        </div>
+      </Section>
+
+      <Section
+        muted
+        eyebrow="Add-ons"
+        title="Add Entra, device management, or Freshdesk"
+        lead={`Each add-on is priced per company. ${listWords(ADDON_INCLUDED_LABELS)} include all three.`}
+      >
+        <div className="flex items-start gap-4">
+          <span className="hidden size-11 shrink-0 items-center justify-center rounded-xl bg-primary/10 text-primary ring-1 ring-primary/15 sm:inline-flex">
+            <Fingerprint aria-hidden className="size-5" />
+          </span>
+          <div className="min-w-0 flex-1">
+            <AddonTable />
           </div>
         </div>
+      </Section>
 
-        <p className="mt-8 text-sm text-muted-foreground">Prices are in US dollars.</p>
+      <Section eyebrow="Compare" title="Every plan, side by side">
+        <PlanComparison />
+        <p className="mt-4 text-sm text-muted-foreground">
+          Add-ons are sold separately on {listWords(ADDON_PLAN_LABELS)}. {listWords(ADDON_INCLUDED_LABELS)} include them.
+        </p>
+      </Section>
+
+      <Section muted eyebrow="Good to know" title="Trials, limits, and billing">
+        <div className="grid gap-5 md:grid-cols-3">
+          {open ? (
+            <Callout icon={Timer} title={`${SIGNUP_TRIAL_DAYS}-day Business trial`}>
+              No card needed. Try every add-on for {SIGNUP_TRIAL_DAYS} days.{" "}
+              <Link to="/start" className="font-medium text-primary underline-offset-4 hover:underline">
+                Start the trial
+              </Link>
+              .
+            </Callout>
+          ) : null}
+          <Callout icon={Layers} title="Soft asset limits">
+            We warn you at {CAP_WARN_PERCENT}% of your plan&apos;s assets. You can go up to {CAP_GRACE_PERCENT}% over for {CAP_GRACE_DAYS} days.
+            Nidus never blocks asset work.
+          </Callout>
+          <Callout icon={History} title="Change or cancel any time">
+            Plan changes apply right away and are prorated. Cancelling keeps your plan until the period ends, and nothing is deleted.
+          </Callout>
+        </div>
       </Section>
 
       <Section muted eyebrow="Questions" title="Pricing FAQ">

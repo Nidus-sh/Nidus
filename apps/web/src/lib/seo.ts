@@ -7,6 +7,15 @@
  */
 
 import { DOC_PAGES, docPath } from "./docs.ts";
+import {
+  BILLING_CURRENCY,
+  BILLING_INTERVALS,
+  formatPriceMinor,
+  PLAN_KEYS,
+  PLANS,
+  planPriceMinor,
+  type BillingInterval,
+} from "../../../../packages/shared/src/billing.ts";
 
 export const SITE_NAME = "Nidus";
 export const TAGLINE = "Built by IT, for IT";
@@ -37,11 +46,18 @@ export type MarketingPage = {
   priority: number;
 };
 
+/**
+ * Sitemap `lastmod` for every marketing page. Bump it when marketing copy
+ * changes, so crawlers know to come back. Google uses it; changefreq and
+ * priority are ignored.
+ */
+export const MARKETING_LASTMOD = "2026-11-15";
+
 export const MARKETING_PAGES: readonly MarketingPage[] = [
   {
     path: "/",
     name: "Home",
-    title: "Nidus · IT asset and inventory management, built by IT, for IT",
+    title: "Nidus · IT asset and inventory management, built by IT",
     description:
       "Nidus is a platform for IT teams. Track assets and stock, scan and print DYMO labels, record custody, sync Intune, Datto, and Entra, each company on its own subdomain.",
     changefreq: "weekly",
@@ -100,9 +116,9 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
   {
     path: "/pricing",
     name: "Pricing",
-    title: "Pricing · Nidus",
+    title: "Pricing: plans and add-ons · Nidus",
     description:
-      "Nidus plans: Free for 50 assets, Starter $49, Team $129, Business $299, and Enterprise. Soft limits that never block your asset work, with Entra, Datto and Freshdesk add-ons.",
+      `Nidus plans from Free (${PLANS.free.assetCap} assets) to ${PLANS.business.label} at ${formatPriceMinor(PLANS.business.monthlyMinor)} a month, plus ${PLANS.enterprise.label}. Soft limits never block asset work. Entra, device and Freshdesk add-ons.`,
     parent: "/",
     changefreq: "monthly",
     priority: 0.7,
@@ -181,7 +197,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     (page): MarketingPage => ({
       path: docPath(page.slug),
       name: page.title,
-      title: `${page.title} · Nidus docs`,
+      title: `${page.title} · Nidus`,
       description: page.summary,
       parent: "/doc",
       changefreq: "monthly",
@@ -281,6 +297,39 @@ export function websiteJsonLd(origin: string) {
   };
 }
 
+/**
+ * One offer per priced plan and billing period, from the shared catalog.
+ * Enterprise is custom, so it has no offer.
+ */
+export function planOffersJsonLd(origin: string) {
+  const url = absoluteUrl(origin, "/pricing");
+  const offers: unknown[] = [];
+  for (const plan of PLAN_KEYS) {
+    for (const interval of BILLING_INTERVALS) {
+      const minor = planPriceMinor(plan, interval);
+      if (minor === null) continue;
+      offers.push({
+        "@type": "Offer",
+        name: `${PLANS[plan].label} plan, billed ${interval === "year" ? "yearly" : "monthly"}`,
+        url,
+        price: (minor / 100).toFixed(2),
+        priceCurrency: BILLING_CURRENCY,
+        priceSpecification: {
+          "@type": "UnitPriceSpecification",
+          price: (minor / 100).toFixed(2),
+          priceCurrency: BILLING_CURRENCY,
+          billingDuration: { "@type": "QuantitativeValue", value: 1, unitCode: billingUnitCode(interval) },
+        },
+      });
+    }
+  }
+  return offers;
+}
+
+function billingUnitCode(interval: BillingInterval) {
+  return interval === "year" ? "ANN" : "MON";
+}
+
 export function softwareApplicationJsonLd(origin: string) {
   return {
     "@context": "https://schema.org",
@@ -293,6 +342,7 @@ export function softwareApplicationJsonLd(origin: string) {
     description: marketingPage("/").description,
     image: `${normalizeOrigin(origin)}${OG_IMAGE_PATH}`,
     publisher: { "@id": `${absoluteUrl(origin, "/")}#organization` },
+    offers: planOffersJsonLd(origin),
   };
 }
 

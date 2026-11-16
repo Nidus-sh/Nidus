@@ -143,6 +143,14 @@ export function entitlementMissingMessage(entitlement: Entitlement) {
     : `${what} needs the ${PLANS[source.plan].label} plan or higher. An admin can upgrade in Administration → Billing.`;
 }
 
+/** Where an entitlement is sold, for marketing copy: "the Microsoft Entra add-on or the Business plan". */
+export function entitlementAvailability(entitlement: Entitlement): string {
+  const source = entitlementSource(entitlement);
+  return source.kind === "addon"
+    ? `the ${ADDONS[source.addon].label} add-on or the ${PLANS.business.label} plan`
+    : `the ${PLANS[source.plan].label} plan or higher`;
+}
+
 export function isPlanKey(value: string): value is PlanKey {
   return (PLAN_KEYS as readonly string[]).includes(value);
 }

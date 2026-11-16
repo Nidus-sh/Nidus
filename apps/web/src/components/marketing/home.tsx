@@ -31,6 +31,7 @@ import {
   Users,
 } from "lucide-react";
 import type { ReactNode } from "react";
+import { formatPriceMinor, PLANS, SIGNUP_TRIAL_DAYS } from "@itam/shared";
 import { Button } from "~/components/ui/button";
 import { MarketingLayout } from "~/components/marketing/site-header";
 import { AppWindowMock, CustodyMock, DymoLabelMock, PhoneScanMock, TenantMock } from "~/components/marketing/mocks";
@@ -319,6 +320,19 @@ export function MarketingHome() {
         <Button asChild variant="outline" className="mt-8">
           <Link to="/about">
             Why we built Nidus <ArrowRight aria-hidden />
+          </Link>
+        </Button>
+      </Section>
+
+      <Section
+        muted
+        eyebrow="Pricing"
+        title="Start free, then pay for what you track"
+        lead={`Free for up to ${PLANS.free.assetCap} assets. Paid plans start at ${formatPriceMinor(PLANS.starter.monthlyMinor)} a month. New companies can start a ${SIGNUP_TRIAL_DAYS}-day Business trial with no card.`}
+      >
+        <Button asChild variant="outline">
+          <Link to="/pricing">
+            See plans and add-ons <ArrowRight aria-hidden />
           </Link>
         </Button>
       </Section>

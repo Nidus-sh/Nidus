@@ -37,6 +37,7 @@ import {
   UserCheck,
   WifiOff,
 } from "lucide-react";
+import { entitlementAvailability, type Entitlement } from "@itam/shared";
 import { Button } from "~/components/ui/button";
 import { MarketingLayout } from "~/components/marketing/site-header";
 import {
@@ -52,6 +53,11 @@ import {
 } from "~/components/marketing/mocks";
 import { CheckList, CtaBand, Faq, FeatureCard, PageHero, Section, Split } from "~/components/marketing/sections";
 import { MARKETING_PAGES } from "~/lib/seo";
+
+/** Says which plan or add-on a gated feature needs, from the shared catalog. */
+function PlanNote({ entitlement }: { entitlement: Entitlement }) {
+  return <span className="mt-3 block text-sm font-medium text-foreground">Needs {entitlementAvailability(entitlement)}.</span>;
+}
 
 const FEATURE_DETAILS = [
   { path: "/features/asset-inventory", icon: Boxes, blurb: "Assets, stock, reorder points, invoices, and CSV import." },
@@ -126,16 +132,20 @@ export function FeaturesPage() {
           <FeatureCard icon={Radar} title="Microsoft Intune">
             Discover managed devices and suggest a match or a new asset. A person approves before anything enters the catalog. Open any
             linked asset in the Intune admin center.
+            <PlanNote entitlement="intune" />
           </FeatureCard>
           <FeatureCard icon={Radar} title="Datto RMM">
             The same discovery queue for Datto devices, a flag when one stops reporting, and Open in Datto RMM and Web Remote on the
             asset page.
+            <PlanNote entitlement="datto" />
           </FeatureCard>
           <FeatureCard icon={TicketCheck} title="Freshdesk">
             Start a ticket from an asset, link an existing ticket by number or link, and track five-in-90-day reliability reviews.
+            <PlanNote entitlement="freshdesk" />
           </FeatureCard>
           <FeatureCard icon={Network} title="Microsoft Entra">
             Single sign-on and an hourly people sync from your directory, including departments, managers, and departures.
+            <PlanNote entitlement="sso" />
           </FeatureCard>
           <FeatureCard icon={MessageSquare} title="Microsoft Teams">
             Send alerts to a channel through an incoming webhook, alongside the in-app inbox and email.
@@ -241,6 +251,7 @@ export function AssetInventoryPage() {
           </FeatureCard>
           <FeatureCard icon={TicketCheck} title="Support tab">
             Each asset shows its Freshdesk tickets, with buttons to open a new one or link an existing one.
+            <PlanNote entitlement="freshdesk" />
           </FeatureCard>
         </div>
       </Section>
