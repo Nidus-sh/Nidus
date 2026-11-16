@@ -602,6 +602,7 @@ export {
 } from "./personalReport";
 export * from "./billing";
 export * from "./stripe";
+export * from "./signup";
 export {
   LICENSE_BILLING,
   LICENSE_BILLING_LABELS,

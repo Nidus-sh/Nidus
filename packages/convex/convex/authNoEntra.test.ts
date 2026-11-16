@@ -1,7 +1,7 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { describe, expect, test } from "vitest";
-import { api } from "./_generated/api";
+import { api, internal } from "./_generated/api";
 import { createAuth, isPlaceholderMicrosoftOptions, loadMicrosoftProviderOptions } from "./auth";
 import schema from "./schema";
 
@@ -145,7 +145,7 @@ describe("auth without Entra configured", () => {
     try {
       unconfiguredEnv();
       const t = convexTest(schema, modules);
-      const provisioned = await t.mutation(api.tenants.provision, {
+      const provisioned = await t.mutation(internal.tenants.provision, {
         name: "Acme",
         slug: "acme",
         ssoAddonEnabled: false,
@@ -190,7 +190,7 @@ describe("auth without Entra configured", () => {
     try {
       unconfiguredEnv();
       const t = convexTest(schema, modules);
-      await t.mutation(api.tenants.provision, {
+      await t.mutation(internal.tenants.provision, {
         name: "Northwind",
         slug: "northwind",
         ssoAddonEnabled: true,

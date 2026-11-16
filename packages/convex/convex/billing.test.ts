@@ -208,7 +208,7 @@ async function readyOperator(t: T) {
 }
 
 async function passwordCompany(t: T, slug = "acme") {
-  await t.mutation(api.tenants.provision, {
+  await t.mutation(internal.tenants.provision, {
     name: "Acme",
     slug,
     ssoAddonEnabled: false,
@@ -222,7 +222,7 @@ async function passwordCompany(t: T, slug = "acme") {
 }
 
 async function ssoCompany(t: T) {
-  await t.mutation(api.tenants.provision, {
+  await t.mutation(internal.tenants.provision, {
     name: "Northwind",
     slug: "northwind",
     entraDirectoryId: TENANT,

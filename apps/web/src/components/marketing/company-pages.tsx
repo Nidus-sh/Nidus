@@ -1,4 +1,8 @@
+import { convexQuery } from "@convex-dev/react-query";
+import { api } from "@itam/convex/api";
+import { useQuery } from "@tanstack/react-query";
 import { Link } from "@tanstack/react-router";
+import { convexIsPlaceholder } from "~/lib/utils";
 import {
   ArrowRight,
   Building2,
@@ -28,6 +32,7 @@ import {
   ADDONS,
   formatPriceMinor,
   planPriceMinor,
+  SIGNUP_TRIAL_DAYS,
   PLANS,
   type PlanKey,
 } from "@itam/shared";
@@ -77,6 +82,9 @@ export function PricingPage() {
   const [yearly, setYearly] = useState(false);
   const interval = yearly ? "year" : "month";
   const plans = (["free", "starter", "team", "business"] as const).map((key) => ({ key, ...PLANS[key] }));
+  // While signup is closed (or unknown), every button goes to Contact.
+  const { data: signup } = useQuery(convexQuery(api.system.signupAvailable, convexIsPlaceholder() ? "skip" : {}));
+  const open = signup?.enabled === true;
   return (
     <MarketingLayout>
       <PageHero
@@ -96,6 +104,15 @@ export function PricingPage() {
           </Button>
           <span className="text-muted-foreground">Yearly is ten months for twelve.</span>
         </div>
+        {open ? (
+          <p className="mb-6 text-sm">
+            Not sure yet?{" "}
+            <Link to="/start" className="font-medium text-primary underline-offset-4 hover:underline">
+              Start a {SIGNUP_TRIAL_DAYS}-day Business trial
+            </Link>
+            , no card needed.
+          </p>
+        ) : null}
         <div className="grid gap-6 md:grid-cols-2 xl:grid-cols-4">
           {plans.map((plan) => {
             const featured = plan.key === "team";
@@ -132,9 +149,15 @@ export function PricingPage() {
                   ))}
                 </ul>
                 <Button asChild variant={featured ? "default" : "outline"} className="mt-8">
-                  <Link to="/contact">
-                    Get started <ArrowRight aria-hidden />
-                  </Link>
+                  {open ? (
+                    <Link to="/start" search={plan.key === "free" ? { plan: "free" } : { plan: plan.key, interval }}>
+                      Get started <ArrowRight aria-hidden />
+                    </Link>
+                  ) : (
+                    <Link to="/contact">
+                      Get started <ArrowRight aria-hidden />
+                    </Link>
+                  )}
                 </Button>
               </div>
             );

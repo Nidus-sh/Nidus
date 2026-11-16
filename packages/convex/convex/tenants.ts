@@ -6,9 +6,6 @@ import {
   LEGACY_DEFAULT_PRIMARY_COLOR,
   LOCAL_PREVIEW_SLUG,
   OAUTH_STATE_TTL_MS,
-  isCompanySlug,
-  isReservedCompanySlug,
-  normalizeCompanySlug,
 } from "@itam/shared";
 import { v } from "convex/values";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
@@ -19,7 +16,7 @@ import { requireEntitlement } from "./lib/billing";
 import { itamError } from "./lib/errors";
 import { deleteStoredFile, discardUploaded, fileUploadUrl, resolveUpload, storedFileUrl, type UploadedFile } from "./lib/files";
 import { provisionCompany } from "./lib/provisionCompany";
-import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
+import { signupPolicy } from "./lib/tenets";
 
 const brandingValidator = v.object({
   id: v.id("tenants"),
@@ -357,47 +354,12 @@ export const iconBySlug = query({
   },
 });
 
-export const previewSignup = query({
-  args: { name: v.string(), slug: v.string() },
-  handler: async (ctx, args) => {
-    const policy = await signupPolicy(ctx);
-    const slug = normalizeCompanySlug(args.slug);
-    if (isReservedCompanySlug(slug)) {
-      return {
-        ok: false as const,
-        message: "That subdomain is reserved.",
-        url: null,
-        signupEnabled: policy.enabled,
-      };
-    }
-    if (!isCompanySlug(slug)) {
-      return {
-        ok: false as const,
-        message: "Company slug must be lowercase letters, numbers, and hyphens.",
-        url: null,
-        signupEnabled: policy.enabled,
-      };
-    }
-    if (await companyBySlug(ctx, slug)) {
-      return {
-        ok: false as const,
-        message: "That company slug is already in use.",
-        url: null,
-        signupEnabled: policy.enabled,
-      };
-    }
-    return {
-      ok: true as const,
-      message: policy.enabled
-        ? "This subdomain is available."
-        : "Signup is closed. This is the address that would be reserved.",
-      url: publicCompanyUrl(slug, policy.apexDomain),
-      signupEnabled: policy.enabled,
-    };
-  },
-});
-
-export const provision = mutation({
+/**
+ * Creates a company with no email confirmation and no rate limits: tests
+ * and scripts only. Public signup is `signup.ts`; operators provision from
+ * the console.
+ */
+export const provision = internalMutation({
   args: {
     name: v.string(),
     slug: v.string(),

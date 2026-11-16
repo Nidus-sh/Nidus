@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { toast } from "sonner";
 import { HeaderSkeleton, SectionSkeleton, StatsSkeleton } from "~/components/loading";
 import { AcknowledgmentSigner } from "~/components/acknowledgment-signer";
+import { OnboardingChecklist } from "~/components/onboarding-checklist";
 import { PendingReceiptsPrompt } from "~/components/receipts";
 import { ProjectWorkCards } from "~/components/project-work-cards";
 import { ChevronRight, Settings2 } from "lucide-react";
@@ -109,6 +110,7 @@ function DashboardPage() {
         }
       />
 
+      <OnboardingChecklist />
       <PendingReceiptsPrompt receipts={myReceipts?.receipts ?? []} />
       <AcknowledgmentSigner
         acknowledgments={(pending?.acknowledgments ?? []).filter(

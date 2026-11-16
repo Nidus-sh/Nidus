@@ -6,12 +6,17 @@ import {
   ENTITLEMENT_LABELS,
   ENTITLEMENTS,
   formatPriceMinor,
+  isCheckoutPlan,
   PLANS,
+  readConvexError,
+  type BillingInterval,
   type CapState,
+  type CheckoutPlan,
 } from "@itam/shared";
-import { createFileRoute } from "@tanstack/react-router";
-import { useQuery } from "convex/react";
-import { Check, Gift, Minus } from "lucide-react";
+import { createFileRoute, useNavigate } from "@tanstack/react-router";
+import { useAction, useQuery } from "convex/react";
+import { Check, Gift, Loader2, Minus } from "lucide-react";
+import { useEffect, useRef, useState } from "react";
 import { BillingPlanPicker } from "~/components/billing-plan-picker";
 import { ManageBillingButton } from "~/components/manage-billing-button";
 import { PageSkeleton } from "~/components/loading";
@@ -22,13 +27,61 @@ import { Button } from "~/components/ui/button";
 import { apexFromEnv } from "~/lib/company-host";
 
 type CheckoutResult = "success" | "canceled";
+type BillingSearch =
+  | { checkout?: CheckoutResult }
+  /** Straight from signup (#99): open Stripe Checkout for this plan. */
+  | { checkout: "start"; plan: CheckoutPlan; interval: BillingInterval };
 
 export const Route = createFileRoute("/_app/admin/billing")({
   head: () => ({ meta: [{ title: "Billing · Nidus" }] }),
-  validateSearch: (search: Record<string, unknown>): { checkout?: CheckoutResult } =>
-    search.checkout === "success" || search.checkout === "canceled" ? { checkout: search.checkout } : {},
+  validateSearch: (search: Record<string, unknown>): BillingSearch => {
+    if (search.checkout === "success" || search.checkout === "canceled") return { checkout: search.checkout };
+    if (
+      search.checkout === "start" &&
+      typeof search.plan === "string" &&
+      isCheckoutPlan(search.plan) &&
+      (search.interval === "month" || search.interval === "year")
+    ) {
+      return { checkout: "start", plan: search.plan, interval: search.interval };
+    }
+    return {};
+  },
   component: BillingPage,
 });
+
+/**
+ * Opens Stripe Checkout once for the plan picked at signup. On any problem it
+ * drops back to the normal page, where the picker is.
+ */
+function StartCheckout({ plan, interval }: { plan: CheckoutPlan; interval: BillingInterval }) {
+  const choosePlan = useAction(api.stripe.choosePlan);
+  const navigate = useNavigate();
+  const started = useRef(false);
+  const [failed, setFailed] = useState<string | null>(null);
+  useEffect(() => {
+    if (started.current) return;
+    started.current = true;
+    void choosePlan({ plan, interval, addons: [] })
+      .then((result) => {
+        if (result.kind === "checkout") window.location.assign(result.url);
+        else void navigate({ to: "/admin/billing", search: {}, replace: true });
+      })
+      .catch((caught: unknown) => setFailed(readConvexError(caught, "Checkout did not open.")));
+  }, []);
+  if (failed) {
+    return (
+      <Alert variant="destructive">
+        <AlertTitle>Checkout did not open</AlertTitle>
+        <AlertDescription>{failed} Choose your plan below to try again.</AlertDescription>
+      </Alert>
+    );
+  }
+  return (
+    <p className="flex items-center gap-2 text-sm text-muted-foreground" role="status">
+      <Loader2 aria-hidden className="size-4 animate-spin" /> Opening secure checkout for {PLANS[plan].label}…
+    </p>
+  );
+}
 
 const DAY = 24 * 60 * 60 * 1000;
 
@@ -129,6 +182,17 @@ function BillingPage() {
           </div>
         }
       />
+
+      {search.checkout === "start" && !payment.subscribed ? (
+        payment.available ? (
+          <StartCheckout plan={search.plan} interval={search.interval} />
+        ) : (
+          <Alert>
+            <AlertTitle>Online payment is not set up yet</AlertTitle>
+            <AlertDescription>Your company is on the Free plan for now. Talk to Nidus to move it onto {PLANS[search.plan].label}.</AlertDescription>
+          </Alert>
+        )
+      ) : null}
 
       {search.checkout === "success" ? (
         <Alert>

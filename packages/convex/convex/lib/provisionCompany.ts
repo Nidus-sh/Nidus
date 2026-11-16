@@ -47,6 +47,11 @@ export type ProvisionArgs = {
    * row: public signup until the signup issue picks its starting plan.
    */
   billing?: { plan: PlanKey; interval: BillingInterval; addons?: AddonKey[]; trialEndsAt?: number | null };
+  /**
+   * Self-service signup (#99): the owner already confirmed the contact email
+   * from a link, and the dashboard shows the getting started checklist.
+   */
+  selfSignup?: boolean;
 };
 
 export async function provisionCompany(
@@ -110,6 +115,7 @@ export async function provisionCompany(
     primaryColor: requireColor(args.primaryColor, DEFAULT_PRIMARY_COLOR),
     accentColor: requireColor(args.accentColor, DEFAULT_ACCENT_COLOR),
     ...contact,
+    ...(args.selfSignup ? { onboardingOpen: true } : {}),
     createdAt: now,
     updatedAt: now,
   });
@@ -154,6 +160,7 @@ export async function provisionCompany(
     const passwordHash = args.ownerPasswordHash ?? (await hashPassword(args.ownerPassword ?? ""));
     ownerUserId = await createBootstrapOwner(ctx, companyId, contact, passwordHash, now, {
       mustChangePassword: args.mustChangePassword === true,
+      emailVerified: args.selfSignup === true,
     });
     await ctx.db.patch(companyId, { ownerUserId, updatedAt: now });
   }
@@ -166,6 +173,7 @@ export async function provisionCompany(
     ...contact,
     ...(args.billing ? { billing: args.billing } : {}),
     ...(ownerUserId ? { ownerUserId } : {}),
+    ...(args.selfSignup ? { selfSignup: true } : {}),
   };
   await writeAudit(ctx, {
     tenantId: companyId,
@@ -200,7 +208,7 @@ async function createBootstrapOwner(
   contact: { primaryContactName?: string; primaryContactEmail?: string },
   passwordHash: string,
   now: number,
-  options: { mustChangePassword: boolean },
+  options: { mustChangePassword: boolean; emailVerified: boolean },
 ) {
   const email = contact.primaryContactEmail;
   const displayName = contact.primaryContactName;
@@ -233,6 +241,7 @@ async function createBootstrapOwner(
     passwordHash,
     passwordSetAt: now,
     ...(options.mustChangePassword ? { mustChangePassword: true } : {}),
+    ...(options.emailVerified ? { emailVerifiedAt: now } : {}),
     createdAt: now,
     updatedAt: now,
   });

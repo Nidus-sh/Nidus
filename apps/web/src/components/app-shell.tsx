@@ -54,7 +54,7 @@ import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { DemoExitDialog, demoFeedbackSent } from "~/components/demo-exit-dialog";
 import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
 import { apexFromEnv, marketingHomeUrl, resolveBrowserHost } from "~/lib/company-host";
-import { CapBanner, PaymentBanner } from "~/components/cap-banner";
+import { CapBanner, PaymentBanner, TrialBanner } from "~/components/cap-banner";
 import { docSlugForAppPath, docsHref } from "~/lib/docs";
 
 export function AppShell({
@@ -193,6 +193,7 @@ export function AppShell({
           {isDemo ? <DemoBanner onExit={requestDemoExit} /> : null}
           <InstallBanner onInstall={() => void install()} />
           <PaymentBanner />
+          <TrialBanner />
           <CapBanner />
           <MyColorsContext.Provider value={myColors}>{children}</MyColorsContext.Provider>
         </div>

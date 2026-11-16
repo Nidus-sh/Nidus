@@ -31,7 +31,7 @@ function setup() {
 }
 
 async function provisionPasswordCompany(t: ReturnType<typeof convexTest>, slug = "acme") {
-  const result = await t.mutation(api.tenants.provision, {
+  const result = await t.mutation(internal.tenants.provision, {
     name: "Acme",
     slug,
     ssoAddonEnabled: false,
@@ -73,7 +73,7 @@ describe("SSO add-on signup", () => {
 
   test("signup with SSO records add-on and keeps Entra flow, no password user", async () => {
     const t = setup();
-    const result = await t.mutation(api.tenants.provision, {
+    const result = await t.mutation(internal.tenants.provision, {
       name: "Northwind",
       slug: "northwind",
       ssoAddonEnabled: true,
@@ -120,13 +120,13 @@ describe("SSO add-on signup", () => {
 
   test("signup with SSO checked requires Entra details; without SSO an owner password is required", async () => {
     const t = setup();
-    await expect(t.mutation(api.tenants.provision, {
+    await expect(t.mutation(internal.tenants.provision, {
       name: "Bad", slug: "bad", ssoAddonEnabled: true,
     })).rejects.toThrow(/Entra tenant id/);
     // No directory sync exists to create a first admin, so a non-SSO signup
     // without an owner password would leave nobody able to sign in.
-    await expect(t.mutation(api.tenants.provision, { name: "Plain", slug: "plain", ssoAddonEnabled: false })).rejects.toThrow(/owner password is required/i);
-    const plain = await t.mutation(api.tenants.provision, {
+    await expect(t.mutation(internal.tenants.provision, { name: "Plain", slug: "plain", ssoAddonEnabled: false })).rejects.toThrow(/owner password is required/i);
+    const plain = await t.mutation(internal.tenants.provision, {
       name: "Plain", slug: "plain", ssoAddonEnabled: false, ownerPassword: OWNER_PW,
       primaryContactName: "Pat Plain", primaryContactEmail: "pat@example.com",
     });
@@ -187,7 +187,7 @@ describe("company password users and direct roles", () => {
   test("same email in two companies cannot cross tenants", async () => {
     const t = setup();
     const a = await provisionPasswordCompany(t, "acme");
-    const b = await t.mutation(api.tenants.provision, {
+    const b = await t.mutation(internal.tenants.provision, {
       name: "Beta", slug: "beta", ssoAddonEnabled: false, ownerPassword: "beta-owner-password",
       primaryContactName: "Bob Owner", primaryContactEmail: "ada@example.com",
     });
@@ -223,7 +223,7 @@ describe("company password users and direct roles", () => {
 
   test("SSO company rejects direct user creation and role assignment", async () => {
     const t = setup();
-    await t.mutation(api.tenants.provision, {
+    await t.mutation(internal.tenants.provision, {
       name: "Northwind", slug: "northwind", ssoAddonEnabled: true,
       entraDirectoryId: TENANT, clientId: CLIENT, clientSecret: SECRET,
     });
@@ -272,7 +272,7 @@ describe("company password users and direct roles", () => {
 
   test("second Entra directory signup still works for tenant2 legacy path", async () => {
     const t = setup();
-    const r = await t.mutation(api.tenants.provision, {
+    const r = await t.mutation(internal.tenants.provision, {
       name: "Two", slug: "two", entraDirectoryId: TENANT2, clientId: CLIENT, clientSecret: SECRET,
     });
     expect(r.ssoAddonEnabled).toBe(true);

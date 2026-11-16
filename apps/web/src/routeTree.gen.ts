@@ -79,6 +79,7 @@ import { Route as PlatformAcceptInviteRouteImport } from './routes/platform/acce
 import { Route as PlatformForgotPasswordRouteImport } from './routes/platform/forgot-password'
 import { Route as PlatformResetPasswordRouteImport } from './routes/platform/reset-password'
 import { Route as PlatformSignInRouteImport } from './routes/platform/sign-in'
+import { Route as StartConfirmRouteImport } from './routes/start_.confirm'
 import { Route as AppAdminAiRouteImport } from './routes/_app/admin/ai'
 import { Route as AppAdminAlertsRouteImport } from './routes/_app/admin/alerts'
 import { Route as AppAdminApiRouteImport } from './routes/_app/admin/api'
@@ -479,6 +480,11 @@ const PlatformSignInRoute = PlatformSignInRouteImport.update({
   path: '/platform/sign-in',
   getParentRoute: () => rootRouteImport,
 } as any)
+const StartConfirmRoute = StartConfirmRouteImport.update({
+  id: '/start_/confirm',
+  path: '/start/confirm',
+  getParentRoute: () => rootRouteImport,
+} as any)
 const AppAdminAiRoute = AppAdminAiRouteImport.update({
   id: '/ai',
   path: '/ai',
@@ -802,6 +808,7 @@ export interface FileRoutesByFullPath {
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/start/confirm': typeof StartConfirmRoute
   '/doc/': typeof DocIndexRoute
   '/features/': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
@@ -921,6 +928,7 @@ export interface FileRoutesByTo {
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/start/confirm': typeof StartConfirmRoute
   '/doc': typeof DocIndexRoute
   '/features': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
@@ -1043,6 +1051,7 @@ export interface FileRoutesById {
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
+  '/start_/confirm': typeof StartConfirmRoute
   '/doc/': typeof DocIndexRoute
   '/features/': typeof FeaturesIndexRoute
   '/_app/admin/ai': typeof AppAdminAiRoute
@@ -1165,6 +1174,7 @@ export interface FileRouteTypes {
     | '/platform/forgot-password'
     | '/platform/reset-password'
     | '/platform/sign-in'
+    | '/start/confirm'
     | '/doc/'
     | '/features/'
     | '/admin/ai'
@@ -1284,6 +1294,7 @@ export interface FileRouteTypes {
     | '/platform/forgot-password'
     | '/platform/reset-password'
     | '/platform/sign-in'
+    | '/start/confirm'
     | '/doc'
     | '/features'
     | '/admin/ai'
@@ -1405,6 +1416,7 @@ export interface FileRouteTypes {
     | '/platform/forgot-password'
     | '/platform/reset-password'
     | '/platform/sign-in'
+    | '/start_/confirm'
     | '/doc/'
     | '/features/'
     | '/_app/admin/ai'
@@ -1498,6 +1510,7 @@ export interface RootRouteChildren {
   PlatformForgotPasswordRoute: typeof PlatformForgotPasswordRoute
   PlatformResetPasswordRoute: typeof PlatformResetPasswordRoute
   PlatformSignInRoute: typeof PlatformSignInRoute
+  StartConfirmRoute: typeof StartConfirmRoute
   DocIndexRoute: typeof DocIndexRoute
   FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
@@ -1996,6 +2009,13 @@ declare module '@tanstack/react-router' {
       path: '/platform/sign-in'
       fullPath: '/platform/sign-in'
       preLoaderRoute: typeof PlatformSignInRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/start_/confirm': {
+      id: '/start_/confirm'
+      path: '/start/confirm'
+      fullPath: '/start/confirm'
+      preLoaderRoute: typeof StartConfirmRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/admin/ai': {
@@ -2653,6 +2673,7 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformForgotPasswordRoute: PlatformForgotPasswordRoute,
   PlatformResetPasswordRoute: PlatformResetPasswordRoute,
   PlatformSignInRoute: PlatformSignInRoute,
+  StartConfirmRoute: StartConfirmRoute,
   DocIndexRoute: DocIndexRoute,
   FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,

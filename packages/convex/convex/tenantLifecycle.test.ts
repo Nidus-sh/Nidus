@@ -308,7 +308,7 @@ describe("operator tenant controls: archive and restore", () => {
       expect(row?.slugReleasedAt).toBeTypeOf("number");
       const windows = await t.run(async (ctx) => ctx.db.query("authAttemptWindows").collect());
       expect(windows.filter((window) => window.key.includes(":contoso:"))).toHaveLength(0);
-      expect((await t.query(api.tenants.previewSignup, { name: "Contoso", slug: "contoso" })).ok).toBe(true);
+      expect((await t.query(api.signup.check, { slug: "contoso" })).status).toBe("available");
 
       await provision(operator, "contoso", "new-owner@fabrikam.example");
       await expect(
@@ -388,7 +388,7 @@ describe("operator tenant controls: permanent delete", () => {
 
       // Re-running a finished batch is a no-op, and the slug is free again.
       await t.mutation(internal.tenantLifecycle.deleteBatch, { tenantId: company._id });
-      expect((await t.query(api.tenants.previewSignup, { name: "Contoso", slug: "contoso" })).ok).toBe(true);
+      expect((await t.query(api.signup.check, { slug: "contoso" })).status).toBe("available");
       await provision(operator, "contoso", OWNER_EMAIL);
       const reused = await operator.query(api.platformConsole.companyDetail, { slug: "contoso" });
       expect(reused.id).not.toBe(company._id);

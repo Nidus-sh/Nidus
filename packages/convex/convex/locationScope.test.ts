@@ -50,7 +50,7 @@ async function boot() {
   await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: INVENTORY_GROUP, roleKey: "inventory" });
   const tech = await sync("ba-tech", TECH_OID, "Tim Tech", [TECH_GROUP]);
   const inv = await sync("ba-inv", INV_OID, "Ivy Inventory", [INVENTORY_GROUP]);
-  await admin.mutation(api.tenants.provision, {
+  await admin.mutation(internal.tenants.provision, {
     name: "Northwind",
     slug: "northwind",
     entraDirectoryId: TENANT_B,

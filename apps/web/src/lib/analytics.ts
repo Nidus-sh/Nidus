@@ -6,8 +6,8 @@
  * - Autocapture and session recording are off; only the allow-listed
  *   events below are ever sent, with only the allow-listed properties.
  * - People are identified by the opaque Nidus user id only. The only
- *   tenant value sent is the company slug (as the `company` group key)
- *   and the ssoAddon boolean. Never asset names, serials, emails, names,
+ *   tenant value sent is the company slug (as the `company` group key),
+ *   plus the starting plan key and trial boolean on signup events. Never asset names, serials, emails, names,
  *   or free text.
  * - The platform operator console (/platform) is never tracked.
  */
@@ -24,17 +24,21 @@ export type AnalyticsEvent = (typeof ANALYTICS_EVENTS)[number];
 
 export type SignInMethod = "password" | "microsoft" | "passkey" | "demo";
 
+/** Plan keys from the shared catalog (copied: this file has no runtime imports). */
+export type SignupPlanKey = "free" | "starter" | "team" | "business" | "enterprise";
+const SIGNUP_PLANS: readonly SignupPlanKey[] = ["free", "starter", "team", "business", "enterprise"];
+
 export type AnalyticsEventProps = {
-  signup_started: Record<string, never>;
-  signup_completed: { ssoAddon: boolean };
+  signup_started: { plan: SignupPlanKey; trial: boolean };
+  signup_completed: { plan: SignupPlanKey; trial: boolean };
   sign_in_succeeded: { method: SignInMethod };
   asset_created: Record<string, never>;
   user_added: Record<string, never>;
 };
 
 const ALLOWED_PROPS: Record<AnalyticsEvent, readonly string[]> = {
-  signup_started: [],
-  signup_completed: ["ssoAddon"],
+  signup_started: ["plan", "trial"],
+  signup_completed: ["plan", "trial"],
   sign_in_succeeded: ["method"],
   asset_created: [],
   user_added: [],
@@ -103,7 +107,10 @@ function sanitizeProps<E extends AnalyticsEvent>(
       out[key] = props[key];
     }
   }
-  if (event === "signup_completed" && typeof out.ssoAddon !== "boolean") {
+  if (
+    (event === "signup_started" || event === "signup_completed") &&
+    (!SIGNUP_PLANS.includes(out.plan as SignupPlanKey) || typeof out.trial !== "boolean")
+  ) {
     return null;
   }
   if (event === "sign_in_succeeded" && !SIGN_IN_METHODS.includes(out.method as SignInMethod)) {

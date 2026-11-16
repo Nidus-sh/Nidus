@@ -43,7 +43,7 @@ async function boot() {
     source: "graph",
   });
   const admin = t.withIdentity({ subject: "ba-admin" });
-  await admin.mutation(api.tenants.provision, {
+  await admin.mutation(internal.tenants.provision, {
     name: "Northwind",
     slug: "northwind",
     entraDirectoryId: TENANT_B,

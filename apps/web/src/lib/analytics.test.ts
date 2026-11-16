@@ -24,8 +24,8 @@ function fakeClient() {
 
 test("no-op without a configured client (no key)", async () => {
   __setAnalyticsClientForTests(null);
-  assert.equal(track("signup_started"), false);
-  assert.equal(track("signup_completed", { ssoAddon: true }), false);
+  assert.equal(track("signup_started", { plan: "business", trial: true }), false);
+  assert.equal(track("signup_completed", { plan: "business", trial: true }), false);
   assert.equal(track("sign_in_succeeded", { method: "password" }), false);
   assert.equal(track("asset_created"), false);
   assert.equal(capturePageview("/assets"), false);
@@ -41,8 +41,8 @@ test("allow-list rejects unknown events and strips unlisted properties", () => {
   assert.equal(track("asset_created", { name: "Laptop", serial: "SN-1" } as never), true);
   assert.deepEqual(calls, [{ method: "capture", args: ["asset_created", {}] }]);
   calls.length = 0;
-  assert.equal(track("signup_completed", { ssoAddon: false, email: "a@example.com" } as never), true);
-  assert.deepEqual(calls, [{ method: "capture", args: ["signup_completed", { ssoAddon: false }] }]);
+  assert.equal(track("signup_completed", { plan: "team", trial: false, email: "a@example.com", slug: "acme" } as never), true);
+  assert.deepEqual(calls, [{ method: "capture", args: ["signup_completed", { plan: "team", trial: false }] }]);
   __setAnalyticsClientForTests(null);
 });
 
@@ -50,7 +50,9 @@ test("invalid allow-listed values fail closed instead of sending", () => {
   const { calls, client } = fakeClient();
   __setAnalyticsClientForTests(client);
   assert.equal(track("sign_in_succeeded", { method: "magic-link" } as never), false);
-  assert.equal(track("signup_completed", { ssoAddon: "yes" } as never), false);
+  assert.equal(track("signup_completed", { plan: "platinum", trial: false } as never), false);
+  assert.equal(track("signup_started", { plan: "business", trial: "yes" } as never), false);
+  assert.equal(track("signup_started" as never), false);
   assert.equal(track("sign_in_succeeded", { method: "passkey" }), true);
   assert.deepEqual(calls, [{ method: "capture", args: ["sign_in_succeeded", { method: "passkey" }] }]);
   __setAnalyticsClientForTests(null);
