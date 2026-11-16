@@ -1121,7 +1121,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "On the web, pick company locations or type addresses, then choose **Calculate driving distance**. Apple Maps fills in each leg. Either way, the trip notes say when the distance came from Apple Maps.",
           ),
           p(
-            "While you fill in a trip, the form shows its reimbursement: the distance times the rate in force on the trip's day. Each saved trip keeps that rate, so changing rates later never changes saved trips. **Statement** prints a reimbursement statement for one person and date range; **This month** or **Last month** fills in the dates.",
+            "While you fill in a trip, the form shows its reimbursement: the distance times the rate in force on the trip's day. Each saved trip keeps that rate, so changing rates later never changes saved trips. When an admin adds a rate, Nidus lists the unpaid saved trips from its start day that have no amount, and offers to give them one from their day's rate. Trips that already have an amount, and paid trips, do not change. **Statement** prints a reimbursement statement for one person and date range; **This month** or **Last month** fills in the dates.",
           ),
         ],
       },
