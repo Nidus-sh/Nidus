@@ -169,6 +169,8 @@ function BillingPage() {
   const canceled = billing.status === "canceled";
   const enterprise = paidPlan === "enterprise" && !canceled;
   const nonprofitPercent = billing.nonprofit && !billing.nonprofit.expired ? billing.nonprofit.percent : null;
+  // Bought in the iOS or Mac app (#100): Apple bills it, so plan changes happen there.
+  const appStore = payment.source === "apple";
 
   return (
     <div className="flex flex-col gap-6">
@@ -206,7 +208,19 @@ function BillingPage() {
         </Alert>
       ) : null}
 
-      {billing.status === "past_due" ? (
+      {appStore ? (
+        <Alert>
+          <AlertTitle>Billed through the App Store</AlertTitle>
+          <AlertDescription>
+            {payment.apple?.autoRenew === false && billing.currentPeriodEnd
+              ? `This plan was bought in the Nidus app and ends on ${formatDate(billing.currentPeriodEnd)}. `
+              : "This plan was bought in the Nidus app. "}
+            To change or cancel it, open Account → Plan & billing in the app, or Subscriptions in the Apple account that bought it.
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      {billing.status === "past_due" && !appStore ? (
         <Alert variant="destructive">
           <AlertTitle>Payment failed</AlertTitle>
           <AlertDescription>
@@ -227,7 +241,7 @@ function BillingPage() {
         </Alert>
       ) : null}
 
-      {payment.cancelAtPeriodEnd && billing.currentPeriodEnd ? (
+      {payment.cancelAtPeriodEnd && billing.currentPeriodEnd && !appStore ? (
         <Alert>
           <AlertTitle>Your subscription ends on {formatDate(billing.currentPeriodEnd)}</AlertTitle>
           <AlertDescription>
@@ -291,7 +305,7 @@ function BillingPage() {
         />
       </Section>
 
-      {payment.available && !enterprise ? (
+      {payment.available && !enterprise && !appStore ? (
         <Section
           title={payment.subscribed ? "Change plan" : "Choose a plan"}
           description={
@@ -313,7 +327,7 @@ function BillingPage() {
             }}
           />
         </Section>
-      ) : !payment.available && !enterprise ? (
+      ) : !payment.available && !enterprise && !appStore ? (
         <p className="text-sm text-muted-foreground">To change plan or add-ons, talk to Nidus.</p>
       ) : null}
 

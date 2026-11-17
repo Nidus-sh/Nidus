@@ -28,6 +28,9 @@ struct SignInView: View {
 
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var openingDemo = false
+    /// "Create a company" (#100) replaces the sign-in steps in the card.
+    @State private var creating = false
+    @State private var confirmingLink = false
 
     var body: some View {
         ZStack {
@@ -72,12 +75,42 @@ struct SignInView: View {
         }
         .preferredColorScheme(.dark)
         .onChange(of: store.backend) { reset() }
+        .onChange(of: store.pendingSignupToken, initial: true) { _, token in
+            // Taken off the store first, so signing in does not look like a link that arrived while signed in.
+            guard let token else { return }
+            store.pendingSignupToken = nil
+            Task { await confirmLink(token) }
+        }
         .avoidsDuoKeyboard()
     }
 
     // MARK: Card
 
-    private var card: some View {
+    @ViewBuilder private var card: some View {
+        Group {
+            if confirmingLink {
+                VStack(spacing: 14) {
+                    ProgressView()
+                    Text("Setting up your company…").font(.headline)
+                }
+                .frame(maxWidth: .infinity, minHeight: 160)
+            } else if creating {
+                CreateCompanyView { creating = false; reset() }
+            } else {
+                signInCard
+            }
+        }
+        .padding(24)
+        .background(.ultraThinMaterial, in: .rect(cornerRadius: 28))
+        .overlay {
+            RoundedRectangle(cornerRadius: 28)
+                .strokeBorder(.white.opacity(0.08))
+        }
+        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
+        .animation(.snappy, value: creating)
+    }
+
+    private var signInCard: some View {
         VStack(alignment: .leading, spacing: 20) {
             VStack(alignment: .leading, spacing: 6) {
                 if step != .identify {
@@ -125,13 +158,6 @@ struct SignInView: View {
                 BackendSection()
             }
         }
-        .padding(24)
-        .background(.ultraThinMaterial, in: .rect(cornerRadius: 28))
-        .overlay {
-            RoundedRectangle(cornerRadius: 28)
-                .strokeBorder(.white.opacity(0.08))
-        }
-        .shadow(color: .black.opacity(0.35), radius: 30, y: 12)
         .animation(.snappy, value: step)
         .animation(.snappy, value: error)
     }
@@ -276,6 +302,38 @@ struct SignInView: View {
             .buttonStyle(.plain)
             .disabled(busy || openingDemo)
             .accessibilityHint("Opens a shared sample company that resets every night.")
+
+            HStack(spacing: 4) {
+                Text("New to Nidus?").foregroundStyle(.secondary)
+                Button("Create a company") {
+                    error = nil
+                    creating = true
+                }
+                .fontWeight(.semibold)
+                .disabled(busy || openingDemo)
+            }
+            .font(.subheadline)
+            .frame(maxWidth: .infinity)
+        }
+    }
+
+    /// A signup link opened the app (or the app opened with one): create the company and sign in.
+    private func confirmLink(_ token: String) async {
+        guard !confirmingLink else { return }
+        confirmingLink = true
+        error = nil
+        defer { confirmingLink = false }
+        do {
+            if try await store.confirmSignup(token: token) == false {
+                creating = false
+                reset()
+                // The subdomain was saved as the last company: sign in with the password.
+                company = UserDefaults.standard.string(forKey: "nidus.lastCompany") ?? company
+                error = "Your company is already set up. Sign in with your email and password."
+            }
+        } catch {
+            creating = false
+            self.error = error.localizedDescription
         }
     }
 
@@ -395,7 +453,7 @@ private struct BackendSection: View {
 }
 
 /// A rounded input row with a leading symbol.
-private struct SignInField<Content: View>: View {
+struct SignInField<Content: View>: View {
     let systemImage: String
     @ViewBuilder var content: Content
 

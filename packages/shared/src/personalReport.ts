@@ -1,6 +1,6 @@
 /**
  * My mileage report and My time report (#95): one person's own trips or time
- * for one finished month, with totals by approval status. The person is
+ * for one month, with totals by approval status. The person is
  * whoever runs the report (or owns the schedule); nobody else's rows are in
  * it. The convex side reads the rows (personalReports.ts); this module
  * formats them as CSV, XLSX and a printable PDF.

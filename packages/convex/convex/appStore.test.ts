@@ -1,0 +1,305 @@
+/// <reference types="vite/client" />
+import {
+  appStoreEnvironmentFor,
+  appStoreProductId,
+  appStoreProductIds,
+  appStoreProductPlan,
+  billingStatusFromAppStore,
+  bytesToBase64Url,
+  readAppStoreStatuses,
+} from "@itam/shared";
+import { convexTest } from "convex-test";
+import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
+import { api, internal } from "./_generated/api";
+import type { Id } from "./_generated/dataModel";
+import schema from "./schema";
+
+const modules = import.meta.glob(["./**/*.ts", "!./**/*.test.ts", "!./auth.ts", "!./auth.config.ts", "!./convex.config.ts", "!./http.ts", "!./entra.ts"]);
+
+const DAY = 24 * 60 * 60 * 1000;
+const BUNDLE = "sh.nidus.app.devbuild";
+const ENV_KEYS = ["APPSTORE_ISSUER_ID", "APPSTORE_KEY_ID", "APPSTORE_PRIVATE_KEY", "APPSTORE_BUNDLE_ID", "CONVEX_CLOUD_URL", "ITAM_LOCAL_DEV_BYPASS", "ITAM_SIGNUP_ENABLED"] as const;
+let saved: Record<string, string | undefined> = {};
+let privateKeyPem = "";
+
+beforeAll(async () => {
+  const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
+  const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
+  privateKeyPem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8))}\n-----END PRIVATE KEY-----`;
+});
+
+beforeEach(() => {
+  saved = Object.fromEntries(ENV_KEYS.map((key) => [key, process.env[key]]));
+  process.env.APPSTORE_ISSUER_ID = "57246542-96fe-1a63-e053-0824d011072a";
+  process.env.APPSTORE_KEY_ID = "ABCDEF1234";
+  process.env.APPSTORE_PRIVATE_KEY = privateKeyPem;
+  process.env.APPSTORE_BUNDLE_ID = BUNDLE;
+  process.env.CONVEX_CLOUD_URL = "https://flippant-puma-801.convex.cloud";
+  process.env.ITAM_SIGNUP_ENABLED = "true";
+  delete process.env.ITAM_LOCAL_DEV_BYPASS;
+  vi.unstubAllGlobals();
+});
+afterEach(() => {
+  vi.unstubAllGlobals();
+  for (const key of ENV_KEYS) {
+    if (saved[key] === undefined) delete process.env[key];
+    else process.env[key] = saved[key];
+  }
+});
+
+/** A JWS-shaped string; Convex never checks its signature, it refetches from Apple. */
+function jws(payload: unknown) {
+  const encode = (value: unknown) => bytesToBase64Url(new TextEncoder().encode(JSON.stringify(value)));
+  return `${encode({ alg: "ES256" })}.${encode(payload)}.c2ln`;
+}
+
+type Sub = { original?: string; product?: string; status?: number; token?: string | null; autoRenew?: boolean; revoked?: number | null; bundle?: string; environment?: string };
+
+function statuses(sub: Sub = {}) {
+  const original = sub.original ?? "2000000000000001";
+  return {
+    environment: sub.environment ?? "Sandbox",
+    bundleId: sub.bundle ?? BUNDLE,
+    data: [
+      {
+        subscriptionGroupIdentifier: "21000001",
+        lastTransactions: [
+          {
+            originalTransactionId: original,
+            status: sub.status ?? 1,
+            signedTransactionInfo: jws({
+              transactionId: `${original}9`,
+              originalTransactionId: original,
+              productId: sub.product ?? appStoreProductId(BUNDLE, "team", "month"),
+              bundleId: sub.bundle ?? BUNDLE,
+              environment: sub.environment ?? "Sandbox",
+              appAccountToken: sub.token === undefined ? null : sub.token,
+              expiresDate: Date.now() + 365 * DAY,
+              ...(sub.revoked ? { revocationDate: sub.revoked } : {}),
+            }),
+            signedRenewalInfo: jws({ autoRenewStatus: sub.autoRenew === false ? 0 : 1 }),
+          },
+        ],
+      },
+    ],
+  };
+}
+
+/** A fake App Store Server API answering `GET /inApps/v1/subscriptions/{id}` with `answer`. */
+function fakeApple(answer: () => { status?: number; json: unknown }) {
+  const calls: Array<{ url: string; auth: string | null }> = [];
+  vi.stubGlobal(
+    "fetch",
+    vi.fn(async (input: string | URL, init?: RequestInit) => {
+      calls.push({ url: String(input), auth: new Headers(init?.headers).get("authorization") });
+      const result = answer();
+      return new Response(JSON.stringify(result.json), { status: result.status ?? 200, headers: { "content-type": "application/json" } });
+    }),
+  );
+  return calls;
+}
+
+function setup() {
+  return convexTest(schema, modules);
+}
+type T = ReturnType<typeof setup>;
+
+/** The operator switch (Billing → In-app purchase), off by default. */
+async function setSales(t: T, appStoreEnabled: boolean) {
+  await t.run(async (ctx) => {
+    const settingsJson = JSON.stringify({ billing: { appStoreEnabled } });
+    const row = await ctx.db.query("platformSettings").withIndex("by_key", (q) => q.eq("key", "global")).unique();
+    if (row) await ctx.db.patch(row._id, { settingsJson, updatedAt: Date.now() });
+    else await ctx.db.insert("platformSettings", { key: "global", settingsJson, updatedAt: Date.now() });
+  });
+}
+
+async function company(t: T, slug = "acme", billing: Record<string, unknown> | null = { plan: "business", status: "trialing", trialEndsAt: Date.now() + 10 * DAY }) {
+  await t.mutation(internal.tenants.provision, {
+    name: "Acme",
+    slug,
+    ssoAddonEnabled: false,
+    ownerPassword: "owner-password-123",
+    primaryContactName: "Ada Owner",
+    primaryContactEmail: `ada@${slug}.example`,
+  });
+  const tenant = (await t.run(async (ctx) => ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", slug)).unique()))!;
+  const owner = (await t.run(async (ctx) => ctx.db.get(tenant.ownerUserId!)))!;
+  if (billing) {
+    await t.run(async (ctx) => {
+      const now = Date.now();
+      await ctx.db.insert("companyBilling", { tenantId: tenant._id, plan: "starter", interval: "month", addons: [], status: "active", createdAt: now, updatedAt: now, ...billing } as never);
+    });
+  }
+  await setSales(t, true);
+  return { tenant, admin: t.withIdentity({ subject: owner.betterAuthUserId }) };
+}
+
+async function billingRow(t: T, tenantId: Id<"tenants">) {
+  return (await t.run(async (ctx) => ctx.db.query("companyBilling").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).unique()))!;
+}
+
+const PURCHASE = jws({ transactionId: "20000000000000019", originalTransactionId: "2000000000000001" });
+
+describe("shared App Store rules", () => {
+  test("product ids carry the bundle id, plan and interval", () => {
+    expect(appStoreProductId("sh.nidus.app.prod", "team", "year")).toBe("sh.nidus.app.prod.plan.team.year");
+    expect(appStoreProductIds(BUNDLE)).toHaveLength(4);
+    expect(appStoreProductIds(BUNDLE)).not.toContain(`${BUNDLE}.plan.team.year`);
+    expect(appStoreProductPlan(BUNDLE, `${BUNDLE}.plan.business.month`)).toEqual({ plan: "business", interval: "month" });
+    expect(appStoreProductPlan(BUNDLE, "sh.nidus.app.prod.plan.business.month")).toBeNull();
+    expect(appStoreProductPlan(BUNDLE, `${BUNDLE}.plan.enterprise.month`)).toBeNull();
+    expect(appStoreProductPlan(BUNDLE, `${BUNDLE}.plan.team.week`)).toBeNull();
+    // Team and Business yearly are sold on the web, so the app never accepts them.
+    expect(appStoreProductPlan(BUNDLE, `${BUNDLE}.plan.team.year`)).toBeNull();
+    expect(appStoreProductPlan(BUNDLE, `${BUNDLE}.plan.business.year`)).toBeNull();
+    expect(appStoreProductPlan(BUNDLE, `${BUNDLE}.plan.starter.year`)).toEqual({ plan: "starter", interval: "year" });
+    expect(appStoreProductPlan(BUNDLE, `${BUNDLE}.plan.team.year.extra`)).toBeNull();
+  });
+
+  test("Production only on prod Convex", () => {
+    expect(appStoreEnvironmentFor("https://tangible-hummingbird-508.convex.cloud")).toBe("Production");
+    expect(appStoreEnvironmentFor("https://flippant-puma-801.convex.cloud")).toBe("Sandbox");
+    expect(appStoreEnvironmentFor(undefined)).toBe("Sandbox");
+  });
+
+  test("statuses map to ours", () => {
+    expect(billingStatusFromAppStore(1)).toBe("active");
+    expect(billingStatusFromAppStore(3)).toBe("past_due");
+    expect(billingStatusFromAppStore(4)).toBe("past_due");
+    expect(billingStatusFromAppStore(2)).toBe("canceled");
+    expect(billingStatusFromAppStore(5)).toBe("canceled");
+  });
+
+  test("reads the matching subscription from the API answer", () => {
+    const snapshot = readAppStoreStatuses(statuses({ token: "ABC" }), "2000000000000001");
+    expect(snapshot).toMatchObject({ productId: `${BUNDLE}.plan.team.month`, status: 1, autoRenew: true, appAccountToken: "abc", environment: "Sandbox" });
+    expect(readAppStoreStatuses(statuses(), "999")).toBeNull();
+    expect(readAppStoreStatuses({ nope: true }, "2000000000000001")).toBeNull();
+  });
+});
+
+describe("in-app purchase", () => {
+  test("stays off until an operator turns it on, and existing subscriptions keep syncing", async () => {
+    const t = setup();
+    const { tenant, admin } = await company(t);
+    await setSales(t, false);
+    await expect(admin.mutation(api.appStore.purchaseToken, {})).rejects.toThrow(/can't be bought in the app yet/);
+    expect((await admin.query(api.billing.mine, {})).payment.appStoreAvailable).toBe(false);
+
+    await setSales(t, true);
+    const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+    expect((await admin.query(api.billing.mine, {})).payment.appStoreAvailable).toBe(true);
+    // Turned off again after a purchase: Apple's updates still apply to that subscription.
+    await setSales(t, false);
+    fakeApple(() => ({ json: statuses({ token }) }));
+    const body = JSON.stringify({ signedPayload: jws({ notificationType: "SUBSCRIBED", data: { signedTransactionInfo: PURCHASE } }) });
+    expect(await t.action(internal.appStore.receiveNotification, { body })).toEqual({ status: 200, message: "applied" });
+    expect(await billingRow(t, tenant._id)).toMatchObject({ plan: "team", appleStatus: 1 });
+  });
+
+  test("the company token is made once, for admins", async () => {
+    const t = setup();
+    const { admin } = await company(t);
+    const first = await admin.mutation(api.appStore.purchaseToken, {});
+    expect(first.token).toMatch(/^[0-9a-f-]{36}$/);
+    expect(await admin.mutation(api.appStore.purchaseToken, {})).toEqual(first);
+  });
+
+  test("refuses while Stripe bills the company, and for legacy companies", async () => {
+    const t = setup();
+    const { admin } = await company(t, "acme", { plan: "team", status: "active", stripeCustomerId: "cus_1", stripeSubscriptionId: "sub_1", stripeStatus: "active" });
+    await expect(admin.mutation(api.appStore.purchaseToken, {})).rejects.toThrow(/pays through Stripe/);
+    const legacy = await company(t, "legacy", null);
+    await expect(legacy.admin.mutation(api.appStore.purchaseToken, {})).rejects.toThrow(/early access/);
+  });
+
+  test("a claimed purchase moves the trial onto the plan Apple confirms", async () => {
+    const t = setup();
+    const { tenant, admin } = await company(t);
+    const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+    const calls = fakeApple(() => ({ json: statuses({ token }) }));
+
+    expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toEqual({ status: "applied", plan: "team" });
+    expect(calls[0]!.url).toBe("https://api.storekit-sandbox.itunes.apple.com/inApps/v1/subscriptions/20000000000000019");
+    expect(calls[0]!.auth).toMatch(/^Bearer [\w-]+\.[\w-]+\.[\w-]+$/);
+    const row = await billingRow(t, tenant._id);
+    expect(row).toMatchObject({ plan: "team", interval: "month", status: "active", appleOriginalTransactionId: "2000000000000001", appleStatus: 1 });
+    expect(row.trialEndsAt).toBeUndefined();
+
+    const mine = await admin.query(api.billing.mine, {});
+    expect(mine.payment).toMatchObject({ source: "apple", appStoreAvailable: true, apple: { live: true, autoRenew: true } });
+    expect(await admin.query(api.billing.trialNotice, {})).toBeNull();
+  });
+
+  test("a purchase made with another company's token is ignored", async () => {
+    const t = setup();
+    const { tenant, admin } = await company(t);
+    await admin.mutation(api.appStore.purchaseToken, {});
+    fakeApple(() => ({ json: statuses({ token: "11111111-2222-4333-8444-555555555555" }) }));
+    expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "ignored" });
+    expect((await billingRow(t, tenant._id)).status).toBe("trialing");
+  });
+
+  test("another app or environment never changes a company", async () => {
+    const t = setup();
+    const { tenant, admin } = await company(t);
+    const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+    fakeApple(() => ({ json: statuses({ token, environment: "Production" }) }));
+    expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "ignored" });
+    fakeApple(() => ({ json: statuses({ token, bundle: "sh.nidus.app.prod", product: "sh.nidus.app.prod.plan.team.month" }) }));
+    expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "ignored" });
+    expect((await billingRow(t, tenant._id)).status).toBe("trialing");
+  });
+
+  test("notifications refetch: auto-renew off, then expiry drops to Free limits", async () => {
+    const t = setup();
+    const { tenant, admin } = await company(t);
+    const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+    let current: Sub = { token };
+    fakeApple(() => ({ json: statuses(current) }));
+    await admin.action(api.appStore.claim, { signedTransaction: PURCHASE });
+
+    const body = JSON.stringify({ signedPayload: jws({ notificationType: "DID_CHANGE_RENEWAL_STATUS", data: { signedTransactionInfo: PURCHASE } }) });
+    current = { token, autoRenew: false };
+    expect(await t.action(internal.appStore.receiveNotification, { body })).toEqual({ status: 200, message: "applied" });
+    expect(await billingRow(t, tenant._id)).toMatchObject({ status: "active", cancelAtPeriodEnd: true, appleAutoRenew: false });
+
+    current = { token, status: 2 };
+    await t.action(internal.appStore.receiveNotification, { body });
+    expect(await billingRow(t, tenant._id)).toMatchObject({ status: "canceled", appleStatus: 2 });
+    expect((await admin.query(api.billing.mine, {})).payment.source).toBeNull();
+  });
+
+  test("a refund cancels; an Apple failure asks Apple to retry", async () => {
+    const t = setup();
+    const { tenant, admin } = await company(t);
+    const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+    let answer: { status?: number; json: unknown } = { json: statuses({ token }) };
+    fakeApple(() => answer);
+    await admin.action(api.appStore.claim, { signedTransaction: PURCHASE });
+    const body = JSON.stringify({ signedPayload: jws({ notificationType: "REFUND", data: { signedTransactionInfo: PURCHASE } }) });
+
+    answer = { status: 500, json: { errorCode: 5000000 } };
+    expect(await t.action(internal.appStore.receiveNotification, { body })).toEqual({ status: 500, message: "retry" });
+
+    answer = { json: statuses({ token, status: 5, revoked: Date.now() }) };
+    await t.action(internal.appStore.receiveNotification, { body });
+    expect((await billingRow(t, tenant._id)).status).toBe("canceled");
+    expect(await t.action(internal.appStore.receiveNotification, { body: "{}" })).toEqual({ status: 200, message: "ignored" });
+  });
+
+  test("Stripe checkout refuses while the App Store bills the company", async () => {
+    const t = setup();
+    process.env.STRIPE_SECRET_KEY = "sk_test_fake";
+    try {
+      const { admin } = await company(t);
+      const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+      fakeApple(() => ({ json: statuses({ token }) }));
+      await admin.action(api.appStore.claim, { signedTransaction: PURCHASE });
+      await expect(admin.action(api.stripe.choosePlan, { plan: "business", interval: "month", addons: [] })).rejects.toThrow(/App Store/);
+    } finally {
+      delete process.env.STRIPE_SECRET_KEY;
+    }
+  });
+});

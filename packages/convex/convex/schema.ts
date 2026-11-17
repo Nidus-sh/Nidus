@@ -1351,6 +1351,8 @@ export default defineSchema({
     /** Set when a newer request for the same email replaced this one. */
     revokedAt: v.optional(v.number()),
     tenantId: v.optional(v.id("tenants")),
+    /** Started in the iOS/Mac app (#100): the emailed link opens the app (`/start/confirm?app=1`). */
+    client: v.optional(v.literal("ios")),
     createdAt: v.number(),
   })
     .index("by_token_hash", ["tokenHash"])
@@ -1453,11 +1455,31 @@ export default defineSchema({
         setByOperatorId: v.id("platformOperators"),
       }),
     ),
+    /**
+     * Apple in-app purchase (#100, `appStore.ts`). The company's StoreKit
+     * `appAccountToken`, made once and set on every purchase from the app.
+     */
+    appleAccountToken: v.optional(v.string()),
+    /**
+     * Set while the App Store bills the company. Like Stripe, Apple is then
+     * the source of truth: every change is refetched from the App Store
+     * Server API. A company never has a live Stripe and Apple subscription
+     * at once (checkout on either side refuses).
+     */
+    appleOriginalTransactionId: v.optional(v.string()),
+    appleProductId: v.optional(v.string()),
+    /** The API's status: 1 active, 2 expired, 3 billing retry, 4 grace, 5 revoked. */
+    appleStatus: v.optional(v.number()),
+    appleAutoRenew: v.optional(v.boolean()),
+    appleEnvironment: v.optional(v.union(v.literal("Production"), v.literal("Sandbox"))),
+    appleSyncedAt: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })
     .index("by_tenant", ["tenantId"])
     .index("by_stripe_customer", ["stripeCustomerId"])
+    .index("by_apple_original_transaction", ["appleOriginalTransactionId"])
+    .index("by_apple_account_token", ["appleAccountToken"])
     .index("by_status_and_trial", ["status", "trialEndsAt"])
     .index("by_tax_exempt_expires", ["taxExempt.expiresAt"]),
 

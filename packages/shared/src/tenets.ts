@@ -52,6 +52,14 @@ export type PlatformTenets = {
     /** Empty uses ITAM_APEX_DOMAIN, then nidus.sh. */
     apexDomain: string;
   };
+  billing: {
+    /**
+     * Apple in-app purchase in the iOS/Mac app (#100). Off until an operator
+     * turns it on; while off, no new App Store purchase can start, and
+     * subscriptions already bought keep syncing from Apple.
+     */
+    appStoreEnabled: boolean;
+  };
 };
 
 export type CompanyTenetOverride = {
@@ -97,6 +105,9 @@ export const DEFAULT_TENETS: PlatformTenets = {
   signup: {
     publicEnabled: null,
     apexDomain: "",
+  },
+  billing: {
+    appStoreEnabled: false,
   },
 };
 
@@ -159,6 +170,7 @@ export function normalizeTenets(value: unknown): PlatformTenets {
   const catalog = objectOf(raw.catalog);
   const notifications = objectOf(raw.notifications);
   const signup = objectOf(raw.signup);
+  const billing = objectOf(raw.billing);
   return {
     discovery: {
       requireHumanApproval: bool(discovery.requireHumanApproval, defaults.discovery.requireHumanApproval),
@@ -206,6 +218,9 @@ export function normalizeTenets(value: unknown): PlatformTenets {
           : defaults.signup.publicEnabled,
       apexDomain: apex(signup.apexDomain, defaults.signup.apexDomain),
     },
+    billing: {
+      appStoreEnabled: bool(billing.appStoreEnabled, defaults.billing.appStoreEnabled),
+    },
   };
 }
 
@@ -238,6 +253,7 @@ export function mergeTenets(base: PlatformTenets, override: CompanyTenetOverride
       ackReminderHours: override.notifications?.ackReminderHours ?? base.notifications.ackReminderHours,
     },
     signup: base.signup,
+    billing: base.billing,
   });
 }
 

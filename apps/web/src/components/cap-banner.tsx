@@ -90,7 +90,9 @@ export function PaymentBanner() {
     >
       <CreditCard aria-hidden className="mt-0.5 size-4 shrink-0" />
       <p className="min-w-0 flex-1">
-        Your last payment did not go through. Everything keeps working while Stripe retries.{" "}
+        {notice.source === "apple"
+          ? "Your last App Store renewal did not go through. Everything keeps working while Apple retries; update the payment method in the Apple account that bought the plan."
+          : "Your last payment did not go through. Everything keeps working while Stripe retries."}{" "}
         <Link to="/admin/billing" className="font-medium underline underline-offset-2">
           {notice.canManage ? "Update your card" : "Open billing"}
         </Link>

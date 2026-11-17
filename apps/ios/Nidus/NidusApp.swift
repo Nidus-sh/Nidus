@@ -9,6 +9,8 @@ struct NidusApp: App {
         WindowGroup {
             ContentView()
                 .environment(store)
+                // App Store renewals and purchases finished elsewhere (#100).
+                .task { AppStorePurchases.shared.start() }
         }
     }
 }

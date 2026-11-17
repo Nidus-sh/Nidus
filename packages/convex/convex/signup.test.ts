@@ -192,6 +192,17 @@ describe("signup.request", () => {
     expect(await requestSignup(t, { slug: "ip-6", email: "p6@ip.example", clientIp: "203.0.113.10" })).toMatchObject({ status: "sent" });
   });
 
+  test("a request from the iOS app is trial only, and its link opens the app", async () => {
+    const t = convexTest(schema, modules);
+    const base = { name: "Northwind Traders", slug: "northwind", ownerName: "Nora Owner", email: "nora@northwind.example", passwordHash: await ownerHash() };
+    expect(await t.mutation(internal.signup.request, { ...base, plan: { kind: "free" }, client: "ios" })).toMatchObject({ status: "invalid", field: "plan" });
+    expect(await t.mutation(internal.signup.request, { ...base, plan: { kind: "trial" }, client: "ios" })).toMatchObject({ status: "sent" });
+    const { context } = await tokenFor(t, "nora@northwind.example");
+    expect(context?.app).toBe(true);
+    await requestSignup(t, { email: "web@northwind.example" });
+    expect((await tokenFor(t, "web@northwind.example")).context?.app).toBe(false);
+  });
+
   test("a newer request replaces the older link for the same address", async () => {
     const t = convexTest(schema, modules);
     await requestSignup(t, { slug: "first" });

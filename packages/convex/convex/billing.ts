@@ -9,6 +9,7 @@ import {
   ADDON_KEYS,
   ADDONS,
   addonsPurchasable,
+  appStoreSubscriptionIsLive,
   assetCapState,
   canAddUser,
   DAY_MS,
@@ -59,6 +60,7 @@ import { wantsBillingEmails } from "./lib/notifyPrefs";
 import { itamError } from "./lib/errors";
 import { publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { stripeConfig } from "./lib/stripe";
+import { appStoreSalesOpen } from "./lib/appStore";
 import { taxExemptDetail } from "./billingTax";
 import { companyBySlugUnsafe, requireReadyOperator } from "./platform";
 import { addonKey, billingInterval, billingStatus, planKey } from "./validators";
@@ -93,6 +95,8 @@ async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
   const assetCount = row?.assetCount ?? null;
   const assets =
     assetCount === null ? null : assetCapState(assetCount, entitlements.assetCap, row?.capReachedAt, now);
+  const appleLive = Boolean(row?.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus));
+  const appStoreAvailable = await appStoreSalesOpen(ctx);
   const quote = row
     ? priceQuote(billingState(row), grants.map(grantInput), { now, nonprofitDefaultPercent: defaultPercent })
     : null;
@@ -137,6 +141,13 @@ async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
         cancelAtPeriodEnd: row?.cancelAtPeriodEnd ?? false,
         /** First payment still going through (3-D Secure and the like). */
         incomplete: row?.stripeStatus === "incomplete",
+        /** Who bills the company now: Stripe (web), Apple (in-app purchase, #100), or nobody yet. */
+        source: appleLive ? ("apple" as const) : row?.stripeSubscriptionId && stripeSubscriptionIsLive(row.stripeStatus) ? ("stripe" as const) : null,
+        /** New in-app purchases are open: set up on this deployment and turned on by an operator. */
+        appStoreAvailable,
+        apple: row?.appleOriginalTransactionId
+          ? { live: appleLive, autoRenew: row.appleAutoRenew ?? true, productId: row.appleProductId ?? null, status: row.appleStatus ?? null }
+          : null,
       },
       taxExempt: TAX_EXEMPT_ENABLED && row?.taxExempt && (row.taxExempt.expiresAt === undefined || row.taxExempt.expiresAt > now)
         ? { kind: row.taxExempt.kind, expiresAt: row.taxExempt.expiresAt ?? null }
@@ -200,7 +211,9 @@ export const paymentNotice = query({
     if (!access || !access.permissions.includes("admin.access")) return null;
     const row = await loadBillingRow(ctx, access.company._id);
     if (!row || row.status !== "past_due") return null;
-    return { status: row.status, canManage: Boolean(row.stripeCustomerId) };
+    const apple = Boolean(row.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus));
+    // An App Store renewal is fixed in the payer's Apple account, not in the Stripe portal.
+    return { status: row.status, canManage: !apple && Boolean(row.stripeCustomerId), source: apple ? ("apple" as const) : ("stripe" as const) };
   },
 });
 
@@ -216,6 +229,7 @@ export const trialNotice = query({
     const row = await loadBillingRow(ctx, access.company._id);
     if (!row || row.status !== "trialing" || !row.trialEndsAt) return null;
     if (row.stripeSubscriptionId && stripeSubscriptionIsLive(row.stripeStatus)) return null;
+    if (row.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus)) return null;
     return { plan: row.plan, planLabel: PLANS[row.plan].label, trialEndsAt: row.trialEndsAt };
   },
 });

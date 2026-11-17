@@ -119,6 +119,8 @@ export const request = internalMutation({
     passwordHash: v.string(),
     plan: signupPlanArg,
     clientIp: v.optional(v.string()),
+    /** The iOS/Mac app (#100): its link opens the app, and it always starts the trial. */
+    client: v.optional(v.literal("ios")),
   },
   handler: async (ctx, args): Promise<RequestResult> => {
     const policy = await signupPolicy(ctx);
@@ -137,6 +139,10 @@ export const request = internalMutation({
     const slug = await slugStatus(ctx, args.slug);
     if (slug.status !== "available") return { status: "invalid", field: "slug", message: slug.message };
     if (!isStoredPasswordHash(args.passwordHash)) throw new Error("signup.request needs a stored password hash");
+    // The app sells plans through the App Store after signup, so it never starts on a Stripe pick.
+    if (args.client === "ios" && args.plan.kind !== "trial") {
+      return { status: "invalid", field: "plan", message: "The app starts every company on the 14-day Business trial." };
+    }
 
     const now = Date.now();
     const limited = await consumeRateLimits(ctx, signupLimits(email, args.clientIp ?? null), 1, now);
@@ -154,6 +160,7 @@ export const request = internalMutation({
       email,
       passwordHash: args.passwordHash,
       plan: args.plan,
+      ...(args.client ? { client: args.client } : {}),
       expiresAt: now + SIGNUP_LINK_TTL_MS,
       createdAt: now,
     });
@@ -177,6 +184,7 @@ export const attachToken = internalMutation({
       ttlMs: row.expiresAt - row.createdAt,
       base: apexUrl(policy.apexDomain),
       companyUrl: publicCompanyUrl(row.slug, policy.apexDomain),
+      app: row.client === "ios",
     };
   },
 });
@@ -188,7 +196,8 @@ export const deliver = internalAction({
     const token = newEmailToken();
     const context = await ctx.runMutation(internal.signup.attachToken, { requestId: args.requestId, tokenHash: await hashEmailToken(token) });
     if (!context) return { status: "gone" };
-    const link = `${context.base}/start/confirm?token=${encodeURIComponent(token)}`;
+    // `app=1` is the Universal Link the iOS app claims (apple-app-site-association); without the app it is the web page.
+    const link = `${context.base}/start/confirm?token=${encodeURIComponent(token)}${context.app ? "&app=1" : ""}`;
     const rendered = signupConfirmEmail(NIDUS_BRAND, {
       link,
       ttlMs: context.ttlMs,

@@ -326,6 +326,9 @@ const tenetValidator = v.object({
     publicEnabled: v.union(v.boolean(), v.null()),
     apexDomain: v.string(),
   }),
+  billing: v.object({
+    appStoreEnabled: v.boolean(),
+  }),
 });
 
 export const getTenets = query({

@@ -50,6 +50,7 @@ const PURPOSE_MAX = 200;
 const PLACE_MAX = 200;
 const LIST_LIMIT = 1000;
 const TRIP_FILES_MAX = 10;
+const RATE_FILL_MAX = 5000;
 const CURRENCY = /^[A-Z]{3}$/;
 
 async function requireMileage(ctx: Reader) {
@@ -119,9 +120,35 @@ export const places = query({
   },
 });
 
-/** Add a rate from a day on. A trip keeps the rate in force on its day, so old trips never change. */
+/** Trips from `from` on with no amount, in `unit`. Paid trips are left out: their money has already moved. */
+async function unratedTrips(ctx: Reader, tenantId: Id<"tenants">, unit: DistanceUnit, from: string) {
+  const rows = await ctx.db
+    .query("mileageTrips")
+    .withIndex("by_company_and_day", (q) => q.eq("tenantId", tenantId).gte("day", from))
+    .take(RATE_FILL_MAX + 1);
+  const trips = rows.filter((row) => row.unit === unit && row.rateMinor === undefined && row.status !== "paid");
+  return { trips: trips.slice(0, RATE_FILL_MAX), truncated: rows.length > RATE_FILL_MAX };
+}
+
+/** How many saved trips a new rate from `effectiveFrom` would give an amount to. Admins confirm this before adding it. */
+export const missingRateCount = query({
+  args: { unit: distanceUnit, effectiveFrom: v.string() },
+  handler: async (ctx, args) => {
+    const access = await requireFeature(ctx, "mileage", "admin.access");
+    if (!isDay(args.effectiveFrom)) throw itamError("BAD_REQUEST", "Choose the day the rate starts.");
+    const { trips, truncated } = await unratedTrips(ctx, access.company._id, args.unit, args.effectiveFrom);
+    return { count: trips.length, truncated };
+  },
+});
+
+/**
+ * Add a rate from a day on. A trip keeps the rate in force on its day, so
+ * trips that already had an amount never change. With `fillMissing`, saved
+ * trips on or after that day that have no amount get one from the rate in
+ * force on their day (unpaid trips only).
+ */
 export const addRate = mutation({
-  args: { unit: distanceUnit, currency: v.string(), rateMinor: v.number(), effectiveFrom: v.string() },
+  args: { unit: distanceUnit, currency: v.string(), rateMinor: v.number(), effectiveFrom: v.string(), fillMissing: v.optional(v.boolean()) },
   handler: async (ctx, args) => {
     const access = await requireFeature(ctx, "mileage", "admin.access");
     const currency = args.currency.trim().toUpperCase();
@@ -129,11 +156,12 @@ export const addRate = mutation({
     const rateError = mileageRateError(args.rateMinor);
     if (rateError) throw itamError("BAD_REQUEST", rateError);
     if (!isDay(args.effectiveFrom)) throw itamError("BAD_REQUEST", "Choose the day the rate starts.");
-    const rates = await loadRates(ctx, access.company._id);
+    const tenantId = access.company._id;
+    const rates = await loadRates(ctx, tenantId);
     const same = rates.find((rate) => rate.unit === args.unit && rate.effectiveFrom === args.effectiveFrom);
     if (same) throw itamError("CONFLICT", "A rate for that unit already starts on that day. Remove it first.");
     const rateId = await ctx.db.insert("mileageRates", {
-      tenantId: access.company._id,
+      tenantId,
       unit: args.unit,
       currency,
       rateMinor: args.rateMinor,
@@ -142,14 +170,41 @@ export const addRate = mutation({
       createdAt: Date.now(),
     });
     await writeAudit(ctx, {
-      tenantId: access.company._id,
+      tenantId,
       actorUserId: access.user._id,
       action: "mileage.rate_added",
       entityTable: "mileageRates",
       entityId: rateId,
       afterJson: JSON.stringify({ unit: args.unit, currency, rateMinor: args.rateMinor, effectiveFrom: args.effectiveFrom }),
     });
-    return { rateId };
+    let filled = 0;
+    let truncated = false;
+    if (args.fillMissing) {
+      const withNew = [...rates, { unit: args.unit, currency, rateMinor: args.rateMinor, effectiveFrom: args.effectiveFrom }];
+      const missing = await unratedTrips(ctx, tenantId, args.unit, args.effectiveFrom);
+      truncated = missing.truncated;
+      for (const trip of missing.trips) {
+        const rate = rateOn(withNew, args.unit, trip.day);
+        if (!rate) continue;
+        await ctx.db.patch(trip._id, {
+          rateMinor: rate.rateMinor,
+          currency: rate.currency,
+          reimbursementMinor: reimbursementMinor(trip.distance, rate.rateMinor),
+        });
+        filled += 1;
+      }
+      if (filled > 0) {
+        await writeAudit(ctx, {
+          tenantId,
+          actorUserId: access.user._id,
+          action: "mileage.rate_filled",
+          entityTable: "mileageRates",
+          entityId: rateId,
+          afterJson: JSON.stringify({ trips: filled, truncated }),
+        });
+      }
+    }
+    return { rateId, filled, truncated };
   },
 });
 

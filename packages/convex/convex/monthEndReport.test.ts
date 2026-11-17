@@ -16,6 +16,7 @@ import {
   PDF_LINE_CHARS,
   previousMonthPeriod,
   recentMonthPeriods,
+  reportMonthPeriods,
   zonedDate,
   zonedToUtc,
   type MonthEndReport,
@@ -231,9 +232,11 @@ describe("month periods", () => {
     expect(monthPeriodLabel("2026-10")).toBe("October 2026");
     const now = Date.UTC(2026, 10, 10);
     expect(monthPeriodError("2026-10", now)).toBeNull();
-    expect(monthPeriodError("2026-11", now)).toMatch(/ended/);
+    expect(monthPeriodError("2026-11", now)).toBeNull();
+    expect(monthPeriodError("2026-12", now)).toMatch(/started/);
     expect(monthPeriodError("2026-13", now)).toMatch(/Choose/);
     expect(recentMonthPeriods(now, 3)).toEqual(["2026-10", "2026-09", "2026-08"]);
+    expect(reportMonthPeriods(now, 3)).toEqual(["2026-11", "2026-10", "2026-09"]);
     expect(amountToMinor("12.5")).toBe(1250);
     expect(amountToMinor("-3.25")).toBe(-325);
     expect(amountToMinor("")).toBeNull();
@@ -271,8 +274,11 @@ describe("company time zone", () => {
     // 03:00 UTC on Nov 1 is still October 31 in Chicago.
     expect(zonedDate(Date.UTC(2026, 10, 1, 3), chicago)).toBe("2026-10-31");
     expect(previousMonthPeriod(Date.UTC(2026, 10, 1, 3), chicago)).toBe("2026-09");
-    expect(monthPeriodError("2026-10", Date.UTC(2026, 10, 1, 3), chicago)).toMatch(/ended/);
-    expect(monthPeriodError("2026-10", Date.UTC(2026, 10, 1, 5), chicago)).toBeNull();
+    // Still October at 03:00 UTC on Nov 1 in Chicago, so the month has started; November has not.
+    expect(monthPeriodError("2026-10", Date.UTC(2026, 10, 1, 3), chicago)).toBeNull();
+    expect(monthPeriodError("2026-11", Date.UTC(2026, 10, 1, 3), chicago)).toMatch(/started/);
+    expect(monthPeriodError("2026-11", Date.UTC(2026, 10, 1, 5), chicago)).toBeNull();
+    expect(reportMonthPeriods(Date.UTC(2026, 10, 1, 3), 2, chicago)).toEqual(["2026-10", "2026-09"]);
     // "Monthly on the 1st at 06:00" means 06:00 in Chicago.
     const cadence = { frequency: "monthly" as const, dayOfMonth: 1, hourUtc: 6 };
     expect(nextReportRun(cadence, Date.UTC(2026, 10, 10), chicago)).toBe(Date.UTC(2026, 11, 1, 12));
@@ -565,13 +571,15 @@ describe("month-end report", () => {
     expect(doc.job.fileName).toMatch(/\.pdf$/);
   });
 
-  test("needs a finished month, a supported format, and admin-level access", async () => {
+  test("needs a started month, a supported format, and admin-level access", async () => {
     at("2026-11-10T12:00:00Z");
     const { t, admin } = await boot();
     await expect(admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv" })).rejects.toThrow(/Choose a month/);
     await expect(
-      admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv", period: "2026-11" }),
-    ).rejects.toThrow(/ended/);
+      admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv", period: "2026-12" }),
+    ).rejects.toThrow(/started/);
+    // The current month prints too, covering what is dated so far.
+    await expect(admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv", period: "2026-11" })).resolves.toBeTruthy();
     await expect(admin.mutation(api.dataExports.start, { kind: "assets", format: "pdf" })).rejects.toThrow(/cannot be exported/);
 
     await admin.mutation(api.authz.upsertGroupMapping, { entraGroupObjectId: INVENTORY_GROUP, roleKey: "inventory" });

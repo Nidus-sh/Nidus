@@ -25,9 +25,10 @@ function StatementPage() {
   return <Statement />;
 }
 
-function lastMonth() {
+/** The calendar month `offset` months from this one (0 = this month, -1 = last month), in the browser's time zone. */
+function monthRange(offset: number) {
   const now = new Date();
-  const date = new Date(now.getFullYear(), now.getMonth() - 1, 1);
+  const date = new Date(now.getFullYear(), now.getMonth() + offset, 1);
   return periodDays(`${date.getFullYear()}-${String(date.getMonth() + 1).padStart(2, "0")}`)!;
 }
 
@@ -37,7 +38,7 @@ function lastMonth() {
  */
 function Statement() {
   const config = useQuery(api.mileage.config, {});
-  const [range, setRange] = useState(lastMonth);
+  const [range, setRange] = useState(() => monthRange(-1));
   const [person, setPerson] = useState<PickedPerson | null>(null);
   const statement = useQuery(
     api.mileage.statement,
@@ -70,6 +71,14 @@ function Statement() {
         />
       </div>
       <Toolbar className="print:hidden">
+        <div className="flex gap-2 self-end">
+          <Button type="button" variant="outline" onClick={() => setRange(monthRange(0))}>
+            This month
+          </Button>
+          <Button type="button" variant="outline" onClick={() => setRange(monthRange(-1))}>
+            Last month
+          </Button>
+        </div>
         <Field className="w-auto">
           <FieldLabel htmlFor="statement-from">From</FieldLabel>
           <Input id="statement-from" type="date" value={range.from} onChange={(event) => setRange((current) => ({ ...current, from: event.target.value }))} />

@@ -73,6 +73,9 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "Nidus emails you a link. Open it to create the company: you are signed in as its owner on your new address, and the dashboard shows a short **Get started** checklist (add a location, add an asset, invite a teammate). The subdomain is not reserved until you open the link, and the link works once and for 24 hours.",
           ),
+          p(
+            "In the Nidus app for iPhone, iPad, and Mac, tap **Create a company** on the sign-in screen and fill in the same details. The app always starts the 14-day Business trial. Open the emailed link on the same device and the app signs you in; if the email is on another device, paste the link into the app instead.",
+          ),
           note(
             "Everyone signs in with email and password to start. Microsoft Entra single sign-on can be set up later under **Administration → Entra**. If signup is closed, the page says so; use **Request access** on nidus.sh and we will set up your company.",
           ),
@@ -987,7 +990,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Month-end report",
         blocks: [
           p(
-            "The month-end report covers one finished month: what was received and what went out, with costs, cost centers, and the invoices behind each unit. Scheduled monthly, it covers the previous month.",
+            "The month-end report covers one month: what was received and what went out, with costs, cost centers, and the invoices behind each unit. You can print the current month too; it covers what is dated so far. Scheduled monthly, it covers the previous month.",
           ),
         ],
       },
@@ -1121,7 +1124,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "On the web, pick company locations or type addresses, then choose **Calculate driving distance**. Apple Maps fills in each leg. Either way, the trip notes say when the distance came from Apple Maps.",
           ),
           p(
-            "Each trip uses the rate in force on its day, so changing rates later never changes saved trips. **Statement** prints a reimbursement statement for one person and date range.",
+            "While you fill in a trip, the form shows its reimbursement: the distance times the rate in force on the trip's day. Each saved trip keeps that rate, so changing rates later never changes saved trips. When an admin adds a rate, Nidus lists the unpaid saved trips from its start day that have no amount, and offers to give them one from their day's rate. Trips that already have an amount, and paid trips, do not change. **Statement** prints a reimbursement statement for one person and date range; **This month** or **Last month** fills in the dates.",
           ),
         ],
       },
@@ -1132,7 +1135,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "With **Time** on, log hours on **Time**, optionally against a project and task, and mark them billable. If the company sets an hourly cost, labor cost is worked out for you.",
           ),
-          p("**My report** on Mileage and Time downloads your own month as CSV, Excel, or PDF."),
+          p("**My report** on Mileage and Time downloads your own month as CSV, Excel, or PDF. The current month is listed too, and covers what is dated so far."),
         ],
       },
       {
@@ -1265,7 +1268,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "admin",
     title: "Plans and billing",
     summary:
-      "What each Nidus plan includes, soft asset and user limits, add-ons, paying by card, tax, and Administration → Billing.",
+      "What each Nidus plan includes, soft asset and user limits, add-ons, paying by card or in the app, tax, and Administration → Billing.",
     sections: [
       {
         id: "plans",
@@ -1334,6 +1337,12 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           p(
             "Link (Stripe) is the seller of record for Nidus subscriptions. Receipts, invoices, and trial reminders come from Link, and the charge shows on your card statement as `LINK.COM* NIDUS`. You can also see your order and manage the subscription at [link.com](https://link.com), and Link support can help with payment questions.",
+          ),
+          p(
+            "In the Nidus app for iPhone, iPad, and Mac, owners and admins open **Account → Plan & billing** to see the plan, trial, usage, and add-ons, and to subscribe through the App Store: Starter monthly or yearly, and Team or Business monthly. Team and Business yearly are bought on the web, because Apple's price ceiling is below their yearly price. App Store plans are billed to the Apple account that buys them and renew until you cancel in that account's Subscriptions settings (or **Manage subscription** in the app). **Restore purchases** applies a plan bought on another device. Add-ons for Starter and Team are bought on the web. If the app does not list plans to buy, in-app purchase is not available yet; choose a plan on the web instead.",
+          ),
+          p(
+            "A company pays through one of the two at a time. While Stripe bills it, the app sends you to the web to change the plan. While the App Store bills it, the web Billing page says so and plan changes happen in the app. To switch, cancel the current subscription and choose again once it ends.",
           ),
           list(
             "During a trial that Nidus runs, admins see the days left at the top of the app, with a link to choose a plan. A trial that ends with no plan chosen moves to the Free plan's limits. The owner gets an email three days before. Nothing is deleted.",
