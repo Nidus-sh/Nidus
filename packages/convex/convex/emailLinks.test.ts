@@ -297,9 +297,17 @@ describe("delivery", () => {
         keys.push((init.headers as Record<string, string>)["idempotency-key"]!);
         return calls < 2 ? new Response("busy", { status: 503 }) : new Response(JSON.stringify({ id: "re_ok" }), { status: 200 });
       }));
-      await owner.mutation(api.emails.requestEmailVerification, {});
-      const row = (await tokenRows(t))[0]!;
-      await expect(t.action(internal.emails.deliverToken, { tokenId: row._id })).resolves.toEqual({ status: "sent" });
+      // Issuing the link schedules its delivery. Run that one instead of racing it with a
+      // direct call (on a slow runner the scheduled send won, and the direct call saw "gone").
+      // Timers advance with the clock, so the retry's real backoff still resolves.
+      vi.useFakeTimers({ shouldAdvanceTime: true });
+      try {
+        await owner.mutation(api.emails.requestEmailVerification, {});
+        await t.finishAllScheduledFunctions(vi.runAllTimers);
+      } finally {
+        vi.useRealTimers();
+      }
+      expect((await tokenRows(t))[0]!.tokenHash).not.toBe("");
       expect(calls).toBe(2);
       expect(new Set(keys).size).toBe(1);
       const log = await t.run(async (ctx) => ctx.db.query("emailLog").collect());
