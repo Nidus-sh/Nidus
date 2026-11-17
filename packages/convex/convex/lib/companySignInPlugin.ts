@@ -7,6 +7,7 @@ import { clientIpFromRequest } from "./clientIp";
 import { currentCompanySlug } from "./companyRequest";
 import { hashPassword, verifyPassword } from "./password";
 import { companyPasswordProblem } from "./tempPassword";
+import { INTERNAL_PROVISIONING_SOURCE } from "./internalProvisioning";
 
 const FAILURE = "Sign-in failed.";
 
@@ -104,7 +105,7 @@ export function companySignInPlugin(ctx: GenericCtx<DataModel>) {
             if (foundByEmail) {
               user = foundByEmail.user as { id: string };
             } else {
-              user = await authCtx.context.internalAdapter.createUser({ email: synthetic, name: committed.displayName ?? committed.email ?? "Company user", emailVerified: false });
+              user = await authCtx.context.internalAdapter.createUser({ email: synthetic, name: committed.displayName ?? committed.email ?? "Company user", emailVerified: false }, INTERNAL_PROVISIONING_SOURCE);
             }
             if (user.id !== existingId) {
               await bridge.runMutation(internal.companyUsers.bindBetterAuthUser, { userId: committed.userId, betterAuthUserId: user.id });

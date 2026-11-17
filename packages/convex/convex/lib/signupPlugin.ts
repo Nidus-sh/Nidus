@@ -9,6 +9,7 @@ import { clientIpFromRequest } from "./clientIp";
 import { hashEmailToken, plausibleToken } from "./email/tokens";
 import { hashPassword } from "./password";
 import { companyPasswordProblem } from "./tempPassword";
+import { INTERNAL_PROVISIONING_SOURCE } from "./internalProvisioning";
 
 type Caller = { runMutation: (ref: unknown, args: unknown) => Promise<unknown> };
 function caller(ctx: GenericCtx<DataModel>): Caller | null {
@@ -93,7 +94,7 @@ export function signupPlugin(ctx: GenericCtx<DataModel>) {
         const found = await authCtx.context.internalAdapter.findUserByEmail(synthetic).catch(() => null);
         const user = found
           ? (found.user as { id: string })
-          : await authCtx.context.internalAdapter.createUser({ email: synthetic, name: result.displayName, emailVerified: false });
+          : await authCtx.context.internalAdapter.createUser({ email: synthetic, name: result.displayName, emailVerified: false }, INTERNAL_PROVISIONING_SOURCE);
         if (user.id !== result.betterAuthUserId) {
           await bridge.runMutation(internal.companyUsers.bindBetterAuthUser, { userId: result.userId, betterAuthUserId: user.id });
         }

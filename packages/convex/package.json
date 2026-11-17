@@ -21,10 +21,10 @@
   },
   "dependencies": {
     "@anthropic-ai/sdk": "^1.8.0",
-    "@convex-dev/better-auth": "0.12.5",
+    "@convex-dev/better-auth": "0.13.0",
     "@itam/shared": "workspace:*",
     "@noble/ciphers": "2.4.0",
-    "better-auth": "1.6.33",
+    "better-auth": "1.7.25",
     "convex": "^1.48.0",
     "heic-convert": "2.1.0",
     "openai": "^7.55.0",

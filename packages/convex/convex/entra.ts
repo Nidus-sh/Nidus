@@ -1,6 +1,6 @@
 import { isEntraGuid, isOrganizationTenantId, PRODUCT_NAME } from "@itam/shared";
 import { v } from "convex/values";
-import { internal } from "./_generated/api";
+import { components, internal } from "./_generated/api";
 import { action } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
 import { INVALID_ENTRA_SETTINGS_MESSAGE } from "./lib/entraSettings";
@@ -107,8 +107,19 @@ export const refreshMyAccess = action({
 
     try {
       const { auth, headers } = await authComponent.getAuth(createAuth, ctx);
+      // Better Auth 1.7 selects a token by its account row id, not by provider.
+      const microsoftAccount = (await ctx.runQuery(components.betterAuth.adapter.findOne, {
+        model: "account",
+        where: [
+          { field: "userId", operator: "eq", value: identity.subject },
+          { field: "providerId", operator: "eq", value: "microsoft" },
+        ],
+      })) as { _id: string } | null;
+      if (!microsoftAccount) {
+        throw new Error("Microsoft account is not linked to this sign-in.");
+      }
       const tokenResult = await auth.api.getAccessToken({
-        body: { providerId: "microsoft" },
+        body: { accountId: microsoftAccount._id, userId: identity.subject },
         headers,
       });
       const accessToken = readToken(tokenResult);

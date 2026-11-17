@@ -22,7 +22,7 @@
       "sharp"
     ],
     "overrides": {
-      "better-auth": "1.6.33",
+      "better-auth": "1.7.25",
       "react": "19.3.0",
       "react-dom": "19.3.0",
       "workerd": "1.20261023.1",
@@ -30,9 +30,6 @@
     },
     "auditConfig": {
       "ignoreGhsas": [
-        "GHSA-965c-763c-88jm",
-        "GHSA-r4xp-prcw-77qf",
-        "GHSA-q84f-53jg-9ppm",
         "GHSA-5gmw-xhrv-c9v3",
         "GHSA-85c8-ppgw-ccpr"
       ]
