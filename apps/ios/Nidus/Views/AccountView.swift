@@ -8,6 +8,7 @@ struct AccountView: View {
     @State private var savingName = false
     @State private var message: String?
     @State private var signingOut = false
+    @AppStorage(TripTracker.useCompanyLocationsKey) private var tripsUseCompanyLocations = true
 
     var body: some View {
         NavigationStack {
@@ -47,6 +48,19 @@ struct AccountView: View {
                     Section {
                         NavigationLink { NotificationSettingsView() } label: { Label("Notifications", systemImage: "bell.badge") }
                         NavigationLink { SecurityView() } label: { Label("Security", systemImage: "lock.shield") }
+                    }
+                    if store.has("mileage") {
+                        Section {
+                            Toggle(isOn: $tripsUseCompanyLocations) {
+                                Label("Use company locations", systemImage: "building.2")
+                            }
+                        } header: {
+                            Text("GPS trips")
+                        } footer: {
+                            Text(tripsUseCompanyLocations
+                                ? "When a GPS trip starts, stops or ends within about 200 feet of a company location, the trip uses that location and its address. Elsewhere it uses the address where you are."
+                                : "GPS trips always use the exact address where you start, stop and end.")
+                        }
                     }
                     if let company = access.company {
                         Section("Company") {

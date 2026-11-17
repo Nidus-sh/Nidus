@@ -4,7 +4,7 @@ import SwiftUI
 
 /// A place on a trip (#103): a company location, or an address or place name
 /// typed or picked from Apple Maps suggestions.
-struct PlaceDraft: Hashable {
+struct PlaceDraft: Hashable, Codable {
     var name = ""
     /// What Apple Maps looks up to work out driving distance.
     var address: String?

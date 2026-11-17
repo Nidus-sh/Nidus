@@ -464,6 +464,14 @@ struct ModuleSections: View {
                 }
                 if store.has("mileage") {
                     RouteLink(Route.screen(.mileage)) { Label("Mileage", systemImage: "car") }
+                    // One tap to start tracking a drive (#96); while one runs, the banner above shows it.
+                    if TripTracker.shared.phase == .idle || TripTracker.shared.phase == .denied {
+                        Button {
+                            TripTracker.shared.start(unit: TripTracker.shared.defaultUnit)
+                        } label: {
+                            Label("Start a GPS trip", systemImage: "location.circle")
+                        }
+                    }
                 }
                 if store.has("timeLog") {
                     RouteLink(Route.screen(.time)) { Label("Time", systemImage: "clock") }

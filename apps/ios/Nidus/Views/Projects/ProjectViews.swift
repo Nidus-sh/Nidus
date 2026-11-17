@@ -146,6 +146,11 @@ struct ProjectDetailView: View {
                     Section {
                         if store.has("mileage") {
                             Button { loggingTrip = true } label: { Label("Log a trip", systemImage: "car") }
+                            if TripTracker.shared.phase == .idle || TripTracker.shared.phase == .denied {
+                                Button {
+                                    TripTracker.shared.start(unit: TripTracker.shared.defaultUnit, projectId: projectId)
+                                } label: { Label("Start a GPS trip", systemImage: "location.circle") }
+                            }
                         }
                         if store.has("timeLog") {
                             Button { loggingTime = true } label: { Label("Log time", systemImage: "clock") }

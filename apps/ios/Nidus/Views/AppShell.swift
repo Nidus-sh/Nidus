@@ -193,6 +193,9 @@ struct AppShell: View {
     @Environment(\.openURL) private var openURL
     @Environment(\.horizontalSizeClass) private var sizeClass
     @State private var router = Router()
+    /// The trip form opened for a GPS trip that just ended (#96).
+    @State private var reviewingTrip = false
+    private var tracker: TripTracker { .shared }
 
     var body: some View {
         @Bindable var router = router
@@ -200,6 +203,7 @@ struct AppShell: View {
         // The demo banner sits above the app, not over it, so the top bar's buttons stay reachable.
         VStack(spacing: 0) {
             if store.isDemo { DemoBanner() } else { BillingBanner() }
+            if tracker.isRunning { ActiveTripBanner(tracker: tracker) { router.open(.screen(.mileage)) } }
             Group {
                 if wide { WideShell() } else { MainTabView() }
             }
@@ -219,6 +223,21 @@ struct AppShell: View {
         }
         .onChange(of: store.access?.user?.id, initial: true) { _, userId in
             router.recents.use(backend: store.backend, userId: userId)
+        }
+        // GPS trips: the tracker names places from this company's locations.
+        .task(id: store.access?.user?.id) {
+            tracker.loadPlaces = { [store] in (try? await store.convex.tripPlaces()) ?? [] }
+        }
+        .onChange(of: "\(store.has("mileage"))-\(store.modules?.distanceUnit ?? "")", initial: true) { _, _ in
+            tracker.mileageAvailable = store.has("mileage")
+            tracker.defaultUnit = store.modules?.unitShort ?? "mi"
+        }
+        // A trip ended (here, on the Lock Screen, or before the app was stopped): open it to save.
+        .onChange(of: tracker.phase == .stopped, initial: true) { _, stopped in
+            if stopped, !tracker.formOpen, store.has("mileage") { reviewingTrip = true }
+        }
+        .sheet(isPresented: $reviewingTrip) {
+            TripFormView(projectId: tracker.projectId) {}
         }
     }
 
@@ -242,6 +261,56 @@ struct AppShell: View {
               let count = try? await store.convex.unreadCount()
         else { return }
         router.unread = Int(count.count)
+    }
+}
+
+/// Shows a GPS trip in progress above every screen, with its controls (#96).
+private struct ActiveTripBanner: View {
+    let tracker: TripTracker
+    var open: () -> Void
+
+    var body: some View {
+        HStack(spacing: 10) {
+            Button(action: open) {
+                HStack(spacing: 10) {
+                    Image(systemName: tracker.isPaused ? "pause.circle.fill" : "car.fill")
+                        .foregroundStyle(tracker.isPaused ? Color.orange : Color.accentColor)
+                        .accessibilityHidden(true)
+                    TimelineView(.periodic(from: .now, by: 1)) { context in
+                        VStack(alignment: .leading, spacing: 1) {
+                            Text(TripFormat.distance(tracker.distance(in: tracker.unit), tracker.unit))
+                                .font(.subheadline.monospacedDigit().weight(.semibold))
+                            Text(tracker.isPaused ? "Paused" : tracker.phase == .starting ? "Finding your location…" : TripFormat.time(tracker.elapsed(at: context.date)))
+                                .font(.caption.monospacedDigit())
+                                .foregroundStyle(.secondary)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                }
+                .contentShape(.rect)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("GPS trip in progress. Open Mileage.")
+            Group {
+                if tracker.isPaused {
+                    Button("Resume", systemImage: "play.fill") { tracker.resume() }
+                } else {
+                    Button("Pause", systemImage: "pause.fill") { tracker.pause() }
+                }
+                Button("Add stop", systemImage: "mappin.and.ellipse") { Task { await tracker.addStop() } }
+                    .disabled(!tracker.canAddStop)
+                Button("End trip", systemImage: "flag.checkered") { tracker.stop() }
+                    .tint(.red)
+            }
+            .labelStyle(.iconOnly)
+            .buttonStyle(.bordered)
+            .buttonBorderShape(.circle)
+            .controlSize(.small)
+        }
+        .padding(.horizontal, 16)
+        .padding(.vertical, 8)
+        .background(.bar, ignoresSafeAreaEdges: .top)
+        .overlay(alignment: .bottom) { Divider() }
     }
 }
 

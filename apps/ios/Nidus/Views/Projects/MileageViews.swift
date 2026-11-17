@@ -9,6 +9,7 @@ struct MileageListView: View {
     @State private var runner = FormRunner()
     @State private var monthsBack = 0
     @State private var logging = false
+    private var tracker: TripTracker { .shared }
 
     private var range: (from: String, to: String) {
         let calendar = Calendar.current
@@ -21,6 +22,7 @@ struct MileageListView: View {
     var body: some View {
         List {
             ErrorSection(message: runner.error)
+            GPSTripSection(tracker: tracker) { logging = true }
             Section {
                 Picker("Month", selection: $monthsBack) {
                     ForEach(0..<12, id: \.self) { back in
@@ -64,6 +66,40 @@ struct MileageListView: View {
         let range = range
         await store.syncDrafts()
         await runner.run { list = try await store.convex.myTrips(from: range.from, to: range.to) }
+    }
+}
+
+/// Start a GPS trip in one tap, or control the one in progress (#96).
+struct GPSTripSection: View {
+    let tracker: TripTracker
+    var openForm: () -> Void
+
+    var body: some View {
+        Section {
+            switch tracker.phase {
+            case .starting, .tracking, .paused:
+                ActiveTripSummary(tracker: tracker, unit: tracker.unit)
+                TripControls(tracker: tracker)
+            case .stopped:
+                Button(action: openForm) {
+                    Label("Save the tracked trip (\(TripFormat.distance(tracker.distance(in: tracker.unit), tracker.unit)))", systemImage: "square.and.pencil")
+                }
+                Button("Discard tracked trip", role: .destructive) { tracker.reset() }
+            default:
+                Button { tracker.start(unit: tracker.defaultUnit) } label: {
+                    Label("Start a GPS trip", systemImage: "location.circle.fill").font(.body.weight(.semibold))
+                }
+                if tracker.phase == .denied {
+                    Text("Location is off for Nidus. Turn it on in Settings to track trips.").font(.caption).foregroundStyle(.secondary)
+                }
+            }
+        } header: {
+            Text("GPS")
+        } footer: {
+            if !tracker.isRunning, tracker.phase != .stopped {
+                Text("Counts the drive with GPS. It shows on the Lock Screen and in the Dynamic Island, where you can pause, add a stop and end it.")
+            }
+        }
     }
 }
 
@@ -217,7 +253,11 @@ struct TripFormView: View {
     /// Distance of the last leg (last stop → to), when typed per leg.
     @State private var lastLeg = ""
     @State private var measure: Measure = .distance
-    @State private var tracker = TripTracker()
+    /// The one GPS trip, shared with the Live Activity and the rest of the app.
+    private var tracker: TripTracker { .shared }
+    @State private var confirmingCancel = false
+    /// Tracked stops swiped away, so they are not copied back.
+    @State private var removedStops: Set<UUID> = []
     @State private var locating: RouteEnd?
     @State private var distance = ""
     @State private var odometerStart = ""
@@ -253,7 +293,8 @@ struct TripFormView: View {
     }
 
     struct StopDraft: Identifiable {
-        let id = UUID()
+        /// A tracked stop keeps its tracker id, so its place fills in when found.
+        var id = UUID()
         var place = PlaceDraft()
         var leg = ""
     }
@@ -330,7 +371,10 @@ struct TripFormView: View {
                     ForEach(Array($stops.enumerated()), id: \.element.wrappedValue.id) { index, stop in
                         StopRow(index: index, stop: stop, unit: unit, showsLeg: perLeg) { picking = .stop(stop.wrappedValue.id) }
                     }
-                    .onDelete { stops.remove(atOffsets: $0) }
+                    .onDelete { offsets in
+                        removedStops.formUnion(offsets.map { stops[$0].id })
+                        stops.remove(atOffsets: offsets)
+                    }
                     HStack {
                         RouteMarker(systemImage: "flag.checkered", label: "To")
                         PlaceButton(place: to, placeholder: "To") { picking = .to }
@@ -388,7 +432,7 @@ struct TripFormView: View {
                     }
                 }
                 if measure == .gps {
-                    TripTrackerSection(tracker: tracker, unit: unit)
+                    TripTrackerSection(tracker: tracker, unit: unit, projectId: project)
                 }
                 Section {
                     TextField("Tolls and parking (optional)", text: $tolls).keyboardType(.decimalPad)
@@ -405,8 +449,27 @@ struct TripFormView: View {
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
                     Button("Cancel", role: .cancel) {
-                        tracker.reset()
-                        dismiss()
+                        if tracker.isRunning || (measure == .gps && tracker.phase == .stopped) {
+                            confirmingCancel = true
+                        } else {
+                            dismiss()
+                        }
+                    }
+                    .confirmationDialog(
+                        tracker.isRunning ? "The trip is still being tracked." : "This tracked trip is not saved yet.",
+                        isPresented: $confirmingCancel,
+                        titleVisibility: .visible
+                    ) {
+                        Button(tracker.isRunning ? "Keep tracking" : "Save it later") { dismiss() }
+                        Button("Discard trip", role: .destructive) {
+                            tracker.reset()
+                            dismiss()
+                        }
+                        Button("Keep editing", role: .cancel) {}
+                    } message: {
+                        Text(tracker.isRunning
+                            ? "Tracking goes on, on the Lock Screen and in Mileage. When you end the trip, Nidus opens it to save."
+                            : "Mileage shows the tracked trip until you save or discard it.")
                     }
                 }
                 if config?.approvals == true {
@@ -425,6 +488,11 @@ struct TripFormView: View {
             }
             .task {
                 project = projectId
+                if tracker.isRunning || tracker.phase == .stopped {
+                    measure = .gps
+                    if project == nil { project = tracker.projectId }
+                    copyTrackedPlaces()
+                }
                 config = try? await store.convex.mileageConfig()
                 if config?.vehicles == true { vehicles = (try? await store.convex.vehicles()) ?? [] }
                 places = (try? await store.convex.tripPlaces()) ?? []
@@ -442,11 +510,12 @@ struct TripFormView: View {
             .fullScreenCover(isPresented: $takingPhoto) {
                 PhotoCaptureView(title: "Odometer or receipt", limit: 4) { images in photos.append(contentsOf: images) }
             }
-            .onChange(of: tracker.phase) { _, phase in
-                guard phase == .stopped else { return }
-                Task { await nameTrackedEnds() }
+            .onChange(of: tracker.revision) { _, _ in
+                if measure == .gps { copyTrackedPlaces() }
             }
-            .interactiveDismissDisabled(tracker.isRunning)
+            .onAppear { tracker.formOpen = true }
+            .onDisappear { tracker.formOpen = false }
+            .interactiveDismissDisabled(tracker.isRunning || (measure == .gps && tracker.phase == .stopped))
             .avoidsDuoKeyboard()
         }
     }
@@ -527,10 +596,18 @@ struct TripFormView: View {
         .accessibilityLabel(end == .from ? "Use current place for From" : "Use current place for To")
     }
 
-    /// After a tracked drive, names the start and end places when From and To are empty.
-    private func nameTrackedEnds() async {
-        if from.isEmpty, let first = tracker.firstLocation, let name = await TripTracker.placeName(first) { from = .typed(name) }
-        if to.isEmpty, let last = tracker.lastLocation, let name = await TripTracker.placeName(last) { to = .typed(name) }
+    /// Fills the route from the tracked trip: where it started, each stop added
+    /// while driving, and where it ended. Places already picked are kept.
+    private func copyTrackedPlaces() {
+        if from.isEmpty, let place = tracker.origin?.place { from = place }
+        for point in tracker.stops {
+            if let index = stops.firstIndex(where: { $0.id == point.id }) {
+                if stops[index].place.isEmpty, let place = point.place { stops[index].place = place }
+            } else if !removedStops.contains(point.id), stops.count < TripTracker.maxStops {
+                stops.append(StopDraft(id: point.id, place: point.place ?? PlaceDraft()))
+            }
+        }
+        if to.isEmpty, tracker.phase == .stopped, let place = tracker.destination?.place { to = place }
     }
 
     private func legField(_ text: Binding<String>) -> some View {
@@ -579,7 +656,7 @@ struct TripFormView: View {
             }
         }
         if ok {
-            tracker.reset()
+            if measure == .gps { tracker.reset() }
             onSaved()
             dismiss()
         }
