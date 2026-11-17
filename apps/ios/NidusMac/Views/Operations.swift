@@ -522,8 +522,8 @@ nonisolated struct BudgetsView_Data: Decodable {
     struct Unassigned: Decodable, Identifiable { let currency: String; let actualMinor: Double; let assetCount: Double; var id: String { currency } }
     let fiscalYear: Double
     let currentFiscalYear: Double
-    let start: String?
-    let end: String?
+    let start: Double?
+    let end: Double?
     let canEdit: Bool
     let rows: [Row]
     let unassigned: [Unassigned]
@@ -546,9 +546,9 @@ struct BudgetsView: View {
             VStack(alignment: .leading, spacing: 0) {
                 HStack {
                     Button { year = Int(data.fiscalYear) - 1 } label: { Image(systemName: "chevron.left") }
-                    Text("Fiscal year \(Int(data.fiscalYear))").font(.headline)
+                    Text(verbatim: "Fiscal year \(Int(data.fiscalYear))").font(.headline)
                     Button { year = Int(data.fiscalYear) + 1 } label: { Image(systemName: "chevron.right") }
-                    if let s = data.start, let e = data.end { Text("\(Fmt.day(s)) – \(Fmt.day(e))").foregroundStyle(.secondary) }
+                    if let s = data.start, let e = data.end { Text("\(Fmt.utcDate(s)) – \(Fmt.utcDate(e - 86_400_000))").foregroundStyle(.secondary) }
                     Spacer()
                     if data.missingCost > 0 { Text("\(data.missingCost.whole) assets have no cost.").foregroundStyle(.orange) }
                 }

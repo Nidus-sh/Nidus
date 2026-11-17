@@ -1369,3 +1369,85 @@ struct ChecklistDetailPage: View {
         .runnerAlerts(runner)
     }
 }
+
+// MARK: - Module panels on an asset
+
+/// Repairs and disposal, contracts, license seats and the loaner pool for one asset.
+struct AssetModulesCards: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(Reloader.self) private var reloader
+    let assetId: ConvexID
+    let reloadAsset: () async -> Void
+    @State private var maintenance: AssetMaintenance?
+    @State private var contracts: [ContractSummary] = []
+    @State private var licenses: [Seat] = []
+    @State private var opening = false
+    @State private var closing: RepairRecord?
+    @State private var disposing = false
+    @State private var runner = ActionRunner()
+
+    struct Seat: Decodable, Identifiable { let seatId: ConvexID; let licenseId: ConvexID; let name: String; let vendor: String?; var id: ConvexID { seatId } }
+
+    var body: some View {
+        Group {
+            if let maintenance {
+                Card(title: "Repairs", systemImage: "wrench.and.screwdriver") {
+                    if maintenance.records.isEmpty { Text("No repairs.").foregroundStyle(.secondary) }
+                    ForEach(maintenance.records) { r in
+                        HStack {
+                            Text(r.title)
+                            StatusBadge(text: Fmt.title(r.status), tone: StatusBadge.tone(forStatus: r.status == "done" ? "done" : r.status == "open" ? "pending" : r.status))
+                            Spacer()
+                            Text(Fmt.date(r.openedAt)).foregroundStyle(.secondary)
+                            if r.status == "open", maintenance.canRepair { Button("Close…") { closing = r } }
+                        }
+                    }
+                    if let d = maintenance.disposal {
+                        Label("Disposed \(Fmt.day(d.disposedDay)): \(ModuleLabels.disposal[d.method] ?? d.method), \(ModuleLabels.wipe[d.wipeMethod] ?? d.wipeMethod)", systemImage: "trash").foregroundStyle(.orange)
+                        if maintenance.canDispose {
+                            Button("Undo Disposal") { runner.run { try await store.convex.call("mutation", "maintenance:undoDisposal", Args(values: ["disposalId": AnyEncodable(d.id)])); await load(); await reloadAsset() } }
+                        }
+                    }
+                    HStack {
+                        if maintenance.canRepair { Button("Open Repair…") { opening = true } }
+                        if maintenance.canDispose, maintenance.disposal == nil { Button("Record Disposal…") { disposing = true }.disabled(maintenance.assetHeld) }
+                    }
+                }
+            }
+            if !contracts.isEmpty {
+                Card(title: "Contracts", systemImage: "signature") {
+                    ForEach(contracts) { c in
+                        HStack {
+                            RouteButton(c.name, .contract(c.id))
+                            Spacer()
+                            Text("Ends \(Fmt.day(c.endDay))").foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            if !licenses.isEmpty {
+                Card(title: "Licenses on this device", systemImage: "key") {
+                    ForEach(licenses) { l in RouteButton(l.name, .license(l.licenseId)) }
+                }
+            }
+        }
+        .task(id: "\(assetId)|\(reloader.tick)") { await load() }
+        .sheet(isPresented: $opening) { OpenRepairSheet(assetId: assetId) { Task { await load(); await reloadAsset() } } }
+        .sheet(item: $closing) { r in CloseRepairSheet(record: r) { Task { await load(); await reloadAsset() } } }
+        .sheet(isPresented: $disposing) { DisposeSheet(assetId: assetId) { Task { await load(); await reloadAsset() } } }
+        .runnerAlerts(runner)
+    }
+
+    private func load() async {
+        let args = Args(values: ["assetId": AnyEncodable(assetId)])
+        if store.has("maintenance") { maintenance = try? await store.convex.query("maintenance:forAsset", args) }
+        if store.has("contracts") {
+            struct R: Decodable { let contracts: [ContractSummary] }
+            contracts = ((try? await store.convex.query("contracts:forAsset", args)) as R?)?.contracts ?? []
+        }
+        if store.has("licenses") {
+            struct R: Decodable { let licenses: [Seat] }
+            licenses = ((try? await store.convex.query("licenses:forHolder", args)) as R?)?.licenses ?? []
+        }
+    }
+}

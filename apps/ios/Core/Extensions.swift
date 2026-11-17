@@ -18,3 +18,9 @@ extension String {
     }
 }
 
+
+extension SessionStore {
+    func can(_ permission: String) -> Bool {
+        access?.permissions.contains(permission) ?? false
+    }
+}

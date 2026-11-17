@@ -219,6 +219,7 @@ private struct AssetDetailBody: View {
                         photoCard
                         purchaseCard
                         IntuneCard(asset: asset, reload: reload)
+                        AssetModulesCards(assetId: asset.id, reloadAsset: reload)
                     }
                     .frame(width: 320)
                 }
@@ -284,6 +285,9 @@ private struct AssetDetailBody: View {
                     Button("Move to Location…") { sheet = .move }
                     if store.has("invoices") { Button("Link Invoice…") { sheet = .linkInvoice } }
                     if store.has("projects") { Button("Add to Project…") { sheet = .project } }
+                    if store.has("loaners") {
+                        Button("Add to Loaner Pool") { runner.run { try await store.convex.call("mutation", "loaners:addToPool", Args(values: ["assetId": AnyEncodable(asset.id)])); runner.notice = "Added to the loaner pool." } }
+                    }
                 }
                 if store.can("assets.archive") {
                     Divider()

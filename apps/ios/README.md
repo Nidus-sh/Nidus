@@ -1,9 +1,9 @@
-# Nidus for iOS
+# Nidus for iOS and Mac
 
 Native SwiftUI client for Nidus. It replaces the removed Expo app (`apps/mobile`).
 
 - Project: `apps/ios/Nidus.xcodeproj`, target and scheme `Nidus`, bundle id `sh.nidus.app`.
-- Sources: `apps/ios/Nidus/`. The folder is synchronized with the target, so files added there are built automatically.
+- Sources: `apps/ios/Nidus/` (iPhone and iPad), `apps/ios/NidusMac/` (native Mac app, target and scheme `NidusMac`), and `apps/ios/Core/` (built by both). Folders are synchronized with their targets, so files added there are built automatically.
 - Not part of the pnpm workspace. GitHub Actions does not build or ship it.
 
 ## Build
@@ -16,6 +16,14 @@ xcodebuild -project apps/ios/Nidus.xcodeproj -scheme Nidus \
 ```
 
 Set your development team under Signing & Capabilities before you run on a device.
+
+## Mac app
+
+```bash
+xcodebuild -project apps/ios/Nidus.xcodeproj -scheme NidusMac -destination 'platform=macOS' build
+```
+
+Every web page except platform-operator pages. See DECISIONS.md, "Native Mac app".
 
 ## Screens
 

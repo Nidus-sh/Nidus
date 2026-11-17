@@ -221,7 +221,6 @@ nonisolated enum MacSectionGroup: String, CaseIterable, Identifiable {
 }
 
 extension SessionStore {
-    func can(_ permission: String) -> Bool { access?.permissions.contains(permission) ?? false }
     func canAny(_ permissions: [String]) -> Bool { permissions.isEmpty || permissions.contains(where: can) }
 
     var isLocationScoped: Bool { access?.locationScope != nil }

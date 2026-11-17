@@ -257,6 +257,13 @@ enum Fmt {
         return Date(timeIntervalSince1970: ms / 1000).formatted(date: .abbreviated, time: .omitted)
     }
 
+    /// A day stored as UTC midnight (fiscal ranges), shown as that calendar day.
+    static func utcDate(_ ms: Double) -> String {
+        var style = Date.FormatStyle(date: .abbreviated, time: .omitted)
+        style.timeZone = TimeZone(identifier: "UTC")!
+        return Date(timeIntervalSince1970: ms / 1000).formatted(style)
+    }
+
     static func dateTime(_ ms: Double?) -> String {
         guard let ms else { return "—" }
         return Date(timeIntervalSince1970: ms / 1000).formatted(date: .abbreviated, time: .shortened)

@@ -115,7 +115,7 @@ final class ConvexClient {
         do {
             return try JSONDecoder().decode(Reply<Result>.self, from: data).value
         } catch {
-            throw NidusError(message: "Unexpected response from \(path): \(error.localizedDescription)")
+            throw NidusError(message: "Unexpected response from \(path): \(Self.describe(error))")
         }
     }
 
@@ -141,6 +141,19 @@ final class ConvexClient {
             return String(line[range.upperBound...])
         }
         return line
+    }
+
+    /// A decoding failure with the field it happened at, so a shape mismatch is easy to find.
+    private static func describe(_ error: Error) -> String {
+        func path(_ context: DecodingError.Context) -> String {
+            context.codingPath.map { $0.intValue.map { "[\($0)]" } ?? $0.stringValue }.joined(separator: ".")
+        }
+        switch error as? DecodingError {
+        case let .keyNotFound(key, context): return "missing \(path(context)).\(key.stringValue)"
+        case let .typeMismatch(_, context), let .valueNotFound(_, context), let .dataCorrupted(context):
+            return "\(path(context)): \(context.debugDescription)"
+        default: return error.localizedDescription
+        }
     }
 
     private static func expiry(of jwt: String) -> Date? {

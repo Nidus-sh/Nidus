@@ -38,8 +38,20 @@ struct SectionRoot: View {
         case .exports: ExportsView()
         case .imports: ImportView()
         case .bugReports: BugReportsView()
-        default:
-            ContentUnavailableView(section.label, systemImage: section.systemImage, description: Text("Coming soon."))
+        case .users: UsersAdminView()
+        case .groups: GroupsAdminView()
+        case .entra: EntraAdminView()
+        case .integrations: IntegrationsAdminView()
+        case .alerts: AlertsAdminView()
+        case .features: FeaturesAdminView()
+        case .billing: BillingAdminView()
+        case .finance: FinanceAdminView()
+        case .ai: AIAdminView()
+        case .api: APIAdminView()
+        case .audit: AuditLogView()
+        case .branding: BrandingAdminView()
+        case .ownerRecovery: OwnerRecoveryAdminView()
+        case .featureRequests: FeatureRequestsAdminView()
         }
     }
 }
@@ -68,12 +80,7 @@ struct RouteView: View {
         case let .trip(id): TripDetailPage(id: id)
         case let .vehicle(id): VehicleDetailPage(id: id)
         case .mileageStatement: MileageStatementView()
-        default:
-            ContentUnavailableView("Not available", systemImage: "questionmark")
+        case let .user(id): UserAdminPage(id: id)
         }
     }
-}
-
-struct MacSettingsView: View {
-    var body: some View { Text("Settings") }
 }
