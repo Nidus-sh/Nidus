@@ -614,7 +614,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Categories and custom fields",
         blocks: [
           p(
-            "Categories group assets and stock (Laptops, Monitors, Cables). Each category can add **custom fields**, such as RAM or screen size, which then appear on its assets and as `field:` columns in CSV import and export. A category can also set its own depreciation life.",
+            "Categories group assets and stock (Laptops, Monitors, Cables). Each category can add **custom fields**, such as RAM or screen size, which then appear on its assets and as `field:` columns in CSV import and export. A category can also set its own depreciation life. Open a category to change its name, description, or **Used for** (Asset, Stock, or Both), add or remove custom fields, or **Delete category**. Deleting hides the category and its fields; move or archive its assets and stock items first, because a category that still has them cannot be deleted.",
           ),
         ],
       },
