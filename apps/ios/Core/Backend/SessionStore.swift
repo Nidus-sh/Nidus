@@ -315,7 +315,7 @@ final class SessionStore {
     }
 
     private func endSession(callServer: Bool) async {
-        if callServer, let token = NidusAppDelegate.currentToken {
+        if callServer, let token = PushDevice.currentToken {
             struct Args: Encodable { let token: String }
             let _: Ignored? = try? await convex.mutation("push:unregisterDevice", Args(token: token))
         }

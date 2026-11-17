@@ -512,14 +512,6 @@ nonisolated enum ScanHit: Decodable, Identifiable, Hashable {
             self = .location(id: try c.decode(String.self, forKey: .locationId), code: try c.decode(String.self, forKey: .code), name: name)
         }
     }
-
-    var route: Route {
-        switch self {
-        case let .asset(id, _, _): .asset(id)
-        case let .stock(id, _, _): .stock(id)
-        case let .location(id, _, _): .location(id)
-        }
-    }
 }
 
 nonisolated struct ScanResult: Decodable { let matches: [ScanHit] }
