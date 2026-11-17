@@ -14,7 +14,6 @@ struct NidusMacApp: App {
                 .environment(store)
                 .environment(reloader)
                 .frame(minWidth: 960, minHeight: 600)
-                .task { AppStorePurchases.shared.start() }
         }
         .defaultSize(width: 1360, height: 860)
         .commands { NidusCommands(store: store, reloader: reloader) }

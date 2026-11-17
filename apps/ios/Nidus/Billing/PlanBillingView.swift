@@ -38,7 +38,7 @@ struct PlanBillingView: View {
             }
         }
         .navigationTitle("Plan & billing")
-        .inlineTitleOnPhone()
+        .navigationBarTitleDisplayMode(.inline)
         .readableWidth()
         .refreshable { await load() }
         .task {
@@ -50,7 +50,7 @@ struct PlanBillingView: View {
             if phase == .active { Task { await load() } }
         }
         #if !targetEnvironment(macCatalyst)
-        .manageSubscriptionsOnPhone(isPresented: $managingSubscription)
+        .manageSubscriptionsSheet(isPresented: $managingSubscription)
         .onChange(of: managingSubscription) { _, open in
             if !open { Task { await load() } }
         }

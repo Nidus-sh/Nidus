@@ -99,7 +99,10 @@ final class SessionStore {
             }
             await loadModules()
             await syncDrafts()
+            #if os(iOS)
+            // The Mac app sells nothing; plans are bought on the website.
             connectPurchases()
+            #endif
         } catch let error as NidusError where error.status == 401 {
             await endSession(callServer: false)
         } catch {

@@ -1,8 +1,4 @@
-import StoreKit
 import SwiftUI
-#if os(macOS)
-import AppKit
-#endif
 
 // Modifiers that only mean something on iPhone and iPad, so views shared with the Mac app can use them.
 extension View {
@@ -35,19 +31,6 @@ extension View {
         searchable(text: text, placement: .navigationBarDrawer(displayMode: .always), prompt: Text(prompt))
         #else
         searchable(text: text, prompt: Text(prompt))
-        #endif
-    }
-
-    /// The App Store's subscription sheet on iPhone and iPad; on a Mac, the App Store's subscriptions page.
-    func manageSubscriptionsOnPhone(isPresented: Binding<Bool>) -> some View {
-        #if os(iOS)
-        manageSubscriptionsSheet(isPresented: isPresented)
-        #else
-        onChange(of: isPresented.wrappedValue) { _, shown in
-            guard shown else { return }
-            isPresented.wrappedValue = false
-            NSWorkspace.shared.open(URL(string: "macappstore://apps.apple.com/account/subscriptions")!)
-        }
         #endif
     }
 

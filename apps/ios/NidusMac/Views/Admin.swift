@@ -755,9 +755,75 @@ struct FeaturesAdminView: View {
 
 // MARK: - Billing
 
+/// Plan and usage. The Mac app sells nothing: plans, add-ons and the card are handled on the website (Stripe).
 struct BillingAdminView: View {
+    @Environment(SessionStore.self) private var store
+    @State private var runner = ActionRunner()
+
     var body: some View {
-        NavigationStack { PlanBillingView() }
+        Loaded(load: { try await store.convex.billing() }) { b, _ in
+            AdminPage {
+                Section("Plan") {
+                    LabeledContent("Plan", value: PlanCatalog.label(b.effectivePlan ?? b.plan))
+                    if let status = status(b) { LabeledContent("Status", value: status) }
+                    if !b.legacy, let interval = b.interval, b.status != "trialing" {
+                        LabeledContent("Billing", value: interval == "year" ? "Yearly" : "Monthly")
+                    }
+                    if let end = b.currentPeriodEnd, b.status == "active" || b.status == "past_due" {
+                        LabeledContent(b.payment.cancelAtPeriodEnd ? "Ends" : "Renews", value: Fmt.date(end))
+                    }
+                    ForEach(b.activeGrants, id: \.id) { grant in
+                        LabeledContent(grant.label, value: grant.endsAt.map { "Granted until \(Fmt.date($0))" } ?? "Granted by Nidus")
+                    }
+                }
+                Section("Usage") {
+                    LabeledContent("Assets", value: usage(b.assetCount, b.assetCap))
+                    LabeledContent("Users", value: usage(b.userCount, b.userCap))
+                }
+                Section("Add-ons") {
+                    if b.addons.isEmpty { Text("No add-ons").foregroundStyle(.secondary) }
+                    ForEach(b.addons, id: \.self) { Label(PlanCatalog.addonLabel($0), systemImage: "checkmark.circle.fill") }
+                }
+                Section {
+                    if b.legacy {
+                        Text("This company is on early access terms. Contact Nidus to move it onto a plan.")
+                    } else if b.enterprise {
+                        Text("Enterprise terms are set by contract. Contact Nidus to change them.")
+                    } else if b.billedByApple {
+                        Text("This company pays through the App Store on an iPhone or iPad. Manage that subscription there.")
+                    } else {
+                        if b.billedByStripe, b.payment.canManage, b.payment.available {
+                            Button("Manage Billing…") { runner.run { NSWorkspace.shared.open(try await store.convex.stripePortal()) } }
+                        }
+                        if let url = webBillingURL {
+                            Button(b.billedByStripe ? "Change Plan or Add-ons on the Web…" : "Choose a Plan on the Web…") { NSWorkspace.shared.open(url) }
+                                .buttonStyle(.borderedProminent)
+                        }
+                        Text("Plans, add-ons and payment are handled on the web at \(host).").foregroundStyle(.secondary)
+                    }
+                }
+            }
+        }
+        .runnerAlerts(runner)
+    }
+
+    private var host: String { "\(store.access?.company?.slug ?? "your-company").nidus.sh" }
+    private var webBillingURL: URL? { store.backend.isProduction ? URL(string: "https://\(host)/admin/billing") : nil }
+
+    private func usage(_ count: Double?, _ cap: Double?) -> String {
+        let used = count.map { $0.whole } ?? "—"
+        return cap.map { "\(used) of \($0.whole)" } ?? "\(used) (no limit)"
+    }
+
+    private func status(_ b: BillingView) -> String? {
+        if b.legacy { return "Early access" }
+        switch b.status {
+        case "trialing": return b.trialEndsAt.map { "Trial, ends \(Fmt.date($0))" } ?? "Trial"
+        case "active": return "Active"
+        case "past_due": return "Payment due"
+        case "canceled": return "Canceled (Free limits)"
+        default: return b.status.map(Fmt.title)
+        }
     }
 }
 
