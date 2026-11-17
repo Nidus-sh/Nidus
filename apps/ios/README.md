@@ -25,6 +25,14 @@ xcodebuild -project apps/ios/Nidus.xcodeproj -scheme NidusMac -destination 'plat
 
 Every web page except platform-operator pages. See DECISIONS.md, "Native Mac app".
 
+Release (outside the Mac App Store): Product → Archive with the `NidusMac` scheme, then Distribute App → Direct Distribution, then package the exported app:
+
+```bash
+NIDUS_SIGN_ID="Developer ID Application: Your Name (5NGS826ZP7)" NIDUS_NOTARY_PROFILE=nidus-notary apps/ios/scripts/make-dmg.sh "/path/to/Nidus for IT.app" ~/Desktop
+```
+
+It needs `brew install create-dmg`. The window background is `scripts/dmg/background.tiff`; change it in `scripts/render-dmg-background.swift` and regenerate (see the script's header), keeping the icon positions in `make-dmg.sh` in step with the arrow.
+
 ## Screens
 
 Home, Assets, Inventory, People and Search tabs on the system (Liquid Glass) tab bar; every other module (discovery, support, invoices, categories, locations, counts, reports, exports, import, admin) is listed on Home. Account holds My colors and Security. See DECISIONS.md, "iOS app screens and tab bar" and "Person colors on iOS".
