@@ -21,6 +21,16 @@ struct SectionRoot: View {
         case .categories: CategoriesView()
         case .people: PeopleView()
         case .receipts: ReceiptsView()
+        case .licenses: LicensesView()
+        case .contracts: ContractsView()
+        case .repairs: RepairsView()
+        case .loaners: LoanersView()
+        case .lifecycle: LifecycleView()
+        case .projects: ProjectsView()
+        case .mileage: MileageView()
+        case .time: TimeView()
+        case .vehicles: VehiclesView()
+        case .approvals: ApprovalsView()
         default:
             ContentUnavailableView(section.label, systemImage: section.systemImage, description: Text("Coming soon."))
         }
@@ -43,6 +53,14 @@ struct RouteView: View {
         case let .directoryPerson(id): DirectoryPersonPage(personId: id)
         case let .receipt(id): ReceiptDetailPage(id: id)
         case .inventoryActivity: InventoryActivityView()
+        case let .license(id): LicenseDetailPage(id: id)
+        case let .contract(id): ContractDetailPage(id: id)
+        case let .checklist(id): ChecklistDetailPage(id: id)
+        case .loanerDesk: LoanersView()
+        case let .project(id): ProjectDetailPage(id: id)
+        case let .trip(id): TripDetailPage(id: id)
+        case let .vehicle(id): VehicleDetailPage(id: id)
+        case .mileageStatement: MileageStatementView()
         default:
             ContentUnavailableView("Not available", systemImage: "questionmark")
         }
