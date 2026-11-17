@@ -272,23 +272,6 @@ struct AssetFormView: View {
 }
 
 /// Location picker showing the tree by indentation.
-struct LocationPicker: View {
-    let title: String
-    let locations: [Location]
-    @Binding var selection: ConvexID?
-    var noneLabel = "None"
-
-    var body: some View {
-        Picker(title, selection: $selection) {
-            Text(noneLabel).tag(ConvexID?.none)
-            ForEach(locations) { location in
-                Text(String(repeating: "   ", count: location.depth) + location.name + (location.code.map { " (\($0))" } ?? ""))
-                    .tag(ConvexID?.some(location.id))
-            }
-        }
-    }
-}
-
 /// One typed category field (text, number, date, select, yes/no).
 struct CategoryFieldInput: View {
     let field: CategoryField

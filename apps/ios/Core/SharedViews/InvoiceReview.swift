@@ -437,7 +437,7 @@ struct InvoiceReviewSheet: View {
             }
             .disabled(runner.busy)
             .navigationTitle(extraction == nil ? "Add invoice items" : "Review invoice")
-            .navigationBarTitleDisplayMode(.inline)
+            .inlineTitleOnPhone()
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
@@ -517,9 +517,9 @@ struct InvoiceReviewSheet: View {
                     ForEach(draft.units) { $unit in
                         HStack {
                             TextField("Asset tag", text: $unit.tag)
-                                .textInputAutocapitalization(.characters).autocorrectionDisabled().monospaced()
+                                .capitalizesCharacters().autocorrectionDisabled().monospaced()
                             TextField("Serial", text: $unit.serial)
-                                .textInputAutocapitalization(.characters).autocorrectionDisabled().monospaced()
+                                .capitalizesCharacters().autocorrectionDisabled().monospaced()
                         }
                     }
                     .onDelete { draft.wrappedValue.units.remove(atOffsets: $0) }
@@ -543,7 +543,7 @@ struct InvoiceReviewSheet: View {
                 case .receiveNew:
                     TextField("Name", text: draft.name)
                     TextField("SKU", text: draft.sku)
-                        .textInputAutocapitalization(.characters).autocorrectionDisabled().monospaced()
+                        .capitalizesCharacters().autocorrectionDisabled().monospaced()
                     categoryPicker(draft, assets: false)
                     quantityField(draft)
                 case .skip:
@@ -583,7 +583,7 @@ struct InvoiceReviewSheet: View {
     @ViewBuilder
     private func quantityField(_ draft: Binding<LineDraft>) -> some View {
         LabeledContent("Quantity") {
-            TextField("Quantity", text: draft.quantity).keyboardType(.numberPad).multilineTextAlignment(.trailing)
+            TextField("Quantity", text: draft.quantity).numberPadOnPhone().multilineTextAlignment(.trailing)
         }
         if draft.wrappedValue.line.unitPriceMinor != nil, result.currency != nil {
             Toggle("Set the item's unit cost from the invoice", isOn: draft.setUnitCost)
@@ -762,8 +762,8 @@ struct AssetSearchPicker: View {
             if loaded, assets.isEmpty { ContentUnavailableView.search(text: search) }
         }
         .navigationTitle("Choose asset")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always), prompt: "Tag, serial, name or model")
+        .inlineTitleOnPhone()
+        .alwaysSearchable(text: $search, prompt: "Tag, serial, name or model")
         .task(id: search) {
             try? await Task.sleep(for: .milliseconds(250))
             assets = (try? await store.convex.assets(query: search, status: nil, includeArchived: false, cursor: nil))?.page ?? []
