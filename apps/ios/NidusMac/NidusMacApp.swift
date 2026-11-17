@@ -9,7 +9,7 @@ struct NidusMacApp: App {
     @State private var reloader = Reloader()
 
     var body: some Scene {
-        WindowGroup("Nidus", id: "main") {
+        WindowGroup("Nidus for IT", id: "main") {
             MacRootView()
                 .environment(store)
                 .environment(reloader)

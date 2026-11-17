@@ -16,7 +16,7 @@
             <BuildableReference
                BuildableIdentifier = "primary"
                BlueprintIdentifier = "A7C41E2130B5F00100D1A001"
-               BuildableName = "NidusMac.app"
+               BuildableName = "Nidus for IT.app"
                ReferencedContainer = "container:Nidus.xcodeproj">
             </BuildableReference>
          </BuildActionEntry>
@@ -45,7 +45,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A7C41E2130B5F00100D1A001"
-            BuildableName = "NidusMac.app"
+            BuildableName = "Nidus for IT.app"
             ReferencedContainer = "container:Nidus.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
@@ -61,7 +61,7 @@
          <BuildableReference
             BuildableIdentifier = "primary"
             BlueprintIdentifier = "A7C41E2130B5F00100D1A001"
-            BuildableName = "NidusMac.app"
+            BuildableName = "Nidus for IT.app"
             ReferencedContainer = "container:Nidus.xcodeproj">
          </BuildableReference>
       </BuildableProductRunnable>
