@@ -37,7 +37,7 @@
     "@types/node": "^22.19.0",
     "convex-test": "^0.0.64",
     "typescript": "~6.0.3",
-    "vitest": "^3.2.4",
+    "vitest": "^4.1.12",
     "zxing-wasm": "3.1.6"
   }
 }
