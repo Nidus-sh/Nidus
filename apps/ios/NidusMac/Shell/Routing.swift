@@ -31,6 +31,13 @@ struct SectionRoot: View {
         case .time: TimeView()
         case .vehicles: VehiclesView()
         case .approvals: ApprovalsView()
+        case .discovery: DiscoveryView()
+        case .support: SupportView()
+        case .reports: ReportsView()
+        case .budgets: BudgetsView()
+        case .exports: ExportsView()
+        case .imports: ImportView()
+        case .bugReports: BugReportsView()
         default:
             ContentUnavailableView(section.label, systemImage: section.systemImage, description: Text("Coming soon."))
         }
