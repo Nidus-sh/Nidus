@@ -1382,3 +1382,9 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - **Reports may cover the current month.** Month-end, My mileage report and My time report used to need a finished month. Now any month that has started can be printed; the current month covers what is dated so far. `monthPeriodError` refuses only months that have not started (company time zone), and `reportMonthPeriods` lists the current month first. Pickers default to last month, and schedules still cover the previous month.
 - **A new mileage rate can fill in saved trips, after the admin confirms.** `mileage:missingRateCount` counts unpaid trips in that unit from the rate's start day with no amount; the web asks before `mileage:addRate` with `fillMissing`. Each trip gets the rate in force on its own day. Trips that already have an amount never change, and paid trips are left alone because their money has moved. At most 5,000 trips per save (`RATE_FILL_MAX`); the rest are reported as truncated. Audited as `mileage.rate_filled`.
 - **The trip form shows the reimbursement** with the same `rateOn` and `reimbursementMinor` helpers the server uses, so the preview matches what is saved.
+
+## Audit exception: picomatch ReDoS (GHSA-fc5q-39xc-vjpf, 2026-11-17)
+
+- `picomatch` 4.0.7 (and every earlier version) has a high-severity ReDoS advisory with no patched release. It reaches production through `@tanstack/react-start` > `@tanstack/router-utils` > `tinyglobby`, so the `pnpm audit --prod` gate failed on this PR and on `main`.
+- Accepted via `pnpm.auditConfig.ignoreGhsas` in `package.json`. The picomatch call is build-time glob matching for route generation on the project's own file paths, not on untrusted input at runtime.
+- Remove the ignore once a patched picomatch or tinyglobby release exists, and rerun `pnpm audit --prod --audit-level high`.
