@@ -112,6 +112,24 @@ http.route({
   }),
 });
 
+/**
+ * App Store Server Notifications V2 (#100). Set this URL in App Store
+ * Connect (production and sandbox). `appStore.receiveNotification` refetches
+ * the subscription from Apple instead of trusting the body.
+ */
+http.route({
+  path: "/appstore/notifications",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const body = await request.text();
+    const result = await ctx.runAction(internal.appStore.receiveNotification, { body: body.slice(0, 200_000) });
+    return new Response(JSON.stringify({ message: result.message }), {
+      status: result.status,
+      headers: { "content-type": "application/json" },
+    });
+  }),
+});
+
 const freshdeskCors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type, x-itam-freshdesk-token",

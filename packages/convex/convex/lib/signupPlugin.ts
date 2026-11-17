@@ -38,9 +38,11 @@ type RequestResult =
  * session cookie.
  *
  * - `POST /api/auth/signup/request`: name, slug, ownerName, email, password,
- *   plan. Emails a confirmation link; creates nothing yet.
+ *   plan, and `client: "ios"` from the app. Emails a confirmation link;
+ *   creates nothing yet.
  * - `POST /api/auth/signup/confirm`: token. Creates the company and signs
- *   the owner in.
+ *   the owner in: a cookie for the web, and the bearer plugin's
+ *   `set-auth-token` header for the iOS app.
  */
 export function signupPlugin(ctx: GenericCtx<DataModel>) {
   return {
@@ -57,6 +59,7 @@ export function signupPlugin(ctx: GenericCtx<DataModel>) {
         const passwordProblem = companyPasswordProblem(password, email);
         if (passwordProblem) throw problem("SIGNUP_INVALID", passwordProblem, "password");
         const clientIp = (await clientIpFromRequest(authCtx.request)) ?? undefined;
+        const client = text(body, "client", 8) === "ios" ? ("ios" as const) : undefined;
         const result = (await bridge.runMutation(internal.signup.request, {
           name: text(body, "name", 200),
           slug: text(body, "slug", 80),
@@ -65,6 +68,7 @@ export function signupPlugin(ctx: GenericCtx<DataModel>) {
           passwordHash: await hashPassword(password),
           plan,
           ...(clientIp ? { clientIp } : {}),
+          ...(client ? { client } : {}),
         })) as RequestResult;
         if (result.status === "limited") {
           throw APIError.from("TOO_MANY_REQUESTS", { code: "SIGNUP_LIMITED", message: result.message });

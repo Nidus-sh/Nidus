@@ -80,6 +80,45 @@ struct AuthClient {
         return token
     }
 
+    // MARK: Create a company (#100, `lib/signupPlugin.ts`)
+
+    /// Emails the owner a confirmation link. Nothing is created until it is opened.
+    /// The app always starts the 14-day Business trial; plans are bought in the app afterwards.
+    func requestSignup(name: String, slug: String, ownerName: String, email: String, password: String) async throws {
+        struct Plan: Encodable { let kind = "trial" }
+        struct Body: Encodable {
+            let name: String
+            let slug: String
+            let ownerName: String
+            let email: String
+            let password: String
+            let plan = Plan()
+            let client = "ios"
+        }
+        _ = try await send(
+            "signup/request", method: "POST",
+            json: Body(name: name, slug: slug, ownerName: ownerName, email: email, password: password)
+        )
+    }
+
+    enum SignupConfirmation {
+        case signedIn(token: String, slug: String)
+        /// The link was used before (or the session could not start): sign in with the password.
+        case alreadyConfirmed(slug: String?)
+    }
+
+    /// Uses the emailed link: creates the company and signs the owner in.
+    func confirmSignup(token: String) async throws -> SignupConfirmation {
+        let (data, response) = try await send("signup/confirm", method: "POST", json: ["token": token])
+        struct Payload: Decodable { let ok: Bool?; let slug: String? }
+        let payload = try? JSONDecoder().decode(Payload.self, from: data)
+        if payload?.ok == true, let slug = payload?.slug,
+           let session = response.value(forHTTPHeaderField: "set-auth-token"), !session.isEmpty {
+            return .signedIn(token: session, slug: slug)
+        }
+        return .alreadyConfirmed(slug: payload?.slug)
+    }
+
     // MARK: Microsoft (ASWebAuthenticationSession handoff)
 
     /// The page the sign-in sheet opens. See `packages/convex/convex/lib/mobileAuthPlugin.ts`.
@@ -136,7 +175,7 @@ struct AuthClient {
         method: String,
         slug: String? = nil,
         bearer: String? = nil,
-        json: [String: String]? = nil
+        json: (any Encodable)? = nil
     ) async throws -> (Data, HTTPURLResponse) {
         var request = URLRequest(url: url(path))
         request.httpMethod = method

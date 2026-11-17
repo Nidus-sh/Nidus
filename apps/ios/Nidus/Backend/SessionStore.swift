@@ -99,6 +99,7 @@ final class SessionStore {
             }
             await loadModules()
             await syncDrafts()
+            connectPurchases()
         } catch let error as NidusError where error.status == 401 {
             await endSession(callServer: false)
         } catch {
@@ -111,6 +112,14 @@ final class SessionStore {
     /// Reloads which modules are on. Off (nil) hides them; the server enforces them either way.
     func loadModules() async {
         modules = (try? await convex.companyModules()) ?? modules
+    }
+
+    // MARK: In-app purchase (#100)
+
+    /// People who manage billing send App Store transactions to their company. The demo never does.
+    private func connectPurchases() {
+        let canManage = !isDemo && (access?.permissions.contains("admin.access") ?? false)
+        AppStorePurchases.shared.setClaimer(canManage ? { [convex] jws in try await convex.claimAppStoreTransaction(jws) } : nil)
     }
 
     // MARK: Offline drafts
@@ -185,6 +194,45 @@ final class SessionStore {
         }
         let token = try await auth.exchangeMicrosoftCode(code, verifier: pkce.verifier)
         await begin(token)
+    }
+
+    // MARK: Create a company (#100)
+
+    func requestSignup(name: String, slug: String, ownerName: String, email: String, password: String) async throws {
+        try await auth.requestSignup(name: name, slug: slug, ownerName: ownerName, email: email, password: password)
+    }
+
+    func checkSignupSlug(_ slug: String) async throws -> SlugCheck {
+        try await convex.checkSignupSlug(slug)
+    }
+
+    /// A signup confirmation link reached the app (Universal Link, or pasted).
+    /// Set while signed out; the sign-in screen confirms it.
+    var pendingSignupToken: String?
+
+    /// Confirms the emailed link and signs the new owner in. False when the link was
+    /// already used: the company exists, and the owner signs in with their password
+    /// (its subdomain is saved as the last company, so sign-in is prefilled).
+    func confirmSignup(token: String) async throws -> Bool {
+        switch try await auth.confirmSignup(token: token) {
+        case let .signedIn(session, slug):
+            UserDefaults.standard.set(slug, forKey: "nidus.lastCompany")
+            await begin(session)
+            return true
+        case let .alreadyConfirmed(slug):
+            if let slug { UserDefaults.standard.set(slug, forKey: "nidus.lastCompany") }
+            return false
+        }
+    }
+
+    /// The token in a `https://nidus.sh/start/confirm?token=…` link, or nil for any other URL.
+    static func signupToken(in url: URL) -> String? {
+        guard let components = URLComponents(url: url, resolvingAgainstBaseURL: false),
+              components.path == "/start/confirm",
+              let token = components.queryItems?.first(where: { $0.name == "token" })?.value,
+              (20...128).contains(token.count)
+        else { return nil }
+        return token
     }
 
     /// Opens the shared demo company. Nothing is saved to the Keychain.
@@ -276,6 +324,7 @@ final class SessionStore {
         }
         sessionToken = nil
         demoSession = false
+        AppStorePurchases.shared.setClaimer(nil)
         SessionKeychain.clear(for: backend)
         convex.resetToken()
         access = nil

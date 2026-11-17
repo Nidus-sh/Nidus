@@ -18,6 +18,7 @@
  *   the owner is emailed three days before.
  */
 import {
+  appStoreSubscriptionIsLive,
   billingStatusFromStripe,
   checkoutLookupKeys,
   DAY_MS,
@@ -122,6 +123,13 @@ export const checkoutContext = internalQuery({
     }
     if (row.plan === "enterprise" && row.status !== "canceled") {
       throw itamError("BAD_REQUEST", "Enterprise terms are set by contract. Contact Nidus to change them.");
+    }
+    if (row.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus)) {
+      // One payer at a time (#100): the App Store subscription has to end first.
+      throw itamError(
+        "BAD_REQUEST",
+        "This company pays through the App Store. Change or cancel the plan in the Nidus app (Account → Plan & billing), or in the Apple account that bought it.",
+      );
     }
     const now = Date.now();
     const desired = desiredStripeState(row, await nonprofitDefaultPercent(ctx), now);

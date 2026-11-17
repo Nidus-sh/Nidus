@@ -1,6 +1,6 @@
 import SwiftUI
 
-/// Who you are, which company and backend, display name, notifications, and sign out.
+/// Who you are, which company and backend, display name, plan & billing, notifications, and sign out.
 struct AccountView: View {
     @Environment(SessionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
@@ -36,6 +36,12 @@ struct AccountView: View {
                                 Label("My colors", systemImage: "paintpalette")
                                 Text(access.appearance == nil ? "Following company colors" : "Your own colors")
                             }
+                        }
+                    }
+                    // Owners and admins (#100). The demo has nothing to buy.
+                    if store.can("admin.access"), !store.isDemo {
+                        Section {
+                            NavigationLink { PlanBillingView() } label: { Label("Plan & billing", systemImage: "creditcard") }
                         }
                     }
                     Section {

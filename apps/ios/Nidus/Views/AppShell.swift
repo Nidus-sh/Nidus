@@ -199,7 +199,7 @@ struct AppShell: View {
         let wide = sizeClass == .regular
         // The demo banner sits above the app, not over it, so the top bar's buttons stay reachable.
         VStack(spacing: 0) {
-            if store.isDemo { DemoBanner() }
+            if store.isDemo { DemoBanner() } else { BillingBanner() }
             Group {
                 if wide { WideShell() } else { MainTabView() }
             }

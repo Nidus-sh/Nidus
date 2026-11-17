@@ -604,6 +604,7 @@ export {
 export * from "./billing";
 export * from "./stripe";
 export * from "./signup";
+export * from "./appStore";
 export {
   LICENSE_BILLING,
   LICENSE_BILLING_LABELS,

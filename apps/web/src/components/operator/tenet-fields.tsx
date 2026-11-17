@@ -193,6 +193,19 @@ export function TenetFields({
           </p>
         </TenetCard>
       ) : null}
+      {includeSignup ? (
+        <TenetCard title="Billing">
+          <CheckField
+            id={`${idPrefix}-appstore`}
+            label="In-app purchase in the iOS and Mac app"
+            checked={value.billing.appStoreEnabled}
+            onCheckedChange={(appStoreEnabled) => patch("billing", { ...value.billing, appStoreEnabled })}
+          />
+          <p className="text-xs text-muted-foreground">
+            Off: the app sends people to the web to choose a plan, and no new App Store purchase can start. Plans already bought in the app keep renewing and syncing from Apple. Needs the APPSTORE_* env on Convex and the products in App Store Connect.
+          </p>
+        </TenetCard>
+      ) : null}
     </div>
   );
 }
