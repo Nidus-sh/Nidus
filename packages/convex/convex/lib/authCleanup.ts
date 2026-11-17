@@ -14,7 +14,7 @@ const PAGE = 100;
 /** Bounded so one mutation never runs away on a user with many sessions. */
 const MAX_PAGES = 4;
 
-type OwnedModel = "session" | "account" | "twoFactor" | "oauthAccessToken" | "oauthConsent";
+type OwnedModel = "session" | "account" | "twoFactor";
 
 /** True for placeholder ids given to users who have not signed in yet. */
 export function isPendingAuthId(betterAuthUserId: string) {
@@ -85,7 +85,7 @@ export async function purgeAuthUser(ctx: MutationCtx, betterAuthUserId: string) 
   if (isPendingAuthId(betterAuthUserId)) {
     return true;
   }
-  const models: OwnedModel[] = ["session", "account", "twoFactor", "oauthAccessToken", "oauthConsent"];
+  const models: OwnedModel[] = ["session", "account", "twoFactor"];
   for (const model of models) {
     if (!(await deleteOwned(ctx, model, betterAuthUserId))) {
       return false;

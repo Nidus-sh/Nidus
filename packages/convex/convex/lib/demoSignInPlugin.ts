@@ -4,6 +4,7 @@ import { setSessionCookie } from "better-auth/cookies";
 import { internal } from "../_generated/api";
 import type { DataModel } from "../_generated/dataModel";
 import { clientIpFromRequest } from "./clientIp";
+import { INTERNAL_PROVISIONING_SOURCE } from "./internalProvisioning";
 
 type Caller = {
   runMutation: (ref: unknown, args: unknown) => Promise<unknown>;
@@ -48,7 +49,7 @@ export function demoSignInPlugin(ctx: GenericCtx<DataModel>) {
           const found = await authCtx.context.internalAdapter.findUserByEmail(synthetic).catch(() => null);
           user = found
             ? (found.user as { id: string })
-            : await authCtx.context.internalAdapter.createUser({ email: synthetic, name: material.displayName, emailVerified: false });
+            : await authCtx.context.internalAdapter.createUser({ email: synthetic, name: material.displayName, emailVerified: false }, INTERNAL_PROVISIONING_SOURCE);
           if (user.id !== material.betterAuthUserId) {
             await bridge.runMutation(internal.companyUsers.bindBetterAuthUser, { userId: material.userId, betterAuthUserId: user.id });
           }

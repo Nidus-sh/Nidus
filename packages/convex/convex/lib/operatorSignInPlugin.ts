@@ -6,6 +6,7 @@ import type { DataModel } from "../_generated/dataModel";
 import { clientIpFromRequest } from "./clientIp";
 import { verifyPassword } from "./password";
 import { totpMatchCounter } from "./totp";
+import { INTERNAL_PROVISIONING_SOURCE } from "./internalProvisioning";
 
 const MAX_EMAIL = 120;
 const MAX_PASSWORD = 128;
@@ -210,7 +211,7 @@ async function verifyOperatorPassword(
       password: { hash: (password: string) => Promise<string>; verify: (data: { password: string; hash: string }) => Promise<boolean> };
       internalAdapter: {
         findUserByEmail: (email: string, options?: { includeAccounts: boolean }) => Promise<{ user: AuthUser; accounts: CredentialAccount[] } | null>;
-        createUser: (user: { email: string; name: string; emailVerified: boolean }) => Promise<AuthUser>;
+        createUser: (user: { email: string; name: string; emailVerified: boolean }, source: typeof INTERNAL_PROVISIONING_SOURCE) => Promise<AuthUser>;
         linkAccount: (account: { userId: string; providerId: string; accountId: string; password: string }) => Promise<unknown>;
       };
     };
@@ -251,7 +252,7 @@ async function verifyOperatorPassword(
     email: material.email,
     name: material.displayName || material.email,
     emailVerified: false,
-  });
+  }, INTERNAL_PROVISIONING_SOURCE);
   const passwordHash = await authCtx.context.password.hash(attempt.password);
   await authCtx.context.internalAdapter.linkAccount({
     userId: created.id,

@@ -7,6 +7,7 @@ import { currentCompanySlug } from "./companyRequest";
 import { plausibleToken } from "./email/tokens";
 import { hashPassword } from "./password";
 import { companyPasswordProblem } from "./tempPassword";
+import { INTERNAL_PROVISIONING_SOURCE } from "./internalProvisioning";
 
 type Caller = {
   runQuery: (ref: unknown, args: unknown) => Promise<unknown>;
@@ -103,7 +104,7 @@ export function emailLinksPlugin(ctx: GenericCtx<DataModel>) {
         if (!userId) {
           const existing = await adapter.findUserByEmail(material.email).catch(() => null);
           userId = existing?.user.id
-            ?? (await adapter.createUser({ email: material.email, name: material.displayName || material.email, emailVerified: true })).id;
+            ?? (await adapter.createUser({ email: material.email, name: material.displayName || material.email, emailVerified: true }, INTERNAL_PROVISIONING_SOURCE)).id;
         }
         // Burn the link first: if anything below fails, the person asks again.
         const committed = (await bridge.runMutation(internal.passwordReset.commitOperatorToken, { token, betterAuthUserId: userId })) as { ok: boolean };
