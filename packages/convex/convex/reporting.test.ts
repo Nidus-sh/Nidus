@@ -296,12 +296,13 @@ describe("reporting and alerts", () => {
     process.env.ITAM_NOTIFY_DRY_RUN = "fixtures";
     try {
       const { t, admin, other, viewer, companyA, companyB, viewerId } = await boot();
-      const warrantyExpiresAt = Date.now() + 5 * 86_400_000;
+      // Five days after the evaluation below, not the real clock, so the test does not expire.
+      const noon = Date.UTC(2026, 9, 23, 12, 0, 0);
+      const warrantyExpiresAt = noon + 5 * 86_400_000;
       const kept = await asset(admin, { assetTag: "LAP-1", name: "Ada laptop", warrantyExpiresAt });
       const retiredLookalike = await asset(admin, { assetTag: "ARCH-1", name: "Old laptop", warrantyExpiresAt });
       await admin.mutation(api.assets.archive, { assetId: retiredLookalike.assetId });
       await asset(other, { assetTag: "NORTH-1", name: "Bea laptop", warrantyExpiresAt });
-      const noon = Date.UTC(2026, 9, 23, 12, 0, 0);
       const first = await t.mutation(internal.alerts.evaluateCompany, { tenantId: companyA, now: noon });
       expect(first.created).toBeGreaterThan(0);
       const second = await t.mutation(internal.alerts.evaluateCompany, { tenantId: companyA, now: noon });
