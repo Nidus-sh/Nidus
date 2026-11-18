@@ -35,7 +35,7 @@ function AppsPage() {
         <>
           <AppStoreSection current={view.appStoreUrl} />
           <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
-          <WindowsToggle enabled={view.windowsEnabled} />
+          <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled }} />
           <Section title="Installers" description="Each upload becomes the current download for its platform. Earlier builds stay in the history below.">
             {view.uploadsEnabled ? null : (
               <p className="text-sm text-destructive">File uploads are not set up on this deployment (ITAM_FILES_ORIGIN and ITAM_FILES_SECRET).</p>
@@ -136,30 +136,47 @@ function DownloadsToggle({ enabled }: { enabled: boolean }) {
   );
 }
 
-function WindowsToggle({ enabled }: { enabled: boolean }) {
-  const setEnabled = useMutation(api.appDownloads.setWindowsEnabled);
+function PlatformToggles({ enabled }: { enabled: Record<DownloadPlatform, boolean> }) {
+  return (
+    <Card>
+      <CardContent className="flex flex-col divide-y pt-2">
+        {ALL_PLATFORMS.map((platform) => (
+          <PlatformToggle key={platform} platform={platform} enabled={enabled[platform]} />
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function PlatformToggle({ platform, enabled }: { platform: DownloadPlatform; enabled: boolean }) {
+  const label = DOWNLOAD_PLATFORM_LABELS[platform];
+  const setEnabled = useMutation(api.appDownloads.setPlatformEnabled);
   const [pending, setPending] = useState(false);
   const change = (next: boolean) => {
     setPending(true);
-    void setEnabled({ enabled: next })
-      .then(() => toast.success(next ? "The Windows app is shown to people." : "The Windows app is hidden."))
+    void setEnabled({ platform, enabled: next })
+      .then(() => toast.success(next ? `The ${label} app is shown to people.` : `The ${label} app is hidden.`))
       .catch((caught: unknown) => toast.error(readConvexError(caught, "Save failed.")))
       .finally(() => setPending(false));
   };
   return (
-    <Card>
-      <CardContent className="flex items-center justify-between gap-4 pt-6">
-        <div>
-          <p className="text-sm font-medium">Show the Windows app</p>
-          <p className="text-sm text-muted-foreground">
-            {enabled
-              ? "Shown on the Get apps page and the marketing site."
-              : "Hidden everywhere for now. Uploads still work, so a build can be staged first."}
-          </p>
-        </div>
-        <Switch id="windows-enabled" aria-label="Show the Windows app" checked={enabled} disabled={pending} onCheckedChange={change} />
-      </CardContent>
-    </Card>
+    <div className="flex items-center justify-between gap-4 py-4">
+      <div>
+        <p className="text-sm font-medium">Show the {label} app</p>
+        <p className="text-sm text-muted-foreground">
+          {enabled
+            ? `Shown on the Get apps page${platform === "windows" ? " and the marketing site" : ""}.`
+            : "Hidden for now. Uploads still work, so a build can be staged first."}
+        </p>
+      </div>
+      <Switch
+        id={`${platform}-enabled`}
+        aria-label={`Show the ${label} app`}
+        checked={enabled}
+        disabled={pending}
+        onCheckedChange={change}
+      />
+    </div>
   );
 }
 

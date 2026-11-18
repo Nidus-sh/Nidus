@@ -46,11 +46,15 @@ function GetAppsPage() {
           </Card>
           {view.downloadsEnabled ? (
             <>
-              <InstallerCard platform="mac" icon={<Laptop className="size-5" aria-hidden />} release={view.mac} />
+              {view.macEnabled ? (
+                <InstallerCard platform="mac" icon={<Laptop className="size-5" aria-hidden />} release={view.mac} />
+              ) : null}
               {view.windowsEnabled ? (
                 <InstallerCard platform="windows" icon={<Monitor className="size-5" aria-hidden />} release={view.windows} />
               ) : null}
-              <InstallerCard platform="linux" icon={<Terminal className="size-5" aria-hidden />} release={view.linux} />
+              {view.linuxEnabled ? (
+                <InstallerCard platform="linux" icon={<Terminal className="size-5" aria-hidden />} release={view.linux} />
+              ) : null}
             </>
           ) : (
             <Card className="lg:col-span-2 xl:col-span-3">
