@@ -1,5 +1,4 @@
 import AppKit
-import AuthenticationServices
 import SwiftUI
 
 struct MacRootView: View {
@@ -25,7 +24,20 @@ struct MacRootView: View {
         .environment(\.brand, store.theme)
         .animation(.default, value: store.phase)
         .task { if store.phase == .restoring { await store.restore() } }
+        .handlesExternalEvents(preferring: ["*"], allowing: ["*"])
         .onOpenURL { url in
+            if url.scheme == "nidus", url.host() == "sso" {
+                NSApp.activate()
+                Task {
+                    do {
+                        try await store.finishMicrosoftInBrowser(url)
+                        MicrosoftSignInStatus.shared.error = nil
+                    } catch {
+                        MicrosoftSignInStatus.shared.error = error.localizedDescription
+                    }
+                }
+                return
+            }
             guard let token = SessionStore.signupToken(in: url) else { return }
             if store.phase == .signedIn {
                 linkWhileSignedIn = token
@@ -74,7 +86,6 @@ struct MacSplash: View {
 
 struct MacSignInView: View {
     @Environment(SessionStore.self) private var store
-    @Environment(\.webAuthenticationSession) private var webAuth
     @AppStorage("nidus.lastCompany") private var company = ""
     @AppStorage("nidus.lastEmail") private var email = ""
     @State private var password = ""
@@ -85,6 +96,7 @@ struct MacSignInView: View {
     @State private var error: String?
     @State private var creating = false
     @FocusState private var focus: Focus?
+    private let sso = MicrosoftSignInStatus.shared
 
     enum Step { case identify, password, code, microsoft }
     enum Focus { case company, email, password, code }
@@ -181,12 +193,23 @@ struct MacSignInView: View {
                 primary(step == .code ? "Verify" : "Sign In", disabled: password.isEmpty || !emailLooksValid) { await submitPassword() }
                 Button("Use a different company") { reset() }.buttonStyle(.link)
             case .microsoft:
-                Text("Sign in with your Microsoft work account.").foregroundStyle(.secondary)
-                primary("Sign In with Microsoft", disabled: false) { await startMicrosoft() }
-                Button("Use a different company") { reset() }.buttonStyle(.link)
+                if store.microsoftPending {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text("Finish signing in with Microsoft in your browser. Nidus opens again when you're done.")
+                            .foregroundStyle(.secondary)
+                            .fixedSize(horizontal: false, vertical: true)
+                    }
+                    primary("Open the Browser Again", disabled: false) { await startMicrosoft() }
+                    Button("Cancel") { store.cancelMicrosoftInBrowser() }.buttonStyle(.link)
+                } else {
+                    Text("Sign in with your Microsoft work account in your default browser.").foregroundStyle(.secondary)
+                    primary("Sign In with Microsoft", disabled: false) { await startMicrosoft() }
+                    Button("Use a different company") { reset() }.buttonStyle(.link)
+                }
             }
 
-            if let error {
+            if let error = error ?? sso.error {
                 Label(error, systemImage: "exclamationmark.triangle.fill")
                     .foregroundStyle(.red)
                     .fixedSize(horizontal: false, vertical: true)
@@ -240,7 +263,7 @@ struct MacSignInView: View {
             company = slug
             if options.usesMicrosoft {
                 step = .microsoft
-                try await store.signInWithMicrosoft(slug: slug, using: webAuth)
+                openMicrosoft()
                 return
             }
             if options.unconfigured {
@@ -255,16 +278,13 @@ struct MacSignInView: View {
         }
     }
 
-    private func startMicrosoft() async {
-        busy = true
+    private func startMicrosoft() async { openMicrosoft() }
+
+    /// Microsoft sign-in in the person's default browser; it comes back through nidus://sso.
+    private func openMicrosoft() {
         error = nil
-        defer { busy = false }
-        do {
-            try await store.signInWithMicrosoft(slug: slug, using: webAuth)
-        } catch is CancellationError {
-        } catch {
-            self.error = error.localizedDescription
-        }
+        sso.error = nil
+        NSWorkspace.shared.open(store.startMicrosoftInBrowser(slug: slug))
     }
 
     private func submitPassword() async {
@@ -310,6 +330,8 @@ struct MacSignInView: View {
     }
 
     private func reset() {
+        store.cancelMicrosoftInBrowser()
+        sso.error = nil
         step = .identify
         password = ""
         code = ""
@@ -429,4 +451,11 @@ struct MacChangePasswordView: View {
         .frame(maxWidth: .infinity, maxHeight: .infinity)
         .runnerAlerts(runner)
     }
+}
+
+/// A Microsoft sign-in that failed after the browser handed back to the app.
+@Observable
+final class MicrosoftSignInStatus {
+    static let shared = MicrosoftSignInStatus()
+    var error: String?
 }
