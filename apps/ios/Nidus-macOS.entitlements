@@ -7,6 +7,11 @@
 	<true/>
 	<key>com.apple.developer.aps-environment</key>
 	<string>development</string>
+	<!-- The session token lives in the data protection keychain, shared by every build from this team, so updates don't ask for the keychain password. -->
+	<key>keychain-access-groups</key>
+	<array>
+		<string>$(AppIdentifierPrefix)$(PRODUCT_BUNDLE_IDENTIFIER)</string>
+	</array>
 	<key>com.apple.developer.associated-domains</key>
 	<array>
 		<string>webcredentials:nidus.sh</string>
