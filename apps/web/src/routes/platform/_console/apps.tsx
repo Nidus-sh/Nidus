@@ -34,6 +34,7 @@ function AppsPage() {
       {view ? (
         <>
           <AppStoreSection current={view.appStoreUrl} />
+          <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
           <WindowsToggle enabled={view.windowsEnabled} />
           <Section title="Installers" description="Each upload becomes the current download for its platform. Earlier builds stay in the history below.">
             {view.uploadsEnabled ? null : (
@@ -105,6 +106,33 @@ function AppsPage() {
         <p className="text-sm text-muted-foreground">Loading…</p>
       )}
     </Page>
+  );
+}
+
+function DownloadsToggle({ enabled }: { enabled: boolean }) {
+  const setEnabled = useMutation(api.appDownloads.setDesktopDownloadsEnabled);
+  const [pending, setPending] = useState(false);
+  const change = (next: boolean) => {
+    setPending(true);
+    void setEnabled({ enabled: next })
+      .then(() => toast.success(next ? "Desktop downloads are on." : "Desktop downloads are paused for everyone."))
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "Save failed.")))
+      .finally(() => setPending(false));
+  };
+  return (
+    <Card>
+      <CardContent className="flex items-center justify-between gap-4 pt-6">
+        <div>
+          <p className="text-sm font-medium">Desktop downloads</p>
+          <p className="text-sm text-muted-foreground">
+            {enabled
+              ? "The Mac, Windows and Linux apps are shown on the Get apps page and can be downloaded."
+              : "Paused: Mac, Windows and Linux downloads are hidden and cannot be downloaded. Uploads are kept, so turning this back on restores them."}
+          </p>
+        </div>
+        <Switch id="desktop-downloads-enabled" aria-label="Desktop downloads" checked={enabled} disabled={pending} onCheckedChange={change} />
+      </CardContent>
+    </Card>
   );
 }
 

@@ -59,6 +59,15 @@ async function windowsEnabled(ctx: QueryCtx | MutationCtx): Promise<boolean> {
   return row?.windowsDownloadsEnabled === true;
 }
 
+/** Master switch for every desktop download (Mac, Windows, Linux). Unset means on. */
+async function desktopDownloadsEnabled(ctx: QueryCtx | MutationCtx): Promise<boolean> {
+  const row = await ctx.db
+    .query("platformSettings")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+  return row?.desktopDownloadsEnabled !== false;
+}
+
 async function latestRelease(ctx: QueryCtx | MutationCtx, platform: DownloadPlatform): Promise<ReleaseRow | null> {
   return await ctx.db
     .query("appReleases")
@@ -92,12 +101,14 @@ export const downloads = query({
   args: {},
   handler: async (ctx) => {
     await requireActor(ctx);
-    const mac = await latestRelease(ctx, "mac");
-    const showWindows = await windowsEnabled(ctx);
+    const on = await desktopDownloadsEnabled(ctx);
+    const mac = on ? await latestRelease(ctx, "mac") : null;
+    const showWindows = on && (await windowsEnabled(ctx));
     const windows = showWindows ? await latestRelease(ctx, "windows") : null;
-    const linux = await latestRelease(ctx, "linux");
+    const linux = on ? await latestRelease(ctx, "linux") : null;
     return {
       appStoreUrl: await appStoreLink(ctx),
+      downloadsEnabled: on,
       windowsEnabled: showWindows,
       mac: summarize(mac),
       windows: summarize(windows),
@@ -114,6 +125,9 @@ export const downloadLink = mutation({
   args: { platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")) },
   handler: async (ctx, args) => {
     await requireActor(ctx);
+    if (!(await desktopDownloadsEnabled(ctx))) {
+      throw itamError("NOT_FOUND", "Downloads are paused. Ask your IT team for a copy.");
+    }
     if (args.platform === "windows" && !(await windowsEnabled(ctx))) {
       throw itamError("NOT_FOUND", "That app is not published yet.");
     }
@@ -198,6 +212,7 @@ export const operatorView = query({
     return {
       appStoreUrl: await appStoreLink(ctx),
       windowsEnabled: await windowsEnabled(ctx),
+      desktopDownloadsEnabled: await desktopDownloadsEnabled(ctx),
       releases: releases.map((row) => ({ ...summarize(row)!, id: row._id, publishedBy: row.publishedBy })),
       uploadsEnabled: filesConfig() !== null,
     };
@@ -236,6 +251,40 @@ export const setAppStoreUrl = mutation({
       afterJson: JSON.stringify({ appStoreUrl: next }),
     });
     return { appStoreUrl: next };
+  },
+});
+
+/**
+ * Pauses or resumes every desktop download (Mac, Windows, Linux) for people.
+ * Uploads and history are untouched, so the paused builds can be restored
+ * with a single switch.
+ */
+export const setDesktopDownloadsEnabled = mutation({
+  args: { enabled: v.boolean() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const before = await desktopDownloadsEnabled(ctx);
+    const row = await ctx.db
+      .query("platformSettings")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const now = Date.now();
+    let id;
+    if (row) {
+      await ctx.db.patch(row._id, { desktopDownloadsEnabled: args.enabled, updatedAt: now });
+      id = row._id;
+    } else {
+      id = await ctx.db.insert("platformSettings", { key: "global", settingsJson: "{}", desktopDownloadsEnabled: args.enabled, updatedAt: now });
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.desktop_downloads_set",
+      entityTable: "platformSettings",
+      entityId: id,
+      beforeJson: JSON.stringify({ enabled: before }),
+      afterJson: JSON.stringify({ enabled: args.enabled }),
+    });
+    return { enabled: args.enabled };
   },
 });
 

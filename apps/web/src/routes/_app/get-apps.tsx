@@ -44,11 +44,24 @@ function GetAppsPage() {
               )}
             </CardContent>
           </Card>
-          <InstallerCard platform="mac" icon={<Laptop className="size-5" aria-hidden />} release={view.mac} />
-          {view.windowsEnabled ? (
-            <InstallerCard platform="windows" icon={<Monitor className="size-5" aria-hidden />} release={view.windows} />
-          ) : null}
-          <InstallerCard platform="linux" icon={<Terminal className="size-5" aria-hidden />} release={view.linux} />
+          {view.downloadsEnabled ? (
+            <>
+              <InstallerCard platform="mac" icon={<Laptop className="size-5" aria-hidden />} release={view.mac} />
+              {view.windowsEnabled ? (
+                <InstallerCard platform="windows" icon={<Monitor className="size-5" aria-hidden />} release={view.windows} />
+              ) : null}
+              <InstallerCard platform="linux" icon={<Terminal className="size-5" aria-hidden />} release={view.linux} />
+            </>
+          ) : (
+            <Card className="lg:col-span-2 xl:col-span-3">
+              <CardHeader>
+                <CardTitle>Downloads are paused</CardTitle>
+                <CardDescription>
+                  The Mac, Windows and Linux apps are temporarily unavailable. Ask your IT team for a copy, or check back later.
+                </CardDescription>
+              </CardHeader>
+            </Card>
+          )}
         </div>
       ) : (
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">

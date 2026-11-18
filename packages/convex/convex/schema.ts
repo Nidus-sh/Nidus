@@ -1382,6 +1382,8 @@ export default defineSchema({
     appStoreUrl: v.optional(v.string()),
     /** Shows the Windows app on the Get apps page and marketing site. Unset or false hides it. */
     windowsDownloadsEnabled: v.optional(v.boolean()),
+    /** Master switch for every desktop download (Mac, Windows, Linux) on Get apps. Unset or true shows them; false pauses all of them. */
+    desktopDownloadsEnabled: v.optional(v.boolean()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
 
