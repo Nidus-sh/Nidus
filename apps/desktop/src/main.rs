@@ -5,7 +5,7 @@ mod app;
 mod backend;
 mod session;
 
-use gpui::{App, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
+use gpui::{App, AppContext, Application, Bounds, TitlebarOptions, WindowBounds, WindowOptions, px, size};
 
 fn main() {
     Application::new().run(|cx: &mut App| {
