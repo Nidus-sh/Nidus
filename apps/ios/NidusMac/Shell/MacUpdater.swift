@@ -3,6 +3,7 @@ import CryptoKit
 import Foundation
 import Observation
 import Security
+import UserNotifications
 import SwiftUI
 
 /// Keeps the Mac app current. The newest Mac release is the one an operator published in the platform
@@ -33,6 +34,9 @@ final class MacUpdater {
     }
 
     private(set) var phase: Phase = .idle
+    /// Set when the person clicks the update notification; the main window opens Software Update.
+    var openRequested = false
+    static let notificationKind = "nidus.update"
     /// Hidden until the next launch after "Later".
     var dismissedVersion: String?
     private var lastCheck: Date?
@@ -67,6 +71,7 @@ final class MacUpdater {
             let result: Downloads = try await store.convex.query("appDownloads:downloads")
             if let mac = result.mac, Self.isNewer(mac.version, than: Self.currentVersion) {
                 phase = .available(mac)
+                await announce(mac)
             } else {
                 phase = quiet ? .idle : .upToDate
             }
@@ -76,6 +81,24 @@ final class MacUpdater {
     }
 
     static let autoCheckKey = "nidus.updates.automatic"
+    private static let announcedKey = "nidus.updates.announced"
+
+    /// A Mac notification, once per version: "Update available". Clicking it opens Software Update.
+    private func announce(_ release: Release) async {
+        guard UserDefaults.standard.string(forKey: Self.announcedKey) != release.version else { return }
+        let center = UNUserNotificationCenter.current()
+        let settings = await center.notificationSettings()
+        guard settings.authorizationStatus == .authorized || settings.authorizationStatus == .provisional else { return }
+        let content = UNMutableNotificationContent()
+        content.title = "Update available"
+        content.body = "Nidus for IT \(release.version) is ready to install. You have \(Self.currentVersion)."
+        content.sound = .default
+        content.userInfo = ["kind": Self.notificationKind]
+        let request = UNNotificationRequest(identifier: "\(Self.notificationKind).\(release.version)", content: content, trigger: nil)
+        if (try? await center.add(request)) != nil {
+            UserDefaults.standard.set(release.version, forKey: Self.announcedKey)
+        }
+    }
 
     /// "1.15" < "1.15.1" < "1.16"; a pre-release suffix (`-beta`) counts as older than the plain version.
     static func isNewer(_ candidate: String, than current: String) -> Bool {

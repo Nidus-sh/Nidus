@@ -31,7 +31,7 @@ Release (outside the Mac App Store): Product → Archive with the `NidusMac` sch
 NIDUS_SIGN_ID="Developer ID Application: Your Name (5NGS826ZP7)" NIDUS_NOTARY_PROFILE=nidus-notary apps/ios/scripts/make-dmg.sh "/path/to/Nidus for IT.app" ~/Desktop
 ```
 
-It needs `brew install create-dmg`. Then publish the DMG in the platform console (Get apps → Mac) with the app's version (`MARKETING_VERSION`, e.g. `1.16`). Installed copies find it within six hours, or at once from Nidus for IT → Check for Updates…, and update themselves. The window background is `scripts/dmg/background.tiff`; change it in `scripts/render-dmg-background.swift` and regenerate (see the script's header), keeping the icon positions in `make-dmg.sh` in step with the arrow.
+It needs `brew install create-dmg`. Then publish the DMG in the platform console (Get apps → Mac) with the app's version (`MARKETING_VERSION`, e.g. `1.16`). Installed copies find it within three hours (and notify the person), or at once from Nidus for IT → Check for Updates…, and update themselves. The window background is `scripts/dmg/background.tiff`; change it in `scripts/render-dmg-background.swift` and regenerate (see the script's header), keeping the icon positions in `make-dmg.sh` in step with the arrow.
 
 ## Screens
 

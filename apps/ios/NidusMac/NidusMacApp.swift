@@ -84,6 +84,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if info["kind"] as? String == MacUpdater.notificationKind {
+            await MainActor.run { MacUpdater.shared.openRequested = true }
+            return
+        }
         let tap = PushTap(href: info["href"] as? String, notificationId: info["notificationId"] as? String)
         await MainActor.run { PushTaps.shared.pending = tap }
     }

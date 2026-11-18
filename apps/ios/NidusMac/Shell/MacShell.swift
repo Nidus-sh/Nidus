@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MacShell: View {
     @Environment(SessionStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
     @Environment(Reloader.self) private var reloader
     @State private var navigator = Navigator()
     @State private var columns: NavigationSplitViewVisibility = .all
@@ -45,11 +46,20 @@ struct MacShell: View {
             if let count = try? await store.convex.unreadCount() { navigator.unread = Int(count.count) }
         }
         .task(id: store.access?.user?.id) {
-            // Look for a new version now and every six hours while signed in.
+            // Look for a new version in the background: now, then every three hours while signed in.
             while !Task.isCancelled {
                 await MacUpdater.shared.check(store, quiet: true)
-                try? await Task.sleep(for: .seconds(6 * 3600))
+                try? await Task.sleep(for: .seconds(3 * 3600))
             }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Also when the app comes back to the front (at most every 30 minutes).
+            Task { await MacUpdater.shared.check(store, quiet: true) }
+        }
+        .onChange(of: MacUpdater.shared.openRequested) { _, requested in
+            guard requested else { return }
+            MacUpdater.shared.openRequested = false
+            openWindow(id: "updates")
         }
         .task(id: taps.pending) {
             guard let tap = taps.pending else { return }
