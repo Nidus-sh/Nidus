@@ -45,6 +45,7 @@ import { Route as AppContractsRouteImport } from './routes/_app/contracts'
 import { Route as AppDashboardRouteImport } from './routes/_app/dashboard'
 import { Route as AppDiscoveryRouteImport } from './routes/_app/discovery'
 import { Route as AppExportsRouteImport } from './routes/_app/exports'
+import { Route as AppGetAppsRouteImport } from './routes/_app/get-apps'
 import { Route as AppImportRouteImport } from './routes/_app/import'
 import { Route as AppInboxRouteImport } from './routes/_app/inbox'
 import { Route as AppInventoryRouteImport } from './routes/_app/inventory'
@@ -114,6 +115,7 @@ import { Route as ApiAuthSplatRouteImport } from './routes/api/auth/$'
 import { Route as ApiV1SplatRouteImport } from './routes/api/v1/$'
 import { Route as MobileSsoCallbackRouteImport } from './routes/mobile.sso.callback'
 import { Route as PlatformConsoleIndexRouteImport } from './routes/platform/_console/index'
+import { Route as PlatformConsoleAppsRouteImport } from './routes/platform/_console/apps'
 import { Route as PlatformConsoleAuditRouteImport } from './routes/platform/_console/audit'
 import { Route as PlatformConsoleBugReportsRouteImport } from './routes/platform/_console/bug-reports'
 import { Route as PlatformConsoleDemoFeedbackRouteImport } from './routes/platform/_console/demo-feedback'
@@ -308,6 +310,11 @@ const AppDiscoveryRoute = AppDiscoveryRouteImport.update({
 const AppExportsRoute = AppExportsRouteImport.update({
   id: '/exports',
   path: '/exports',
+  getParentRoute: () => AppRoute,
+} as any)
+const AppGetAppsRoute = AppGetAppsRouteImport.update({
+  id: '/get-apps',
+  path: '/get-apps',
   getParentRoute: () => AppRoute,
 } as any)
 const AppImportRoute = AppImportRouteImport.update({
@@ -655,6 +662,11 @@ const PlatformConsoleIndexRoute = PlatformConsoleIndexRouteImport.update({
   path: '/',
   getParentRoute: () => PlatformConsoleRoute,
 } as any)
+const PlatformConsoleAppsRoute = PlatformConsoleAppsRouteImport.update({
+  id: '/apps',
+  path: '/apps',
+  getParentRoute: () => PlatformConsoleRoute,
+} as any)
 const PlatformConsoleAuditRoute = PlatformConsoleAuditRouteImport.update({
   id: '/audit',
   path: '/audit',
@@ -776,6 +788,7 @@ export interface FileRoutesByFullPath {
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/exports': typeof AppExportsRoute
+  '/get-apps': typeof AppGetAppsRoute
   '/import': typeof AppImportRoute
   '/inbox': typeof AppInboxRoute
   '/inventory': typeof AppInventoryRouteWithChildren
@@ -844,6 +857,7 @@ export interface FileRoutesByFullPath {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
+  '/platform/apps': typeof PlatformConsoleAppsRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/bug-reports': typeof PlatformConsoleBugReportsRoute
   '/platform/demo-feedback': typeof PlatformConsoleDemoFeedbackRoute
@@ -897,6 +911,7 @@ export interface FileRoutesByTo {
   '/dashboard': typeof AppDashboardRoute
   '/discovery': typeof AppDiscoveryRoute
   '/exports': typeof AppExportsRoute
+  '/get-apps': typeof AppGetAppsRoute
   '/import': typeof AppImportRoute
   '/inbox': typeof AppInboxRoute
   '/inventory': typeof AppInventoryRouteWithChildren
@@ -964,6 +979,7 @@ export interface FileRoutesByTo {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
+  '/platform/apps': typeof PlatformConsoleAppsRoute
   '/platform/audit': typeof PlatformConsoleAuditRoute
   '/platform/bug-reports': typeof PlatformConsoleBugReportsRoute
   '/platform/demo-feedback': typeof PlatformConsoleDemoFeedbackRoute
@@ -1019,6 +1035,7 @@ export interface FileRoutesById {
   '/_app/dashboard': typeof AppDashboardRoute
   '/_app/discovery': typeof AppDiscoveryRoute
   '/_app/exports': typeof AppExportsRoute
+  '/_app/get-apps': typeof AppGetAppsRoute
   '/_app/import': typeof AppImportRoute
   '/_app/inbox': typeof AppInboxRoute
   '/_app/inventory': typeof AppInventoryRouteWithChildren
@@ -1087,6 +1104,7 @@ export interface FileRoutesById {
   '/api/auth/$': typeof ApiAuthSplatRoute
   '/api/v1/$': typeof ApiV1SplatRoute
   '/mobile/sso/callback': typeof MobileSsoCallbackRoute
+  '/platform/_console/apps': typeof PlatformConsoleAppsRoute
   '/platform/_console/audit': typeof PlatformConsoleAuditRoute
   '/platform/_console/bug-reports': typeof PlatformConsoleBugReportsRoute
   '/platform/_console/demo-feedback': typeof PlatformConsoleDemoFeedbackRoute
@@ -1142,6 +1160,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/discovery'
     | '/exports'
+    | '/get-apps'
     | '/import'
     | '/inbox'
     | '/inventory'
@@ -1210,6 +1229,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/v1/$'
     | '/mobile/sso/callback'
+    | '/platform/apps'
     | '/platform/audit'
     | '/platform/bug-reports'
     | '/platform/demo-feedback'
@@ -1263,6 +1283,7 @@ export interface FileRouteTypes {
     | '/dashboard'
     | '/discovery'
     | '/exports'
+    | '/get-apps'
     | '/import'
     | '/inbox'
     | '/inventory'
@@ -1330,6 +1351,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/v1/$'
     | '/mobile/sso/callback'
+    | '/platform/apps'
     | '/platform/audit'
     | '/platform/bug-reports'
     | '/platform/demo-feedback'
@@ -1384,6 +1406,7 @@ export interface FileRouteTypes {
     | '/_app/dashboard'
     | '/_app/discovery'
     | '/_app/exports'
+    | '/_app/get-apps'
     | '/_app/import'
     | '/_app/inbox'
     | '/_app/inventory'
@@ -1452,6 +1475,7 @@ export interface FileRouteTypes {
     | '/api/auth/$'
     | '/api/v1/$'
     | '/mobile/sso/callback'
+    | '/platform/_console/apps'
     | '/platform/_console/audit'
     | '/platform/_console/bug-reports'
     | '/platform/_console/demo-feedback'
@@ -1771,6 +1795,13 @@ declare module '@tanstack/react-router' {
       path: '/exports'
       fullPath: '/exports'
       preLoaderRoute: typeof AppExportsRouteImport
+      parentRoute: typeof AppRoute
+    }
+    '/_app/get-apps': {
+      id: '/_app/get-apps'
+      path: '/get-apps'
+      fullPath: '/get-apps'
+      preLoaderRoute: typeof AppGetAppsRouteImport
       parentRoute: typeof AppRoute
     }
     '/_app/import': {
@@ -2256,6 +2287,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof PlatformConsoleIndexRouteImport
       parentRoute: typeof PlatformConsoleRoute
     }
+    '/platform/_console/apps': {
+      id: '/platform/_console/apps'
+      path: '/apps'
+      fullPath: '/platform/apps'
+      preLoaderRoute: typeof PlatformConsoleAppsRouteImport
+      parentRoute: typeof PlatformConsoleRoute
+    }
     '/platform/_console/audit': {
       id: '/platform/_console/audit'
       path: '/audit'
@@ -2513,6 +2551,7 @@ interface AppRouteChildren {
   AppDashboardRoute: typeof AppDashboardRoute
   AppDiscoveryRoute: typeof AppDiscoveryRoute
   AppExportsRoute: typeof AppExportsRoute
+  AppGetAppsRoute: typeof AppGetAppsRoute
   AppImportRoute: typeof AppImportRoute
   AppInboxRoute: typeof AppInboxRoute
   AppInventoryRoute: typeof AppInventoryRouteWithChildren
@@ -2554,6 +2593,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppDashboardRoute: AppDashboardRoute,
   AppDiscoveryRoute: AppDiscoveryRoute,
   AppExportsRoute: AppExportsRoute,
+  AppGetAppsRoute: AppGetAppsRoute,
   AppImportRoute: AppImportRoute,
   AppInboxRoute: AppInboxRoute,
   AppInventoryRoute: AppInventoryRouteWithChildren,
@@ -2601,6 +2641,7 @@ const PlatformConsoleTenantsRouteWithChildren =
   )
 
 interface PlatformConsoleRouteChildren {
+  PlatformConsoleAppsRoute: typeof PlatformConsoleAppsRoute
   PlatformConsoleAuditRoute: typeof PlatformConsoleAuditRoute
   PlatformConsoleBugReportsRoute: typeof PlatformConsoleBugReportsRoute
   PlatformConsoleDemoFeedbackRoute: typeof PlatformConsoleDemoFeedbackRoute
@@ -2615,6 +2656,7 @@ interface PlatformConsoleRouteChildren {
 }
 
 const PlatformConsoleRouteChildren: PlatformConsoleRouteChildren = {
+  PlatformConsoleAppsRoute: PlatformConsoleAppsRoute,
   PlatformConsoleAuditRoute: PlatformConsoleAuditRoute,
   PlatformConsoleBugReportsRoute: PlatformConsoleBugReportsRoute,
   PlatformConsoleDemoFeedbackRoute: PlatformConsoleDemoFeedbackRoute,

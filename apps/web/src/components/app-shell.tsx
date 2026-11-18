@@ -2,7 +2,7 @@ import { DEMO_COMPANY_SLUG, MEMBERSHIP_REFRESH_MS, type Permission } from "@itam
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
-import { Bug, ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, UserRound } from "lucide-react";
+import { Bug, ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, Smartphone, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useScoped } from "~/components/scope-notice";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
@@ -52,7 +52,7 @@ import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { DemoExitDialog, demoFeedbackSent } from "~/components/demo-exit-dialog";
-import { InstallAppMenuItem, InstallBanner, IosInstallDialog, useInstallAction } from "~/components/pwa";
+import { InstallAppMenuItem, IosInstallDialog, useInstallAction } from "~/components/pwa";
 import { apexFromEnv, marketingHomeUrl, resolveBrowserHost } from "~/lib/company-host";
 import { CapBanner, PaymentBanner, TrialBanner } from "~/components/cap-banner";
 import { docSlugForAppPath, docsHref } from "~/lib/docs";
@@ -181,7 +181,7 @@ export function AppShell({
         <MobileTopBar
           backTo={mobileBackTarget(pathname, visible)}
           showInbox={permissions.includes("notifications.read")}
-          title={pathname === "/profile" ? "Profile" : pathname === "/bug-reports" ? "Report a bug" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus")}
+          title={pathname === "/profile" ? "Profile" : pathname === "/get-apps" ? "Get apps" : pathname === "/bug-reports" ? "Report a bug" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus")}
           companyName={company ? company.name : "Organization sign-in"}
         />
         <div className="hidden px-4 pt-4 md:block md:px-6">
@@ -191,7 +191,6 @@ export function AppShell({
         </div>
         <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
           {isDemo ? <DemoBanner onExit={requestDemoExit} /> : null}
-          <InstallBanner onInstall={() => void install()} />
           <PaymentBanner />
           <TrialBanner />
           <CapBanner />
@@ -457,8 +456,8 @@ function UserMenu({
   roles,
   pathname,
   isDemo,
-  onExitDemo,
   onInstall,
+  onExitDemo,
 }: {
   displayName: string;
   email: string | null;
@@ -466,9 +465,9 @@ function UserMenu({
   pathname: string;
   /** The public demo: signing out returns to the marketing home instead of the sign-in page. */
   isDemo: boolean;
+  onInstall: () => void;
   /** Opens the exit feedback dialog. */
   onExitDemo: () => void;
-  onInstall: () => void;
 }) {
   const { choice, setChoice } = useThemeChoice();
   return (
@@ -508,6 +507,13 @@ function UserMenu({
                 Profile
               </Link>
             </DropdownMenuItem>
+            <InstallAppMenuItem onInstall={onInstall} />
+            <DropdownMenuItem asChild>
+              <Link to="/get-apps">
+                <Smartphone />
+                Get apps
+              </Link>
+            </DropdownMenuItem>
             <HelpMenuItem pathname={pathname} />
             <DropdownMenuItem asChild>
               <Link to="/bug-reports" search={pathname.startsWith("/bug-reports") ? {} : { from: pathname }}>
@@ -515,7 +521,6 @@ function UserMenu({
                 Report a bug
               </Link>
             </DropdownMenuItem>
-            <InstallAppMenuItem onInstall={onInstall} />
             <DropdownMenuSeparator />
             <ThemeMenuGroup choice={choice} setChoice={setChoice} />
             <DropdownMenuSeparator />

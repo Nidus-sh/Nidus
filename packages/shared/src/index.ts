@@ -471,6 +471,7 @@ export {
 } from "./stockLevel";
 export {
   FILE_PURPOSES,
+  APP_INSTALLER_TYPES,
   FILE_PURPOSE_MAX_BYTES,
   FILE_PURPOSE_TYPES,
   FILE_READ_BUCKET_MS,
@@ -484,6 +485,7 @@ export {
   normalizeFileContentType,
   readFileReceipt,
   sha256Hex,
+  isPlainStoredPurpose,
   signedFileUrl,
   signedUploadUrl,
   signFileDelete,
@@ -605,6 +607,7 @@ export * from "./billing";
 export * from "./stripe";
 export * from "./signup";
 export * from "./appStore";
+export * from "./appDownloads";
 export {
   LICENSE_BILLING,
   LICENSE_BILLING_LABELS,

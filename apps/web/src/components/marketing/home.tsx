@@ -1,4 +1,6 @@
 import { Link } from "@tanstack/react-router";
+import { api } from "@itam/convex/api";
+import { useQuery } from "convex/react";
 import { useSignupCta } from "~/lib/signup-cta";
 import {
   ArrowRight,
@@ -9,9 +11,11 @@ import {
   ClipboardCheck,
   Download,
   FileText,
+  Monitor,
   Fingerprint,
   History,
   KeyRound,
+  Laptop,
   Layers,
   MapPin,
   MessageSquare,
@@ -36,6 +40,7 @@ import { Button } from "~/components/ui/button";
 import { MarketingLayout } from "~/components/marketing/site-header";
 import { AppWindowMock, CustodyMock, DymoLabelMock, PhoneScanMock, TenantMock } from "~/components/marketing/mocks";
 import { CheckList, CtaBand, Eyebrow, Section, Split, TaglinePill, type IconType } from "~/components/marketing/sections";
+import { AppStoreBadge, AppStoreCredit } from "~/components/app-store-badge";
 import { cn } from "~/lib/utils";
 
 const today = [
@@ -59,7 +64,7 @@ const today = [
   { icon: History, label: "Audit trail" },
   { icon: Users, label: "Roles & location scopes" },
   { icon: KeyRound, label: "Two-step & passkeys" },
-  { icon: Smartphone, label: "Installable phone app" },
+  { icon: Smartphone, label: "iPhone and iPad app" },
 ];
 
 const principles = [
@@ -193,7 +198,7 @@ export function MarketingHome() {
             }
           >
             <p>
-              Install Nidus on a phone&apos;s home screen and its Scan page reads asset tags, stock (SKU) labels, and location labels with
+              The Nidus iPhone app reads asset tags, stock (SKU) labels, and location labels with
               the camera. A scan looks a code up. It never creates an asset on its own, so a stray barcode cannot pollute the catalog.
             </p>
             <CheckList
@@ -324,6 +329,8 @@ export function MarketingHome() {
         </Button>
       </Section>
 
+      <AppsSection />
+
       <Section
         muted
         eyebrow="Pricing"
@@ -339,6 +346,50 @@ export function MarketingHome() {
 
       <CtaBand />
     </MarketingLayout>
+  );
+}
+
+/**
+ * Names the apps. The App Store badge appears only once the operator has set the
+ * link; Mac downloads live in the signed-in dashboard, not here.
+ */
+function AppsSection() {
+  const links = useQuery(api.appDownloads.publicLinks, {});
+  const appStoreUrl = links?.appStoreUrl ?? null;
+  const showWindows = links?.windowsEnabled === true;
+  return (
+    <Section
+      id="apps"
+      eyebrow="Apps"
+      title="Scan on your phone, manage from your desk"
+      lead="Nidus runs on iPhone and iPad for the stockroom floor, and as a Mac app for the desk. Your company signs in the same way on each."
+    >
+      <div className="grid gap-4 md:grid-cols-3">
+        <AppTile icon={Smartphone} title="iPhone and iPad" text="Scan tags, assign gear, take photos, and log trips and time, even without a signal.">
+          {appStoreUrl ? (
+            <>
+              <AppStoreBadge href={appStoreUrl} className="-ml-2.5" />
+              <AppStoreCredit />
+            </>
+          ) : null}
+        </AppTile>
+        <AppTile icon={Laptop} title="Mac" text="The full dashboard in its own window, with a sidebar that keeps the list and the record side by side." />
+        {showWindows ? (
+          <AppTile icon={Monitor} title="Windows" text="The same dashboard for Windows PCs, with your company's branding." />
+        ) : null}
+      </div>
+    </Section>
+  );
+}
+
+function AppTile({ icon: Icon, title, text, children }: { icon: IconType; title: string; text: string; children?: ReactNode }) {
+  return (
+    <div className="flex flex-col gap-3 rounded-2xl border bg-card p-6">
+      <Icon className="size-6 text-primary" aria-hidden />
+      <h3 className="text-lg font-semibold tracking-tight">{title}</h3>
+      <p className="text-sm leading-6 text-muted-foreground">{text}</p>
+      {children ? <div className="mt-auto flex flex-col gap-2 pt-2">{children}</div> : null}
+    </div>
   );
 }
 
