@@ -111,6 +111,6 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           TAG: ${{ github.ref_name }}
         run: |
-          gh release create "$TAG" downloads/* \
+          gh release create "$TAG" downloads/* --repo "$GITHUB_REPOSITORY" \
             --title "Nidus for Windows and Linux ${TAG#desktop-v}" \
             --notes "Desktop build from commit ${GITHUB_SHA}. Windows: unzip and run nidus-desktop.exe. Linux: tar -xzf and run ./nidus-desktop."
