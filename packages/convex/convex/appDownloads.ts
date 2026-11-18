@@ -1,6 +1,8 @@
 import {
   APP_INSTALLER_TYPES,
   cleanAppStoreUrl,
+  cleanReleaseUrl,
+  releaseFileName,
   DOWNLOAD_PLATFORMS,
   downloadExtensionOk,
   DOWNLOAD_VERSION_PATTERN,
@@ -69,8 +71,9 @@ function summarize(row: ReleaseRow | null) {
     platform: row.platform,
     version: row.version,
     fileName: row.fileName,
-    size: row.size,
-    sha256: row.sha256,
+    size: row.size ?? null,
+    sha256: row.sha256 ?? null,
+    externalUrl: row.externalUrl ?? null,
     notes: row.notes ?? null,
     publishedAt: row.publishedAt,
   };
@@ -90,11 +93,13 @@ export const downloads = query({
     const mac = await latestRelease(ctx, "mac");
     const showWindows = await windowsEnabled(ctx);
     const windows = showWindows ? await latestRelease(ctx, "windows") : null;
+    const linux = await latestRelease(ctx, "linux");
     return {
       appStoreUrl: await appStoreLink(ctx),
       windowsEnabled: showWindows,
       mac: summarize(mac),
       windows: summarize(windows),
+      linux: summarize(linux),
     };
   },
 });
@@ -104,7 +109,7 @@ export const downloads = query({
  * never served from the query cache, where it could outlive its expiry.
  */
 export const downloadLink = mutation({
-  args: { platform: v.union(v.literal("mac"), v.literal("windows")) },
+  args: { platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")) },
   handler: async (ctx, args) => {
     await requireActor(ctx);
     if (args.platform === "windows" && !(await windowsEnabled(ctx))) {
@@ -114,8 +119,61 @@ export const downloadLink = mutation({
     if (!row) {
       throw itamError("NOT_FOUND", "That app is not published yet.");
     }
+    if (row.externalUrl) {
+      return { url: row.externalUrl, fileName: row.fileName };
+    }
+    if (!row.fileKey) {
+      throw itamError("NOT_FOUND", "That app is not published yet.");
+    }
     const config = requireFilesConfig();
     return { url: await signedFileUrl(config.origin, config.secret, row.fileKey), fileName: row.fileName };
+  },
+});
+
+/**
+ * Publishes a release that lives on GitHub. Nothing is uploaded: the link is
+ * stored as the current download for the platform, and it must be a GitHub
+ * release asset (see isReleaseUrl).
+ */
+export const publishLink = mutation({
+  args: {
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    version: v.string(),
+    url: v.string(),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const version = args.version.trim();
+    if (!DOWNLOAD_VERSION_PATTERN.test(version)) {
+      throw itamError("BAD_REQUEST", "The version looks like 1.14 or 1.14.2.");
+    }
+    const url = cleanReleaseUrl(args.url);
+    if (!url) {
+      throw itamError("BAD_REQUEST", "Use the GitHub release file link, such as https://github.com/owner/repo/releases/download/v1.0.0/app.zip.");
+    }
+    const notes = args.notes?.trim() || undefined;
+    if (notes && notes.length > NOTES_MAX) {
+      throw itamError("BAD_REQUEST", `Release notes are limited to ${NOTES_MAX} characters.`);
+    }
+    const now = Date.now();
+    const id = await ctx.db.insert("appReleases", {
+      platform: args.platform,
+      version,
+      fileName: releaseFileName(url),
+      externalUrl: url,
+      notes,
+      publishedAt: now,
+      publishedBy: operator.email,
+    });
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.app_linked",
+      entityTable: "appReleases",
+      entityId: id,
+      afterJson: JSON.stringify({ platform: args.platform, version, url }),
+    });
+    return { id, version };
   },
 });
 

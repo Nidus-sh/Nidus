@@ -2,7 +2,7 @@ import { api } from "@itam/convex/api";
 import { DOWNLOAD_PLATFORM_LABELS, formatInstallerSize, readConvexError, type DownloadPlatform } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { Download, Laptop, Monitor, Smartphone } from "lucide-react";
+import { Download, Laptop, Monitor, Smartphone, Terminal } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
 import { AppStoreBadge, AppStoreCredit } from "~/components/app-store-badge";
@@ -25,7 +25,7 @@ function GetAppsPage() {
         description="Nidus runs on iPhone, iPad, and Mac. Sign in with your company account on each one."
       />
       {view ? (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
           <Card>
             <CardHeader>
               <CardTitle className="flex items-center gap-2">
@@ -48,9 +48,10 @@ function GetAppsPage() {
           {view.windowsEnabled ? (
             <InstallerCard platform="windows" icon={<Monitor className="size-5" aria-hidden />} release={view.windows} />
           ) : null}
+          <InstallerCard platform="linux" icon={<Terminal className="size-5" aria-hidden />} release={view.linux} />
         </div>
       ) : (
-        <div className="grid gap-4 lg:grid-cols-3">
+        <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
           <Skeleton className="h-56 rounded-lg" />
           <Skeleton className="h-56 rounded-lg" />
           <Skeleton className="h-56 rounded-lg" />
@@ -63,8 +64,9 @@ function GetAppsPage() {
 type Release = {
   version: string;
   fileName: string;
-  size: number;
-  sha256: string;
+  size: number | null;
+  sha256: string | null;
+  externalUrl: string | null;
   notes: string | null;
   publishedAt: number;
 } | null;
@@ -85,26 +87,38 @@ function InstallerCard({ platform, icon, release }: { platform: DownloadPlatform
       .finally(() => setPending(false));
   };
 
+  const details = release
+    ? [`Version ${release.version}`, release.size == null ? "Hosted on GitHub" : formatInstallerSize(release.size)].join(" · ")
+    : "Not published yet.";
+
   return (
     <Card>
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {icon} {label} app
         </CardTitle>
-        <CardDescription>{release ? `Version ${release.version} · ${formatInstallerSize(release.size)}` : "Not published yet."}</CardDescription>
+        <CardDescription>{details}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
         {release?.notes ? <p className="text-muted-foreground">{release.notes}</p> : null}
-        {release ? (
+        {release?.sha256 ? (
           <p className="break-all font-mono text-xs text-muted-foreground" title="Compare this with the file you downloaded">
             SHA-256 {release.sha256}
           </p>
         ) : null}
       </CardContent>
       <CardFooter className="flex flex-col items-stretch gap-2">
-        <Button type="button" disabled={!release || pending} onClick={download}>
-          <Download aria-hidden /> {pending ? "Starting…" : `Download for ${label}`}
-        </Button>
+        {release?.externalUrl ? (
+          <Button asChild>
+            <a href={release.externalUrl} target="_blank" rel="noopener noreferrer">
+              <Download aria-hidden /> Download for {label}
+            </a>
+          </Button>
+        ) : (
+          <Button type="button" disabled={!release || pending} onClick={download}>
+            <Download aria-hidden /> {pending ? "Starting…" : `Download for ${label}`}
+          </Button>
+        )}
         {release ? <p className="text-xs text-muted-foreground">{release.fileName}</p> : null}
       </CardFooter>
     </Card>

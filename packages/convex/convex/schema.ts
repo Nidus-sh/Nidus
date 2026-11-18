@@ -1386,18 +1386,21 @@ export default defineSchema({
   }).index("by_key", ["key"]),
 
   /**
-   * A Mac or Windows installer the operator published (appDownloads.ts). The
-   * file lives in R2 under the platform prefix; every upload is kept as history,
-   * and the newest row per platform is the current download.
+   * A Mac, Windows or Linux app the operator published (appDownloads.ts). An
+   * uploaded installer lives in R2 under the platform prefix; a linked release
+   * (externalUrl) points at a file hosted elsewhere, such as a GitHub release.
+   * Every publish is kept as history, and the newest row per platform is the
+   * current download.
    */
   appReleases: defineTable({
-    platform: v.union(v.literal("mac"), v.literal("windows")),
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
     version: v.string(),
-    fileKey: v.string(),
+    fileKey: v.optional(v.string()),
     fileName: v.string(),
-    size: v.number(),
-    sha256: v.string(),
-    contentType: v.string(),
+    size: v.optional(v.number()),
+    sha256: v.optional(v.string()),
+    contentType: v.optional(v.string()),
+    externalUrl: v.optional(v.string()),
     notes: v.optional(v.string()),
     publishedAt: v.number(),
     publishedBy: v.string(),
