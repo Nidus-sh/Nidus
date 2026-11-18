@@ -12,3 +12,8 @@ ureq = { version = "2", features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 keyring = { version = "3", features = ["windows-native", "linux-native-sync-persistent"] }
+
+# gpui pulls xattr 0.2.3 through zed-async-tar. It names libc::ENOATTR, which
+# current libc no longer exports on Linux (ENOATTR is ENODATA there).
+[patch.crates-io]
+xattr = { path = "vendor/xattr" }
