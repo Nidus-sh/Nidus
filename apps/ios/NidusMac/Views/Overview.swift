@@ -1,3 +1,5 @@
+import AVFoundation
+import AppKit
 import SwiftUI
 
 // MARK: - Dashboard
@@ -288,53 +290,71 @@ struct InboxView: View {
 
 // MARK: - Scan and find
 
-/// Look up a code: an asset tag, serial, SKU or `LOC:` label. USB and Bluetooth scanners type into the field.
+/// Look up a code: an asset tag, serial, SKU or `LOC:` label. Scan with an iPhone (Continuity Camera) or
+/// any camera, or type it; USB and Bluetooth scanners type into the field.
 struct ScanView: View {
     @Environment(SessionStore.self) private var store
     @Environment(Navigator.self) private var navigator
     @State private var code = ""
     @State private var matches: [ScanHit]?
     @State private var error: String?
+    @State private var scanner = MacCameraScanner()
     @FocusState private var focused: Bool
 
     var body: some View {
-        VStack(spacing: 20) {
-            Image(systemName: "barcode.viewfinder").font(.system(size: 56)).foregroundStyle(.secondary)
-            Text("Scan or type a code").font(.title2.weight(.semibold))
-            Text("Asset tag, serial number, stock SKU or location label. A USB or Bluetooth scanner types straight into the field.")
-                .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
-            TextField("Code", text: $code)
-                .textFieldStyle(.roundedBorder)
-                .font(.title3.monospaced())
-                .frame(width: 420)
-                .focused($focused)
-                .onSubmit { Task { await lookUp() } }
-            if let error { Text(error).foregroundStyle(.red) }
-            if let matches {
-                if matches.isEmpty {
-                    Text("Nothing matches \(code).").foregroundStyle(.secondary)
-                } else {
-                    VStack(alignment: .leading) {
-                        ForEach(matches) { match in
-                            Button { navigator.open(match.macRoute) } label: { Label(match.title, systemImage: match.symbol) }
-                                .buttonStyle(.link)
+        ScrollView {
+            VStack(spacing: 24) {
+                CameraScanPanel(scanner: scanner)
+                Divider().frame(maxWidth: 480)
+                VStack(spacing: 10) {
+                    Text("Or type a code").font(.headline)
+                    Text("Asset tag, serial number, stock SKU or location label. A USB or Bluetooth scanner types straight into the field.")
+                        .foregroundStyle(.secondary).multilineTextAlignment(.center).frame(maxWidth: 460)
+                    TextField("Code", text: $code)
+                        .textFieldStyle(.roundedBorder)
+                        .font(.title3.monospaced())
+                        .frame(width: 420)
+                        .focused($focused)
+                        .onSubmit { Task { await lookUp(code) } }
+                }
+                if let error { Text(error).foregroundStyle(.red) }
+                if let matches {
+                    if matches.isEmpty {
+                        Text("Nothing matches \(code).").foregroundStyle(.secondary)
+                    } else {
+                        VStack(alignment: .leading) {
+                            ForEach(matches) { match in
+                                Button { navigator.open(match.macRoute) } label: { Label(match.title, systemImage: match.symbol) }
+                                    .buttonStyle(.link)
+                            }
                         }
                     }
                 }
             }
+            .padding(32)
+            .frame(maxWidth: .infinity)
         }
-        .padding(40)
-        .frame(maxWidth: .infinity, maxHeight: .infinity)
-        .onAppear { focused = true }
+        .onAppear {
+            focused = true
+            scanner.onCode = { value in
+                code = value
+                NSSound(named: "Tink")?.play()
+                Task { await lookUp(value) }
+            }
+            // Start straight away when an iPhone or camera is ready and access was already given.
+            if AVCaptureDevice.authorizationStatus(for: .video) == .authorized, !scanner.cameras.isEmpty { scanner.start() }
+        }
+        .onDisappear { scanner.stop() }
     }
 
-    private func lookUp() async {
+    private func lookUp(_ raw: String) async {
         error = nil
-        let normalized = ScanCode.normalize(code)
+        let normalized = ScanCode.normalize(raw)
         guard !normalized.isEmpty else { return }
         do {
             let hits = try await store.convex.identify(normalized)
             if hits.count == 1 {
+                scanner.stop()
                 navigator.open(hits[0].macRoute)
                 code = ""
                 matches = nil

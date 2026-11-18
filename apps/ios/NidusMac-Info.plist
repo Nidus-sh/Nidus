@@ -3,6 +3,9 @@
 <plist version="1.0">
 <dict>
 	<!-- Merged with the generated Info.plist. Microsoft sign-in runs in the default browser and returns to nidus://sso. -->
+	<!-- Lets the Scan page use an iPhone as the camera (Continuity Camera). -->
+	<key>NSCameraUseContinuityCameraDeviceType</key>
+	<true/>
 	<key>CFBundleURLTypes</key>
 	<array>
 		<dict>
