@@ -220,6 +220,19 @@ struct StatusBadge: View {
     }
 }
 
+/// A filter switch in the toolbar: an icon button that stays highlighted while it's on.
+struct FilterToggle: View {
+    let title: String
+    let systemImage: String
+    @Binding var isOn: Bool
+
+    var body: some View {
+        Toggle(isOn: $isOn) { Label(title, systemImage: systemImage) }
+            .toggleStyle(.button)
+            .help(isOn ? "\(title): on" : title)
+    }
+}
+
 /// Text with a link-style action that opens a route.
 struct RouteButton: View {
     @Environment(Navigator.self) private var navigator

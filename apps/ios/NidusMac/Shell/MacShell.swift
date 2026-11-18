@@ -65,7 +65,7 @@ struct MacSidebar: View {
             ForEach(MacSectionGroup.allCases) { group in
                 let items = sections.filter { $0.group == group }
                 if !items.isEmpty {
-                    Section(group.label) {
+                    Section(group.label, isExpanded: expanded(group)) {
                         ForEach(items) { section in
                             Label(section.label, systemImage: section.systemImage)
                                 .badge(section == .inbox && navigator.unread > 0 ? navigator.unread : 0)
@@ -84,6 +84,20 @@ struct MacSidebar: View {
 
     /// The Entra SSO add-on; nil until billing loads (nothing hidden yet), like the web.
     @State private var ssoAddon: Bool?
+
+    /// Sidebar groups the person collapsed, remembered between launches.
+    @AppStorage("nidus.sidebar.collapsed") private var collapsed = ""
+
+    private func expanded(_ group: MacSectionGroup) -> Binding<Bool> {
+        Binding(
+            get: { !collapsed.split(separator: ",").contains(Substring(group.rawValue)) },
+            set: { open in
+                var set = Set(collapsed.split(separator: ",").map(String.init))
+                if open { set.remove(group.rawValue) } else { set.insert(group.rawValue) }
+                collapsed = set.sorted().joined(separator: ",")
+            }
+        )
+    }
 }
 
 private struct CompanyHeader: View {

@@ -349,7 +349,7 @@ struct LicensesView: View {
                 }
             }
             .toolbar {
-                ToolbarItem { Toggle("Show archived", isOn: $archived).toggleStyle(.checkbox) }
+                ToolbarItem { FilterToggle(title: "Show archived", systemImage: "archivebox", isOn: $archived) }
                 if list.canManage {
                     ToolbarItem { Button("New License", systemImage: "plus") { creating = true }.keyboardShortcut("n", modifiers: .command) }
                 }
@@ -591,7 +591,7 @@ struct ContractsView: View {
                 }
             }
             .toolbar {
-                ToolbarItem { Toggle("Show archived", isOn: $archived).toggleStyle(.checkbox) }
+                ToolbarItem { FilterToggle(title: "Show archived", systemImage: "archivebox", isOn: $archived) }
                 if list.canManage {
                     ToolbarItem { Button("New Contract", systemImage: "plus") { creating = true }.keyboardShortcut("n", modifiers: .command) }
                 }

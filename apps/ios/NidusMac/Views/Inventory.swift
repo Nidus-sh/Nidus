@@ -50,7 +50,7 @@ struct InventoryView: View {
             else if shown.isEmpty { ContentUnavailableView("No stock", systemImage: "archivebox") }
         }
         .toolbar {
-            ToolbarItem { Toggle("Low stock only", isOn: $lowOnly).toggleStyle(.checkbox) }
+            ToolbarItem { FilterToggle(title: "Low stock only", systemImage: "exclamationmark.triangle", isOn: $lowOnly) }
             ToolbarItem { Button("Activity", systemImage: "list.bullet.rectangle") { navigator.open(.inventoryActivity) } }
             if store.can("inventory.write") {
                 ToolbarItem { Button("New Item", systemImage: "plus") { creating = true }.keyboardShortcut("n", modifiers: .command) }
@@ -463,7 +463,7 @@ struct LocationsView: View {
             }
         }
         .toolbar {
-            ToolbarItem { Toggle("Show archived", isOn: $showArchived).toggleStyle(.checkbox) }
+            ToolbarItem { FilterToggle(title: "Show archived", systemImage: "archivebox", isOn: $showArchived) }
             if store.can("assets.write") || store.can("inventory.write") {
                 ToolbarItem { Button("New Location", systemImage: "plus") { editing = .some(nil) }.keyboardShortcut("n", modifiers: .command) }
             }
