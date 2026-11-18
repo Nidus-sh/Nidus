@@ -167,8 +167,8 @@ export function FeaturesPage() {
           <FeatureCard icon={SlidersHorizontal} title="White-label companies" to="/pricing" linkLabel="Plans">
             Each company gets its own subdomain with its own name, logo, colors, and favicon.
           </FeatureCard>
-          <FeatureCard icon={Smartphone} title="Installs on your phone">
-            The full product runs in the browser and installs to the home screen, with a phone tab bar and a camera Scan page.
+          <FeatureCard icon={Smartphone} title="iPhone and iPad app">
+            The Nidus app from the App Store has a phone tab bar and a camera Scan page, and signs in to your company.
           </FeatureCard>
           <FeatureCard icon={Upload} title="Bring your spreadsheet" to="/features/asset-inventory" linkLabel="Asset & inventory">
             Import assets and stock from CSV. A dry run shows every change first, and a file imports fully or not at all.
@@ -321,8 +321,8 @@ const scanFaq = [
     a: "Layouts are sized for DYMO LabelWriter 30334, 30336, 30252, 30347, and the 30333 two-up label. With DYMO Connect installed on the computer, Nidus prints straight to the LabelWriter. Otherwise labels print through the browser print dialog.",
   },
   {
-    q: "Is there an app to install?",
-    a: "Nidus runs in the browser and installs to a phone's home screen from the browser menu, or with Share, Add to Home Screen on iPhone. There is nothing to download from an app store.",
+    q: "Is there a phone app?",
+    a: "Yes. Get the Nidus app for iPhone and iPad from the App Store. It shows the same data as the web app and signs in to your company. Nidus also works in any modern browser on a computer.",
   },
   {
     q: "Can we use a handheld barcode scanner?",
@@ -362,8 +362,8 @@ export function MobileScanningPage() {
           <FeatureCard icon={Keyboard} title="Handheld scanners">
             USB and Bluetooth scanners type straight into the Scan box. No pairing with Nidus required.
           </FeatureCard>
-          <FeatureCard icon={Smartphone} title="Installs like an app">
-            Add Nidus to the home screen. A phone tab bar puts a raised Scan button under your thumb.
+          <FeatureCard icon={Smartphone} title="iPhone and iPad app">
+            Get Nidus from the App Store. A phone tab bar puts a raised Scan button under your thumb.
           </FeatureCard>
           <FeatureCard icon={Camera} title="Photos from the phone">
             Take asset photos with the phone camera and choose which one represents the asset.

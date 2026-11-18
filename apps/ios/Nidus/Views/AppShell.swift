@@ -502,11 +502,6 @@ struct ScanToolbarItem: ToolbarContent {
     }
 }
 
-extension SessionStore {
-    func can(_ permission: String) -> Bool {
-        access?.permissions.contains(permission) ?? false
-    }
-}
 
 // MARK: - Shared pieces
 
@@ -566,37 +561,6 @@ struct StatusBadge: View {
         case .lost: .red
         case .pending: .purple
         }
-    }
-}
-
-struct ErrorSection: View {
-    let message: String?
-
-    var body: some View {
-        if let message {
-            Section {
-                Label(message, systemImage: "exclamationmark.triangle.fill")
-                    .foregroundStyle(.red)
-            }
-        }
-    }
-}
-
-extension Double {
-    /// Convex timestamps are milliseconds since 1970.
-    var date: Date { Date(timeIntervalSince1970: self / 1000) }
-    var millisDate: Date { date }
-    var whole: String { Int(self).formatted() }
-}
-
-extension Date {
-    var millis: Double { (timeIntervalSince1970 * 1000).rounded() }
-}
-
-extension String {
-    var nilIfBlank: String? {
-        let trimmed = trimmingCharacters(in: .whitespacesAndNewlines)
-        return trimmed.isEmpty ? nil : trimmed
     }
 }
 

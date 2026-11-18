@@ -15,8 +15,19 @@
  */
 import { base64UrlToBytes, bytesToBase64Url } from "./base64url";
 
-export const FILE_PURPOSES = ["photo", "invoice", "branding", "tax"] as const;
+export const FILE_PURPOSES = ["photo", "invoice", "branding", "tax", "app"] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
+
+/** Installer content types. Browsers send several different ones for the same file, so all are accepted. */
+export const APP_INSTALLER_TYPES = [
+  "application/x-apple-diskimage",
+  "application/x-msdownload",
+  "application/x-msi",
+  "application/x-msdos-program",
+  "application/vnd.ms-appx",
+  "application/octet-stream",
+  "application/zip",
+] as const;
 
 /** Content types the Worker accepts per purpose. Mutations apply their own, stricter checks. */
 export const FILE_PURPOSE_TYPES: Record<FilePurpose, readonly string[]> = {
@@ -25,6 +36,8 @@ export const FILE_PURPOSE_TYPES: Record<FilePurpose, readonly string[]> = {
   branding: ["image/jpeg", "image/png", "image/webp", "image/gif", "image/svg+xml", "image/x-icon", "image/vnd.microsoft.icon"],
   /** Tax-exempt certificates an operator attaches (#98). */
   tax: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
+  /** Mac and Windows installers the operator publishes (see appDownloads.ts). */
+  app: [...APP_INSTALLER_TYPES],
 };
 
 /** Upper bound per purpose; mutations may be stricter (favicons are 256 KB). */
@@ -33,6 +46,11 @@ export const FILE_PURPOSE_MAX_BYTES: Record<FilePurpose, number> = {
   invoice: 25 * 1024 * 1024,
   branding: 5 * 1024 * 1024,
   tax: 25 * 1024 * 1024,
+  /**
+   * Installers are read whole into the Worker (128 MB memory), so the cap stays
+   * below what one request body can hold. The Worker also caps request bodies at 100 MB.
+   */
+  app: 80 * 1024 * 1024,
 };
 
 /** How long an upload ticket stays valid. */
@@ -43,7 +61,7 @@ export const FILE_RECEIPT_PREFIX = "r2.";
 
 export type FileReceipt = { key: string; size: number; sha256: string; contentType: string };
 
-const KEY_PATTERN = /^t\/[a-z0-9]{1,64}\/(photo|invoice|branding|tax)\/[A-Za-z0-9-]{8,64}$/;
+const KEY_PATTERN = /^t\/[a-z0-9]{1,64}\/(photo|invoice|branding|tax|app)\/[A-Za-z0-9-]{8,64}$/;
 const PREFIX_PATTERN = /^t\/[a-z0-9]{1,64}\/$/;
 
 export function isFileKey(value: string): boolean {
@@ -118,6 +136,11 @@ export const FILE_READ_BUCKET_MS = 12 * 60 * 60 * 1000;
 
 export function fileReadExpiry(now: number): number {
   return (Math.floor(now / FILE_READ_BUCKET_MS) + 2) * FILE_READ_BUCKET_MS;
+}
+
+/** Installers are public builds, not personal data, so they are stored unencrypted (see fileStore.ts). */
+export function isPlainStoredPurpose(key: string) {
+  return filePurposeOf(key) === "app";
 }
 
 function permanentReadPurpose(key: string) {

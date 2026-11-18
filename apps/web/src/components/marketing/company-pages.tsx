@@ -596,7 +596,7 @@ export function AboutPage() {
           <CheckList
             className="mt-6"
             items={[
-              <>Web first, and installable on phones for scanning and counts</>,
+              <>Web first, and on iPhone and iPad for scanning and counts</>,
               <>Integrations with Intune, Datto, Freshdesk, Entra, and Teams</>,
               <>More IT workflows on the same platform over time</>,
             ]}

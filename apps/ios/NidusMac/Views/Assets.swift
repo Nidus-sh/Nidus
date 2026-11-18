@@ -1,0 +1,766 @@
+import AppKit
+import SwiftUI
+import UniformTypeIdentifiers
+
+// MARK: - List
+
+struct AssetsView: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(Navigator.self) private var navigator
+    @Environment(Reloader.self) private var reloader
+    @Environment(\.openWindow) private var openWindow
+    @State private var search = ""
+    @State private var status: AssetStatus?
+    @State private var includeArchived = false
+    @State private var rows: [AssetSummary] = []
+    @State private var counts: [String: Double] = [:]
+    @State private var cursor: String?
+    @State private var done = false
+    @State private var loading = false
+    @State private var selection = Set<ConvexID>()
+    @State private var sort = [KeyPathComparator(\AssetSummary.assetTag)]
+    @State private var creating = false
+    @State private var moving = false
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        Table(rows.sorted(using: sort), selection: $selection, sortOrder: $sort) {
+            TableColumn("Tag", value: \.assetTag) { Text($0.assetTag).monospaced() }.width(min: 80, ideal: 110)
+            TableColumn("Name", value: \.name) { row in
+                HStack {
+                    Text(row.name)
+                    if row.isArchived { StatusBadge(text: "Archived") }
+                }
+            }
+            TableColumn("Make / model") { Text([$0.make, $0.model].compactMap { $0 }.joined(separator: " ")).foregroundStyle(.secondary) }
+            TableColumn("Category", value: \.categoryName)
+            TableColumn("Status", value: \.statusLabel) { StatusBadge(text: $0.statusLabel, tone: StatusBadge.tone(forStatus: $0.status.rawValue)) }.width(100)
+            TableColumn("Assigned to") { Text($0.assigneeName ?? "—") }
+            TableColumn("Location") { Text($0.locationName ?? "—").foregroundStyle(.secondary) }
+        }
+        .contextMenu(forSelectionType: ConvexID.self) { ids in
+            if ids.count == 1, let id = ids.first { OpenMenu(route: .asset(id)) }
+            if store.can("assets.write") {
+                Divider()
+                Button("Move to Location…") { selection = ids; moving = true }
+            }
+        } primaryAction: { ids in
+            if let id = ids.first { navigator.open(.asset(id)) }
+        }
+        .searchable(text: $search, prompt: "Tag, name, serial, person")
+        .overlay {
+            if rows.isEmpty && done { ContentUnavailableView("No assets", systemImage: "shippingbox", description: Text(search.isEmpty ? "Add your first asset." : "Nothing matches \(search).")) }
+        }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            HStack(spacing: 6) {
+                filterChip("All", nil)
+                ForEach(AssetStatus.allCases) { filterChip($0.label, $0) }
+                Spacer()
+                Toggle("Include archived", isOn: $includeArchived).toggleStyle(.checkbox)
+            }
+            .padding(.horizontal, 12)
+            .padding(.vertical, 8)
+            .background(.bar)
+        }
+        .safeAreaInset(edge: .bottom, spacing: 0) {
+            HStack {
+                Text("\(rows.count) shown\(selection.count > 1 ? ", \(selection.count) selected" : "")").foregroundStyle(.secondary)
+                Spacer()
+                if !done { Button("Load More") { Task { await loadMore() } }.disabled(loading) }
+            }
+            .padding(8)
+            .background(.bar)
+        }
+        .toolbar {
+            if store.can("assets.write") {
+                ToolbarItem { Button("New Asset", systemImage: "plus") { creating = true }.keyboardShortcut("n", modifiers: .command) }
+            }
+            if store.can("assets.write"), store.has("imports") {
+                ToolbarItem { Button("Import CSV", systemImage: "square.and.arrow.up") { navigator.go(.imports) } }
+            }
+        }
+        .sheet(isPresented: $creating) {
+            AssetFormSheet(existing: nil) { id in
+                Task { await reset() }
+                navigator.open(.asset(id))
+            }
+        }
+        .sheet(isPresented: $moving) {
+            MoveAssetsSheet(ids: Array(selection)) { Task { await reset() } }
+        }
+        .task(id: "\(search)|\(status?.rawValue ?? "")|\(includeArchived)|\(reloader.tick)") {
+            try? await Task.sleep(for: .milliseconds(search.isEmpty ? 0 : 250))
+            await reset()
+        }
+        .task(id: reloader.tick) { counts = (try? await store.convex.assetStatusCounts().counts) ?? [:] }
+        .runnerAlerts(runner)
+    }
+
+    private func filterChip(_ title: String, _ value: AssetStatus?) -> some View {
+        let count = value.map { counts[$0.rawValue] ?? 0 }
+        return Button {
+            status = value
+        } label: {
+            Text(count.map { "\(title) \($0.whole)" } ?? title)
+                .padding(.horizontal, 10).padding(.vertical, 4)
+                .background(status == value ? AnyShapeStyle(Color.accentColor.opacity(0.2)) : AnyShapeStyle(.quaternary), in: .capsule)
+        }
+        .buttonStyle(.plain)
+    }
+
+    private func reset() async {
+        cursor = nil
+        done = false
+        rows = []
+        await loadMore()
+    }
+
+    private func loadMore() async {
+        loading = true
+        defer { loading = false }
+        do {
+            let page = try await store.convex.assets(query: search, status: status, includeArchived: includeArchived, cursor: cursor)
+            rows += page.page
+            cursor = page.continueCursor
+            done = page.isDone
+        } catch is CancellationError {
+        } catch {
+            runner.error = error.localizedDescription
+            done = true
+        }
+    }
+}
+
+struct MoveAssetsSheet: View {
+    @Environment(SessionStore.self) private var store
+    let ids: [ConvexID]
+    let done: () -> Void
+    @State private var location: ConvexID?
+    @State private var note = ""
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        FormSheet(title: "Move \(ids.count) asset\(ids.count == 1 ? "" : "s")", action: "Move", disabled: location == nil, runner: runner, submit: {
+            guard let location else { return }
+            let result = try await store.convex.moveAssets(ids, to: location, note: note.blankAsNil)
+            runner.notice = "Moved \(result.moved.whole). \(result.alreadyThere > 0 ? "\(result.alreadyThere.whole) were already there." : "")"
+            done()
+        }) {
+            LiveLocationPicker(title: "To", selection: $location, allowNone: false)
+            TextField("Note", text: $note)
+        }
+    }
+}
+
+// MARK: - Detail
+
+struct AssetDetailPage: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(Navigator.self) private var navigator
+    let id: ConvexID
+
+    private struct Data {
+        var asset: AssetDetail
+        var assignments: [AssetAssignment]
+        var photos: [Attachment]
+        var invoices: [Invoice]
+        var tickets: AssetTickets?
+    }
+
+    var body: some View {
+        Loaded(id: id, load: load) { data, reload in
+            AssetDetailBody(asset: data.asset, assignments: data.assignments, photos: data.photos, invoices: data.invoices, tickets: data.tickets, reload: reload)
+        }
+    }
+
+    private func load() async throws -> Data {
+        async let asset = store.convex.asset(id)
+        async let assignments = (try? store.convex.assetAssignments(id).assignments) ?? []
+        async let photos = (try? store.convex.photos(for: id)) ?? []
+        async let invoices = store.has("invoices") ? ((try? await store.convex.invoicesFor(assetId: id)) ?? []) : []
+        async let tickets = store.has("support") && store.can("support.read") ? (try? await store.convex.assetTickets(id)) : nil
+        return try await Data(asset: asset, assignments: assignments, photos: photos, invoices: invoices, tickets: tickets)
+    }
+}
+
+private struct AssetDetailBody: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(Navigator.self) private var navigator
+    let asset: AssetDetail
+    let assignments: [AssetAssignment]
+    let photos: [Attachment]
+    let invoices: [Invoice]
+    let tickets: AssetTickets?
+    let reload: () async -> Void
+
+    @State private var sheet: Sheet?
+    @State private var runner = ActionRunner()
+    @State private var confirmPurge = false
+
+    enum Sheet: Identifiable {
+        case edit, assign, returnToStock, move, label, linkInvoice, project
+        var id: Self { self }
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                header
+                HStack(alignment: .top, spacing: 16) {
+                    VStack(spacing: 16) {
+                        details
+                        if !asset.customFields.isEmpty || !asset.extraFields.isEmpty { customFields }
+                        custody
+                        if !invoices.isEmpty || store.has("invoices") { invoiceCard }
+                        if let tickets, !tickets.tickets.isEmpty || !tickets.reviews.isEmpty { ticketCard(tickets) }
+                        historyCard
+                    }
+                    VStack(spacing: 16) {
+                        photoCard
+                        purchaseCard
+                        IntuneCard(asset: asset, reload: reload)
+                        AssetModulesCards(assetId: asset.id, reloadAsset: reload)
+                    }
+                    .frame(width: 320)
+                }
+            }
+            .padding(24)
+        }
+        .navigationTitle(asset.assetTag)
+        .toolbar { toolbar }
+        .sheet(item: $sheet) { sheet in
+            switch sheet {
+            case .edit: AssetFormSheet(existing: asset) { _ in Task { await reload() } }
+            case .assign: AssignSheet(asset: asset) { Task { await reload() } }
+            case .returnToStock: ReturnSheet(asset: asset) { Task { await reload() } }
+            case .move: MoveAssetsSheet(ids: [asset.id]) { Task { await reload() } }
+            case .label: QRLabelSheet(code: asset.assetTag, title: asset.name, subtitle: asset.primarySerial)
+            case .linkInvoice: LinkInvoiceSheet(assetId: asset.id, stockItemId: nil) { Task { await reload() } }
+            case .project: LinkProjectSheet(assetId: asset.id) { Task { await reload() } }
+            }
+        }
+        .confirmationDialog("Delete \(asset.assetTag) permanently?", isPresented: $confirmPurge) {
+            Button("Delete Permanently", role: .destructive) {
+                runner.run {
+                    try await store.convex.purgeAsset(asset.id)
+                    navigator.path.removeLast()
+                }
+            }
+        } message: { Text("This can't be undone.") }
+        .runnerAlerts(runner)
+    }
+
+    private var header: some View {
+        HStack(alignment: .firstTextBaseline) {
+            VStack(alignment: .leading, spacing: 4) {
+                Text(asset.name).font(.largeTitle.weight(.semibold))
+                HStack {
+                    Text(asset.assetTag).monospaced().foregroundStyle(.secondary).textSelection(.enabled)
+                    StatusBadge(text: asset.statusLabel, tone: StatusBadge.tone(forStatus: asset.status.rawValue))
+                    if asset.isArchived { StatusBadge(text: "Archived", tone: .warn) }
+                    if asset.sourceAbsentSince != nil { StatusBadge(text: "Missing from \(asset.discoverySources.joined(separator: ", "))", tone: .warn) }
+                }
+            }
+            Spacer()
+        }
+    }
+
+    @ToolbarContentBuilder private var toolbar: some ToolbarContent {
+        if store.can("assets.assign"), !asset.isArchived {
+            ToolbarItem {
+                if asset.status == .assigned {
+                    Button("Return", systemImage: "arrow.uturn.backward") { sheet = .returnToStock }
+                } else {
+                    Button("Assign", systemImage: "person.badge.plus") { sheet = .assign }
+                }
+            }
+        }
+        if store.can("assets.write"), !asset.isArchived {
+            ToolbarItem { Button("Edit", systemImage: "pencil") { sheet = .edit }.keyboardShortcut("e", modifiers: .command) }
+        }
+        ToolbarItem {
+            Menu {
+                Button("Print Label…") { sheet = .label }
+                if store.can("assets.write"), !asset.isArchived {
+                    Button("Move to Location…") { sheet = .move }
+                    if store.has("invoices") { Button("Link Invoice…") { sheet = .linkInvoice } }
+                    if store.has("projects") { Button("Add to Project…") { sheet = .project } }
+                    if store.has("loaners") {
+                        Button("Add to Loaner Pool") { runner.run { try await store.convex.call("mutation", "loaners:addToPool", Args(values: ["assetId": AnyEncodable(asset.id)])); runner.notice = "Added to the loaner pool." } }
+                    }
+                }
+                if store.can("assets.archive") {
+                    Divider()
+                    if asset.isArchived {
+                        Button("Restore") { runner.run { try await store.convex.restoreAsset(asset.id); await reload() } }
+                        if asset.hardDeleteEnabled { Button("Delete Permanently…", role: .destructive) { confirmPurge = true } }
+                    } else {
+                        Button("Archive") { runner.run { try await store.convex.archiveAsset(asset.id); await reload() } }
+                    }
+                }
+            } label: { Label("More", systemImage: "ellipsis.circle") }
+        }
+    }
+
+    private var details: some View {
+        Card(title: "Details", systemImage: "info.circle") {
+            Form {
+                Field("Category", asset.categoryName)
+                Field("Make", asset.make)
+                Field("Model", asset.model)
+                Field("Serial", asset.serials.map { $0.serialRaw + ($0.isPrimary && asset.serials.count > 1 ? " (primary)" : "") }.joined(separator: ", "))
+                Field("Condition", asset.conditionLabel)
+                Field("Location", asset.locationName)
+                if let name = asset.assigneeName {
+                    LabeledContent("Assigned to") {
+                        if let userId = asset.assigneeId, asset.assigneeKind != "directory" {
+                            RouteButton(name, .account(userId: userId, personId: asset.assigneePersonId))
+                        } else if let personId = asset.assigneePersonId {
+                            RouteButton(name, .directoryPerson(personId))
+                        } else {
+                            Text(name)
+                        }
+                    }
+                }
+                Field("Notes", asset.notes)
+                Field("Previous tags", asset.previousTags.map(\.tag).joined(separator: ", "))
+                Field("Sources", asset.discoverySources.map(Fmt.title).joined(separator: ", "))
+            }
+            .formStyle(.columns)
+        }
+    }
+
+    private var customFields: some View {
+        Card(title: "Fields", systemImage: "list.bullet.rectangle") {
+            Form {
+                ForEach(asset.customFields, id: \.key) { field in Field(Fmt.title(field.key), plainJSON(field.valueJson)) }
+                ForEach(asset.extraFields, id: \.self) { field in Field(field.label, field.value) }
+            }
+            .formStyle(.columns)
+        }
+    }
+
+    private var purchaseCard: some View {
+        Card(title: "Purchase", systemImage: "cart") {
+            Form {
+                LabeledContent("Purchased", value: Fmt.date(asset.purchaseDate))
+                LabeledContent("Cost", value: Fmt.money(asset.purchaseCostMinor, asset.purchaseCurrency))
+                Field("Vendor", asset.vendor)
+                LabeledContent("Warranty ends", value: Fmt.date(asset.warrantyExpiresAt))
+            }
+            .formStyle(.columns)
+        }
+    }
+
+    private var custody: some View {
+        Card(title: "Custody", systemImage: "person.2") {
+            if assignments.isEmpty {
+                Text("Never assigned.").foregroundStyle(.secondary)
+            }
+            ForEach(assignments) { item in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(item.assigneeName)
+                        Text("\(Fmt.date(item.assignedAt)) – \(item.returnedAt.map(Fmt.date) ?? "now")").font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    if let ack = item.acknowledgmentStatus { StatusBadge(text: Fmt.title(ack), tone: StatusBadge.tone(forStatus: ack)) }
+                    if let condition = item.returnCondition { Text(condition.label).foregroundStyle(.secondary) }
+                }
+            }
+        }
+    }
+
+    private var invoiceCard: some View {
+        Card(title: "Invoices", systemImage: "doc.text") {
+            if invoices.isEmpty { Text("No invoices linked.").foregroundStyle(.secondary) }
+            ForEach(invoices) { invoice in
+                HStack {
+                    RouteButton(invoice.invoiceNumber ?? invoice.fileName, .invoice(invoice.id))
+                    Spacer()
+                    Text(Fmt.money(invoice.amountMinor, invoice.currency)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private func ticketCard(_ tickets: AssetTickets) -> some View {
+        Card(title: "Support tickets", systemImage: "lifepreserver") {
+            ForEach(tickets.reviews) { review in
+                Label("Replacement review: \(review.qualifyingTicketCount.whole) tickets (\(Fmt.title(review.status)))", systemImage: "exclamationmark.triangle").foregroundStyle(.orange)
+            }
+            ForEach(tickets.tickets) { ticket in
+                HStack {
+                    if let href = ticket.href, let url = URL(string: href) {
+                        Link("#\(ticket.external.freshdeskTicketId) \(ticket.external.subject)", destination: url)
+                    } else {
+                        Text("#\(ticket.external.freshdeskTicketId) \(ticket.external.subject)")
+                    }
+                    Spacer()
+                    StatusBadge(text: ticket.external.status)
+                }
+            }
+        }
+    }
+
+    private var historyCard: some View {
+        Card(title: "History", systemImage: "clock.arrow.circlepath") {
+            ForEach(Array(asset.history.prefix(30).enumerated()), id: \.offset) { _, event in
+                HStack {
+                    Text(Fmt.title(event.action.split(separator: ".").last.map(String.init) ?? event.action))
+                    Spacer()
+                    Text(Fmt.dateTime(event.createdAt)).foregroundStyle(.secondary)
+                }
+            }
+        }
+    }
+
+    private var photoCard: some View {
+        Card(title: "Photos", systemImage: "photo") {
+            if photos.isEmpty { Text("No photos.").foregroundStyle(.secondary) }
+            LazyVGrid(columns: [GridItem(.adaptive(minimum: 130))], spacing: 8) {
+                ForEach(photos) { photo in
+                    AsyncImage(url: photo.url.flatMap(URL.init(string:))) { image in
+                        image.resizable().scaledToFill()
+                    } placeholder: { Color.secondary.opacity(0.1) }
+                    .frame(height: 110)
+                    .clipShape(.rect(cornerRadius: 8))
+                    .contextMenu {
+                        if let url = photo.url.flatMap(URL.init(string:)) {
+                            Button("Open") { NSWorkspace.shared.open(url) }
+                        }
+                        if store.can("assets.write") {
+                            Button("Delete Photo", role: .destructive) {
+                                runner.run { try await store.convex.removePhoto(photo.id, from: asset.id); await reload() }
+                            }
+                        }
+                    }
+                }
+            }
+            if store.can("assets.write") {
+                Button("Add Photo…", systemImage: "plus") {
+                    guard let url = MacFiles.pick([.image]) else { return }
+                    runner.run {
+                        let data = try Data(contentsOf: url)
+                        try await store.convex.uploadPhoto(data, contentType: MacFiles.contentType(of: url), to: asset.id)
+                        await reload()
+                    }
+                }
+            }
+        }
+        .dropDestination(for: URL.self) { urls, _ in
+            guard store.can("assets.write") else { return false }
+            runner.run {
+                for url in urls {
+                    try await store.convex.uploadPhoto(try Data(contentsOf: url), contentType: MacFiles.contentType(of: url), to: asset.id)
+                }
+                await reload()
+            }
+            return true
+        }
+    }
+
+    private func plainJSON(_ json: String) -> String {
+        guard let data = json.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) else { return json }
+        if let string = value as? String { return string }
+        if let number = value as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue ? "Yes" : "No" }
+            return number.stringValue
+        }
+        return json
+    }
+}
+
+/// Intune primary user and the device's page in Intune or Datto.
+private struct IntuneCard: View {
+    @Environment(SessionStore.self) private var store
+    let asset: AssetDetail
+    let reload: () async -> Void
+    @State private var suggestion: IntuneSuggestion.Suggestion?
+    @State private var intune: DeviceLink = .hidden
+    @State private var datto: DeviceLink = .hidden
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        Group {
+            if suggestion != nil || hasLink {
+                Card(title: "Device management", systemImage: "desktopcomputer") {
+                    if let suggestion, asset.status != .assigned {
+                        Text("Intune's primary user is \(suggestion.displayName ?? suggestion.userPrincipalName).")
+                        if suggestion.matched, store.can("assets.assign") {
+                            Button("Assign to \(suggestion.displayName ?? "them")") {
+                                runner.run {
+                                    try await store.convex.assignFromIntune(asset.id, userId: suggestion.userId, personId: suggestion.personId)
+                                    await reload()
+                                }
+                            }
+                        }
+                    }
+                    link("Open in Intune", intune)
+                    link("Open in Datto", datto)
+                }
+            }
+        }
+        .task(id: asset.id) {
+            guard asset.discoverySources.isEmpty == false else { return }
+            suggestion = try? await store.convex.intuneSuggestion(asset.id).suggestion
+            intune = (try? await store.convex.deviceLink("intune", assetId: asset.id)) ?? .hidden
+            datto = (try? await store.convex.deviceLink("datto", assetId: asset.id)) ?? .hidden
+        }
+        .runnerAlerts(runner)
+    }
+
+    private var hasLink: Bool {
+        if case .hidden = intune, case .hidden = datto { return false }
+        return true
+    }
+
+    @ViewBuilder private func link(_ title: String, _ link: DeviceLink) -> some View {
+        switch link {
+        case let .ready(url): Link(title, destination: url)
+        case let .unavailable(reason): Text(reason).font(.caption).foregroundStyle(.secondary)
+        case .hidden: EmptyView()
+        }
+    }
+}
+
+// MARK: - Form
+
+struct AssetFormSheet: View {
+    @Environment(SessionStore.self) private var store
+    let existing: AssetDetail?
+    let saved: (ConvexID) -> Void
+
+    @State private var tag = ""
+    @State private var name = ""
+    @State private var make = ""
+    @State private var model = ""
+    @State private var serial = ""
+    @State private var categoryId: ConvexID?
+    @State private var status: AssetStatus = .inStock
+    @State private var condition: AssetCondition = .good
+    @State private var locationId: ConvexID?
+    @State private var hasPurchaseDate = false
+    @State private var purchaseDate = Date()
+    @State private var cost = ""
+    @State private var currency = "USD"
+    @State private var vendor = ""
+    @State private var hasWarranty = false
+    @State private var warranty = Date()
+    @State private var notes = ""
+    @State private var fields: [CategoryField] = []
+    @State private var values: [String: String] = [:]
+    @State private var extra: [ExtraFieldRow] = []
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        FormSheet(title: existing == nil ? "New Asset" : "Edit \(existing!.assetTag)", disabled: tag.trimmed.isEmpty || name.trimmed.isEmpty || categoryId == nil, width: 600, runner: runner, submit: submit) {
+            Section {
+                TextField("Asset tag", text: $tag)
+                TextField("Name", text: $name)
+                CategoryPicker(title: "Category", selection: $categoryId)
+                TextField("Make", text: $make)
+                TextField("Model", text: $model)
+                TextField("Serial number", text: $serial)
+            }
+            Section {
+                Picker("Status", selection: $status) {
+                    ForEach(existing?.status == .assigned ? AssetStatus.allCases : AssetStatus.editable) { Text($0.label).tag($0) }
+                }
+                .disabled(existing?.status == .assigned)
+                Picker("Condition", selection: $condition) { ForEach(AssetCondition.allCases) { Text($0.label).tag($0) } }
+                LiveLocationPicker(title: "Location", selection: $locationId)
+            }
+            if !fields.isEmpty {
+                Section("Category fields") {
+                    ForEach(fields) { field in fieldEditor(field) }
+                }
+            }
+            Section("Purchase") {
+                Toggle("Purchase date", isOn: $hasPurchaseDate)
+                if hasPurchaseDate { DatePicker("Purchased", selection: $purchaseDate, displayedComponents: .date) }
+                HStack {
+                    TextField("Cost", text: $cost)
+                    TextField("Currency", text: $currency).frame(width: 70)
+                }
+                TextField("Vendor", text: $vendor)
+                Toggle("Warranty", isOn: $hasWarranty)
+                if hasWarranty { DatePicker("Warranty ends", selection: $warranty, displayedComponents: .date) }
+            }
+            ExtraFieldsEditor(rows: $extra)
+            Section("Notes") { TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...8) }
+        }
+        .onAppear(perform: fill)
+        .task(id: categoryId) { await loadFields() }
+    }
+
+    @ViewBuilder private func fieldEditor(_ field: CategoryField) -> some View {
+        let binding = Binding(get: { values[field.key] ?? "" }, set: { values[field.key] = $0 })
+        let label = field.label + (field.required ? " *" : "")
+        switch field.fieldType {
+        case .boolean:
+            Toggle(label, isOn: Binding(get: { binding.wrappedValue == "true" }, set: { binding.wrappedValue = $0 ? "true" : "false" }))
+        case .select:
+            Picker(label, selection: binding) {
+                Text("—").tag("")
+                ForEach(field.allowedValues, id: \.self) { Text($0).tag($0) }
+            }
+        case .date:
+            TextField(label, text: binding, prompt: Text("YYYY-MM-DD"))
+        case .number, .text:
+            TextField(label, text: binding)
+        }
+    }
+
+    private func fill() {
+        guard let a = existing else { return }
+        tag = a.assetTag
+        name = a.name
+        make = a.make ?? ""
+        model = a.model ?? ""
+        serial = a.primarySerial ?? ""
+        categoryId = a.categoryId
+        status = a.status
+        condition = a.condition
+        locationId = a.locationId
+        if let d = a.purchaseDate { hasPurchaseDate = true; purchaseDate = d.date }
+        cost = Fmt.major(a.purchaseCostMinor)
+        currency = a.purchaseCurrency ?? "USD"
+        vendor = a.vendor ?? ""
+        if let w = a.warrantyExpiresAt { hasWarranty = true; warranty = w.date }
+        notes = a.notes ?? ""
+        extra = ExtraFieldsEditor.rows(a.extraFields)
+        for value in a.customFields { values[value.key] = Self.plain(value.valueJson) }
+    }
+
+    private func loadFields() async {
+        guard let categoryId else { fields = []; return }
+        let detail = try? await store.convex.category(categoryId)
+        fields = detail?.fields.filter { !$0.isArchived } ?? []
+        for field in fields where values[field.key] == nil {
+            if let json = field.defaultJson { values[field.key] = Self.plain(json) }
+        }
+    }
+
+    private func submit() async throws {
+        guard let categoryId else { return }
+        var custom: [CustomFieldValue] = []
+        for field in fields {
+            let raw = (values[field.key] ?? "").trimmed
+            if raw.isEmpty {
+                if field.required { throw NidusError(message: "\(field.label) is required.") }
+                continue
+            }
+            let json: String
+            switch field.fieldType {
+            case .text, .select, .date: json = String(data: try JSONEncoder().encode(raw), encoding: .utf8) ?? "\"\""
+            case .number:
+                guard let number = Double(raw) else { throw NidusError(message: "\(field.label) must be a number.") }
+                json = number.rounded() == number && abs(number) < 1e15 ? String(Int(number)) : String(number)
+            case .boolean: json = raw == "true" ? "true" : "false"
+            }
+            custom.append(CustomFieldValue(key: field.key, valueJson: json))
+        }
+        var serials = existing?.serials ?? []
+        let newSerial = serial.trimmed
+        if let index = serials.firstIndex(where: \.isPrimary) ?? (serials.isEmpty ? nil : 0) {
+            if newSerial.isEmpty { serials.remove(at: index) } else { serials[index].serialRaw = newSerial }
+        } else if !newSerial.isEmpty {
+            serials = [AssetSerial(serialRaw: newSerial, isPrimary: true)]
+        }
+        let input = AssetInput(
+            assetId: existing?.id, assetTag: tag.trimmed, categoryId: categoryId, name: name.trimmed,
+            make: make.blankAsNil, model: model.blankAsNil, condition: condition, status: status, locationId: locationId,
+            purchaseDate: hasPurchaseDate ? purchaseDate.millis : nil,
+            purchaseCostMinor: Fmt.minor(from: cost), purchaseCurrency: Fmt.minor(from: cost) == nil ? nil : currency.trimmed.uppercased(),
+            vendor: vendor.blankAsNil, warrantyExpiresAt: hasWarranty ? warranty.millis : nil, notes: notes.blankAsNil,
+            serials: serials, customFields: fields.isEmpty && existing?.categoryId == categoryId ? existing?.customFields ?? [] : custom,
+            extraFields: ExtraFieldsEditor.fields(extra)
+        )
+        if let existing {
+            try await store.convex.updateAsset(input)
+            saved(existing.id)
+        } else {
+            saved(try await store.convex.createAsset(input))
+        }
+    }
+
+    static func plain(_ json: String) -> String {
+        guard let data = json.data(using: .utf8),
+              let value = try? JSONSerialization.jsonObject(with: data, options: .fragmentsAllowed) else { return "" }
+        if let string = value as? String { return string }
+        if let number = value as? NSNumber {
+            if CFGetTypeID(number) == CFBooleanGetTypeID() { return number.boolValue ? "true" : "false" }
+            return number.stringValue
+        }
+        return ""
+    }
+}
+
+// MARK: - Custody sheets
+
+struct AssignSheet: View {
+    @Environment(SessionStore.self) private var store
+    let asset: AssetDetail
+    let done: () -> Void
+    @State private var person: Recipient?
+    @State private var notes = ""
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        FormSheet(title: "Assign \(asset.assetTag)", action: "Assign", disabled: person == nil, runner: runner, submit: {
+            guard let person else { return }
+            try await store.convex.assign(asset.id, to: person, notes: notes.blankAsNil)
+            done()
+        }) {
+            RecipientField(title: "Person", selection: $person)
+            TextField("Notes", text: $notes)
+        }
+    }
+}
+
+struct ReturnSheet: View {
+    @Environment(SessionStore.self) private var store
+    let asset: AssetDetail
+    let done: () -> Void
+    @State private var condition: AssetCondition = .good
+    @State private var location: ConvexID?
+    @State private var notes = ""
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        FormSheet(title: "Return \(asset.assetTag)", action: "Return to Stock", runner: runner, submit: {
+            try await store.convex.returnToStock(asset.id, condition: condition, locationId: location, notes: notes.blankAsNil)
+            done()
+        }) {
+            Picker("Condition", selection: $condition) { ForEach(AssetCondition.allCases) { Text($0.label).tag($0) } }
+            LiveLocationPicker(title: "Location", selection: $location)
+            TextField("Notes", text: $notes)
+        }
+        .onAppear { condition = asset.condition; location = asset.locationId }
+    }
+}
+
+struct LinkProjectSheet: View {
+    @Environment(SessionStore.self) private var store
+    let assetId: ConvexID
+    let done: () -> Void
+    @State private var options: [ProjectOption] = []
+    @State private var project: ConvexID?
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        FormSheet(title: "Add to Project", action: "Add", disabled: project == nil, runner: runner, submit: {
+            guard let project else { return }
+            try await store.convex.linkAssetToProject(project, assetId: assetId)
+            done()
+        }) {
+            Picker("Project", selection: $project) {
+                Text("Choose…").tag(ConvexID?.none)
+                ForEach(options) { Text($0.label).tag(ConvexID?.some($0.id)) }
+            }
+        }
+        .task { options = (try? await store.convex.projectOptions()) ?? [] }
+    }
+}

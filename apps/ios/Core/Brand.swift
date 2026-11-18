@@ -1,5 +1,9 @@
 import SwiftUI
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+#endif
 
 /// Hex brand colors and the contrast rules from `apps/web/src/lib/brand-theme.ts`.
 struct RGB: Equatable {
@@ -26,8 +30,16 @@ struct RGB: Equatable {
 
     init(_ color: Color) {
         var red: CGFloat = 0, green: CGFloat = 0, blue: CGFloat = 0, alpha: CGFloat = 0
+        #if canImport(UIKit)
         UIColor(color).resolvedColor(with: UITraitCollection(userInterfaceStyle: .light))
             .getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        #else
+        var resolved = NSColor(color)
+        NSAppearance(named: .aqua)?.performAsCurrentDrawingAppearance {
+            resolved = NSColor(color).usingColorSpace(.sRGB) ?? resolved
+        }
+        (resolved.usingColorSpace(.sRGB) ?? resolved).getRed(&red, green: &green, blue: &blue, alpha: &alpha)
+        #endif
         r = Double(red * 255); g = Double(green * 255); b = Double(blue * 255)
     }
 
@@ -89,21 +101,25 @@ struct BrandTheme: Equatable {
     }
 
     /// The app tint: the primary, kept readable in both modes (like `text-brand` on the web).
-    var tint: Color {
-        Color(UIColor { traits in
-            let surface: RGB = traits.userInterfaceStyle == .dark ? .darkSurface : .lightSurface
-            let rgb = primary.readable(on: surface)
-            return UIColor(red: rgb.r / 255, green: rgb.g / 255, blue: rgb.b / 255, alpha: 1)
-        })
-    }
+    var tint: Color { Self.adaptive { primary.readable(on: $0) } }
 
     /// Highlights (KPI icons, unread dots, selection rings), readable in both modes.
-    var highlight: Color {
+    var highlight: Color { Self.adaptive { accent.readable(on: $0, minimum: 3) } }
+
+    /// A color that follows light and dark mode; `pick` gets the surface it sits on.
+    private static func adaptive(_ pick: @escaping (RGB) -> RGB) -> Color {
+        #if canImport(UIKit)
         Color(UIColor { traits in
-            let surface: RGB = traits.userInterfaceStyle == .dark ? .darkSurface : .lightSurface
-            let rgb = accent.readable(on: surface, minimum: 3)
+            let rgb = pick(traits.userInterfaceStyle == .dark ? .darkSurface : .lightSurface)
             return UIColor(red: rgb.r / 255, green: rgb.g / 255, blue: rgb.b / 255, alpha: 1)
         })
+        #else
+        Color(NSColor(name: nil) { appearance in
+            let dark = appearance.bestMatch(from: [.aqua, .darkAqua]) == .darkAqua
+            let rgb = pick(dark ? .darkSurface : .lightSurface)
+            return NSColor(srgbRed: rgb.r / 255, green: rgb.g / 255, blue: rgb.b / 255, alpha: 1)
+        })
+        #endif
     }
 
     static let primaryPresets = ["#18181b", "#143531", "#1d3557", "#334155", "#1e4d2b", "#5b2333", "#4a3220", "#0f4c4c"]

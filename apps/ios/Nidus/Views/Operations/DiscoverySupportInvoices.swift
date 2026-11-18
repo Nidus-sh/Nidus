@@ -611,26 +611,6 @@ struct InvoiceDetailView: View {
     }
 }
 
-struct StockPicker: View {
-    @Environment(SessionStore.self) private var store
-    var pick: (StockItem) -> Void
-    @State private var search = ""
-    @State private var items: [StockItem] = []
-
-    var body: some View {
-        List(items) { item in
-            Button { pick(item) } label: { LabeledContent(item.name, value: item.sku) }.tint(.primary)
-        }
-        .navigationTitle("Choose stock item")
-        .navigationBarTitleDisplayMode(.inline)
-        .searchable(text: $search, placement: .navigationBarDrawer(displayMode: .always))
-        .task(id: search) {
-            try? await Task.sleep(for: .milliseconds(250))
-            items = (try? await store.convex.searchStock(search))?.items ?? []
-        }
-    }
-}
-
 /// Upload a PDF or photo as an invoice, optionally linked to one asset or stock item.
 struct InvoiceUploadSheet: View {
     @Environment(SessionStore.self) private var store

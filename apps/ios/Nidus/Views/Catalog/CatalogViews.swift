@@ -2,28 +2,6 @@ import SwiftUI
 
 // MARK: - Shared form helpers
 
-/// Runs a throwing action, tracking busy and error state for a form.
-@Observable
-final class FormRunner {
-    var busy = false
-    var error: String?
-    var notice: String?
-
-    @discardableResult
-    func run(_ action: () async throws -> Void) async -> Bool {
-        busy = true
-        error = nil
-        defer { busy = false }
-        do {
-            try await action()
-            return true
-        } catch {
-            self.error = error.localizedDescription
-            return false
-        }
-    }
-}
-
 struct SheetForm<Content: View>: View {
     @Environment(\.dismiss) private var dismiss
     let title: String

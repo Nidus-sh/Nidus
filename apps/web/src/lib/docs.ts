@@ -241,16 +241,16 @@ export const DOC_PAGES: readonly DocPage[] = [
   {
     slug: "apps",
     group: "start",
-    title: "Phone, tablet, and Mac",
+    title: "Phone, tablet, and desktop",
     summary:
-      "Use Nidus on the go: install the web app on your phone or computer, or use the native app on iPhone, iPad, and Mac for scanning, handouts, and field work.",
+      "Use Nidus on the go: install the web app, get the iPhone and iPad app from the App Store, or use the Mac app for scanning, handouts, and field work.",
     sections: [
       {
         id: "install",
-        heading: "Install the web app",
+        heading: "Install the web app or the iPhone app",
         blocks: [
           p(
-            "Nidus works in any modern browser and can be installed like an app. In Chrome or Edge, open the user menu and choose **Install app**. On an iPhone in Safari, tap **Share**, then **Add to Home Screen**. The icon and name follow your company's branding.",
+            "Nidus works in any modern browser and can be installed like an app. In Chrome or Edge, open the user menu and choose **Install app**. On an iPhone or iPad in Safari, tap **Share**, then **Add to Home Screen**. You can also get the iPhone and iPad app from the App Store: open **Get apps** from your user menu.",
           ),
         ],
       },
@@ -266,6 +266,18 @@ export const DOC_PAGES: readonly DocPage[] = [
             "On an iPad or Mac, a sidebar shows the list and the record side by side.",
           ),
           note("Platform and company administration stays on the web."),
+        ],
+      },
+      {
+        id: "get",
+        heading: "Get the apps",
+        blocks: [
+          p(
+            "Open the user menu and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Mac downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+          ),
+          p(
+            "To check a download, compare its checksum with the one on the page. On a Mac, run `shasum -a 256` on the file in Terminal. On Windows, run `certutil -hashfile <file> SHA256` in PowerShell.",
+          ),
         ],
       },
     ],

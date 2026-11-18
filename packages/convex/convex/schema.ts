@@ -1378,8 +1378,30 @@ export default defineSchema({
     settingsJson: v.string(),
     /** Nonprofit discount for companies without their own (#97). Unset means NONPROFIT_DEFAULT_PERCENT. */
     nonprofitDiscountPercent: v.optional(v.number()),
+    /** App Store product page for the iPhone and iPad app (apps.apple.com only). Unset hides the badge. */
+    appStoreUrl: v.optional(v.string()),
+    /** Shows the Windows app on the Get apps page and marketing site. Unset or false hides it. */
+    windowsDownloadsEnabled: v.optional(v.boolean()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
+
+  /**
+   * A Mac or Windows installer the operator published (appDownloads.ts). The
+   * file lives in R2 under the platform prefix; every upload is kept as history,
+   * and the newest row per platform is the current download.
+   */
+  appReleases: defineTable({
+    platform: v.union(v.literal("mac"), v.literal("windows")),
+    version: v.string(),
+    fileKey: v.string(),
+    fileName: v.string(),
+    size: v.number(),
+    sha256: v.string(),
+    contentType: v.string(),
+    notes: v.optional(v.string()),
+    publishedAt: v.number(),
+    publishedBy: v.string(),
+  }).index("by_platform", ["platform", "publishedAt"]),
 
   /**
    * A company's plan and subscription (#97). No row means a legacy company

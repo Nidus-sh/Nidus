@@ -1,7 +1,7 @@
 import { Link, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
 import { useMutation } from "convex/react";
-import { Bug, Building2, ChevronsUpDown, Inbox, KeyRound, LayoutDashboard, Lightbulb, LogOut, Menu, MessageSquareHeart, ScrollText, SlidersHorizontal, TriangleAlert, type LucideIcon, UserPen } from "lucide-react";
+import { Bug, Building2, ChevronsUpDown, Inbox, KeyRound, LayoutDashboard, Lightbulb, LogOut, Menu, MessageSquareHeart, Package, ScrollText, SlidersHorizontal, TriangleAlert, type LucideIcon, UserPen } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import type { ReactNode } from "react";
@@ -59,6 +59,7 @@ const sections: Array<{ label: string; items: OperatorNavItem[] }> = [
     label: "Platform",
     items: [
       { to: "/platform/settings", label: "Settings", icon: SlidersHorizontal },
+      { to: "/platform/apps", label: "Apps", icon: Package },
       { to: "/platform/operators", label: "Operators", icon: KeyRound },
       { to: "/platform/audit", label: "Audit log", icon: ScrollText },
       { to: "/platform/errors", label: "Errors", icon: TriangleAlert },

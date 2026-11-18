@@ -1,4 +1,4 @@
-import { Download, PlusSquare, Share, X } from "lucide-react";
+import { Download, PlusSquare, Share } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "~/components/ui/button";
@@ -100,41 +100,5 @@ export function IosInstallDialog({ open, onOpenChange }: { open: boolean; onOpen
         </DialogFooter>
       </DialogContent>
     </Dialog>
-  );
-}
-
-const BANNER_KEY = "nidus-install-banner-dismissed";
-
-/** A one-line, dismissible install suggestion on phones (never shown inside the installed app). */
-export function InstallBanner({ onInstall }: { onInstall: () => void }) {
-  const canInstall = useCanInstall();
-  const [dismissed, setDismissed] = useState(true);
-  useEffect(() => {
-    try {
-      setDismissed(window.localStorage.getItem(BANNER_KEY) === "1");
-    } catch {
-      setDismissed(false);
-    }
-  }, []);
-  if (!canInstall || dismissed) return null;
-  const dismiss = () => {
-    setDismissed(true);
-    try {
-      window.localStorage.setItem(BANNER_KEY, "1");
-    } catch {
-      // Storage blocked: hide for this visit only.
-    }
-  };
-  return (
-    <div className="mb-3 flex items-center gap-2 rounded-lg border bg-card px-3 py-2 text-sm md:hidden" role="region" aria-label="Install Nidus">
-      <Download className="size-4 shrink-0 text-brand" aria-hidden />
-      <span className="min-w-0 flex-1">Install Nidus for full-screen scanning and quicker launch.</span>
-      <Button type="button" size="sm" onClick={onInstall}>
-        Install
-      </Button>
-      <Button type="button" size="icon-sm" variant="ghost" aria-label="Dismiss install suggestion" onClick={dismiss}>
-        <X />
-      </Button>
-    </div>
   );
 }

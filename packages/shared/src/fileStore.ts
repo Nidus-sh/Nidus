@@ -18,6 +18,7 @@ import {
   FILE_PURPOSE_TYPES,
   filePurposeOf,
   isFileKey,
+  isPlainStoredPurpose,
   isTenantFilePrefix,
   normalizeFileContentType,
   sha256Hex,
@@ -207,10 +208,13 @@ async function upload(
   if (await bucket.head(ticket.key)) {
     return fail(409, "This upload link was already used.");
   }
-  const sealed = await encryptFile(encryptionKey, ticket.key, contentType, bytes);
+  // Installers are stored as they are: encrypting would hold four copies of a
+  // large file in Worker memory at once, and public builds carry no personal data.
+  const plain = isPlainStoredPurpose(ticket.key);
+  const sealed = plain ? bytes : await encryptFile(encryptionKey, ticket.key, contentType, bytes);
   // The stored type is deliberately generic; the real one is inside the ciphertext.
   const written = await bucket.put(ticket.key, sealed, {
-    httpMetadata: { contentType: "application/octet-stream" },
+    httpMetadata: { contentType: plain ? contentType : "application/octet-stream" },
     onlyIf: { etagDoesNotMatch: "*" },
   });
   if (written === null) {
@@ -292,6 +296,23 @@ async function read(
   const object = await bucket.get(key);
   if (!object || !object.body) {
     return fail(404, "File not found.");
+  }
+  if (isPlainStoredPurpose(key)) {
+    const type = normalizeFileContentType(object.httpMetadata?.contentType) || "application/octet-stream";
+    return new Response(method === "HEAD" ? null : object.body, {
+      status: 200,
+      headers: {
+        ...CORS_HEADERS,
+        "content-type": type,
+        "content-length": String(object.size),
+        "cache-control": expiresAt === null ? "private, max-age=31536000, immutable" : "private, max-age=3600",
+        "x-content-type-options": "nosniff",
+        "cross-origin-resource-policy": "cross-origin",
+        "referrer-policy": "no-referrer",
+        // Installers always download; a browser must never try to render one.
+        "content-disposition": "attachment",
+      },
+    });
   }
   const opened = await decryptFile(encryptionKey, key, await new Response(object.body).arrayBuffer());
   if (!opened) {

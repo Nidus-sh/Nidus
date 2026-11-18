@@ -1,7 +1,12 @@
 import Foundation
 import FoundationModels
 import PDFKit
+#if canImport(UIKit)
 import UIKit
+#else
+import AppKit
+import ImageIO
+#endif
 import Vision
 
 // Reads an invoice on the device: the text comes from the PDF itself (or Vision OCR for scans and photos), and
@@ -387,7 +392,7 @@ enum InvoiceText {
             }
             return pages.joined(separator: "\n\n")
         }
-        guard let image = UIImage(data: data)?.cgImage else {
+        guard let image = Self.cgImage(from: data) else {
             throw NidusError(message: "This file could not be opened as an image.")
         }
         return try await recognize(onWhite(image))
@@ -410,7 +415,21 @@ enum InvoiceText {
     private static func render(_ page: PDFPage) -> CGImage? {
         let bounds = page.bounds(for: .mediaBox)
         let scale = min(200.0 / 72.0, 4_000 / max(bounds.width, bounds.height, 1))
-        return page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox).cgImage
+        let thumbnail = page.thumbnail(of: CGSize(width: bounds.width * scale, height: bounds.height * scale), for: .mediaBox)
+        #if canImport(UIKit)
+        return thumbnail.cgImage
+        #else
+        return thumbnail.cgImage(forProposedRect: nil, context: nil, hints: nil)
+        #endif
+    }
+
+    private static func cgImage(from data: Data) -> CGImage? {
+        #if canImport(UIKit)
+        return UIImage(data: data)?.cgImage
+        #else
+        guard let source = CGImageSourceCreateWithData(data as CFData, nil) else { return nil }
+        return CGImageSourceCreateImageAtIndex(source, 0, nil)
+        #endif
     }
 
     /// OCR, with words regrouped into printed rows so table columns stay on one line (" | " between cells).
