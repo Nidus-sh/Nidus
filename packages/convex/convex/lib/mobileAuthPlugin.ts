@@ -28,6 +28,25 @@ function exchangeFailure() {
  */
 export const MOBILE_SSO_COOKIE = "nidus_mobile_sso";
 const MOBILE_SSO_COOKIE_TTL_S = 10 * 60;
+const MOBILE_SSO_COOKIE_PATH = "/api/auth/mobile/sso";
+
+/**
+ * The start runs on the company host (`acme.nidus.sh`), but Microsoft returns to the
+ * apex (`nidus.sh/api/auth/callback/microsoft`, Better Auth 1.7 picks it) and `/finish`
+ * runs there. A host-only cookie never reached `/finish`, so every app sign-in ended in
+ * `not_started_here`. Scope it like Better Auth's own cookies (`crossSubDomainCookies`).
+ * Undefined on localhost, where there is one host.
+ */
+export function mobileSsoCookieDomain(options: { advanced?: { crossSubDomainCookies?: { enabled?: boolean; domain?: string } } }) {
+  const cross = options.advanced?.crossSubDomainCookies;
+  return cross?.enabled && cross.domain ? cross.domain : undefined;
+}
+
+export function mobileSsoSetCookie(signed: string, input: { secure: boolean; domain?: string }) {
+  const domain = input.domain ? `; Domain=${input.domain}` : "";
+  const secure = input.secure ? "; Secure" : "";
+  return `${MOBILE_SSO_COOKIE}=${signed}; Path=${MOBILE_SSO_COOKIE_PATH}; Max-Age=${MOBILE_SSO_COOKIE_TTL_S}${domain}; HttpOnly; SameSite=Lax${secure}`;
+}
 /** Clock slack between the start stamp and the session's createdAt. */
 const SESSION_CREATED_SLACK_MS = 5_000;
 
@@ -160,7 +179,7 @@ export function mobileAuthPlugin() {
         return new Response(startPage({ slug, challenge, nonce, https }), {
           status: 200,
           headers: {
-            "set-cookie": `${MOBILE_SSO_COOKIE}=${signed}; Path=/api/auth/mobile/sso; Max-Age=${MOBILE_SSO_COOKIE_TTL_S}; HttpOnly; SameSite=Lax${secure}`,
+            "set-cookie": mobileSsoSetCookie(signed, { secure: secure !== "", domain: mobileSsoCookieDomain(authCtx.context.options) }),
             "content-type": "text/html; charset=utf-8",
             "cache-control": "no-store",
             "referrer-policy": "no-referrer",
@@ -189,7 +208,8 @@ export function mobileAuthPlugin() {
         if (!finishAllowed(started, challenge, new Date(session.session.createdAt).getTime(), Date.now())) {
           throw authCtx.redirect(back({ error: "not_started_here" }));
         }
-        authCtx.setCookie(MOBILE_SSO_COOKIE, "", { path: "/api/auth/mobile/sso", maxAge: 0 });
+        const domain = mobileSsoCookieDomain(authCtx.context.options);
+        authCtx.setCookie(MOBILE_SSO_COOKIE, "", { path: MOBILE_SSO_COOKIE_PATH, maxAge: 0, ...(domain ? { domain } : {}) });
         const code = generateRandomString(40, "a-z", "A-Z", "0-9");
         const stored = await authCtx.context.internalAdapter.createVerificationValue({
           identifier: `${MOBILE_HANDOFF_PREFIX}${code}`,
