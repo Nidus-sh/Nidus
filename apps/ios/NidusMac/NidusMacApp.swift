@@ -29,6 +29,14 @@ struct NidusMacApp: App {
         .defaultSize(width: 900, height: 760)
         .handlesExternalEvents(matching: [])
 
+        Window("Software Update", id: "updates") {
+            SoftwareUpdateView()
+                .environment(store)
+                .tint(store.theme.tint)
+        }
+        .windowResizability(.contentSize)
+        .handlesExternalEvents(matching: [])
+
         Settings {
             MacSettingsView()
                 .environment(store)
