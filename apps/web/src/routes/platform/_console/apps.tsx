@@ -19,8 +19,8 @@ export const Route = createFileRoute("/platform/_console/apps")({
   component: AppsPage,
 });
 
-/** Platforms the operator uploads an installer for. Linux is linked from GitHub only. */
-const PLATFORMS: ("mac" | "windows")[] = ["mac", "windows"];
+/** Platforms the operator uploads an installer for. */
+const PLATFORMS: DownloadPlatform[] = ["mac", "windows", "linux"];
 const ALL_PLATFORMS: DownloadPlatform[] = ["mac", "windows", "linux"];
 
 function AppsPage() {
@@ -35,7 +35,7 @@ function AppsPage() {
         <>
           <AppStoreSection current={view.appStoreUrl} />
           <WindowsToggle enabled={view.windowsEnabled} />
-          <Section title="Mac and Windows" description="Each upload becomes the current download for its platform. Earlier builds stay in the history below.">
+          <Section title="Installers" description="Each upload becomes the current download for its platform. Earlier builds stay in the history below.">
             {view.uploadsEnabled ? null : (
               <p className="text-sm text-destructive">File uploads are not set up on this deployment (ITAM_FILES_ORIGIN and ITAM_FILES_SECRET).</p>
             )}
@@ -52,7 +52,7 @@ function AppsPage() {
           </Section>
           <Section
             title="Linked releases (GitHub)"
-            description="Point a platform at a file on a GitHub release. Nothing is uploaded: people download from GitHub. Use this for Linux, or any build too large to upload."
+            description="Optional. Point a platform at a file on a public GitHub release instead of uploading it. A private repository's release files cannot be downloaded by people outside it, so use uploads for those."
           >
             <div className="grid gap-4 lg:grid-cols-3">
               {ALL_PLATFORMS.map((platform) => (
@@ -264,7 +264,7 @@ function ReleaseLinkCard({ platform, current }: { platform: DownloadPlatform; cu
   );
 }
 
-function InstallerCard({ platform, current, disabled }: { platform: "mac" | "windows"; current: Current; disabled: boolean }) {
+function InstallerCard({ platform, current, disabled }: { platform: DownloadPlatform; current: Current; disabled: boolean }) {
   const label = DOWNLOAD_PLATFORM_LABELS[platform];
   const uploadUrl = useMutation(api.appDownloads.uploadUrl);
   const publish = useMutation(api.appDownloads.publish);

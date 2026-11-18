@@ -1420,3 +1420,4 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - **Schema.** `appReleases` file fields (`fileKey`, `size`, `sha256`, `contentType`) are optional, because a linked row has no file. Uploads still set them all.
 - **Get apps** shows a Linux card that always appears once a Linux link exists (no switch). Its download button opens the GitHub file directly. Windows keeps its switch.
 - **Audit:** linking writes `platform.app_linked`.
+- **Linux and Windows builds are uploaded, not linked.** The desktop repo is private, so a GitHub release file cannot be downloaded by people outside it (anonymous requests return 404). The operator downloads the built artifacts from the Desktop workflow run and uploads them on Platform console → Apps, the same as Mac. Linux takes `.tar.gz`, `.AppImage` or `.deb`; Windows also takes `.zip` (the CI package). Both stay under the 80 MB cap.

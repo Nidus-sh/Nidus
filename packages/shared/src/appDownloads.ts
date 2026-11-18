@@ -16,7 +16,7 @@ export const DOWNLOAD_PLATFORM_LABELS: Record<DownloadPlatform, string> = {
 /** File extensions the operator may upload for each platform. Linux is link-only. */
 export const DOWNLOAD_EXTENSIONS: Record<DownloadPlatform, readonly string[]> = {
   mac: [".dmg", ".pkg", ".zip"],
-  windows: [".exe", ".msi", ".msix", ".msixbundle"],
+  windows: [".exe", ".msi", ".msix", ".msixbundle", ".zip"],
   linux: [".tar.gz", ".appimage", ".deb"],
 };
 

@@ -3,6 +3,8 @@ import {
   cleanAppStoreUrl,
   cleanReleaseUrl,
   releaseFileName,
+  DOWNLOAD_EXTENSIONS,
+  DOWNLOAD_PLATFORM_LABELS,
   DOWNLOAD_PLATFORMS,
   downloadExtensionOk,
   DOWNLOAD_VERSION_PATTERN,
@@ -286,7 +288,7 @@ export const uploadUrl = mutation({
 /** Publishes an uploaded installer as the platform's current download. */
 export const publish = mutation({
   args: {
-    platform: v.union(v.literal("mac"), v.literal("windows")),
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
     version: v.string(),
     fileName: v.string(),
     upload: v.string(),
@@ -301,7 +303,7 @@ export const publish = mutation({
     }
     const fileName = args.fileName.trim();
     if (!fileName || fileName.length > 200 || /[\\/]/.test(fileName) || !downloadExtensionOk(args.platform, fileName)) {
-      throw itamError("BAD_REQUEST", `${args.platform === "mac" ? "Mac" : "Windows"} installers must be ${args.platform === "mac" ? ".dmg, .pkg or .zip" : ".exe, .msi or .msix"}.`);
+      throw itamError("BAD_REQUEST", `${DOWNLOAD_PLATFORM_LABELS[args.platform]} installers must be ${DOWNLOAD_EXTENSIONS[args.platform].join(", ")}.`);
     }
     const receipt = await readFileReceipt(config.secret, args.upload);
     if (!receipt || !receipt.key.startsWith(APP_KEY_PREFIX)) {
