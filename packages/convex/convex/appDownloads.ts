@@ -1,6 +1,10 @@
 import {
   APP_INSTALLER_TYPES,
   cleanAppStoreUrl,
+  cleanReleaseUrl,
+  releaseFileName,
+  DOWNLOAD_EXTENSIONS,
+  DOWNLOAD_PLATFORM_LABELS,
   DOWNLOAD_PLATFORMS,
   downloadExtensionOk,
   DOWNLOAD_VERSION_PATTERN,
@@ -55,6 +59,15 @@ async function windowsEnabled(ctx: QueryCtx | MutationCtx): Promise<boolean> {
   return row?.windowsDownloadsEnabled === true;
 }
 
+/** Master switch for every desktop download (Mac, Windows, Linux). Unset means on. */
+async function desktopDownloadsEnabled(ctx: QueryCtx | MutationCtx): Promise<boolean> {
+  const row = await ctx.db
+    .query("platformSettings")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+  return row?.desktopDownloadsEnabled !== false;
+}
+
 async function latestRelease(ctx: QueryCtx | MutationCtx, platform: DownloadPlatform): Promise<ReleaseRow | null> {
   return await ctx.db
     .query("appReleases")
@@ -69,8 +82,9 @@ function summarize(row: ReleaseRow | null) {
     platform: row.platform,
     version: row.version,
     fileName: row.fileName,
-    size: row.size,
-    sha256: row.sha256,
+    size: row.size ?? null,
+    sha256: row.sha256 ?? null,
+    externalUrl: row.externalUrl ?? null,
     notes: row.notes ?? null,
     publishedAt: row.publishedAt,
   };
@@ -87,14 +101,18 @@ export const downloads = query({
   args: {},
   handler: async (ctx) => {
     await requireActor(ctx);
-    const mac = await latestRelease(ctx, "mac");
-    const showWindows = await windowsEnabled(ctx);
+    const on = await desktopDownloadsEnabled(ctx);
+    const mac = on ? await latestRelease(ctx, "mac") : null;
+    const showWindows = on && (await windowsEnabled(ctx));
     const windows = showWindows ? await latestRelease(ctx, "windows") : null;
+    const linux = on ? await latestRelease(ctx, "linux") : null;
     return {
       appStoreUrl: await appStoreLink(ctx),
+      downloadsEnabled: on,
       windowsEnabled: showWindows,
       mac: summarize(mac),
       windows: summarize(windows),
+      linux: summarize(linux),
     };
   },
 });
@@ -104,9 +122,12 @@ export const downloads = query({
  * never served from the query cache, where it could outlive its expiry.
  */
 export const downloadLink = mutation({
-  args: { platform: v.union(v.literal("mac"), v.literal("windows")) },
+  args: { platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")) },
   handler: async (ctx, args) => {
     await requireActor(ctx);
+    if (!(await desktopDownloadsEnabled(ctx))) {
+      throw itamError("NOT_FOUND", "Downloads are paused. Ask your IT team for a copy.");
+    }
     if (args.platform === "windows" && !(await windowsEnabled(ctx))) {
       throw itamError("NOT_FOUND", "That app is not published yet.");
     }
@@ -114,8 +135,61 @@ export const downloadLink = mutation({
     if (!row) {
       throw itamError("NOT_FOUND", "That app is not published yet.");
     }
+    if (row.externalUrl) {
+      return { url: row.externalUrl, fileName: row.fileName };
+    }
+    if (!row.fileKey) {
+      throw itamError("NOT_FOUND", "That app is not published yet.");
+    }
     const config = requireFilesConfig();
     return { url: await signedFileUrl(config.origin, config.secret, row.fileKey), fileName: row.fileName };
+  },
+});
+
+/**
+ * Publishes a release that lives on GitHub. Nothing is uploaded: the link is
+ * stored as the current download for the platform, and it must be a GitHub
+ * release asset (see isReleaseUrl).
+ */
+export const publishLink = mutation({
+  args: {
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    version: v.string(),
+    url: v.string(),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const version = args.version.trim();
+    if (!DOWNLOAD_VERSION_PATTERN.test(version)) {
+      throw itamError("BAD_REQUEST", "The version looks like 1.14 or 1.14.2.");
+    }
+    const url = cleanReleaseUrl(args.url);
+    if (!url) {
+      throw itamError("BAD_REQUEST", "Use the GitHub release file link, such as https://github.com/owner/repo/releases/download/v1.0.0/app.zip.");
+    }
+    const notes = args.notes?.trim() || undefined;
+    if (notes && notes.length > NOTES_MAX) {
+      throw itamError("BAD_REQUEST", `Release notes are limited to ${NOTES_MAX} characters.`);
+    }
+    const now = Date.now();
+    const id = await ctx.db.insert("appReleases", {
+      platform: args.platform,
+      version,
+      fileName: releaseFileName(url),
+      externalUrl: url,
+      notes,
+      publishedAt: now,
+      publishedBy: operator.email,
+    });
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.app_linked",
+      entityTable: "appReleases",
+      entityId: id,
+      afterJson: JSON.stringify({ platform: args.platform, version, url }),
+    });
+    return { id, version };
   },
 });
 
@@ -138,6 +212,7 @@ export const operatorView = query({
     return {
       appStoreUrl: await appStoreLink(ctx),
       windowsEnabled: await windowsEnabled(ctx),
+      desktopDownloadsEnabled: await desktopDownloadsEnabled(ctx),
       releases: releases.map((row) => ({ ...summarize(row)!, id: row._id, publishedBy: row.publishedBy })),
       uploadsEnabled: filesConfig() !== null,
     };
@@ -176,6 +251,40 @@ export const setAppStoreUrl = mutation({
       afterJson: JSON.stringify({ appStoreUrl: next }),
     });
     return { appStoreUrl: next };
+  },
+});
+
+/**
+ * Pauses or resumes every desktop download (Mac, Windows, Linux) for people.
+ * Uploads and history are untouched, so the paused builds can be restored
+ * with a single switch.
+ */
+export const setDesktopDownloadsEnabled = mutation({
+  args: { enabled: v.boolean() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const before = await desktopDownloadsEnabled(ctx);
+    const row = await ctx.db
+      .query("platformSettings")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const now = Date.now();
+    let id;
+    if (row) {
+      await ctx.db.patch(row._id, { desktopDownloadsEnabled: args.enabled, updatedAt: now });
+      id = row._id;
+    } else {
+      id = await ctx.db.insert("platformSettings", { key: "global", settingsJson: "{}", desktopDownloadsEnabled: args.enabled, updatedAt: now });
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.desktop_downloads_set",
+      entityTable: "platformSettings",
+      entityId: id,
+      beforeJson: JSON.stringify({ enabled: before }),
+      afterJson: JSON.stringify({ enabled: args.enabled }),
+    });
+    return { enabled: args.enabled };
   },
 });
 
@@ -228,7 +337,7 @@ export const uploadUrl = mutation({
 /** Publishes an uploaded installer as the platform's current download. */
 export const publish = mutation({
   args: {
-    platform: v.union(v.literal("mac"), v.literal("windows")),
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
     version: v.string(),
     fileName: v.string(),
     upload: v.string(),
@@ -243,7 +352,7 @@ export const publish = mutation({
     }
     const fileName = args.fileName.trim();
     if (!fileName || fileName.length > 200 || /[\\/]/.test(fileName) || !downloadExtensionOk(args.platform, fileName)) {
-      throw itamError("BAD_REQUEST", `${args.platform === "mac" ? "Mac" : "Windows"} installers must be ${args.platform === "mac" ? ".dmg, .pkg or .zip" : ".exe, .msi or .msix"}.`);
+      throw itamError("BAD_REQUEST", `${DOWNLOAD_PLATFORM_LABELS[args.platform]} installers must be ${DOWNLOAD_EXTENSIONS[args.platform].join(", ")}.`);
     }
     const receipt = await readFileReceipt(config.secret, args.upload);
     if (!receipt || !receipt.key.startsWith(APP_KEY_PREFIX)) {
