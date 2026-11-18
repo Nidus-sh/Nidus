@@ -16,6 +16,7 @@ struct NidusMacApp: App {
                 .frame(minWidth: 960, minHeight: 600)
         }
         .defaultSize(width: 1360, height: 860)
+        .handlesExternalEvents(matching: ["*"])
         .commands { NidusCommands(store: store, reloader: reloader) }
 
         // A record opened in its own window (File → Open in New Window, or a double-click in a table).
@@ -26,6 +27,15 @@ struct NidusMacApp: App {
                 .frame(minWidth: 640, minHeight: 480)
         }
         .defaultSize(width: 900, height: 760)
+        .handlesExternalEvents(matching: [])
+
+        Window("Software Update", id: "updates") {
+            SoftwareUpdateView()
+                .environment(store)
+                .tint(store.theme.tint)
+        }
+        .windowResizability(.contentSize)
+        .handlesExternalEvents(matching: [])
 
         Settings {
             MacSettingsView()
@@ -74,6 +84,10 @@ final class MacAppDelegate: NSObject, NSApplicationDelegate, UNUserNotificationC
 
     nonisolated func userNotificationCenter(_ center: UNUserNotificationCenter, didReceive response: UNNotificationResponse) async {
         let info = response.notification.request.content.userInfo
+        if info["kind"] as? String == MacUpdater.notificationKind {
+            await MainActor.run { MacUpdater.shared.openRequested = true }
+            return
+        }
         let tap = PushTap(href: info["href"] as? String, notificationId: info["notificationId"] as? String)
         await MainActor.run { PushTaps.shared.pending = tap }
     }

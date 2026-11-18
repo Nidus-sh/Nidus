@@ -117,8 +117,8 @@ struct ProjectsView: View {
         }
         .searchable(text: $search, prompt: "Name or code")
         .toolbar {
-            ToolbarItem { Toggle("Open only", isOn: $openOnly).toggleStyle(.checkbox) }
-            ToolbarItem { Toggle("Mine", isOn: $mine).toggleStyle(.checkbox) }
+            ToolbarItem { FilterToggle(title: "Open only", systemImage: "line.3.horizontal.decrease.circle", isOn: $openOnly) }
+            ToolbarItem { FilterToggle(title: "Mine only", systemImage: "person", isOn: $mine) }
         }
     }
 }
@@ -920,7 +920,7 @@ struct VehiclesView: View {
             }
             .overlay { if data.vehicles.isEmpty { ContentUnavailableView("No vehicles", systemImage: "car") } }
             .toolbar {
-                ToolbarItem { Toggle("Show archived", isOn: $archived).toggleStyle(.checkbox) }
+                ToolbarItem { FilterToggle(title: "Show archived", systemImage: "archivebox", isOn: $archived) }
                 if data.canManage { ToolbarItem { Button("New Vehicle", systemImage: "plus") { creating = true } } }
             }
             .sheet(isPresented: $creating) { VehicleFormSheet(existing: nil) { Task { await reload() } } }

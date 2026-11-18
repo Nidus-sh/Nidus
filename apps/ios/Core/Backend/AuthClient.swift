@@ -122,7 +122,8 @@ struct AuthClient {
     // MARK: Microsoft (ASWebAuthenticationSession handoff)
 
     /// The page the sign-in sheet opens. See `packages/convex/convex/lib/mobileAuthPlugin.ts`.
-    func microsoftStartURL(slug: String, challenge: String) -> URL {
+    /// `universalLink` false sends the browser back to `nidus://sso` (the Mac app, which signs in in the default browser).
+    func microsoftStartURL(slug: String, challenge: String, universalLink: Bool? = nil) -> URL {
         var components = URLComponents(
             url: backend.ssoOrigin(slug: slug).appending(path: "api/auth/mobile/sso/start"),
             resolvingAgainstBaseURL: false
@@ -132,7 +133,7 @@ struct AuthClient {
             URLQueryItem(name: "challenge", value: challenge),
         ]
         // Production returns through the https Universal Link only this app can claim.
-        if backend.usesUniversalLinkCallback {
+        if universalLink ?? backend.usesUniversalLinkCallback {
             components.queryItems?.append(URLQueryItem(name: "callback", value: "https"))
         }
         return components.url!

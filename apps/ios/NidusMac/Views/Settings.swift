@@ -24,6 +24,8 @@ struct MacSettingsView: View {
 
 private struct ProfileSettings: View {
     @Environment(SessionStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
+    @AppStorage(MacUpdater.autoCheckKey) private var autoUpdate = true
     @State private var name = ""
     @State private var changingPassword = false
     @State private var runner = ActionRunner()
@@ -43,6 +45,10 @@ private struct ProfileSettings: View {
                 Field("Company", store.access?.company?.brandName)
                 Field("Roles", store.access?.roles.map { $0.name ?? Fmt.title($0.key) }.joined(separator: ", "))
                 if let scope = store.access?.locationScope { Field("Locations", scope.locations.map(\.name).joined(separator: ", ")) }
+            }
+            Section("Updates") {
+                Toggle("Check for updates automatically", isOn: $autoUpdate)
+                Button("Check for Updates…") { openWindow(id: "updates") }
             }
             Section {
                 LabeledContent("Backend", value: store.backend.label)

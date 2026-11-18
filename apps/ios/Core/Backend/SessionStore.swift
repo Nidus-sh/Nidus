@@ -199,6 +199,46 @@ final class SessionStore {
         await begin(token)
     }
 
+    #if os(macOS)
+    /// The PKCE verifier of a Microsoft sign-in waiting in the default browser (Mac).
+    private var pendingMicrosoft: (verifier: String, startedAt: Date)?
+
+    /// Mac: Microsoft sign-in runs in the person's default browser, which returns to `nidus://sso?code=…`.
+    /// Returns the page to open. The code is useless without this app's PKCE verifier, and the server only
+    /// hands it off to the browser that started the sign-in (signed cookie), so another app that claims
+    /// `nidus://` gets nothing it can use.
+    func startMicrosoftInBrowser(slug: String) -> URL {
+        let pkce = PKCE()
+        pendingMicrosoft = (pkce.verifier, Date())
+        return auth.microsoftStartURL(slug: slug, challenge: pkce.challenge, universalLink: false)
+    }
+
+    var microsoftPending: Bool { pendingMicrosoft != nil }
+
+    func cancelMicrosoftInBrowser() { pendingMicrosoft = nil }
+
+    /// A `nidus://sso?…` link from the browser. True when it was a sign-in callback.
+    @discardableResult
+    func finishMicrosoftInBrowser(_ url: URL) async throws -> Bool {
+        guard url.scheme == "nidus", url.host() == "sso" else { return false }
+        guard let pending = pendingMicrosoft, Date().timeIntervalSince(pending.startedAt) < 10 * 60 else {
+            pendingMicrosoft = nil
+            throw NidusError(message: "That sign-in link is from an earlier attempt. Choose Sign In with Microsoft again.")
+        }
+        pendingMicrosoft = nil
+        let items = URLComponents(url: url, resolvingAgainstBaseURL: false)?.queryItems ?? []
+        if let failure = items.first(where: { $0.name == "error" })?.value {
+            throw NidusError(message: Self.microsoftMessage(failure), code: failure)
+        }
+        guard let code = items.first(where: { $0.name == "code" })?.value else {
+            throw NidusError(message: "Microsoft sign-in did not complete. Try again.")
+        }
+        let token = try await auth.exchangeMicrosoftCode(code, verifier: pending.verifier)
+        await begin(token)
+        return true
+    }
+    #endif
+
     // MARK: Create a company (#100)
 
     func requestSignup(name: String, slug: String, ownerName: String, email: String, password: String) async throws {

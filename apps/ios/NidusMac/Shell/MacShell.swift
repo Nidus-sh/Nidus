@@ -2,6 +2,7 @@ import SwiftUI
 
 struct MacShell: View {
     @Environment(SessionStore.self) private var store
+    @Environment(\.openWindow) private var openWindow
     @Environment(Reloader.self) private var reloader
     @State private var navigator = Navigator()
     @State private var columns: NavigationSplitViewVisibility = .all
@@ -20,7 +21,12 @@ struct MacShell: View {
             }
             .id(navigator.section)
         }
-        .safeAreaInset(edge: .top, spacing: 0) { MacBillingBanner() }
+        .safeAreaInset(edge: .top, spacing: 0) {
+            VStack(spacing: 0) {
+                MacUpdateBanner()
+                MacBillingBanner()
+            }
+        }
         .toolbar {
             ToolbarItem(placement: .primaryAction) {
                 Button { searching = true } label: { Label("Find", systemImage: "magnifyingglass") }
@@ -38,6 +44,22 @@ struct MacShell: View {
         .focusedSceneValue(\.navigator, navigator)
         .task(id: reloader.tick) {
             if let count = try? await store.convex.unreadCount() { navigator.unread = Int(count.count) }
+        }
+        .task(id: store.access?.user?.id) {
+            // Look for a new version in the background: now, then every three hours while signed in.
+            while !Task.isCancelled {
+                await MacUpdater.shared.check(store, quiet: true)
+                try? await Task.sleep(for: .seconds(3 * 3600))
+            }
+        }
+        .onReceive(NotificationCenter.default.publisher(for: NSApplication.didBecomeActiveNotification)) { _ in
+            // Also when the app comes back to the front (at most every 30 minutes).
+            Task { await MacUpdater.shared.check(store, quiet: true) }
+        }
+        .onChange(of: MacUpdater.shared.openRequested) { _, requested in
+            guard requested else { return }
+            MacUpdater.shared.openRequested = false
+            openWindow(id: "updates")
         }
         .task(id: taps.pending) {
             guard let tap = taps.pending else { return }
@@ -65,7 +87,7 @@ struct MacSidebar: View {
             ForEach(MacSectionGroup.allCases) { group in
                 let items = sections.filter { $0.group == group }
                 if !items.isEmpty {
-                    Section(group.label) {
+                    Section(group.label, isExpanded: expanded(group)) {
                         ForEach(items) { section in
                             Label(section.label, systemImage: section.systemImage)
                                 .badge(section == .inbox && navigator.unread > 0 ? navigator.unread : 0)
@@ -84,6 +106,20 @@ struct MacSidebar: View {
 
     /// The Entra SSO add-on; nil until billing loads (nothing hidden yet), like the web.
     @State private var ssoAddon: Bool?
+
+    /// Sidebar groups the person collapsed, remembered between launches.
+    @AppStorage("nidus.sidebar.collapsed") private var collapsed = ""
+
+    private func expanded(_ group: MacSectionGroup) -> Binding<Bool> {
+        Binding(
+            get: { !collapsed.split(separator: ",").contains(Substring(group.rawValue)) },
+            set: { open in
+                var set = Set(collapsed.split(separator: ",").map(String.init))
+                if open { set.remove(group.rawValue) } else { set.insert(group.rawValue) }
+                collapsed = set.sorted().joined(separator: ",")
+            }
+        )
+    }
 }
 
 private struct CompanyHeader: View {
@@ -144,8 +180,12 @@ struct NidusCommands: Commands {
     let store: SessionStore
     let reloader: Reloader
     @FocusedValue(\.navigator) private var navigator
+    @Environment(\.openWindow) private var openWindow
 
     var body: some Commands {
+        CommandGroup(after: .appInfo) {
+            Button("Check for Updates…") { openWindow(id: "updates") }
+        }
         CommandGroup(after: .toolbar) {
             Button("Reload") { reloader.reload() }
                 .keyboardShortcut("r", modifiers: .command)
