@@ -107,3 +107,21 @@ describe("Universal Link callback", () => {
     else process.env.SITE_URL = saved;
   });
 });
+
+describe("mobile SSO cookie reaches /finish on the apex", () => {
+  test("scoped to the cross-subdomain cookie domain when Better Auth uses one", async () => {
+    const { mobileSsoCookieDomain, mobileSsoSetCookie } = await import("./lib/mobileAuthPlugin");
+    const domain = mobileSsoCookieDomain({ advanced: { crossSubDomainCookies: { enabled: true, domain: "nidus.sh" } } });
+    expect(domain).toBe("nidus.sh");
+    expect(mobileSsoSetCookie("v~s", { secure: true, domain })).toBe(
+      "nidus_mobile_sso=v~s; Path=/api/auth/mobile/sso; Max-Age=600; Domain=nidus.sh; HttpOnly; SameSite=Lax; Secure",
+    );
+  });
+
+  test("host-only on localhost", async () => {
+    const { mobileSsoCookieDomain, mobileSsoSetCookie } = await import("./lib/mobileAuthPlugin");
+    expect(mobileSsoCookieDomain({})).toBeUndefined();
+    expect(mobileSsoCookieDomain({ advanced: { crossSubDomainCookies: { enabled: false, domain: "nidus.sh" } } })).toBeUndefined();
+    expect(mobileSsoSetCookie("v~s", { secure: false })).toBe("nidus_mobile_sso=v~s; Path=/api/auth/mobile/sso; Max-Age=600; HttpOnly; SameSite=Lax");
+  });
+});

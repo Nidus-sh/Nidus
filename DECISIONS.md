@@ -1388,3 +1388,8 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - `picomatch` 4.0.7 (and every earlier version) has a high-severity ReDoS advisory with no patched release. It reaches production through `@tanstack/react-start` > `@tanstack/router-utils` > `tinyglobby`, so the `pnpm audit --prod` gate failed on this PR and on `main`.
 - Accepted via `pnpm.auditConfig.ignoreGhsas` in `package.json`. The picomatch call is build-time glob matching for route generation on the project's own file paths, not on untrusted input at runtime.
 - Remove the ignore once a patched picomatch or tinyglobby release exists, and rerun `pnpm audit --prod --audit-level high`.
+
+## App Microsoft sign-in after Better Auth 1.7 (2026-11-17)
+- **Symptom.** Microsoft sign-in from the iPhone, iPad and Mac apps never reached the app; the browser ended signed in to the website (and a retry or refresh of the callback showed `state_mismatch`).
+- **Cause.** Better Auth 1.7 sends Microsoft back to the apex (`redirect_uri=https://nidus.sh/api/auth/callback/microsoft`) even when the sign-in starts on the company host, so `/api/auth/mobile/sso/finish` runs on `nidus.sh`. The `nidus_mobile_sso` cookie set by `/mobile/sso/start` on `acme.nidus.sh` was host-only, so `/finish` never saw it and refused the hand-off (`not_started_here`). Better Auth's own cookies were fine: they use `crossSubDomainCookies` (`Domain=nidus.sh`).
+- **Fix.** The cookie takes the same domain as Better Auth's cross-subdomain cookies (`mobileSsoCookieDomain` in `lib/mobileAuthPlugin.ts`), host-only on localhost. It stays signed, HttpOnly, path `/api/auth/mobile/sso` and 10 minutes, and still binds the hand-off to the browser that started it; every `*.nidus.sh` host is our own Worker.
