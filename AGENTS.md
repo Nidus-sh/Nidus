@@ -95,4 +95,5 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 - The `str()` helper in `lib/directoryGraph.ts` truncates to 200 chars. Never use it for tokens or long values; this bug broke Graph auth before.
 - `npx convex data` reads dev unless you pass `--prod`.
 - A new permission needs role rows: `authz:reseedRoles` adds them and runs in both deploy workflows after `convex deploy`.
+- The service worker (`apps/web/public/sw.js`) turns on navigation preload, so a navigation it leaves alone must still answer with `event.preloadResponse`. Skipping `respondWith` sends the URL twice; the second Microsoft callback found its one-time state spent and showed `state_mismatch` (browsers that had visited nidus.sh).
 - `wrangler deploy` reapplies `wrangler.jsonc` vars, so dashboard-only plain vars get dropped. Secrets set with `wrangler secret put` persist.

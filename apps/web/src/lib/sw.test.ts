@@ -17,6 +17,11 @@ type SwApi = {
   strategyFor: (request: { method: string; url: string; mode?: string; headers?: Headers }, origin: string) => Strategy;
   cacheable: (response: Response) => boolean;
   unredirect: (response: Response | undefined) => Promise<Response | undefined>;
+  passThrough: (
+    event: { request: { mode?: string }; preloadResponse?: Promise<Response | undefined> },
+    fetchImpl: (request: unknown) => Promise<Response>,
+  ) => Promise<Response>;
+  needsPassThrough: (event: { request: { mode?: string }; preloadResponse?: Promise<Response | undefined> }) => boolean;
 };
 
 const source = readFileSync(new URL("../../public/sw.js", import.meta.url), "utf8");
@@ -131,4 +136,28 @@ test("a redirected offline page is stored as a plain response (navigations rejec
   assert.equal(copy.status, 200);
   assert.equal(copy.headers.get("content-type"), "text/html; charset=utf-8");
   assert.equal(await copy.text(), "<h1>Offline</h1>");
+});
+
+test("a network-only navigation uses its preload instead of fetching again", async () => {
+  // The Microsoft callback is one-time: a second request ended in state_mismatch.
+  let fetches = 0;
+  const fetchImpl = async () => {
+    fetches += 1;
+    return new Response("again");
+  };
+  const preloaded = new Response(null, { status: 302 });
+  const event = { request: { mode: "navigate" }, preloadResponse: Promise.resolve(preloaded) };
+  assert.equal(sw.needsPassThrough(event), true);
+  assert.equal(await sw.passThrough(event, fetchImpl), preloaded);
+  assert.equal(fetches, 0, "the callback reached the server once");
+
+  // No preload (not enabled yet, or the browser skipped it): fetch once.
+  const plain = { request: { mode: "navigate" }, preloadResponse: Promise.resolve(undefined) };
+  assert.equal(await (await sw.passThrough(plain, fetchImpl)).text(), "again");
+  assert.equal(fetches, 1);
+});
+
+test("non-navigation network-only requests keep the browser default", () => {
+  assert.equal(sw.needsPassThrough({ request: { mode: "cors" }, preloadResponse: Promise.resolve(undefined) }), false);
+  assert.equal(sw.needsPassThrough({ request: { mode: "navigate" } }), false);
 });
