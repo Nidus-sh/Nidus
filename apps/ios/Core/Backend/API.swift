@@ -141,6 +141,9 @@ nonisolated struct AssetDetail: Decodable, Identifiable {
     let purchaseCurrency: String?
     let vendor: String?
     let warrantyExpiresAt: Double?
+    let costCenter: String?
+    /// The cost center the asset is charged to: its own, else its holder's.
+    let chargedCostCenter: String?
     let customFields: [CustomFieldValue]
     let extraFields: [ExtraField]
     let sourceAbsentSince: Double?
@@ -181,6 +184,8 @@ nonisolated struct AssetInput: Encodable {
     var customFields: [CustomFieldValue]
     /// Free-form fields. nil keeps what the record has.
     var extraFields: [ExtraField]?
+    /// nil leaves it alone; `Nullable(nil)` clears it (update only).
+    var costCenter: Nullable<String>? = nil
 }
 
 nonisolated struct AssetAssignment: Decodable, Identifiable {

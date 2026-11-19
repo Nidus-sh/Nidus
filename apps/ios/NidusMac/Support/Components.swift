@@ -231,12 +231,28 @@ struct FormSheet<Content: View>: View {
     let runner: ActionRunner
     let submit: () async throws -> Void
     @ViewBuilder let content: Content
+    /// The form's full content height, so the sheet opens tall enough to show every field.
+    @State private var contentHeight: CGFloat = 0
+
+    /// Grow with the form, up to what fits on screen; past that the form scrolls.
+    private var formHeight: CGFloat {
+        // A sheet can't be taller than the window it hangs from: leave room for the title and buttons.
+        let window = NSApp.mainWindow?.contentLayoutRect.height ?? NSScreen.main?.visibleFrame.height ?? 800
+        let limit = max(window - 150, 220)
+        return contentHeight > 0 ? min(max(contentHeight, 120), limit) : 320
+    }
 
     var body: some View {
         VStack(spacing: 0) {
             Text(title).font(.title3.weight(.semibold)).frame(maxWidth: .infinity, alignment: .leading).padding([.top, .horizontal], 20)
             Form { content }
                 .formStyle(.grouped)
+                .onScrollGeometryChange(for: CGFloat.self) { geometry in
+                    geometry.contentSize.height + geometry.contentInsets.top + geometry.contentInsets.bottom
+                } action: { _, height in
+                    if abs(height - contentHeight) > 1 { contentHeight = height }
+                }
+                .frame(height: formHeight)
             HStack {
                 if runner.busy { ProgressView().controlSize(.small) }
                 Spacer()
@@ -252,7 +268,6 @@ struct FormSheet<Content: View>: View {
             .padding(16)
         }
         .frame(width: width)
-        .frame(minHeight: 240, idealHeight: 480)
         .runnerAlerts(runner)
     }
 }

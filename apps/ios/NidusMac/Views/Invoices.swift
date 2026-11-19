@@ -155,7 +155,7 @@ private struct InvoiceDetailsSheet: View {
         }) {
             HStack {
                 TextField("Amount", text: $amount)
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
             Toggle("Invoice date", isOn: $hasDate)
             if hasDate { DatePicker("Date", selection: $date, displayedComponents: .date) }

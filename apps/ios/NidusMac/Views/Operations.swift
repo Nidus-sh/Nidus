@@ -615,7 +615,7 @@ private struct BudgetFormSheet: View {
             TextField("Cost center", text: $costCenter).disabled(row != nil)
             HStack {
                 TextField("Amount", text: $amount)
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
             TextField("Notes", text: $notes)
         }
