@@ -5,7 +5,20 @@ import Foundation
 // this phone, tablet or Mac while the IT person is signed in; IT is recorded as
 // the witness and the server emails the person a signed PDF.
 
-nonisolated enum ReceiptStatus: String, Decodable {
+nonisolated enum ReceiptStatus: String, Decodable, CaseIterable, Identifiable {
+    var id: String { rawValue }
+
+    /// Short name for filters.
+    var filterLabel: String {
+        switch self {
+        case .pending: "Waiting"
+        case .signed: "Signed"
+        case .declined: "Declined"
+        case .revoked: "Revoked"
+        case .superseded: "Replaced"
+        }
+    }
+
     case pending, signed, declined, revoked, superseded
 
     var label: String {
@@ -32,6 +45,8 @@ nonisolated struct ReceiptSummary: Decodable, Identifiable, Hashable {
 
 nonisolated struct ReceiptList: Decodable {
     let receipts: [ReceiptSummary]
+    /// Company list only: more receipts match than were returned.
+    var capped: Bool?
 }
 
 /// One frozen line. Assets and stock share the fields the app shows.
@@ -165,6 +180,22 @@ nonisolated struct ReceiptTarget: Encodable, Hashable {
 extension ConvexClient {
     func receipts(for target: ReceiptTarget) async throws -> ReceiptList {
         try await query("receipts:forPerson", target)
+    }
+
+    /// Every receipt in the company (people.read), newest first. `search` matches
+    /// the person, their email, the reference, or an item's tag, serial, SKU or name.
+    func companyReceipts(status: ReceiptStatus?, search: String) async throws -> ReceiptList {
+        struct Args: Encodable {
+            let status: String?
+            let search: String?
+        }
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines)
+        return try await query("receipts:list", Args(status: status?.rawValue, search: term.isEmpty ? nil : term))
+    }
+
+    /// The signed-in person's own receipts, newest first.
+    func myReceipts() async throws -> ReceiptList {
+        try await query("receipts:listMine")
     }
 
     func receipt(_ receiptId: ConvexID) async throws -> ReceiptDetail? {

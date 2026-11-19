@@ -9,6 +9,160 @@ private func canHandOut(_ store: SessionStore) -> Bool {
     store.has("receipts") && (store.can("assets.assign") || store.can("inventory.write"))
 }
 
+// MARK: - Receipts list
+
+/// Every receipt the person can see, to find one fast on a phone: search by
+/// person, email, reference (AB12-CD34) or an item's tag or serial, and filter
+/// by status. IT sees the whole company; anyone can switch to their own.
+struct ReceiptListView: View {
+    @Environment(SessionStore.self) private var store
+
+    enum Scope: String, CaseIterable, Identifiable {
+        case company, mine
+        var id: String { rawValue }
+        var label: String { self == .company ? "Everyone" : "Mine" }
+    }
+
+    @State private var scope: Scope = .company
+    @State private var status: ReceiptStatus?
+    @State private var search = ""
+    @State private var receipts: [ReceiptSummary]?
+    @State private var capped = false
+    @State private var error: String?
+
+    private var canCompany: Bool { store.can("people.read") }
+    private var canMine: Bool { store.can("acknowledgments.respond") }
+    private var effectiveScope: Scope { canCompany ? scope : .mine }
+
+    /// Own receipts are few, so they are filtered here; the company list searches on the server.
+    private var shown: [ReceiptSummary] {
+        guard let receipts else { return [] }
+        guard effectiveScope == .mine else { return receipts }
+        let needle = Self.key(search)
+        return receipts.filter { row in
+            (status == nil || row.status == status)
+                && (needle.isEmpty || Self.key(row.reference).contains(needle) || Self.key(row.recipientName).contains(needle))
+        }
+    }
+
+    var body: some View {
+        List {
+            if canCompany, canMine {
+                Section {
+                    Picker("Show", selection: $scope) {
+                        ForEach(Scope.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
+            }
+            ErrorSection(message: error)
+            Section {
+                ForEach(shown) { row in
+                    RouteLink(Route.receipt(row.id)) {
+                        ReceiptListRow(row: row, showsRecipient: effectiveScope == .company)
+                    }
+                }
+            } footer: {
+                if capped, effectiveScope == .company {
+                    Text(search.isEmpty
+                        ? "Showing the newest 100. Search for a person, reference or asset tag to find older ones."
+                        : "Showing the first 100 matches among recent receipts. Type more to narrow it down.")
+                }
+            }
+        }
+        .overlay {
+            if receipts == nil, error == nil {
+                ProgressView()
+            } else if receipts != nil, shown.isEmpty {
+                if search.isEmpty, status == nil {
+                    ContentUnavailableView("No receipts", systemImage: "signature")
+                } else {
+                    ContentUnavailableView.search(text: search)
+                }
+            }
+        }
+        .navigationTitle("Receipts")
+        .searchable(text: $search, prompt: effectiveScope == .company ? "Person, reference, tag or serial" : "Reference")
+        .toolbar {
+            ToolbarItem(placement: .topBarTrailing) {
+                Menu {
+                    Picker("Status", selection: $status) {
+                        Text("Any status").tag(ReceiptStatus?.none)
+                        ForEach(ReceiptStatus.allCases) { Text($0.filterLabel).tag(ReceiptStatus?.some($0)) }
+                    }
+                } label: {
+                    Label("Status", systemImage: status == nil ? "line.3.horizontal.decrease.circle" : "line.3.horizontal.decrease.circle.fill")
+                }
+            }
+        }
+        .task(id: LoadKey(scope: effectiveScope, status: status, search: effectiveScope == .company ? search : "")) {
+            // Wait for typing to pause before asking the server.
+            if receipts != nil, !search.isEmpty { try? await Task.sleep(for: .milliseconds(300)) }
+            guard !Task.isCancelled else { return }
+            await load()
+        }
+        .refreshable { await load() }
+    }
+
+    private struct LoadKey: Equatable {
+        let scope: Scope
+        let status: ReceiptStatus?
+        let search: String
+    }
+
+    private static func key(_ value: String) -> String {
+        value.lowercased().filter { !$0.isWhitespace && $0 != "-" }
+    }
+
+    private func load() async {
+        do {
+            let list = effectiveScope == .company
+                ? try await store.convex.companyReceipts(status: status, search: search)
+                : try await store.convex.myReceipts()
+            receipts = list.receipts
+            capped = list.capped ?? false
+            error = nil
+        } catch is CancellationError {
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+}
+
+/// A receipt in the list: who it is for, its reference, items and date.
+struct ReceiptListRow: View {
+    let row: ReceiptSummary
+    var showsRecipient = true
+
+    var body: some View {
+        VStack(alignment: .leading, spacing: 3) {
+            HStack(alignment: .firstTextBaseline) {
+                if showsRecipient {
+                    Text(row.recipientName).font(.body.weight(.medium)).lineLimit(1)
+                } else {
+                    Text(row.reference).monospaced().font(.body.weight(.medium))
+                }
+                Spacer(minLength: 8)
+                ReceiptStatusBadge(status: row.status, changed: row.itemsChanged == true)
+            }
+            HStack(spacing: 4) {
+                if showsRecipient {
+                    Text(row.reference).monospaced()
+                    Text("·")
+                }
+                Text("\(row.lineCount.whole) \(row.lineCount == 1 ? "item" : "items")")
+                Text("·")
+                Text((row.signedAt ?? row.requestedAt).date.formatted(date: .abbreviated, time: .omitted))
+            }
+            .font(.caption)
+            .foregroundStyle(.secondary)
+        }
+        .accessibilityElement(children: .combine)
+    }
+}
+
 // MARK: - Person page section
 
 /// Receipts on a person's page, with "Sign on this device" for IT.

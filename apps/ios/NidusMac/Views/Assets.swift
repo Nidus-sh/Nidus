@@ -704,17 +704,36 @@ struct AssignSheet: View {
     @Environment(SessionStore.self) private var store
     let asset: AssetDetail
     let done: () -> Void
+    @State private var toLocation = false
     @State private var person: Recipient?
+    @State private var location: ConvexID?
     @State private var notes = ""
     @State private var runner = ActionRunner()
 
     var body: some View {
-        FormSheet(title: "Assign \(asset.assetTag)", action: "Assign", disabled: person == nil, runner: runner, submit: {
-            guard let person else { return }
-            try await store.convex.assign(asset.id, to: person, notes: notes.blankAsNil)
+        FormSheet(title: "Assign \(asset.assetTag)", action: "Assign", disabled: toLocation ? location == nil : person == nil, runner: runner, submit: {
+            if toLocation {
+                guard let location else { return }
+                try await store.convex.assignToLocation(asset.id, locationId: location, notes: notes.blankAsNil)
+            } else {
+                guard let person else { return }
+                try await store.convex.assign(asset.id, to: person, notes: notes.blankAsNil)
+            }
             done()
         }) {
-            RecipientField(title: "Person", selection: $person)
+            Picker("Assign to", selection: $toLocation) {
+                Text("Person").tag(false)
+                Text("Location").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if toLocation {
+                LiveLocationPicker(title: "Location", selection: $location)
+                Text("For things that live in a place, such as a room display or a shared printer. The asset moves there and nobody signs for it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                RecipientField(title: "Person", selection: $person)
+            }
             TextField("Notes", text: $notes)
         }
     }

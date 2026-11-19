@@ -166,7 +166,12 @@ export const stats = query({
       .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "active"))
       .take(COUNT_CAP + 1);
     if (assignments.length > COUNT_CAP) capped = true;
-    const holders = new Set(assignments.slice(0, COUNT_CAP).map((row) => row.assigneeId ?? row.assigneePersonId));
+    const holders = new Set(
+      assignments
+        .slice(0, COUNT_CAP)
+        .map((row) => row.assigneeId ?? row.assigneePersonId)
+        .filter((id) => id !== undefined),
+    );
     return {
       total: active + offboarding + offboarded,
       active,

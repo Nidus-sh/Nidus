@@ -171,6 +171,8 @@ async function presentAsset(ctx: QueryCtx, asset: Doc<"assets">) {
   const location = asset.locationId ? await ctx.db.get(asset.locationId) : null;
   const holderUser = asset.assigneeId ? await ctx.db.get(asset.assigneeId) : null;
   const holderPerson = !holderUser && asset.assigneePersonId ? await ctx.db.get(asset.assigneePersonId) : null;
+  const holderLocation =
+    !holderUser && !holderPerson && asset.assigneeLocationId ? await ctx.db.get(asset.assigneeLocationId) : null;
   const serials = await ctx.db
     .query("assetSerials")
     .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
@@ -189,7 +191,9 @@ async function presentAsset(ctx: QueryCtx, asset: Doc<"assets">) {
       ? { name: holderUser.displayName, email: holderUser.email ?? null }
       : holderPerson
         ? { name: holderPerson.displayName, email: holderPerson.mail ?? holderPerson.userPrincipalName ?? null }
-        : null,
+        : holderLocation
+          ? { name: holderLocation.name, email: null, kind: "location" as const }
+          : null,
     serials: serials.map((row) => row.serialRaw),
     purchaseDate: asset.purchaseDate ?? null,
     purchaseCostMinor: asset.purchaseCostMinor ?? null,

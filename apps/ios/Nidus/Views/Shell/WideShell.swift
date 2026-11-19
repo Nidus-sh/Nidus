@@ -4,7 +4,7 @@ import SwiftUI
 /// the four main areas, then every module the person can open.
 enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
     case home, search, inbox
-    case assets, inventory, people
+    case assets, inventory, people, receipts
     case counts, discovery, support
     case projects, mileage, time
     case locations, categories, invoices, inventoryActivity
@@ -39,6 +39,7 @@ enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
     var route: Route? {
         switch self {
         case .inbox: .inbox
+        case .receipts: .screen(.receipts)
         case .counts: .counts
         case .discovery: .discovery(.new)
         case .support: .screen(.support)
@@ -65,6 +66,7 @@ enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
         case .assets: "Assets"
         case .inventory: "Inventory"
         case .people: "People"
+        case .receipts: "Receipts"
         case .counts: "Count stock"
         case .discovery: "Discovery"
         case .support: "Support tickets"
@@ -90,6 +92,7 @@ enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
         case .assets: "laptopcomputer"
         case .inventory: "shippingbox"
         case .people: "person.2"
+        case .receipts: "signature"
         case .counts: "number.square"
         case .discovery: "antenna.radiowaves.left.and.right"
         case .support: "lifepreserver"
@@ -124,6 +127,7 @@ enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
         case .assets: return can("assets.read")
         case .inventory: return can("inventory.read")
         case .people: return can("people.read")
+        case .receipts: return store.has("receipts") && (can("people.read") || can("acknowledgments.respond"))
         case .counts: return can("inventory.write") || can("assets.write")
         case .discovery: return can("discovery.read")
         case .support: return can("support.read")
@@ -147,6 +151,7 @@ enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
         case .assets: AssetListView()
         case .inventory: StockListView()
         case .people: PeopleListView()
+        case .receipts: ReceiptListView()
         case .counts: CountSessionView()
         case .discovery: DiscoveryView(bucket: .new)
         case .support: SupportView()
@@ -166,7 +171,7 @@ enum SidebarItem: String, Hashable, CaseIterable, Identifiable {
 
     static let groups: [(title: String?, items: [SidebarItem])] = [
         (nil, [.home, .search, .inbox]),
-        ("Records", [.assets, .inventory, .people]),
+        ("Records", [.assets, .inventory, .people, .receipts]),
         ("Work", [.counts, .discovery, .support]),
         ("Projects and field", [.projects, .mileage, .time]),
         ("Catalog", [.locations, .categories, .invoices, .inventoryActivity]),

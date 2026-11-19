@@ -55,7 +55,12 @@ async function scopedAsset(ctx: Reader, tenantId: Id<"tenants">, scope: Location
 }
 
 function held(asset: Doc<"assets">) {
-  return asset.status === "assigned" || Boolean(asset.assigneeId) || Boolean(asset.assigneePersonId);
+  return (
+    asset.status === "assigned" ||
+    Boolean(asset.assigneeId) ||
+    Boolean(asset.assigneePersonId) ||
+    Boolean(asset.assigneeLocationId)
+  );
 }
 
 function presentRecord(row: Doc<"maintenanceRecords">, opener: string | null) {

@@ -3,7 +3,8 @@ import { RECEIPT_STATUSES, RECEIPT_STATUS_LABELS, type ReceiptStatus } from "@it
 import { createFileRoute, Outlet, useMatch } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { useState } from "react";
-import { FilterSelect, Page, PageHeader, Toolbar } from "~/components/page-kit";
+import { FilterSelect, Page, PageHeader, SearchInput, Toolbar } from "~/components/page-kit";
+import { useDebounced } from "~/lib/use-debounced";
 import { ReceiptsTable } from "~/components/receipts";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { useFeature } from "~/lib/features";
@@ -36,9 +37,11 @@ function ReceiptsList() {
   const canReadAll = access?.permissions.includes("people.read") ?? false;
   const mine = useQuery(api.receipts.listMine, access ? {} : "skip");
   const [status, setStatus] = useState<ReceiptStatus | typeof ALL>("pending");
+  const [search, setSearch] = useState("");
+  const term = useDebounced(search.trim(), 250);
   const everyone = useQuery(
     api.receipts.list,
-    canReadAll ? (status === ALL ? {} : { status }) : "skip",
+    canReadAll ? { ...(status === ALL ? {} : { status }), ...(term ? { search: term } : {}) } : "skip",
   );
 
   const mineTable = (
@@ -59,6 +62,12 @@ function ReceiptsList() {
           </TabsList>
           <TabsContent value="everyone" className="flex flex-col gap-3">
             <Toolbar>
+              <SearchInput
+                value={search}
+                onChange={setSearch}
+                placeholder="Person, reference, tag or serial"
+                label="Search receipts"
+              />
               <FilterSelect
                 ariaLabel="Status"
                 value={status}
@@ -74,7 +83,13 @@ function ReceiptsList() {
               showRecipient
               empty="No receipts match. Request one from a person's page, or when assigning an asset or issuing stock."
             />
-            {everyone?.capped ? <p className="text-xs text-muted-foreground">Showing the 100 most recent.</p> : null}
+            {everyone?.capped ? (
+              <p className="text-xs text-muted-foreground">
+                {term
+                  ? "Showing the first 100 matches among recent receipts. Type more to narrow it down."
+                  : "Showing the 100 most recent. Search to find older ones."}
+              </p>
+            ) : null}
           </TabsContent>
           <TabsContent value="mine">{mineTable}</TabsContent>
         </Tabs>

@@ -383,6 +383,18 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "assign-location",
+        heading: "Assigning an asset to a location",
+        blocks: [
+          p(
+            "Some things belong to a place rather than a person: a conference-room display, a front-desk printer, a kiosk. On the asset's **Assign** form, switch to **Location** and pick the place (in the app you can also scan its location label). The asset becomes **Assigned**, held by that location, and moves there if it was somewhere else.",
+          ),
+          p(
+            "Nobody signs for a location, so no acknowledgment or receipt is sent. The assignment shows in the asset's history and on the location's page. Moving the asset later moves the assignment with it. **Return to stock** ends it as usual.",
+          ),
+        ],
+      },
+      {
         id: "acknowledgment",
         heading: "Acknowledgments",
         blocks: [
@@ -427,6 +439,18 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           p(
             "The person gets an email with a link they can sign from without signing in. The link works for 14 days. People with an account can also sign from **Receipts** or their dashboard.",
+          ),
+        ],
+      },
+      {
+        id: "find",
+        heading: "Finding a receipt",
+        blocks: [
+          p(
+            "**Receipts** lists every receipt, newest first, for people who can see People. Search by the person's name or email, the receipt's reference (such as AB12-CD34), or an item's asset tag, serial, SKU or name, and filter by status.",
+          ),
+          p(
+            "In the iPhone and iPad app, open **Receipts** from Home, the sidebar, or the button at the top of **People**. **Mine** shows the receipts you were asked to sign.",
           ),
         ],
       },

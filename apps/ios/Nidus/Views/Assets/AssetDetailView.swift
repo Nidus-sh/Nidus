@@ -204,6 +204,9 @@ struct AssetDetailView: View {
     }
 
     private func holderRoute(_ asset: AssetDetail, name: String) -> Route? {
+        if asset.assigneeKind == "location", let locationId = asset.assigneeLocationId {
+            return .location(locationId)
+        }
         if asset.assigneeKind == "directory", let personId = asset.assigneePersonId {
             return .directoryPerson(personId: personId, name: name)
         }
@@ -254,9 +257,9 @@ struct AssetDetailView: View {
                         }
                     }
                     if let holder = asset.assigneeName {
-                        headerLink(holder, systemImage: "person.fill", route: holderRoute(asset, name: holder))
+                        headerLink(holder, systemImage: asset.assigneeKind == "location" ? "mappin.and.ellipse" : "person.fill", route: holderRoute(asset, name: holder))
                     }
-                    if let location = asset.locationName {
+                    if let location = asset.locationName, asset.assigneeKind != "location" {
                         headerLink(location, systemImage: "mappin", route: asset.locationId.map(Route.location))
                     }
                 }
@@ -329,6 +332,8 @@ struct AssetDetailView: View {
                 RouteLink(Route.directoryPerson(personId: personId, name: name)) {
                     LabeledContent("Held by", value: name)
                 }
+            } else if asset.assigneeKind == "location", let name = asset.assigneeName {
+                LabeledContent("Assigned to", value: name)
             }
         }
     }
