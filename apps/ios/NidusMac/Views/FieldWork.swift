@@ -174,7 +174,7 @@ struct ProjectFormSheet: View {
             TextField("Cost center", text: $costCenter)
             HStack {
                 TextField("Budget", text: $budget)
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
         }
         .onAppear {
@@ -518,7 +518,7 @@ struct TripFormSheet: View {
             TextField("Notes", text: $notes, axis: .vertical)
             HStack {
                 TextField("Expenses (tolls, parking)", text: $expense)
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
             if existing == nil && config.approvals { Toggle("Submit for approval", isOn: $submit) }
         }

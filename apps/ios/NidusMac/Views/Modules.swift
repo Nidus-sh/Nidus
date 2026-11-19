@@ -408,7 +408,7 @@ struct LicenseFormSheet: View {
             TextField("Seats", text: $seats, prompt: Text("Unlimited"))
             HStack {
                 TextField("Cost", text: $cost)
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
                 Picker("", selection: $billing) { ForEach(ModuleLabels.order.billing, id: \.self) { Text(ModuleLabels.billing[$0]!).tag($0) } }.labelsHidden().frame(width: 120)
             }
             Toggle("Renewal date", isOn: $hasRenewal)
@@ -661,7 +661,7 @@ struct ContractFormSheet: View {
             Toggle("Renews automatically", isOn: $autoRenews)
             HStack {
                 TextField("Cost", text: $cost)
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
                 Picker("", selection: $billing) { ForEach(ModuleLabels.order.billing, id: \.self) { Text(ModuleLabels.billing[$0]!).tag($0) } }.labelsHidden().frame(width: 120)
             }
             TextField("Notes", text: $notes, axis: .vertical)
@@ -933,7 +933,7 @@ struct CloseRepairSheet: View {
             TextField("Resolution", text: $resolution, axis: .vertical)
             HStack {
                 TextField("Cost", text: $cost)
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
         }
     }
@@ -993,7 +993,7 @@ struct DisposeSheet: View {
             }
             HStack {
                 TextField("Proceeds", text: $proceeds)
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
             TextField(wipe == "none" ? "Why it was not wiped (required)" : "Notes", text: $notes, axis: .vertical)
         }

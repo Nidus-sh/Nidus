@@ -661,9 +661,12 @@ struct CategoriesView: View {
     @Environment(SessionStore.self) private var store
     @Environment(Navigator.self) private var navigator
     @State private var creating = false
+    /// Archived categories stay hidden unless asked for, like the web.
+    @AppStorage("nidus.categories.showArchived") private var showArchived = false
 
     var body: some View {
-        Loaded(load: { try await store.convex.allCategories() }) { categories, reload in
+        Loaded(load: { try await store.convex.allCategories() }) { all, reload in
+            let categories = showArchived ? all : all.filter { !$0.isArchived }
             Table(categories) {
                 TableColumn("Name") { row in
                     HStack {
@@ -676,6 +679,10 @@ struct CategoriesView: View {
             .sheet(isPresented: $creating) { CategoryFormSheet(existing: nil) { Task { await reload() } } }
         }
         .toolbar {
+            ToolbarItem {
+                Toggle("Show Archived", systemImage: "archivebox", isOn: $showArchived)
+                    .help(showArchived ? "Hide archived categories" : "Show archived categories")
+            }
             if store.can("assets.write") || store.can("inventory.write") {
                 ToolbarItem { Button("New Category", systemImage: "plus") { creating = true }.keyboardShortcut("n", modifiers: .command) }
             }
