@@ -248,7 +248,7 @@ export const links = query({
         const asset = await ctx.db.get(link.targetId as Id<"assets">);
         if (!asset || asset.tenantId !== tenantId) continue;
         const outOfScope = !inScope(access.scope, asset.locationId);
-        const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId);
+        const holder = await holderLabel(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
         const location = asset.locationId ? await ctx.db.get(asset.locationId) : null;
         assets.push({
           linkId: link._id,

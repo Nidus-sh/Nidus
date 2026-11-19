@@ -538,7 +538,11 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
     }
     // Someone holds it: details and condition stay editable, but status and
     // location follow custody (return to stock, transfer).
-    const held = asset.status === "assigned" || Boolean(asset.assigneeId) || Boolean(asset.assigneePersonId);
+    const held =
+      asset.status === "assigned" ||
+      Boolean(asset.assigneeId) ||
+      Boolean(asset.assigneePersonId) ||
+      Boolean(asset.assigneeLocationId);
     if (held) {
       if (args.status !== asset.status) {
         throw itamError("BAD_REQUEST", "Return the asset before changing its status.");
@@ -1002,7 +1006,23 @@ async function transferAssetAs(ctx: MutationCtx, access: AssetActor, args: Trans
       ...(note ? { note } : {}),
       ...(key ? { idempotencyKey: key } : {}),
     });
-    await ctx.db.patch(asset._id, { locationId: location._id, updatedAt: now });
+    await ctx.db.patch(asset._id, {
+      locationId: location._id,
+      updatedAt: now,
+      // An asset assigned to a place is held by wherever it is moved to.
+      ...(asset.assigneeLocationId ? { assigneeLocationId: location._id } : {}),
+    });
+    if (asset.assigneeLocationId) {
+      const held = await ctx.db
+        .query("custodyAssignments")
+        .withIndex("by_company_asset_status", (q) =>
+          q.eq("tenantId", access.company._id).eq("assetId", asset._id).eq("status", "active"),
+        )
+        .take(1);
+      if (held[0]?.assigneeLocationId) {
+        await ctx.db.patch(held[0]._id, { assigneeLocationId: location._id, locationId: location._id });
+      }
+    }
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
@@ -1058,14 +1078,20 @@ function guardAsset(
 export async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
   const category = await ctx.db.get(asset.categoryId);
   const location = asset.locationId ? await ctx.db.get(asset.locationId) : null;
-  const assignee = await holderLabel(ctx, asset.tenantId, asset.assigneeId, asset.assigneePersonId);
+  const assignee = await holderLabel(
+    ctx,
+    asset.tenantId,
+    asset.assigneeId,
+    asset.assigneePersonId,
+    asset.assigneeLocationId,
+  );
   return {
     id: asset._id,
     assetTag: asset.assetTag,
     make: asset.make ?? null,
     model: asset.model ?? null,
     assigneeName: assignee?.name ?? null,
-    /** "directory" when the holder has no Nidus login (#65). */
+    /** "directory" when the holder has no Nidus login (#65); "location" when assigned to a place. */
     assigneeKind: assignee?.kind ?? null,
     name: asset.name,
     status: asset.status,
@@ -1077,6 +1103,7 @@ export async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets
     locationId: asset.locationId ?? null,
     assigneeId: asset.assigneeId ?? null,
     assigneePersonId: asset.assigneePersonId ?? null,
+    assigneeLocationId: asset.assigneeLocationId ?? null,
     isArchived: asset.isArchived,
   };
 }

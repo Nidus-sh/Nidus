@@ -165,6 +165,23 @@ describe("staff receipts", () => {
     expect(audit).toEqual(["receipt.requested", "receipt.signed"]);
   });
 
+  test("the company list finds receipts by person, reference, or asset tag", async () => {
+    const { admin, veraId, laptop } = await boot();
+    const first = await admin.mutation(api.custody.assign, { assetId: await laptop("LT-31"), assigneeId: veraId, requestReceipt: true });
+    await admin.mutation(api.custody.assign, { assetId: await laptop("LT-32"), assigneeId: veraId, requestReceipt: true });
+    const all = await admin.query(api.receipts.list, {});
+    expect(all.receipts).toHaveLength(2);
+    const one = all.receipts.find((row) => row.id === first.receiptId)!;
+
+    const byTag = await admin.query(api.receipts.list, { search: "lt-31" });
+    expect(byTag.receipts.map((row) => row.id)).toEqual([first.receiptId]);
+    const byReference = await admin.query(api.receipts.list, { search: one.reference.replace("-", " ").toLowerCase() });
+    expect(byReference.receipts.map((row) => row.id)).toEqual([first.receiptId]);
+    expect((await admin.query(api.receipts.list, { search: "vera" })).receipts).toHaveLength(2);
+    expect((await admin.query(api.receipts.list, { search: "vera", status: "signed" })).receipts).toHaveLength(0);
+    expect((await admin.query(api.receipts.list, { search: "nobody-like-this" })).receipts).toHaveLength(0);
+  });
+
   test("signed in person on IT's device: no signing email, IT is the witness, and the signed copy is queued", async () => {
     const { t, admin, vera, walt, veraId, laptop } = await boot();
     const assetId = await laptop("LT-IP");

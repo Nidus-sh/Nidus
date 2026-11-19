@@ -142,27 +142,60 @@ export const listMine = query({
   },
 });
 
-/** Every receipt in the company, for people who read custody history. */
+/** Newest receipts a `list` search looks through. */
+const SEARCH_SCAN = 1000;
+
+/** Lowercased, with spaces and dashes dropped, so "ab12 cd34" finds AB12-CD34. */
+function searchKey(value: string) {
+  return value.toLowerCase().replace(/[\s-]+/g, "");
+}
+
+/** A receipt matches when its person, email, reference, or an item's tag, serial, SKU or name does. */
+function receiptMatches(row: Doc<"staffReceipts">, needle: string) {
+  const fields = [row.recipientName, row.recipientEmail ?? "", receiptReference(row.contentHash)];
+  for (const line of readLines(row)) {
+    fields.push(line.name);
+    if (line.kind === "asset") fields.push(line.assetTag, line.serial ?? "");
+    else fields.push(line.sku);
+  }
+  return fields.some((field) => field && searchKey(field).includes(needle));
+}
+
+/**
+ * Every receipt in the company, for people who read custody history. `search`
+ * matches the person, their email, the reference, or an item's tag, serial,
+ * SKU or name, across the newest receipts.
+ */
 export const list = query({
-  args: { status: v.optional(receiptStatus) },
+  args: { status: v.optional(receiptStatus), search: v.optional(v.string()) },
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "people.read");
     await assertModuleOn(ctx, access.company._id, "receipts");
     const status = args.status;
-    const rows = status
+    const needle = searchKey(args.search?.trim().slice(0, 100) ?? "");
+    const take = needle ? SEARCH_SCAN : LIST_LIMIT;
+    const scanned = status
       ? await ctx.db
           .query("staffReceipts")
           .withIndex("by_company_status_requested", (q) =>
             q.eq("tenantId", access.company._id).eq("status", status),
           )
           .order("desc")
-          .take(LIST_LIMIT)
+          .take(take)
       : await ctx.db
           .query("staffReceipts")
           .withIndex("by_company_and_requested", (q) => q.eq("tenantId", access.company._id))
           .order("desc")
-          .take(LIST_LIMIT);
-    return { receipts: await withChangeFlags(ctx, rows), capped: rows.length >= LIST_LIMIT };
+          .take(take);
+    if (!needle) {
+      return { receipts: await withChangeFlags(ctx, scanned), capped: scanned.length >= LIST_LIMIT };
+    }
+    const matched = scanned.filter((row) => receiptMatches(row, needle));
+    const rows = matched.slice(0, LIST_LIMIT);
+    return {
+      receipts: await withChangeFlags(ctx, rows),
+      capped: matched.length > LIST_LIMIT || scanned.length >= SEARCH_SCAN,
+    };
   },
 });
 

@@ -1,12 +1,22 @@
 import SwiftUI
 
-/// Hand an asset to an account holder or a directory person.
+/// Hand an asset to an account holder or a directory person, or assign it to a location.
 struct AssignAssetSheet: View {
     @Environment(SessionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     let asset: AssetDetail
     var done: () -> Void
 
+    enum Holder: String, CaseIterable, Identifiable {
+        case person, location
+        var id: String { rawValue }
+        var label: String { self == .person ? "Person" : "Location" }
+    }
+
+    @State private var holder: Holder = .person
+    @State private var locationId: ConvexID?
+    @State private var locations: [Location] = []
+    @State private var scanningLocation = false
     @State private var recipient: Recipient?
     @State private var projectId: ConvexID?
     @State private var notes = ""
@@ -28,11 +38,28 @@ struct AssignAssetSheet: View {
                     LabeledContent("Asset", value: asset.name)
                     LabeledContent("Tag", value: asset.assetTag)
                 }
-                Section("Give to") {
-                    NavigationLink {
-                        RecipientPicker(selection: $recipient)
-                    } label: {
-                        LabeledContent("Person", value: recipient?.displayName ?? "Choose…")
+                Section {
+                    Picker("Assign to", selection: $holder) {
+                        ForEach(Holder.allCases) { Text($0.label).tag($0) }
+                    }
+                    .pickerStyle(.segmented)
+                    .listRowBackground(Color.clear)
+                    .listRowInsets(EdgeInsets())
+                }
+                if holder == .person {
+                    Section("Give to") {
+                        NavigationLink {
+                            RecipientPicker(selection: $recipient)
+                        } label: {
+                            LabeledContent("Person", value: recipient?.displayName ?? "Choose…")
+                        }
+                    }
+                } else {
+                    Section {
+                        LocationPicker(title: "Location", locations: locations, selection: $locationId, noneLabel: "Choose…")
+                        Button("Scan location label", systemImage: "barcode.viewfinder") { scanningLocation = true }
+                    } footer: {
+                        Text("For things that live in a place, such as a room display or a shared printer. The asset moves there and nobody signs for it.")
                     }
                 }
                 if offersProject {
@@ -42,7 +69,7 @@ struct AssignAssetSheet: View {
                         Text("Optional. The asset is added to the project as deployed.")
                     }
                 }
-                if store.has("receipts"), recipient != nil {
+                if store.has("receipts"), holder == .person, recipient != nil {
                     Section {
                         Toggle("Sign a receipt on this device now", isOn: $signHere)
                     } footer: {
@@ -52,7 +79,9 @@ struct AssignAssetSheet: View {
                 Section {
                     TextField("Notes", text: $notes, axis: .vertical)
                 } footer: {
-                    if recipient?.isDirectoryOnly == true {
+                    if holder == .location {
+                        EmptyView()
+                    } else if recipient?.isDirectoryOnly == true {
                         Text("This person has no Nidus sign-in, so no acknowledgment is collected.")
                     } else {
                         Text("Account holders are asked to sign for the equipment.")
@@ -67,7 +96,17 @@ struct AssignAssetSheet: View {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
                 ToolbarItem(placement: .confirmationAction) {
                     Button("Assign", role: .confirm) { Task { await submit() } }
-                        .disabled(recipient == nil || busy)
+                        .disabled((holder == .person ? recipient == nil : locationId == nil) || busy)
+                }
+            }
+            .task(id: holder) {
+                guard holder == .location, locations.isEmpty else { return }
+                locations = (try? await store.convex.locations()) ?? []
+            }
+            .fullScreenCover(isPresented: $scanningLocation) {
+                CodeCaptureView(title: "Scan location") { code in
+                    scanningLocation = false
+                    Task { await resolveLocation(code) }
                 }
             }
             .avoidsDuoKeyboard()
@@ -83,16 +122,31 @@ struct AssignAssetSheet: View {
 
     private struct AssignSigning: Identifiable { let id: ConvexID }
 
+    private func resolveLocation(_ code: String) async {
+        let hits = (try? await store.convex.identify(code)) ?? []
+        if case let .location(id, _, _) = hits.first(where: { if case .location = $0 { true } else { false } }) {
+            if locations.isEmpty { locations = (try? await store.convex.locations()) ?? [] }
+            locationId = id
+            error = nil
+        } else {
+            error = "\(code) is not a location label."
+        }
+    }
+
     private func submit() async {
-        guard let recipient else { return }
         busy = true
         defer { busy = false }
         do {
             var receiptId: ConvexID?
-            if signHere, store.has("receipts") {
+            if holder == .location {
+                guard let locationId else { return }
+                try await store.convex.assignToLocation(asset.id, locationId: locationId, notes: notes.nilIfBlank)
+            } else if let recipient, signHere, store.has("receipts") {
                 receiptId = try await store.convex.assignForInPersonReceipt(asset.id, to: recipient, notes: notes.nilIfBlank)
-            } else {
+            } else if let recipient {
                 try await store.convex.assign(asset.id, to: recipient, notes: notes.nilIfBlank)
+            } else {
+                return
             }
             if let projectId {
                 do {

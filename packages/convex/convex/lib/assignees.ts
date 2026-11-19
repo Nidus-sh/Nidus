@@ -14,6 +14,9 @@ type Reader = QueryCtx | MutationCtx;
  */
 export type HolderKind = "account" | "directory";
 
+/** How a holder is shown: a person, or a location an asset was assigned to. */
+export type HolderLabelKind = HolderKind | "location";
+
 export type ResolvedHolder = {
   userId: Id<"users"> | undefined;
   personId: Id<"directoryPeople"> | undefined;
@@ -87,13 +90,18 @@ export async function personForUser(ctx: Reader, tenantId: Id<"tenants">, userId
   return rows.find((row) => row.tenantId === tenantId && !row.excluded) ?? null;
 }
 
-/** Display name and kind for a stored holder; the account name wins when both exist. */
+/**
+ * Display name and kind for a stored holder; the account name wins when both
+ * exist. A location holder (an asset assigned to a place) is used only when
+ * no person is set.
+ */
 export async function holderLabel(
   ctx: Reader,
   tenantId: Id<"tenants">,
   userId: Id<"users"> | undefined,
   personId: Id<"directoryPeople"> | undefined,
-): Promise<{ name: string; kind: HolderKind } | null> {
+  locationId?: Id<"locations">,
+): Promise<{ name: string; kind: HolderLabelKind } | null> {
   if (userId) {
     const user = await ctx.db.get(userId);
     if (user && user.tenantId === tenantId) return { name: user.displayName, kind: "account" };
@@ -103,6 +111,10 @@ export async function holderLabel(
     if (person && person.tenantId === tenantId) {
       return { name: person.displayName, kind: person.userId ? "account" : "directory" };
     }
+  }
+  if (locationId) {
+    const location = await ctx.db.get(locationId);
+    if (location && location.tenantId === tenantId) return { name: location.name, kind: "location" };
   }
   return null;
 }
