@@ -1292,6 +1292,16 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - **Reading it.** Operator console → Demo feedback. Each one is emailed to `ITAM_DEMO_FEEDBACK_EMAIL`, or `ITAM_BUG_REPORT_EMAIL` when that isn't set; with neither, it's only in the console.
 - **Privacy page** has a Demo feedback paragraph.
 
+## Demo guided tour (web, 2026-11-21)
+
+- **What.** A card in the corner of the web demo (above the tab bar on a phone) walks through Dashboard, Assets, People, Inventory, Discovery, Invoices, Licenses, Receipts, Projects and Reports, opening each page as it goes. The page's sidebar item gets a ring. The last step offers a free trial (`/start` on the apex). Steps live in `apps/web/src/lib/demo-tour.ts`; the card is `components/demo-tour.tsx`.
+- **When.** It opens by itself on a browser's first demo visit, resumes at the saved step after a reload, and stays closed once closed or finished. "Take the tour" in the demo bar starts it again. State is per browser (`localStorage` `nidus.demoTour`), not on the server, because every visitor shares the demo user.
+- **Pages, not element pointers.** Each step points at a whole page, not a button inside it, so page redesigns don't break the tour. Steps for pages the demo user can't see are dropped.
+- **Not tracked.** No analytics events; the PostHog allow-list is unchanged. The iOS/Mac demo has no tour.
+- **Every module has data.** `lib/demoSeedModules.ts` (called from `seedCompanyData`, so dev's `acme` gets it too) fills licenses and seats, contracts with covered assets, repairs and disposals, the loaner pool with an overdue loan, onboarding/offboarding checklists (demo only: acme's directory rows arrive after the seed), signed and pending receipts, five projects with tasks and links, vehicles, mileage and time in every approval state, cost center budgets for the current fiscal year (assets now carry a cost center), three scheduled reports, and a shelf count with two open discrepancies. The demo user's trips and hours fall in the current month and week, since Mileage and Time open on "Mine". The tour has a step for each of these pages (19 steps).
+- **Local `/demo` stays local.** On localhost, 127.0.0.1 or [::1] the demo launch goes to `/dashboard?previewHost=demo.<apex>` on the same origin. It used to send you to the real `demo.nidus.sh`, which has no local session, so you landed on a sign-in page.
+- **`formatWhen` handles future times.** It used to call any future time "today", which showed every loan due date and reservation as due today; it now says "tomorrow", "in 3d" or the date.
+
 ## Email design and unsubscribe (2026-11-15)
 - Every Resend email shares one redesigned layout (`lib/email/templates.ts`): a thin brand color bar, the logo and name on white, bordered fact tables, boxed notes, and small print under the card that says why the person got the email.
 - Only optional mail can be unsubscribed: alert rule emails, the daily digest, and the owner's trial and grant ending reminders (`lib/email/unsubscribe.ts`). Account, security, invite, receipt and acknowledgment mail cannot. Approvals and other notices that ignore personal settings link to settings only.

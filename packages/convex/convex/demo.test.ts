@@ -59,6 +59,33 @@ describe("public demo company", () => {
     expect(counts.notifications.every((note) => note.userId === demoUser._id)).toBe(true);
   });
 
+  test("seed puts rows in every module, and its receipts verify", async () => {
+    const { t, tenantId } = await provisioned();
+    await t.mutation(internal.demo.seed, { tenantId });
+    const tables = [
+      "softwareLicenses", "licenseSeats", "contracts", "contractAssets", "maintenanceRecords", "assetDisposals",
+      "loanerAssets", "loans", "lifecycleTemplates", "lifecycleChecklists", "lifecycleTasks", "staffReceipts",
+      "projects", "projectTasks", "projectLinks", "mileageRates", "mileageTrips", "timeEntries", "vehicles",
+      "costCenterBudgets", "reportSchedules", "countSessions", "countLines", "discrepancies",
+    ] as const;
+    const result = await t.run(async (ctx) => {
+      const counts: Record<string, number> = {};
+      for (const table of tables) {
+        counts[table] = (await ctx.db.query(table).collect()).filter((row) => row.tenantId === tenantId).length;
+      }
+      const { verifyReceipt } = await import("./lib/receipts");
+      const receipts = await ctx.db.query("staffReceipts").collect();
+      const checks = await Promise.all(receipts.map((row) => verifyReceipt(row)));
+      const trips = await ctx.db.query("mileageTrips").collect();
+      return { counts, intact: checks.every((check) => check.intact), signed: receipts.filter((row) => row.status === "signed").length, tripStatuses: new Set(trips.map((trip) => trip.status)).size };
+    });
+    for (const table of tables) expect(result.counts[table], table).toBeGreaterThan(0);
+    expect(result.intact).toBe(true);
+    expect(result.signed).toBeGreaterThan(0);
+    // Drafts, submitted, approved, rejected and paid, so Approvals has work.
+    expect(result.tripStatuses).toBe(5);
+  });
+
   test("sign-in material is rate limited per address", async () => {
     const { t } = await provisioned();
     const first = await t.mutation(internal.demo.signInMaterial, { clientIp: "203.0.113.9" });

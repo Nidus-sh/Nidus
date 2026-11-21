@@ -211,8 +211,19 @@ export function DetailList({ items, className }: { items: Array<[ReactNode, Reac
 /** Short relative time for recent events, a date for older ones. */
 export function formatWhen(timestamp: number) {
   const date = new Date(timestamp);
-  const days = Math.floor((Date.now() - timestamp) / 86_400_000);
-  if (days < 1) return `today ${date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" })}`;
+  const now = new Date();
+  const time = date.toLocaleTimeString([], { hour: "numeric", minute: "2-digit" });
+  // Future times (loan due dates, reservations) count calendar days ahead.
+  if (timestamp > now.getTime()) {
+    const startOf = (value: Date) => new Date(value.getFullYear(), value.getMonth(), value.getDate()).getTime();
+    const ahead = Math.round((startOf(date) - startOf(now)) / 86_400_000);
+    if (ahead === 0) return `today ${time}`;
+    if (ahead === 1) return `tomorrow ${time}`;
+    if (ahead < 7) return `in ${ahead}d`;
+    return date.toLocaleDateString([], { month: "short", day: "numeric", year: ahead > 300 ? "numeric" : undefined });
+  }
+  const days = Math.floor((now.getTime() - timestamp) / 86_400_000);
+  if (days < 1) return `today ${time}`;
   if (days < 7) return `${days}d ago`;
   return date.toLocaleDateString([], { month: "short", day: "numeric", year: days > 300 ? "numeric" : undefined });
 }
