@@ -2,7 +2,7 @@ import { DEMO_COMPANY_SLUG, MEMBERSHIP_REFRESH_MS, type Permission } from "@itam
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
-import { Bug, ChevronDown, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, Smartphone, UserRound } from "lucide-react";
+import { Bug, ChevronDown, Compass, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, Smartphone, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
 import { useScoped } from "~/components/scope-notice";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
@@ -52,6 +52,7 @@ import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
 import { DemoExitDialog, demoFeedbackSent } from "~/components/demo-exit-dialog";
+import { DemoTourCard, useDemoTour } from "~/components/demo-tour";
 import { InstallAppMenuItem, IosInstallDialog, useInstallAction } from "~/components/pwa";
 import { apexFromEnv, marketingHomeUrl, resolveBrowserHost } from "~/lib/company-host";
 import { CapBanner, PaymentBanner, TrialBanner } from "~/components/cap-banner";
@@ -122,6 +123,10 @@ export function AppShell({
   const [demoExitOpen, setDemoExitOpen] = useState(false);
   // Ask for feedback on the way out, unless this browser already sent some.
   const requestDemoExit = () => (demoFeedbackSent() ? exitDemo() : setDemoExitOpen(true));
+  const visiblePaths = useMemo(() => visible.map((item) => item.to), [visible]);
+  const tour = useDemoTour(isDemo, visiblePaths);
+  // The sidebar item for the page the tour is showing gets a ring.
+  const tourPath = tour.step && tour.index > 0 && tour.index < tour.steps.length - 1 ? tour.step.path : null;
 
   // iOS reads this when "Add to Home Screen" is tapped, so the icon label is the company brand.
   useEffect(() => {
@@ -167,7 +172,7 @@ export function AppShell({
         </SidebarHeader>
         <SidebarContent>
           {sections.map((section) => (
-            <NavSectionGroup key={section.key} section={section} pathname={pathname} />
+            <NavSectionGroup key={section.key} section={section} pathname={pathname} tourPath={tourPath} />
           ))}
         </SidebarContent>
         <SidebarFooter>
@@ -190,13 +195,14 @@ export function AppShell({
           </p>
         </div>
         <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
-          {isDemo ? <DemoBanner onExit={requestDemoExit} /> : null}
+          {isDemo ? <DemoBanner onExit={requestDemoExit} onTour={tour.step ? null : tour.start} /> : null}
           <PaymentBanner />
           <TrialBanner />
           <CapBanner />
           <MyColorsContext.Provider value={myColors}>{children}</MyColorsContext.Provider>
         </div>
         <MobileTabBar tabs={tabs} pathname={pathname} />
+        {isDemo ? <DemoTourCard tour={tour} pathname={pathname} /> : null}
       </SidebarInset>
       </GlobalSearchProvider>
     </SidebarProvider>
@@ -338,14 +344,20 @@ function pathIsActive(pathname: string, to: string) {
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
-function NavLeaf({ item, pathname }: { item: NavItem; pathname: string }) {
+function NavLeaf({ item, pathname, tourPath }: { item: NavItem; pathname: string; tourPath?: string | null }) {
   const active = pathIsActive(pathname, item.to);
+  const toured = tourPath === item.to;
   const Icon = item.icon;
   // Scan stays on the phone tab bar and in the phone sheet. The persistent
   // sidebar (md and up) is for desk work, so the camera entry is hidden there.
   return (
     <SidebarMenuItem className={item.to === "/scan" ? "md:hidden" : undefined}>
-      <SidebarMenuButton asChild isActive={active} tooltip={item.label} className="max-md:h-11">
+      <SidebarMenuButton
+        asChild
+        isActive={active}
+        tooltip={item.label}
+        className={`max-md:h-11 ${toured ? "ring-2 ring-primary ring-offset-1 ring-offset-sidebar" : ""}`}
+      >
         <Link to={item.to} aria-current={active ? "page" : undefined}>
           <Icon />
           <span>{item.label}</span>
@@ -381,9 +393,9 @@ function writeClosedSections(keys: string[]) {
  * always open. In the icon-only sidebar the headings are hidden, so every
  * section stays open and all icons show.
  */
-function NavSectionGroup({ section, pathname }: { section: NavSection; pathname: string }) {
+function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection; pathname: string; tourPath?: string | null }) {
   const { state, isMobile } = useSidebar();
-  const containsActive = section.items.some((item) => pathIsActive(pathname, item.to));
+  const containsActive = section.items.some((item) => pathIsActive(pathname, item.to) || item.to === tourPath);
   const [open, setOpen] = useState(true);
   useEffect(() => {
     setOpen(!readClosedSections().includes(section.key));
@@ -416,7 +428,7 @@ function NavSectionGroup({ section, pathname }: { section: NavSection; pathname:
           <SidebarGroupContent>
             <SidebarMenu>
               {section.items.map((item) => (
-                <NavLeaf key={item.to} item={item} pathname={pathname} />
+                <NavLeaf key={item.to} item={item} pathname={pathname} tourPath={tourPath} />
               ))}
             </SidebarMenu>
           </SidebarGroupContent>
@@ -549,7 +561,7 @@ function exitDemo() {
 }
 
 /** Says this is the shared public demo, with a way out. */
-function DemoBanner({ onExit }: { onExit: () => void }) {
+function DemoBanner({ onExit, onTour }: { onExit: () => void; onTour: (() => void) | null }) {
   return (
     <div className="mb-4 flex flex-col gap-3 rounded-lg border border-primary/30 bg-primary/5 px-4 py-3 sm:flex-row sm:items-center">
       <MonitorPlay className="hidden size-5 shrink-0 text-primary sm:block" aria-hidden />
@@ -557,9 +569,16 @@ function DemoBanner({ onExit }: { onExit: () => void }) {
         <span className="font-medium">You are in the Nidus demo.</span>{" "}
         <span className="text-muted-foreground">Everyone shares it, and it starts over every night.</span>
       </p>
-      <Button size="sm" variant="outline" className="shrink-0 self-start sm:self-auto" onClick={onExit}>
-        <LogOut aria-hidden /> Exit demo
-      </Button>
+      <div className="flex shrink-0 gap-2 self-start sm:self-auto">
+        {onTour ? (
+          <Button size="sm" variant="outline" onClick={onTour}>
+            <Compass aria-hidden /> Take the tour
+          </Button>
+        ) : null}
+        <Button size="sm" variant="outline" onClick={onExit}>
+          <LogOut aria-hidden /> Exit demo
+        </Button>
+      </div>
     </div>
   );
 }

@@ -73,6 +73,7 @@ import type * as lib_company from "../lib/company.js";
 import type * as lib_companyRequest from "../lib/companyRequest.js";
 import type * as lib_companySignInPlugin from "../lib/companySignInPlugin.js";
 import type * as lib_demoSeed from "../lib/demoSeed.js";
+import type * as lib_demoSeedModules from "../lib/demoSeedModules.js";
 import type * as lib_demoSignInPlugin from "../lib/demoSignInPlugin.js";
 import type * as lib_directoryFake from "../lib/directoryFake.js";
 import type * as lib_directoryGraph from "../lib/directoryGraph.js";
@@ -265,6 +266,7 @@ declare const fullApi: ApiFromModules<{
   "lib/companyRequest": typeof lib_companyRequest;
   "lib/companySignInPlugin": typeof lib_companySignInPlugin;
   "lib/demoSeed": typeof lib_demoSeed;
+  "lib/demoSeedModules": typeof lib_demoSeedModules;
   "lib/demoSignInPlugin": typeof lib_demoSignInPlugin;
   "lib/directoryFake": typeof lib_directoryFake;
   "lib/directoryGraph": typeof lib_directoryGraph;

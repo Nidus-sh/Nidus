@@ -57,8 +57,13 @@ function DemoPage() {
         return;
       }
       track("sign_in_succeeded", { method: "demo" });
+      // On localhost the session belongs to this origin, so stay here and
+      // preview the demo host instead of leaving for the real demo.nidus.sh.
+      const loopback = ["localhost", "127.0.0.1", "[::1]"].includes(window.location.hostname);
       window.location.assign(
-        signInCallbackUrl({ slug: DEMO_COMPANY_SLUG, apexDomain: apexFromEnv(), pageUrl: window.location.href, returnTo: "/" }),
+        loopback
+          ? `/dashboard?previewHost=${encodeURIComponent(`${DEMO_COMPANY_SLUG}.${apexFromEnv()}`)}`
+          : signInCallbackUrl({ slug: DEMO_COMPANY_SLUG, apexDomain: apexFromEnv(), pageUrl: window.location.href, returnTo: "/" }),
       );
     } catch {
       setState({ kind: "error", message: "The demo could not open. Check your connection and try again." });

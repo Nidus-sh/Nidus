@@ -1,7 +1,7 @@
 /**
  * The lived-in demo catalog: people, locations, assets with custody history,
  * stock with movements, tickets, discovery candidates, notifications, and
- * activity. Shared by the dev seed (`devSeed:run`, e.g. dev's `acme`) and the
+ * activity, plus a row or more in every optional module (lib/demoSeedModules.ts). Shared by the dev seed (`devSeed:run`, e.g. dev's `acme`) and the
  * public demo company (`demo.ts`), so both show the same data.
  */
 import { ASSIGNMENT_ACK_TEXT_VERSION, buildSearchText, normalizeSerial } from "@itam/shared";
@@ -9,7 +9,8 @@ import { internal } from "../_generated/api";
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
 import { parseDeltaPage } from "./directoryGraph";
-import { fakeDirectory } from "./directoryFake";
+import { fakeDepartmentCostCenter, fakeDirectory } from "./directoryFake";
+import { seedModuleData } from "./demoSeedModules";
 import { peopleSearchText } from "./directoryPeople";
 
 const DAY = 24 * 60 * 60 * 1000;
@@ -484,6 +485,8 @@ export async function seedCompanyData(
         purchaseDate,
         purchaseCostMinor: model.costMinor,
         purchaseCurrency: "USD",
+        // Charged to the holder's department, else IT, so Budgets has spend per cost center.
+        costCenter: (assignee && fakeDepartmentCostCenter(assignee.dept)) ?? "CC-1100",
         vendor: model.vendor,
         warrantyExpiresAt,
         customFields: [],
@@ -776,6 +779,18 @@ export async function seedCompanyData(
     });
     bump("notifications");
   }
+
+  await seedModuleData(ctx, {
+    tenantId,
+    admin,
+    people,
+    techs,
+    assets,
+    places: { hq: hq.id, austin: austin.id, denver: denver.id, shelfA: chiShelfA.id },
+    rand,
+    now,
+    bump,
+  });
 
   await audit("dev.seeded", "tenants", tenantId, now, admin._id, stats);
   return stats;
