@@ -19,8 +19,12 @@ import { loadGlobalTenets } from "./tenets";
  * - APPSTORE_BUNDLE_ID: the app this deployment sells through, `sh.nidus.app.prod` on prod and
  *   `sh.nidus.app.devbuild` on dev. Its product ids start with it.
  *
- * Prod Convex talks to the Production API only and every other deployment
- * to the Sandbox, so a sandbox purchase never changes a real company.
+ * Prod Convex asks the Production API first and, when Apple does not know the
+ * purchase there, the Sandbox (Apple's advice for review): App Review and
+ * TestFlight buy the Release build in the sandbox. Sandbox subscriptions renew
+ * every few minutes and stop within hours, so a tester's free plan does not
+ * last. Every other deployment uses the Sandbox only, so a production purchase
+ * never reaches dev.
  */
 export type AppStoreConfig = {
   issuerId: string;
@@ -89,7 +93,23 @@ export async function fetchAppStoreSubscription(
 ): Promise<AppStoreSubscriptionSnapshot | null> {
   if (!/^\d{1,30}$/.test(transactionId) || !/^\d{1,30}$/.test(originalTransactionId)) return null;
   const token = await appStoreApiToken(config, Math.floor(Date.now() / 1000));
-  const response = await fetch(`${appStoreApiBase(config.environment)}/inApps/v1/subscriptions/${transactionId}`, {
+  const found = await fetchSubscriptionIn(config.environment, token, transactionId, originalTransactionId);
+  if (found || config.environment !== "Production") return found;
+  return await fetchSubscriptionIn("Sandbox", token, transactionId, originalTransactionId);
+}
+
+/** The environments a deployment accepts purchases from: prod takes Production and (for review and TestFlight) Sandbox. */
+export function appStoreEnvironmentAccepted(config: AppStoreConfig, environment: AppStoreEnvironment) {
+  return environment === config.environment || (config.environment === "Production" && environment === "Sandbox");
+}
+
+async function fetchSubscriptionIn(
+  environment: AppStoreEnvironment,
+  token: string,
+  transactionId: string,
+  originalTransactionId: string,
+): Promise<AppStoreSubscriptionSnapshot | null> {
+  const response = await fetch(`${appStoreApiBase(environment)}/inApps/v1/subscriptions/${transactionId}`, {
     headers: { authorization: `Bearer ${token}` },
   });
   const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;

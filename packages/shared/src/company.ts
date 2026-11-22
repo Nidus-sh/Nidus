@@ -8,12 +8,6 @@ export const LOCAL_PREVIEW_SLUG = "local-preview";
  */
 export const DEMO_COMPANY_SLUG = "demo";
 
-/**
- * The App Review account in the demo company (demo.ts). It signs in with a
- * password and gets the normal app: no demo banner, tour or "Exit demo".
- */
-export const DEMO_REVIEW_EMAIL = "apple@nidus.sh";
-
 /** Every person in the demo company has an address here. Email to it is never sent. */
 export const DEMO_EMAIL_DOMAIN = "acme.example";
 

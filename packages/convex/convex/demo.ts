@@ -19,13 +19,8 @@
  *   pnpm exec convex run --prod demo:provision     # prod
  *
  * Until then the cron and the sign-in do nothing.
- *
- * App Review: Apple needs an email and password to sign in with. When Convex
- * env `DEMO_REVIEW_PASSWORD` is set (8+ characters), every rebuild also makes
- * a second Manager, `apple@nidus.sh`, with that password. Company
- * `demo`, so it sees the same data. Run `demo:reset` after setting it.
  */
-import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN, DEMO_REVIEW_EMAIL } from "@itam/shared";
+import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -33,15 +28,12 @@ import { internalMutation, type MutationCtx, type QueryCtx } from "./_generated/
 import { writeAudit } from "./lib/audit";
 import { isDemoCompany } from "./lib/company";
 import { seedCompanyData } from "./lib/demoSeed";
-import { hashPassword } from "./lib/password";
 import { consumeRateLimits } from "./lib/rateLimit";
 import { seedSystemRoles } from "./lib/seed";
 import { releaseSlug } from "./tenantLifecycle";
 
 export const DEMO_USER_EMAIL = `demo.user@${DEMO_EMAIL_DOMAIN}`;
 const DEMO_USER_NAME = "Demo User";
-/** Password sign-in for App Review, only when `DEMO_REVIEW_PASSWORD` is set. */
-const DEMO_REVIEW_MIN_LENGTH = 8;
 
 /** dev `acme` as of 2026-11-14. */
 const DEMO_COMPANY = {
@@ -103,7 +95,6 @@ async function createDemoCompany(ctx: MutationCtx, now: number) {
     locationScope: "all",
     grantedAt: now,
   });
-  await createReviewUser(ctx, tenantId, manager._id, now);
   await ctx.db.insert("companyModules", {
     tenantId,
     enabled: [...DEMO_COMPANY.modules],
@@ -120,37 +111,6 @@ async function createDemoCompany(ctx: MutationCtx, now: number) {
   });
   await ctx.scheduler.runAfter(0, internal.demo.seed, { tenantId });
   return tenantId;
-}
-
-/** The App Review user (Manager, email and password). Skipped when `DEMO_REVIEW_PASSWORD` is unset or short. */
-async function createReviewUser(ctx: MutationCtx, tenantId: Id<"tenants">, roleId: Id<"roles">, now: number) {
-  const password = process.env.DEMO_REVIEW_PASSWORD ?? "";
-  if (password.length < DEMO_REVIEW_MIN_LENGTH) return null;
-  const userId = await ctx.db.insert("users", {
-    tenantId,
-    betterAuthUserId: `pending:${tenantId}:review`,
-    email: DEMO_REVIEW_EMAIL,
-    displayName: "App Review",
-    jobTitle: "IT Manager",
-    department: "Information Technology",
-    lifecycle: "active",
-    accountEnabled: true,
-    isArchived: false,
-    lastMembershipSyncAt: now,
-    createdAt: now,
-    updatedAt: now,
-  });
-  await ctx.db.insert("userRoleGrants", { tenantId, userId, roleId, source: "signup_bootstrap", locationScope: "all", grantedAt: now });
-  await ctx.db.insert("companyCredentials", {
-    tenantId,
-    userId,
-    email: DEMO_REVIEW_EMAIL,
-    passwordHash: await hashPassword(password),
-    passwordSetAt: now,
-    createdAt: now,
-    updatedAt: now,
-  });
-  return userId;
 }
 
 /** Starts the normal permanent delete (archive, release the subdomain, delete in batches). */
