@@ -6,7 +6,7 @@ import { CheckList, Faq, FeatureCard, PageHero, Section } from "~/components/mar
 import { CONTACT_EMAIL } from "~/lib/seo";
 
 /** Shown at the top of the privacy policy and terms. Change it whenever either text changes. */
-export const LEGAL_UPDATED = "November 14, 2026";
+export const LEGAL_UPDATED = "November 22, 2026";
 
 const mail = (subject: string) => `mailto:${CONTACT_EMAIL}?subject=${encodeURIComponent(subject)}`;
 
@@ -697,8 +697,10 @@ const termsSections: LegalSection[] = [
         <ul>
           <li>
             <strong>Plans and limits.</strong> Plans and add-ons, their prices, and their asset and user limits are shown on the pricing
-            page and in Administration → Billing. Asset limits are soft: Nidus never stops you adding, editing, or scanning assets
-            because of them, but we may ask you to upgrade.
+            page and in Administration → Billing. Nidus never stops you adding, editing, or scanning assets because of a limit. On
+            Starter, Team, and Business paid through the website, each active asset over the plan&apos;s allotment is charged at the price
+            per extra asset shown on the pricing page, on the highest count in the billing period, with the next invoice. On Free and on
+            plans bought through the App Store the limit is soft and we may ask you to upgrade.
           </li>
           <li>
             <strong>Payment.</strong> Paid plans are sold through Link, Stripe's checkout service, which is the seller of record and

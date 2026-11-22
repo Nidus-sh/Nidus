@@ -1513,6 +1513,21 @@ export default defineSchema({
     appleAutoRenew: v.optional(v.boolean()),
     appleEnvironment: v.optional(v.union(v.literal("Production"), v.literal("Sandbox"))),
     appleSyncedAt: v.optional(v.number()),
+    /**
+     * Pay-per-asset overage (2026-11-22, `stripe.reportOverage`). Stripe-billed
+     * Starter, Team and Business pay for active assets over the plan's
+     * allotment, at the peak seen in the billing period, in arrears. The peak
+     * restarts with each period (`overagePeriodEnd`) and each plan change.
+     */
+    stripeOverageItem: v.optional(v.boolean()),
+    overagePeriodEnd: v.optional(v.number()),
+    overagePlan: v.optional(planKey),
+    overagePeak: v.optional(v.number()),
+    /** What Stripe's meter holds for this period (the last value sent). */
+    overageReported: v.optional(v.number()),
+    overageReportedAt: v.optional(v.number()),
+    /** Makes every meter event identifier unique. */
+    overageSeq: v.optional(v.number()),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

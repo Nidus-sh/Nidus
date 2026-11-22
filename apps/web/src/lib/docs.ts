@@ -1338,10 +1338,25 @@ export const DOC_PAGES: readonly DocPage[] = [
         id: "limits",
         heading: "Asset and user limits",
         blocks: [
+          p(
+            "Each plan includes a number of active assets. Archived assets do not count. Nidus recounts every hour and never stops you adding, editing, or scanning assets because of the limit.",
+          ),
+          {
+            kind: "table",
+            head: ["Plan", "Assets included", "Each extra asset"],
+            rows: [
+              ["Free", "50", "Not available: upgrade for more"],
+              ["Starter", "250", "$0.25 a month"],
+              ["Team", "1,000", "$0.15 a month"],
+              ["Business", "3,000", "$0.10 a month"],
+              ["Enterprise / MSP", "Custom", "Custom"],
+            ],
+          },
           list(
-            "From 90% of your plan's assets you see a reminder at the top of the app.",
-            "You can go up to 10% over the limit for 30 days. After that the reminder stays until you upgrade or archive assets.",
-            "Nidus never stops you adding, editing, or scanning assets because of the limit.",
+            "**Pay per extra asset.** On Starter, Team, and Business paid on the website, each active asset over your plan's allotment is billed. Nidus keeps the highest count over the allotment during the billing period, and that number times your plan's price is added to your next invoice. Yearly billing adds it at the yearly renewal, at ten months' rate per asset.",
+            "Nothing extra is billed during a trial, or while Nidus grants you a bigger plan. Changing plan starts the count again under the new plan's allotment.",
+            "When the extra assets would cost more than the next plan up, **Administration → Billing** says which plan would cost less.",
+            "**Free, and plans bought in the iPhone or iPad app**, are not billed per extra asset (the App Store cannot bill that way). From 90% of the plan's assets you see a reminder at the top of the app, you can go up to 10% over for 30 days, and after that the reminder stays until you upgrade or archive assets.",
             "Free includes one user and Starter five. At the limit, inviting someone new asks you to upgrade. People who already have access keep it.",
           ),
         ],
@@ -1351,7 +1366,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Administration → Billing",
         blocks: [
           p(
-            "**Administration → Billing** shows your plan, assets and users against the limits, add-ons, what your plan includes, and what the next renewal costs. Anything Nidus granted you for free shows as **Granted by Nidus** with its end date, and is never charged.",
+            "**Administration → Billing** shows your plan, assets and users against the limits, add-ons, what your plan includes, and what the next renewal costs, including any extra assets so far this period. **Extra assets** explains your plan's price per extra asset. Anything Nidus granted you for free shows as **Granted by Nidus** with its end date, and is never charged.",
           ),
           p(
             "Companies that joined before plans existed see **Early access terms**: no limits, and every integration they already use, until we move them onto a plan with them.",
@@ -1379,6 +1394,9 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           p(
             "A company pays through one of the two at a time. While Stripe bills it, the app sends you to the web to change the plan. While the App Store bills it, the web Billing page says so and plan changes happen in the app. To switch, cancel the current subscription and choose again once it ends.",
+          ),
+          p(
+            "Plans bought in the App Store are not billed per extra asset. Going over the plan's assets shows a reminder to choose a bigger plan; to pay per extra asset instead, pay on the web.",
           ),
           list(
             "During a trial that Nidus runs, admins see the days left at the top of the app, with a link to choose a plan. A trial that ends with no plan chosen moves to the Free plan's limits. The owner gets an email three days before. Nothing is deleted.",

@@ -3,6 +3,7 @@ import {
   ADDON_KEYS,
   ADDONS,
   addonPriceMinor,
+  cheaperPlanAt,
   ENTITLEMENT_LABELS,
   ENTITLEMENTS,
   formatPriceMinor,
@@ -15,6 +16,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute, useNavigate } from "@tanstack/react-router";
 import { useAction, useQuery } from "convex/react";
+import type { FunctionReturnType } from "convex/server";
 import { Check, Gift, Loader2, Minus } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
 import { BillingPlanPicker } from "~/components/billing-plan-picker";
@@ -114,6 +116,28 @@ function capTone(state: CapState | null) {
   return undefined;
 }
 
+type OverageInfo = NonNullable<FunctionReturnType<typeof api.billing.mine>["overage"]>;
+
+/** How pay-per-asset works for this company, or why it does not apply yet. */
+function overageExplanation(overage: OverageInfo, planLabel: string, cap: number) {
+  const price = `${formatPriceMinor(overage.perAssetMinor)} a ${overage.interval}`;
+  const how = `${planLabel} includes ${cap.toLocaleString()} active assets. Each one over that is ${price}, billed in arrears on the highest count in the billing period. Archived assets do not count.`;
+  switch (overage.reason) {
+    case "apple":
+      return `${planLabel} includes ${cap.toLocaleString()} active assets. Plans bought in the App Store are not billed per extra asset: going over shows a reminder to choose a bigger plan. Pay on the web instead to pay ${formatPriceMinor(overage.monthlyPerAssetMinor)} a month per extra asset.`;
+    case "trial":
+      return `${how} Nothing is billed for extra assets during the trial.`;
+    case "no_subscription":
+      return `${how} It starts once you pay for the plan on this page.`;
+    case "grant":
+      return `${planLabel} includes ${cap.toLocaleString()} active assets. While Nidus grants a bigger plan, extra assets are not billed.`;
+    default:
+      return overage.peak > 0
+        ? `${how} So far this period: ${overage.peak.toLocaleString()} extra, ${formatPriceMinor(overage.estimateMinor)}.`
+        : how;
+  }
+}
+
 function BillingPage() {
   const search = Route.useSearch();
   const access = useQuery(api.authz.getMyAccess, {});
@@ -171,6 +195,8 @@ function BillingPage() {
   const nonprofitPercent = billing.nonprofit && !billing.nonprofit.expired ? billing.nonprofit.percent : null;
   // Bought in the iOS or Mac app (#100): Apple bills it, so plan changes happen there.
   const appStore = payment.source === "apple";
+  const overage = billing.overage;
+  const cheaperPlan = overage?.billed && billing.assetCount !== null ? cheaperPlanAt(paidPlan, billing.assetCount) : null;
 
   return (
     <div className="flex flex-col gap-6">
@@ -250,13 +276,24 @@ function BillingPage() {
         </Alert>
       ) : null}
 
-      {billing.assets && (billing.assets.level === "grace" || billing.assets.level === "over") ? (
+      {billing.assets && (billing.assets.level === "grace" || billing.assets.level === "over") && overage?.billed ? (
+        <Alert>
+          <AlertTitle>Paying for extra assets</AlertTitle>
+          <AlertDescription>
+            {`You have ${billing.assets.count.toLocaleString()} assets and ${PLANS[paidPlan].label} includes ${billing.assetCap?.toLocaleString()}. The highest count over that this period is ${overage.peak.toLocaleString()}, at ${formatPriceMinor(overage.perAssetMinor)} each (${formatPriceMinor(overage.estimateMinor)} so far), added to your next invoice. Nothing stops working.`}
+            {cheaperPlan ? ` ${PLANS[cheaperPlan].label} would cost less at this size.` : ""}
+          </AlertDescription>
+        </Alert>
+      ) : billing.assets && (billing.assets.level === "grace" || billing.assets.level === "over") ? (
         <Alert>
           <AlertTitle>{billing.assets.level === "grace" ? "Over your asset limit" : "Time to upgrade"}</AlertTitle>
           <AlertDescription>
             {billing.assets.level === "grace"
               ? `You have ${billing.assets.count.toLocaleString()} assets on a ${billing.assetCap?.toLocaleString()} limit. You can go up to ${billing.assets.graceLimit?.toLocaleString()} until ${formatDate(billing.assets.graceEndsAt)}. Nothing stops working.`
               : `You have ${billing.assets.count.toLocaleString()} assets on a ${billing.assetCap?.toLocaleString()} limit. Asset work carries on; upgrade to keep within your plan.`}
+            {overage?.reason === "apple"
+              ? " Plans bought in the App Store are not billed per extra asset, so choose a bigger plan in the app, or pay on the web to pay per extra asset."
+              : null}
           </AlertDescription>
         </Alert>
       ) : null}
@@ -278,8 +315,12 @@ function BillingPage() {
         <StatTile
           label="Assets"
           value={billing.assetCount === null ? "—" : billing.assetCount.toLocaleString()}
-          hint={capHint(billing.assets, billing.assetCap)}
-          tone={capTone(billing.assets)}
+          hint={
+            overage?.billed && overage.current > 0
+              ? `${overage.current.toLocaleString()} over ${billing.assetCap?.toLocaleString()}, ${formatPriceMinor(overage.perAssetMinor)} each`
+              : capHint(billing.assets, billing.assetCap)
+          }
+          tone={overage?.billed ? undefined : capTone(billing.assets)}
         />
         <StatTile
           label="Users"
@@ -332,7 +373,12 @@ function BillingPage() {
       ) : null}
 
       {quote ? (
-        <Section title="Next renewal" description="What the next renewal costs before any sales tax or VAT. Anything Nidus granted is never charged.">
+        <Section
+          title="Next renewal"
+          description={`What the next renewal costs before any sales tax or VAT. Anything Nidus granted is never charged.${
+            overage?.billed ? " Extra assets are this period's highest count so far, billed with the renewal." : ""
+          }`}
+        >
           <div className="flex flex-col divide-y rounded-lg border text-sm">
             {quote.lines.map((line) => (
               <div key={line.key} className="flex items-center justify-between gap-3 p-3">
@@ -361,6 +407,19 @@ function BillingPage() {
               <span className="tabular-nums">{formatPriceMinor(quote.totalMinor)}</span>
             </div>
           </div>
+        </Section>
+      ) : null}
+
+      {overage && billing.assetCap !== null ? (
+        <Section title="Extra assets">
+          <p className="text-sm text-muted-foreground">{overageExplanation(overage, PLANS[paidPlan].label, billing.assetCap)}</p>
+        </Section>
+      ) : paidPlan === "free" || canceled ? (
+        <Section title="Extra assets">
+          <p className="text-sm text-muted-foreground">
+            Free includes {PLANS.free.assetCap} assets and is not billed per extra asset. Paid plans paid on the web can go past their included
+            assets for a small charge per extra asset; choose one above.
+          </p>
         </Section>
       ) : null}
 

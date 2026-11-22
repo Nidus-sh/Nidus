@@ -34,11 +34,14 @@ struct BillingBanner: View {
                 urgent: true, dismissable: false, action: "Open billing"
             )
         }
-        if let cap, let limit = cap.cap, cap.level == "grace" || cap.level == "over" {
-            let text = cap.level == "grace"
-                ? "\(PlanBillingView.number(cap.count)) assets on a \(PlanBillingView.number(limit)) limit. You can go up to \(PlanBillingView.number(cap.graceLimit ?? limit)) until \(cap.graceEndsAt.map(PlanBillingView.date) ?? "the end of the allowance"); nothing stops working."
-                : "\(PlanBillingView.number(cap.count)) assets on a \(PlanBillingView.number(limit)) limit. Asset work carries on; please upgrade to stay within your plan."
-            return Notice(key: "cap:\(cap.level)", symbol: "exclamationmark.triangle.fill", text: canManage ? text : "\(text) An admin can upgrade.", urgent: true, dismissable: false, action: cap.canManage ? "See plans" : nil)
+        if let cap, let text = cap.text, cap.level == "grace" || cap.level == "over" {
+            // Paying per extra asset is expected, so that banner is calm and can be hidden.
+            let billed = cap.overage != nil
+            return Notice(
+                key: "cap:\(cap.level)", symbol: billed ? "plus.square.on.square" : "exclamationmark.triangle.fill",
+                text: canManage || billed ? text : "\(text) An admin can upgrade.",
+                urgent: !billed, dismissable: billed, action: cap.canManage ? "See plans" : nil
+            )
         }
         if let trial {
             let urgent = trial.trialEndsAt - Date().timeIntervalSince1970 * 1000 <= 3 * 86_400_000
@@ -47,8 +50,7 @@ struct BillingBanner: View {
                 : "\(trial.planLabel) trial, \(PlanBillingView.daysLeft(trial.trialEndsAt))."
             return Notice(key: "trial:\(trial.trialEndsAt)", symbol: "sparkles", text: text, urgent: urgent, dismissable: !urgent, action: "Choose a plan")
         }
-        if let cap, let limit = cap.cap, cap.level == "near" {
-            let text = "\(PlanBillingView.number(cap.count)) of \(PlanBillingView.number(limit)) assets on the \(cap.planLabel ?? "your") plan."
+        if let cap, let limit = cap.cap, let text = cap.text, cap.level == "near" {
             return Notice(key: "cap:near:\(limit)", symbol: "exclamationmark.triangle", text: canManage ? text : "\(text) An admin can upgrade.", urgent: false, dismissable: true, action: cap.canManage ? "See plans" : nil)
         }
         return nil

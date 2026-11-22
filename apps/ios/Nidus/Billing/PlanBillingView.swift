@@ -93,9 +93,15 @@ struct PlanBillingView: View {
             }
         }
 
-        Section("Usage") {
-            usageRow("Assets", count: billing.assetCount, cap: billing.assetCap, warn: ["grace", "over"].contains(billing.assets?.level ?? ""))
+        Section {
+            usageRow("Assets", count: billing.assetCount, cap: billing.assetCap, warn: billing.overage?.billed != true && ["grace", "over"].contains(billing.assets?.level ?? ""))
             usageRow("Users", count: billing.userCount, cap: billing.userCap, warn: !billing.canInvite)
+        } header: {
+            Text("Usage")
+        } footer: {
+            if let text = PlanCatalog.overageExplanation(billing) {
+                Text(text)
+            }
         }
 
         Section {
@@ -149,7 +155,14 @@ struct PlanBillingView: View {
                 .foregroundStyle(.red)
             }
         }
-        if let assets = billing.assets, ["grace", "over"].contains(assets.level), let cap = billing.assetCap {
+        if let assets = billing.assets, ["grace", "over"].contains(assets.level), let cap = billing.assetCap, let overage = billing.overage, overage.billed {
+            Section {
+                Label(
+                    "You have \(Self.number(assets.count)) assets and \(PlanCatalog.label(billing.plan)) includes \(Self.number(cap)). The highest count over that this period is \(Self.number(overage.peak)), at \(PlanCatalog.money(overage.perAssetMinor)) each (\(PlanCatalog.money(overage.estimateMinor)) so far), added to your next invoice. Nothing stops working.",
+                    systemImage: "plus.square.on.square"
+                )
+            }
+        } else if let assets = billing.assets, ["grace", "over"].contains(assets.level), let cap = billing.assetCap {
             Section {
                 Label(
                     assets.level == "grace"
@@ -158,6 +171,11 @@ struct PlanBillingView: View {
                     systemImage: "exclamationmark.triangle.fill"
                 )
                 .foregroundStyle(.orange)
+                if billing.overage?.reason == "apple" {
+                    Text("App Store plans are not billed per extra asset. Choose a bigger plan below, or pay on the web to pay per extra asset.")
+                        .font(.footnote)
+                        .foregroundStyle(.secondary)
+                }
             }
         }
         if billing.status == "trialing", let ends = billing.trialEndsAt {

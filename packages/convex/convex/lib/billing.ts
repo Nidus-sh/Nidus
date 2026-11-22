@@ -1,5 +1,10 @@
 import {
+  appStoreSubscriptionIsLive,
   canAddUser,
+  overageBilled,
+  paidPlan,
+  stripeSubscriptionIsLive,
+  type PlanKey,
   entitlementMissingMessage,
   entitlementsFor,
   legacyEntitlements,
@@ -55,6 +60,25 @@ export function billingState(row: Doc<"companyBilling">): BillingState {
       ? { percent: row.nonprofit.percent ?? null, expiresAt: row.nonprofit.expiresAt ?? null }
       : null,
   };
+}
+
+export function stripeIsLive(row: Doc<"companyBilling">) {
+  return Boolean(row.stripeSubscriptionId && stripeSubscriptionIsLive(row.stripeStatus));
+}
+
+export function appleIsLive(row: Doc<"companyBilling">) {
+  return Boolean(row.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus));
+}
+
+/** Pay-per-asset overage applies: Stripe-billed, not trialing, a plan with overage, no plan grant above it. */
+export function overageIsBilled(row: Doc<"companyBilling">, effectivePlan: PlanKey | null) {
+  return overageBilled({
+    stripeLive: stripeIsLive(row),
+    appleLive: appleIsLive(row),
+    status: row.status,
+    paidPlan: paidPlan(billingState(row)),
+    effectivePlan,
+  });
 }
 
 export function grantInput(row: Doc<"billingGrants">): BillingGrant {
