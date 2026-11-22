@@ -1,11 +1,10 @@
 /// <reference types="vite/client" />
-import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN, DEMO_REVIEW_EMAIL } from "@itam/shared";
+import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN } from "@itam/shared";
 import { convexTest } from "convex-test";
-import { describe, expect, test, vi } from "vitest";
+import { describe, expect, test } from "vitest";
 import { api, internal } from "./_generated/api";
 import { DEMO_USER_EMAIL } from "./demo";
-import { verifyPassword } from "./lib/password";
-import { isDemoSession, requireSlug } from "./lib/company";
+import { requireSlug } from "./lib/company";
 import { undeliverableAddress } from "./lib/email/send";
 import schema from "./schema";
 
@@ -37,38 +36,6 @@ describe("public demo company", () => {
     expect(state.credentials).toHaveLength(0);
     expect(state.modules?.enabled).toEqual([...COMPANY_FEATURES]);
     await expect(t.mutation(internal.demo.provision, {})).rejects.toThrow(/already exists/);
-  });
-
-  test("with DEMO_REVIEW_PASSWORD set, an App Review Manager signs in with a password", async () => {
-    vi.stubEnv("DEMO_REVIEW_PASSWORD", "review-pass-1234");
-    try {
-      const { t, tenantId } = await provisioned();
-      const state = await t.run(async (ctx) => {
-        const users = await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect();
-        const review = users.find((user) => user.email === DEMO_REVIEW_EMAIL)!;
-        const grants = await ctx.db.query("userRoleGrants").withIndex("by_user", (q) => q.eq("userId", review._id)).collect();
-        const roles = await Promise.all(grants.map((grant) => ctx.db.get(grant.roleId)));
-        const credentials = await ctx.db.query("companyCredentials").collect();
-        return { emails: users.map((user) => user.email).sort(), roles: roles.map((role) => role?.key), credentials };
-      });
-      expect(state.emails).toEqual([DEMO_REVIEW_EMAIL, DEMO_USER_EMAIL].sort());
-      expect(state.roles).toEqual(["manager"]);
-      expect(state.credentials).toHaveLength(1);
-      expect(state.credentials[0]).toMatchObject({ tenantId, email: DEMO_REVIEW_EMAIL });
-      expect(await verifyPassword(state.credentials[0]!.passwordHash, "review-pass-1234")).toBe(true);
-      const options = await t.query(api.companyUsers.signInOptions, { slug: DEMO_COMPANY_SLUG });
-      expect(options.passwordEnabled).toBe(true);
-    } finally {
-      vi.unstubAllEnvs();
-    }
-  });
-
-  test("only the shared demo user gets the demo experience, not App Review", () => {
-    const demo = { slug: DEMO_COMPANY_SLUG };
-    expect(isDemoSession(demo, { email: DEMO_USER_EMAIL })).toBe(true);
-    expect(isDemoSession(demo, { email: DEMO_REVIEW_EMAIL })).toBe(false);
-    expect(isDemoSession(demo, { email: "Apple@Nidus.sh" })).toBe(false);
-    expect(isDemoSession({ slug: "acme" }, { email: DEMO_USER_EMAIL })).toBe(false);
   });
 
   test("seed writes the acme catalog and directory at the demo email domain", async () => {

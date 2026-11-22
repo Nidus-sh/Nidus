@@ -31,7 +31,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalAction, internalMutation, internalQuery, mutation, type MutationCtx } from "./_generated/server";
 import { requirePermission } from "./lib/access";
-import { AppStoreError, appStoreConfig, appStoreSalesOpen, fetchAppStoreSubscription } from "./lib/appStore";
+import { AppStoreError, appStoreConfig, appStoreEnvironmentAccepted, appStoreSalesOpen, fetchAppStoreSubscription } from "./lib/appStore";
 import { writeAudit } from "./lib/audit";
 import { loadBillingRow, syncSsoMirror } from "./lib/billing";
 import { itamError } from "./lib/errors";
@@ -158,7 +158,7 @@ export const applySubscription = internalMutation({
     const snapshot = args.snapshot;
     const config = appStoreConfig();
     if (!config) return { status: "ignored", message: "In-app purchase is not set up on this deployment." };
-    if (snapshot.bundleId !== config.bundleId || snapshot.environment !== config.environment) {
+    if (snapshot.bundleId !== config.bundleId || !appStoreEnvironmentAccepted(config, snapshot.environment)) {
       console.warn(`[appstore] ${snapshot.originalTransactionId} is for another app or environment`);
       return { status: "ignored", message: "That purchase is for another build of the app." };
     }

@@ -4,7 +4,7 @@ import { itamError } from "./lib/errors";
 import { mutation } from "./_generated/server";
 import { requireActor } from "./lib/access";
 import { changeUserDisplayName } from "./lib/displayName";
-import { isDemoSession } from "./lib/company";
+import { isDemoCompany } from "./lib/company";
 
 /**
  * The signed-in company user changes their own display name. Any active user
@@ -15,7 +15,7 @@ export const updateMyDisplayName = mutation({
   args: { displayName: v.union(v.string(), v.null()) },
   handler: async (ctx, args) => {
     const actor = await requireActor(ctx);
-    if (isDemoSession(actor.company, actor.user)) {
+    if (isDemoCompany(actor.company)) {
       throw itamError("FORBIDDEN", "Everyone in the demo shares this account, so its name stays as it is.");
     }
     return await changeUserDisplayName(ctx, actor.user, args.displayName, { kind: "self", userId: actor.user._id });

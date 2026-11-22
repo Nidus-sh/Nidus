@@ -252,6 +252,20 @@ describe("in-app purchase", () => {
     expect((await billingRow(t, tenant._id)).status).toBe("trialing");
   });
 
+  test("prod falls back to the sandbox for App Review and TestFlight; dev never takes production", async () => {
+    process.env.CONVEX_CLOUD_URL = "https://tangible-hummingbird-508.convex.cloud";
+    process.env.APPSTORE_BUNDLE_ID = BUNDLE;
+    const t = setup();
+    const { tenant, admin } = await company(t);
+    const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+    const calls = fakeApple(() =>
+      calls.length === 1 ? { status: 404, json: { errorCode: 4040010 } } : { json: statuses({ token, environment: "Sandbox" }) },
+    );
+    expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "applied", plan: "team" });
+    expect(calls.map((call) => new URL(call.url).host)).toEqual(["api.storekit.itunes.apple.com", "api.storekit-sandbox.itunes.apple.com"]);
+    expect(await billingRow(t, tenant._id)).toMatchObject({ plan: "team", status: "active", appleEnvironment: "Sandbox" });
+  });
+
   test("notifications refetch: auto-renew off, then expiry drops to Free limits", async () => {
     const t = setup();
     const { tenant, admin } = await company(t);

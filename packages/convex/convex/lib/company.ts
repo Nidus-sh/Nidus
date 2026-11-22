@@ -2,7 +2,6 @@ import {
   DEFAULT_ACCENT_COLOR,
   DEFAULT_PRIMARY_COLOR,
   DEMO_COMPANY_SLUG,
-  DEMO_REVIEW_EMAIL,
   LOCAL_PREVIEW_SLUG,
   PRODUCT_NAME,
   isCompanySlug,
@@ -77,14 +76,6 @@ export async function faviconFor(ctx: Reader, company: Doc<"tenants">) {
 /** The public demo company (demo.ts). A released old demo no longer matches. */
 export function isDemoCompany(company: Pick<Doc<"tenants">, "slug">) {
   return company.slug === DEMO_COMPANY_SLUG;
-}
-
-/**
- * This person gets the demo experience: the shared demo user. The App Review
- * account is in the demo company but is treated as a normal company user.
- */
-export function isDemoSession(company: Pick<Doc<"tenants">, "slug">, user: Pick<Doc<"users">, "email"> | null) {
-  return isDemoCompany(company) && user?.email?.toLowerCase() !== DEMO_REVIEW_EMAIL;
 }
 
 export function requireSlug(value: string) {
