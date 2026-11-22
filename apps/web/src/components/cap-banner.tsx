@@ -1,4 +1,5 @@
 import { api } from "@itam/convex/api";
+import { formatPriceMinor } from "@itam/shared";
 import { Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { CreditCard, Sparkles, TriangleAlert, X } from "lucide-react";
@@ -19,21 +20,28 @@ function readDismissed() {
 /**
  * The soft asset cap nudge (#97): from 90% of the plan's assets, through the
  * 10% allowance, and after it. Nothing is blocked; this only says so. The
- * 90% notice can be dismissed for the session; being over cannot.
+ * 90% notice can be dismissed for the session; being over cannot, unless the
+ * company pays per extra asset (Stripe-billed paid plans), when it is a bill
+ * and not a problem.
  */
 export function CapBanner() {
   const notice = useQuery(api.billing.capNotice, {});
   const [dismissed, setDismissed] = useState(() => (typeof window === "undefined" ? null : readDismissed()));
   if (!notice || notice.cap === null) return null;
   const key = `${notice.level}:${notice.cap}`;
-  if (notice.level === "near" && dismissed === key) return null;
+  // Paying per extra asset is expected, so that notice can be hidden for the session too.
+  const dismissible = notice.level === "near" || notice.overage !== null;
+  if (dismissible && dismissed === key) return null;
 
   const cap = notice.cap.toLocaleString();
   const plan = notice.planLabel ?? "Your";
+  const perAsset = notice.overage ? `${formatPriceMinor(notice.overage.perAssetMinor)} a ${notice.overage.interval}` : null;
   const message =
     notice.level === "near"
-      ? `${notice.count.toLocaleString()} of ${cap} assets on the ${plan} plan.`
-      : notice.level === "grace"
+      ? `${notice.count.toLocaleString()} of ${cap} assets on the ${plan} plan.${perAsset ? ` Extra assets are ${perAsset} each.` : ""}`
+      : notice.overage
+        ? `${notice.count.toLocaleString()} assets on ${cap} included: ${notice.overage.extra.toLocaleString()} extra at ${perAsset} each, billed with your next invoice. A bigger plan may cost less.`
+        : notice.level === "grace"
         ? `${notice.count.toLocaleString()} assets on a ${cap} limit. You can go up to ${notice.graceLimit?.toLocaleString()} until ${formatDate(notice.graceEndsAt)}; nothing stops working.`
         : `${notice.count.toLocaleString()} assets on a ${cap} limit. Asset work carries on; please upgrade to stay within your plan.`;
 
@@ -53,7 +61,7 @@ export function CapBanner() {
           "An admin can upgrade."
         )}
       </p>
-      {notice.level === "near" ? (
+      {dismissible ? (
         <Button
           type="button"
           size="icon"

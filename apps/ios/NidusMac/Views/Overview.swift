@@ -487,15 +487,17 @@ struct MacBillingBanner: View {
                 ? "Your last App Store renewal did not go through. Everything keeps working while Apple retries."
                 : "Your last payment did not go through. Everything keeps working while Stripe retries.", true, false)
         }
-        if let cap, let limit = cap.cap, cap.level == "grace" || cap.level == "over" {
-            return ("cap:\(cap.level)", "\(cap.count.whole) assets on a \(limit.whole) limit. Asset work carries on; please upgrade to stay within your plan.", true, false)
+        if let cap, let text = cap.text, cap.level == "grace" || cap.level == "over" {
+            // Paying per extra asset (web-billed paid plans) is a bill, not a problem: calm and dismissable.
+            let billed = cap.overage != nil
+            return ("cap:\(cap.level)", text, !billed, billed)
         }
         if let trial {
             let urgent = trial.trialEndsAt - Date().timeIntervalSince1970 * 1000 <= 3 * 86_400_000
             return ("trial:\(trial.trialEndsAt)", "\(trial.planLabel) trial ends \(Fmt.date(trial.trialEndsAt)). Choose a plan to keep your limits.", urgent, !urgent)
         }
-        if let cap, let limit = cap.cap, cap.level == "near" {
-            return ("cap:near", "\(cap.count.whole) of \(limit.whole) assets on the \(cap.planLabel ?? "current") plan.", false, true)
+        if let cap, let text = cap.text, cap.level == "near" {
+            return ("cap:near", text, false, true)
         }
         return nil
     }

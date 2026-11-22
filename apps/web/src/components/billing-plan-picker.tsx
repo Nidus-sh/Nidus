@@ -4,6 +4,7 @@ import {
   ADDONS,
   addonPriceMinor,
   addonsPurchasable,
+  assetOverageMinor,
   CHECKOUT_PLANS,
   formatPriceMinor,
   isCheckoutPlan,
@@ -40,7 +41,8 @@ function capLine(plan: CheckoutPlan) {
   const details = PLANS[plan];
   const assets = details.assetCap === null ? "No asset limit" : `${details.assetCap.toLocaleString()} assets`;
   const users = details.userCap === null ? "unlimited users" : `${details.userCap} users`;
-  return `${assets}, ${users}`;
+  const extra = assetOverageMinor(plan, "month");
+  return `${assets}, ${users}${extra === null ? "" : `, then ${formatPriceMinor(extra)}/mo per extra asset`}`;
 }
 
 /**

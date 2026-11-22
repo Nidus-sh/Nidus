@@ -28,6 +28,7 @@ import {
   ADDON_YEARLY_MINOR,
   ADDONS,
   addonsPurchasable,
+  assetOverageMinor,
   CAP_GRACE_DAYS,
   CAP_GRACE_RATIO,
   CAP_WARN_RATIO,
@@ -66,6 +67,15 @@ const ADDON_PLAN_LABELS = PLAN_KEYS.filter(addonsPurchasable).map((plan) => PLAN
 const ADDON_INCLUDED_LABELS = PLAN_KEYS.filter((plan) => PLANS[plan].includesAllAddons).map((plan) => PLANS[plan].label);
 const CAP_WARN_PERCENT = Math.round(CAP_WARN_RATIO * 100);
 const CAP_GRACE_PERCENT = Math.round(CAP_GRACE_RATIO * 100);
+/** Plans that pay per extra asset, with the monthly price: "Starter $0.25, Team $0.15 and Business $0.10". */
+const OVERAGE_PLANS = PLAN_KEYS.filter((plan) => assetOverageMinor(plan, "month") !== null);
+const OVERAGE_PRICE_TEXT = listWords(OVERAGE_PLANS.map((plan) => `${PLANS[plan].label} ${formatPriceMinor(assetOverageMinor(plan, "month"))}`));
+
+function overageCell(plan: PlanKey) {
+  const minor = assetOverageMinor(plan, "month");
+  if (minor !== null) return `${formatPriceMinor(minor)}/mo each`;
+  return plan === "enterprise" ? "Custom" : "Upgrade";
+}
 
 function limitLabel(value: number | null, empty: string) {
   return value === null ? empty : value.toLocaleString("en-US");
@@ -78,7 +88,11 @@ export const pricingFaq = [
   },
   {
     q: "What happens if we go over our asset limit?",
-    a: `Nothing stops working. You see a reminder from ${CAP_WARN_PERCENT}% of your plan's assets, you can go up to ${CAP_GRACE_PERCENT}% over for ${CAP_GRACE_DAYS} days, and after that we keep reminding you to upgrade. Nidus never blocks you from adding or editing assets.`,
+    a: `Nothing stops working, and Nidus never blocks you from adding or editing assets. On a paid plan paid on the web, each active asset over your plan's allotment is billed per month (${OVERAGE_PRICE_TEXT}), on the highest count in the billing period, with your next invoice. ${PLANS.free.label} is not billed per asset: from ${CAP_WARN_PERCENT}% you see a reminder, you can go up to ${CAP_GRACE_PERCENT}% over for ${CAP_GRACE_DAYS} days, and then we keep asking you to upgrade. Plans bought in the iPhone or iPad app work the same way as ${PLANS.free.label}, because the App Store cannot bill per asset.`,
+  },
+  {
+    q: "How is pay-per-asset billed?",
+    a: `Nidus counts active (not archived) assets every hour and keeps the highest count over your allotment during the billing period. That number times your plan's price per extra asset is added to the next invoice; on yearly billing it is added at the yearly renewal at ${YEARLY_MONTHS} months' rate. Nothing extra is billed during a trial. When the extra assets cost more than the next plan up, Administration → Billing says so.`,
   },
   {
     q: "What happens at the user limit?",
@@ -163,11 +177,21 @@ function PlanComparison() {
         <tbody>
           <tr className="border-b">
             <th scope="row" className="p-4 text-left font-normal">
-              Assets (soft limit)
+              Assets included
             </th>
             {PLAN_KEYS.map((plan) => (
               <td key={plan} className="p-4 text-center">
                 {limitLabel(PLANS[plan].assetCap, "Custom")}
+              </td>
+            ))}
+          </tr>
+          <tr className="border-b">
+            <th scope="row" className="p-4 text-left font-normal">
+              Each extra asset
+            </th>
+            {PLAN_KEYS.map((plan) => (
+              <td key={plan} className="p-4 text-center">
+                {overageCell(plan)}
               </td>
             ))}
           </tr>
@@ -261,7 +285,7 @@ export function PricingPage() {
         path="/pricing"
         eyebrow="Pricing"
         title="Plans that grow with your fleet"
-        lead="Start free, then pay for the assets and people you track. Limits are soft: Nidus reminds you to upgrade and never stops your asset work."
+        lead="Start free, then pay for the assets and people you track. Go past your plan's assets and you pay a little per extra asset; Nidus never stops your asset work."
       />
 
       <Section title="Plans">
@@ -300,6 +324,11 @@ export function PricingPage() {
                 </p>
                 <p className="text-sm text-muted-foreground">
                   {limitLabel(plan.assetCap, "Custom")} assets · {plan.userCap === null ? "unlimited users" : `${plan.userCap} ${plan.userCap === 1 ? "user" : "users"}`}
+                </p>
+                <p className="text-xs text-muted-foreground">
+                  {assetOverageMinor(plan.key, "month") !== null
+                    ? `Then ${formatPriceMinor(assetOverageMinor(plan.key, "month"))} per extra asset a month`
+                    : "Upgrade for more assets"}
                 </p>
                 <ul className="mt-6 grid gap-2.5 text-sm">
                   {PLAN_FEATURES[plan.key as Exclude<PlanKey, "enterprise">].map((item) => (
@@ -378,9 +407,9 @@ export function PricingPage() {
               .
             </Callout>
           ) : null}
-          <Callout icon={Layers} title="Soft asset limits">
-            We warn you at {CAP_WARN_PERCENT}% of your plan&apos;s assets. You can go up to {CAP_GRACE_PERCENT}% over for {CAP_GRACE_DAYS} days.
-            Nidus never blocks asset work.
+          <Callout icon={Layers} title="Pay per extra asset">
+            Paid plans go past their assets at {OVERAGE_PRICE_TEXT} per extra asset a month, on the period&apos;s highest count. {PLANS.free.label}{" "}
+            warns at {CAP_WARN_PERCENT}% and asks you to upgrade. Nidus never blocks asset work.
           </Callout>
           <Callout icon={History} title="Change or cancel any time">
             Plan changes apply right away and are prorated. Cancelling keeps your plan until the period ends, and nothing is deleted.

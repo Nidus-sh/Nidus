@@ -776,9 +776,18 @@ struct BillingAdminView: View {
                         LabeledContent(grant.label, value: grant.endsAt.map { "Granted until \(Fmt.date($0))" } ?? "Granted by Nidus")
                     }
                 }
-                Section("Usage") {
+                Section {
                     LabeledContent("Assets", value: usage(b.assetCount, b.assetCap))
                     LabeledContent("Users", value: usage(b.userCount, b.userCap))
+                    if let overage = b.overage, overage.billed, overage.peak > 0 {
+                        LabeledContent("Extra assets this period", value: "\(PlanCatalog.count(overage.peak)) × \(PlanCatalog.money(overage.perAssetMinor)) = \(PlanCatalog.money(overage.estimateMinor))")
+                    }
+                } header: {
+                    Text("Usage")
+                } footer: {
+                    if let text = PlanCatalog.overageExplanation(b) {
+                        Text(text).foregroundStyle(.secondary)
+                    }
                 }
                 Section("Add-ons") {
                     if b.addons.isEmpty { Text("No add-ons").foregroundStyle(.secondary) }

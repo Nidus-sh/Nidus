@@ -118,7 +118,7 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     name: "Pricing",
     title: "Pricing: plans and add-ons · Nidus",
     description:
-      `Nidus plans from Free (${PLANS.free.assetCap} assets) to ${PLANS.business.label} at ${formatPriceMinor(PLANS.business.monthlyMinor)} a month, plus ${PLANS.enterprise.label}. Soft limits never block asset work. Entra, device and Freshdesk add-ons.`,
+      `Nidus plans from Free (${PLANS.free.assetCap} assets) to ${PLANS.business.label} at ${formatPriceMinor(PLANS.business.monthlyMinor)} a month, plus ${PLANS.enterprise.label}. Pay per extra asset, never blocked. Entra, device and Freshdesk add-ons.`,
     parent: "/",
     changefreq: "monthly",
     priority: 0.7,

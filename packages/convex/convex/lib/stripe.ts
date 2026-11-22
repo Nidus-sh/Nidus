@@ -59,17 +59,30 @@ export async function stripeRequest<T = Record<string, unknown>>(
   return json as T;
 }
 
-/** Price ids for lookup keys; throws when one is missing so checkout never sells the wrong thing. */
-export async function pricesForLookupKeys(config: StripeConfig, lookupKeys: readonly string[]) {
+/**
+ * Price ids for lookup keys; throws when one is missing so checkout never
+ * sells the wrong thing. Keys in `optional` (the metered overage price) are
+ * left out when missing, so checkout keeps working before `syncCatalog` has
+ * created them; `reportOverage` adds the item later.
+ */
+export async function pricesForLookupKeys(config: StripeConfig, lookupKeys: readonly string[], optional: readonly string[] = []) {
   const list = await stripeRequest<{ data: Array<{ id: string; lookup_key: string | null; active: boolean }> }>(config, "GET", "/prices", {
     lookup_keys: [...lookupKeys],
     active: true,
     limit: 100,
   });
   const byKey = new Map(list.data.map((price) => [price.lookup_key, price.id]));
-  return lookupKeys.map((key) => {
+  const out: Array<{ lookupKey: string; priceId: string }> = [];
+  for (const key of lookupKeys) {
     const id = byKey.get(key);
-    if (!id) throw new StripeError(404, "price_missing", `No active Stripe price has lookup key ${key}. Run stripe:syncCatalog.`);
-    return { lookupKey: key, priceId: id };
-  });
+    if (!id) {
+      if (optional.includes(key)) {
+        console.warn(`[stripe] no price for ${key} yet; run stripe:syncCatalog`);
+        continue;
+      }
+      throw new StripeError(404, "price_missing", `No active Stripe price has lookup key ${key}. Run stripe:syncCatalog.`);
+    }
+    out.push({ lookupKey: key, priceId: id });
+  }
+  return out;
 }

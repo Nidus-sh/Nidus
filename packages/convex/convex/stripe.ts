@@ -22,6 +22,12 @@ import {
   billingStatusFromStripe,
   checkoutLookupKeys,
   DAY_MS,
+  lookupKeyIsMetered,
+  OVERAGE_METER_EVENT,
+  OVERAGE_PRODUCT_ID,
+  overageLookupKey,
+  overageMeterEvent,
+  parseStripeLookupKey,
   effectiveTimeZone,
   isCheckoutPlan,
   nonprofitCouponId,
@@ -191,7 +197,7 @@ export const choosePlan = action({
     const context = await ctx.runQuery(internal.stripe.checkoutContext, {});
     const lookupKeys = checkoutLookupKeys(args.plan, args.interval, args.addons);
     try {
-      const prices = await pricesForLookupKeys(config, lookupKeys);
+      const prices = await pricesForLookupKeys(config, lookupKeys, lookupKeys.filter(lookupKeyIsMetered));
       if (context.subscriptionId) {
         await changeSubscription(ctx, config, context.tenantId, context.subscriptionId, prices);
         return { kind: "changed" };
@@ -219,7 +225,8 @@ export const choosePlan = action({
         mode: "subscription",
         customer: customerId,
         client_reference_id: context.tenantId,
-        line_items: prices.map((price) => ({ price: price.priceId, quantity: 1 })),
+        // The overage price is metered: Stripe bills what the meter holds, so it takes no quantity.
+        line_items: prices.map((price) => ({ price: price.priceId, quantity: lookupKeyIsMetered(price.lookupKey) ? undefined : 1 })),
         success_url: `${context.baseUrl}/admin/billing?checkout=success`,
         cancel_url: `${context.baseUrl}/admin/billing?checkout=canceled`,
         // Managed Payments: Stripe (through Link) is the merchant of record and handles
@@ -248,10 +255,11 @@ async function changeSubscription(
   prices: Array<{ lookupKey: string; priceId: string }>,
 ) {
   const current = await stripeRequest<RawSubscription>(config, "GET", `/subscriptions/${subscriptionId}`);
-  // Match items by what they sell (the plan, or one add-on) so a change swaps the price in place.
+  // Match items by what they sell (the plan, its overage, or one add-on) so a change swaps the price in place.
   const slot = (lookupKey: string | null) => {
-    const parsed = subscriptionItems(lookupKey ? [lookupKey] : []);
-    return parsed.plan ? "plan" : (parsed.addons[0] ?? null);
+    const parsed = parseStripeLookupKey(lookupKey);
+    if (!parsed) return null;
+    return parsed.kind === "addon" ? parsed.addon : parsed.kind;
   };
   const wanted = new Map(prices.map((price) => [slot(price.lookupKey), price.priceId]));
   const items: Array<Record<string, string | boolean>> = [];
@@ -363,10 +371,14 @@ export const applySubscription = internalMutation({
     }
     const items = subscriptionItems(snapshot.lookupKeys);
     const plan = items.plan ?? row.plan;
+    const interval = items.interval ?? row.interval;
+    const overageKey = overageLookupKey(plan, interval);
     const fields = {
       ...base,
+      // The subscription carries this plan's metered overage price (older subscriptions get it from `reportOverage`).
+      stripeOverageItem: overageKey !== null && snapshot.lookupKeys.includes(overageKey),
       plan,
-      interval: items.interval ?? row.interval,
+      interval,
       addons: items.plan ? (addonsPurchasable(plan) ? items.addons : []) : row.addons,
       status,
       trialEndsAt: status === "trialing" && snapshot.trialEnd ? snapshot.trialEnd * 1000 : undefined,
@@ -400,6 +412,86 @@ async function syncSubscription(ctx: ActionCtx, config: StripeConfig, subscripti
   if (!snapshot) return null;
   return await ctx.runMutation(internal.stripe.applySubscription, { snapshot, tenantHint });
 }
+
+/* --------------------------------- overage ---------------------------------- */
+
+export const overageContext = internalQuery({
+  args: { tenantId: v.id("tenants") },
+  handler: async (ctx, args) => {
+    const row = await loadBillingRow(ctx, args.tenantId);
+    if (!row?.stripeCustomerId || !row.stripeSubscriptionId || !stripeSubscriptionIsLive(row.stripeStatus)) return null;
+    return {
+      customerId: row.stripeCustomerId,
+      subscriptionId: row.stripeSubscriptionId,
+      hasItem: row.stripeOverageItem === true,
+      overageKey: overageLookupKey(row.plan, row.interval),
+      seq: row.overageSeq ?? 0,
+    };
+  },
+});
+
+export const recordOverage = internalMutation({
+  args: { tenantId: v.id("tenants"), seq: v.number(), value: v.union(v.number(), v.null()), hasItem: v.boolean() },
+  handler: async (ctx, args) => {
+    const row = await loadBillingRow(ctx, args.tenantId);
+    if (!row) return null;
+    const patch: Partial<Doc<"companyBilling">> = {};
+    if (args.hasItem) patch.stripeOverageItem = true;
+    // A newer recount may have scheduled another report; only the latest one records what Stripe holds.
+    if (args.value !== null && (row.overageSeq ?? 0) === args.seq) {
+      patch.overageReported = args.value;
+      patch.overageReportedAt = Date.now();
+    }
+    if (Object.keys(patch).length) await ctx.db.patch(row._id, patch);
+    return null;
+  },
+});
+
+/**
+ * Sends a company's overage to Stripe's meter (formula `last`, so the value
+ * is the period's peak; `billing.storeUsage` decides it). A subscription made
+ * before overage existed gets the plan's metered price added first. Failures
+ * are logged and left for the next recount, which sees the meter is behind
+ * and schedules another report.
+ */
+export const reportOverage = internalAction({
+  args: { tenantId: v.id("tenants"), value: v.number(), seq: v.number() },
+  handler: async (ctx, args) => {
+    const config = stripeConfig();
+    if (!config) return null;
+    const context = await ctx.runQuery(internal.stripe.overageContext, { tenantId: args.tenantId });
+    if (!context || context.seq !== args.seq || !context.overageKey) return null;
+    try {
+      let hasItem = context.hasItem;
+      if (!hasItem) {
+        const current = await stripeRequest<RawSubscription>(config, "GET", `/subscriptions/${encodeURIComponent(context.subscriptionId)}`);
+        hasItem = current.items.data.some((item) => item.price.lookup_key === context.overageKey);
+        if (!hasItem) {
+          const prices = await pricesForLookupKeys(config, [context.overageKey]);
+          await stripeRequest(
+            config,
+            "POST",
+            "/subscription_items",
+            { subscription: context.subscriptionId, price: prices[0]?.priceId },
+            { idempotencyKey: `nidus-overage-item-${context.subscriptionId}-${context.overageKey}` },
+          );
+          hasItem = true;
+        }
+      }
+      await stripeRequest(
+        config,
+        "POST",
+        "/billing/meter_events",
+        overageMeterEvent(context.customerId, args.value, `nidus-overage-${args.tenantId}-${args.seq}`, Date.now()),
+      );
+      await ctx.runMutation(internal.stripe.recordOverage, { tenantId: args.tenantId, seq: args.seq, value: args.value, hasItem });
+    } catch (error) {
+      if (!(error instanceof StripeError)) throw error;
+      console.error(`[stripe] overage report ${error.status} ${error.code ?? "error"}`);
+    }
+    return null;
+  },
+});
 
 /* --------------------------------- webhook ---------------------------------- */
 
@@ -797,21 +889,30 @@ export const syncCatalog = internalAction({
     const catalog = stripeCatalog();
     const existing = await pricesByLookupKey(config, catalog.map((entry) => entry.lookupKey));
     const report: string[] = [];
+    const meter = await ensureOverageMeter(config, report);
+    const checkedProducts = new Set<string>();
     for (const entry of catalog) {
-      try {
-        await stripeRequest(config, "GET", `/products/${entry.productId}`);
-      } catch (error) {
-        if (!(error instanceof StripeError) || error.status !== 404) throw error;
-        await stripeRequest(config, "POST", "/products", { id: entry.productId, name: entry.name, tax_code: "txcd_10103001" });
-        report.push(`created product ${entry.productId}`);
+      if (!checkedProducts.has(entry.productId)) {
+        checkedProducts.add(entry.productId);
+        try {
+          await stripeRequest(config, "GET", `/products/${entry.productId}`);
+        } catch (error) {
+          if (!(error instanceof StripeError) || error.status !== 404) throw error;
+          await stripeRequest(config, "POST", "/products", { id: entry.productId, name: entry.name, tax_code: "txcd_10103001" });
+          report.push(`created product ${entry.productId}`);
+        }
       }
       const price = existing.get(entry.lookupKey);
-      if (price && price.unit_amount === entry.unitAmount && price.recurring?.interval === entry.interval) continue;
+      const recurringMatches = entry.metered
+        ? price?.recurring?.usage_type === "metered" && price.recurring.meter === meter
+        : price?.recurring?.usage_type !== "metered";
+      if (price && price.unit_amount === entry.unitAmount && price.recurring?.interval === entry.interval && recurringMatches) continue;
       await stripeRequest(config, "POST", "/prices", {
         product: entry.productId,
         currency: "usd",
         unit_amount: entry.unitAmount,
-        recurring: { interval: entry.interval },
+        // Overage: billed in arrears from the meter's last value in the period (the peak Nidus sends).
+        recurring: entry.metered ? { interval: entry.interval, usage_type: "metered", meter } : { interval: entry.interval },
         lookup_key: entry.lookupKey,
         transfer_lookup_key: true,
         tax_behavior: "exclusive",
@@ -822,11 +923,43 @@ export const syncCatalog = internalAction({
   },
 });
 
+/** The extra-assets meter (formula `last`), found by event name or created once per Stripe account. */
+async function ensureOverageMeter(config: StripeConfig, report: string[] = []) {
+  const list = await stripeRequest<{ data: Array<{ id: string; event_name: string; status: string }> }>(config, "GET", "/billing/meters", {
+    status: "active",
+    limit: 100,
+  });
+  const found = list.data.find((meter) => meter.event_name === OVERAGE_METER_EVENT);
+  if (found) return found.id;
+  const created = await stripeRequest<{ id: string }>(
+    config,
+    "POST",
+    "/billing/meters",
+    {
+      display_name: "Nidus extra assets",
+      event_name: OVERAGE_METER_EVENT,
+      default_aggregation: { formula: "last" },
+      customer_mapping: { type: "by_id", event_payload_key: "stripe_customer_id" },
+      value_settings: { event_payload_key: "value" },
+    },
+    { idempotencyKey: `nidus-meter-${OVERAGE_METER_EVENT}` },
+  );
+  report.push(`created meter ${OVERAGE_METER_EVENT} for ${OVERAGE_PRODUCT_ID}`);
+  return created.id;
+}
+
+type CatalogPrice = {
+  id: string;
+  lookup_key: string;
+  unit_amount: number | null;
+  recurring: { interval: string; usage_type?: string; meter?: string | null } | null;
+};
+
 async function pricesByLookupKey(config: StripeConfig, keys: string[]) {
-  const out = new Map<string, { id: string; unit_amount: number | null; recurring: { interval: string } | null }>();
+  const out = new Map<string, CatalogPrice>();
   // Stripe takes at most 10 lookup keys per list call.
   for (let index = 0; index < keys.length; index += 10) {
-    const list = await stripeRequest<{ data: Array<{ id: string; lookup_key: string; unit_amount: number | null; recurring: { interval: string } | null }> }>(
+    const list = await stripeRequest<{ data: CatalogPrice[] }>(
       config,
       "GET",
       "/prices",

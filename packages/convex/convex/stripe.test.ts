@@ -29,7 +29,8 @@ const OPERATOR = "ops@nidus.example";
 describe("catalog and lookup keys", () => {
   test("every plan and add-on has a monthly and yearly price at the catalog amount", () => {
     const catalog = stripeCatalog();
-    expect(catalog).toHaveLength(12);
+    // 3 plans and 3 add-ons, monthly and yearly, plus a metered overage price per plan and interval.
+    expect(catalog).toHaveLength(18);
     expect(catalog.find((entry) => entry.lookupKey === "nidus_plan_starter_month")?.unitAmount).toBe(4900);
     expect(catalog.find((entry) => entry.lookupKey === "nidus_plan_business_year")?.unitAmount).toBe(299000);
     expect(catalog.find((entry) => entry.lookupKey === "nidus_addon_entra_year")?.unitAmount).toBe(20000);
@@ -43,10 +44,11 @@ describe("catalog and lookup keys", () => {
     expect(parseStripeLookupKey(null)).toBeNull();
     expect(checkoutLookupKeys("team", "month", ["freshdesk", "entra"])).toEqual([
       "nidus_plan_team_month",
+      "nidus_overage_team_month",
       "nidus_addon_entra_month",
       "nidus_addon_freshdesk_month",
     ]);
-    expect(checkoutLookupKeys("business", "year", ["entra"])).toEqual(["nidus_plan_business_year"]);
+    expect(checkoutLookupKeys("business", "year", ["entra"])).toEqual(["nidus_plan_business_year", "nidus_overage_business_year"]);
     expect(subscriptionItems(["nidus_plan_team_year", "nidus_addon_datto_year", "price_custom"])).toEqual({
       plan: "team",
       interval: "year",
@@ -268,7 +270,11 @@ describe("checkout", () => {
     expect(session.get("mode")).toBe("subscription");
     expect(session.get("customer")).toBe("cus_new");
     expect(session.get("line_items[0][price]")).toBe("price_nidus_plan_team_year");
-    expect(session.get("line_items[1][price]")).toBe("price_nidus_addon_entra_year");
+    expect(session.get("line_items[0][quantity]")).toBe("1");
+    // The overage price is metered: no quantity.
+    expect(session.get("line_items[1][price]")).toBe("price_nidus_overage_team_year");
+    expect(session.get("line_items[1][quantity]")).toBeNull();
+    expect(session.get("line_items[2][price]")).toBe("price_nidus_addon_entra_year");
     // Managed Payments: Stripe is the merchant of record and owns tax and the customer's address.
     expect(session.get("managed_payments[enabled]")).toBe("true");
     expect(session.get("automatic_tax[enabled]")).toBeNull();
@@ -304,6 +310,8 @@ describe("checkout", () => {
     expect(update.get("items[0][price]")).toBe("price_nidus_plan_business_month");
     expect(update.get("items[1][id]")).toBe("si_1");
     expect(update.get("items[1][deleted]")).toBe("true");
+    // The plan's metered overage price is added alongside.
+    expect(update.get("items[2][price]")).toBe("price_nidus_overage_business_month");
     expect(update.get("proration_behavior")).toBe("create_prorations");
     expect(stripe.calls.some((call) => call.path === "/checkout/sessions")).toBe(false);
     const row = await billingRow(t, tenant._id);

@@ -16,7 +16,11 @@ import {
   effectiveTimeZone,
   GRANT_REMINDER_DAYS,
   LOCAL_PREVIEW_SLUG,
+  assetOverageMinor,
+  hasAssetOverage,
   nextCapReachedAt,
+  nextOverageTrack,
+  overageAssets,
   NONPROFIT_ENABLED,
   NONPROFIT_PERCENT_MAX,
   NONPROFIT_PERCENT_MIN,
@@ -43,6 +47,7 @@ import {
 import { requireActor, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import {
+  appleIsLive,
   billingState,
   companyEntitlements,
   countActiveUsers,
@@ -50,6 +55,8 @@ import {
   loadBillingRow,
   loadGrantRows,
   nonprofitDefaultPercent,
+  overageIsBilled,
+  stripeIsLive,
   syncSsoMirror,
 } from "./lib/billing";
 import { companyEmailBrand } from "./lib/email/brand";
@@ -85,6 +92,45 @@ function grantIsOpen(grant: Doc<"billingGrants">, now: number) {
   return !grant.closedAt && (grant.endsAt === undefined || grant.endsAt > now);
 }
 
+/**
+ * Pay-per-asset overage for the billing screens. Null on plans without it
+ * (Free, Enterprise), which keep the soft cap. `reason` says why it is not
+ * billed: App Store payers and trials keep the soft cap, a plan with no
+ * Stripe subscription has nothing to bill, and a plan grant above the paid
+ * plan is a comp.
+ */
+function overageView(row: Doc<"companyBilling">, effectivePlan: PlanKey | null, cap: number | null, now: number) {
+  if (!hasAssetOverage(row.plan) || row.status === "canceled") return null;
+  const billed = overageIsBilled(row, effectivePlan);
+  const perAssetMinor = assetOverageMinor(row.plan, row.interval) ?? 0;
+  const samePeriod = row.overagePeriodEnd === row.currentPeriodEnd && row.overagePlan === row.plan;
+  const peak = billed && samePeriod ? (row.overagePeak ?? 0) : 0;
+  const reason = billed
+    ? null
+    : appleIsLive(row)
+      ? ("apple" as const)
+      : row.status === "trialing"
+        ? ("trial" as const)
+        : !stripeIsLive(row)
+          ? ("no_subscription" as const)
+          : ("grant" as const);
+  return {
+    billed,
+    reason,
+    interval: row.interval,
+    perAssetMinor,
+    monthlyPerAssetMinor: assetOverageMinor(row.plan, "month") ?? 0,
+    /** Over the allotment at the last recount. */
+    current: overageAssets(row.assetCount ?? 0, cap),
+    /** Highest this period: what the next invoice charges. */
+    peak,
+    estimateMinor: peak * perAssetMinor,
+    reportedAt: row.overageReportedAt ?? null,
+    periodEnd: row.currentPeriodEnd ?? null,
+    checkedAt: row.usageCheckedAt ?? now,
+  };
+}
+
 /** Everything both billing screens show, without the internal nonprofit note. */
 async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
   const row = await loadBillingRow(ctx, company._id);
@@ -97,8 +143,13 @@ async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
     assetCount === null ? null : assetCapState(assetCount, entitlements.assetCap, row?.capReachedAt, now);
   const appleLive = Boolean(row?.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus));
   const appStoreAvailable = await appStoreSalesOpen(ctx);
+  const overage = row ? overageView(row, entitlements.plan, entitlements.assetCap, now) : null;
   const quote = row
-    ? priceQuote(billingState(row), grants.map(grantInput), { now, nonprofitDefaultPercent: defaultPercent })
+    ? priceQuote(billingState(row), grants.map(grantInput), {
+        now,
+        nonprofitDefaultPercent: defaultPercent,
+        overageAssets: overage?.billed ? overage.peak : 0,
+      })
     : null;
   const nonprofit = NONPROFIT_ENABLED && row?.nonprofit
     ? {
@@ -130,6 +181,7 @@ async function billingView(ctx: Reader, company: Doc<"tenants">, now: number) {
       userCount,
       canInvite: canAddUser(userCount, entitlements.userCap),
       quote,
+      overage,
       nonprofit,
       payment: {
         /** Stripe is set up on this deployment, so Admin → Billing can take payment. */
@@ -191,11 +243,20 @@ export const capNotice = query({
     const entitlements = await companyEntitlements(ctx, access.company, now);
     const state = assetCapState(row.assetCount, entitlements.assetCap, row.capReachedAt, now);
     if (state.level === "none" || state.level === "ok") return null;
+    // Stripe-billed paid plans pay per extra asset instead of the 30-day allowance.
+    const overage = overageIsBilled(row, entitlements.plan)
+      ? {
+          perAssetMinor: assetOverageMinor(row.plan, row.interval) ?? 0,
+          interval: row.interval,
+          extra: overageAssets(row.assetCount, entitlements.assetCap),
+        }
+      : null;
     return {
       ...state,
       plan: entitlements.plan,
       planLabel: entitlements.plan ? PLANS[entitlements.plan].label : null,
       canManage: access.permissions.includes("admin.access"),
+      overage,
     };
   },
 });
@@ -619,12 +680,38 @@ export const storeUsage = internalMutation({
     const now = Date.now();
     const entitlements = await companyEntitlements(ctx, company, now);
     const capReachedAt = nextCapReachedAt(args.assetCount, entitlements.assetCap, row.capReachedAt, now);
+    // Pay-per-asset overage: keep the period's peak and send it to Stripe's meter when it changed.
+    const stripeLive = stripeIsLive(row);
+    const next = nextOverageTrack(
+      {
+        periodEnd: row.overagePeriodEnd ?? null,
+        plan: row.overagePlan ?? null,
+        peak: row.overagePeak ?? 0,
+        reported: row.overageReported ?? null,
+      },
+      {
+        periodEnd: row.currentPeriodEnd ?? null,
+        plan: row.plan,
+        overage: overageAssets(args.assetCount, entitlements.assetCap),
+        billed: overageIsBilled(row, entitlements.plan),
+      },
+    );
+    const report = next.send && stripeLive;
+    const seq = (row.overageSeq ?? 0) + (report ? 1 : 0);
     await ctx.db.patch(row._id, {
       assetCount: args.assetCount,
       userCount: await countActiveUsers(ctx, args.tenantId),
       usageCheckedAt: now,
       capReachedAt: capReachedAt ?? undefined,
+      overagePeriodEnd: next.track.periodEnd ?? undefined,
+      overagePlan: next.track.plan ?? undefined,
+      overagePeak: next.track.peak,
+      overageReported: next.track.reported ?? undefined,
+      overageSeq: seq,
     });
+    if (report) {
+      await ctx.scheduler.runAfter(0, internal.stripe.reportOverage, { tenantId: args.tenantId, value: next.desired, seq });
+    }
     if (capReachedAt !== null && row.capReachedAt === undefined) {
       await writeAudit(ctx, {
         tenantId: args.tenantId,

@@ -11,7 +11,9 @@ import {
   ADDONS,
   addonPriceMinor,
   addonsPurchasable,
+  assetOverageMinor,
   BILLING_INTERVALS,
+  hasAssetOverage,
   isAddonKey,
   isPlanKey,
   planPriceMinor,
@@ -54,29 +56,48 @@ export function isCheckoutPlan(plan: string): plan is CheckoutPlan {
   return (CHECKOUT_PLANS as readonly string[]).includes(plan);
 }
 
-export type StripeItem = { kind: "plan"; plan: PlanKey } | { kind: "addon"; addon: AddonKey };
+/**
+ * A Stripe price we sell: a plan, an add-on, or a plan's per-asset overage
+ * (a metered price on the meter below, one per plan and interval).
+ */
+export type StripeItem = { kind: "plan"; plan: PlanKey } | { kind: "addon"; addon: AddonKey } | { kind: "overage"; plan: PlanKey };
+
+/** The Billing Meter for extra assets. Its value is the period's peak overage; the meter keeps the last value sent. */
+export const OVERAGE_METER_EVENT = "nidus_asset_overage";
+export const OVERAGE_PRODUCT_ID = "nidus_overage_assets";
 
 export function stripeLookupKey(item: StripeItem, interval: BillingInterval) {
+  if (item.kind === "overage") return `nidus_overage_${item.plan}_${interval}`;
   return item.kind === "plan" ? `nidus_plan_${item.plan}_${interval}` : `nidus_addon_${item.addon}_${interval}`;
 }
 
 /** The product a price belongs to; ids are ours so a second sync finds them. */
 export function stripeProductId(item: StripeItem) {
+  if (item.kind === "overage") return OVERAGE_PRODUCT_ID;
   return item.kind === "plan" ? `nidus_plan_${item.plan}` : `nidus_addon_${item.addon}`;
 }
 
 export function parseStripeLookupKey(key: string | null | undefined): (StripeItem & { interval: BillingInterval }) | null {
-  const match = /^nidus_(plan|addon)_([a-z]+)_(month|year)$/.exec(key ?? "");
+  const match = /^nidus_(plan|addon|overage)_([a-z]+)_(month|year)$/.exec(key ?? "");
   if (!match) return null;
-  const [, kind, name, interval] = match as unknown as [string, "plan" | "addon", string, BillingInterval];
+  const [, kind, name, interval] = match as unknown as [string, "plan" | "addon" | "overage", string, BillingInterval];
   if (kind === "plan" && isPlanKey(name)) return { kind, plan: name, interval };
+  if (kind === "overage" && isPlanKey(name) && hasAssetOverage(name)) return { kind, plan: name, interval };
   if (kind === "addon" && isAddonKey(name)) return { kind, addon: name, interval };
   return null;
 }
 
-/** Every price the catalog sells online, with its amount in cents. */
+/** Every price the catalog sells online, with its amount in cents. Overage prices are metered. */
 export function stripeCatalog() {
-  const out: Array<{ item: StripeItem; interval: BillingInterval; lookupKey: string; productId: string; name: string; unitAmount: number }> = [];
+  const out: Array<{
+    item: StripeItem;
+    interval: BillingInterval;
+    lookupKey: string;
+    productId: string;
+    name: string;
+    unitAmount: number;
+    metered: boolean;
+  }> = [];
   for (const plan of CHECKOUT_PLANS) {
     for (const interval of BILLING_INTERVALS) {
       const item: StripeItem = { kind: "plan", plan };
@@ -87,7 +108,21 @@ export function stripeCatalog() {
         productId: stripeProductId(item),
         name: `Nidus ${PLANS[plan].label}`,
         unitAmount: planPriceMinor(plan, interval) ?? 0,
+        metered: false,
       });
+      const overage = assetOverageMinor(plan, interval);
+      if (overage !== null) {
+        const overageItem: StripeItem = { kind: "overage", plan };
+        out.push({
+          item: overageItem,
+          interval,
+          lookupKey: stripeLookupKey(overageItem, interval),
+          productId: stripeProductId(overageItem),
+          name: "Nidus extra assets",
+          unitAmount: overage,
+          metered: true,
+        });
+      }
     }
   }
   for (const addon of ADDON_KEYS) {
@@ -100,15 +135,31 @@ export function stripeCatalog() {
         productId: stripeProductId(item),
         name: `Nidus ${ADDONS[addon].label} add-on`,
         unitAmount: addonPriceMinor(interval),
+        metered: false,
       });
     }
   }
   return out;
 }
 
-/** The lookup keys for a checkout or a plan change. Add-ons only below Business. */
+/** The overage price for a plan, when it has one. */
+export function overageLookupKey(plan: PlanKey, interval: BillingInterval) {
+  return hasAssetOverage(plan) ? stripeLookupKey({ kind: "overage", plan }, interval) : null;
+}
+
+/** Metered prices take no quantity at checkout or on a subscription item. */
+export function lookupKeyIsMetered(key: string) {
+  return parseStripeLookupKey(key)?.kind === "overage";
+}
+
+/**
+ * The lookup keys for a checkout or a plan change: the plan, its overage
+ * price (metered, billed in arrears), and add-ons below Business.
+ */
 export function checkoutLookupKeys(plan: CheckoutPlan, interval: BillingInterval, addons: readonly AddonKey[]) {
   const keys = [stripeLookupKey({ kind: "plan", plan }, interval)];
+  const overage = overageLookupKey(plan, interval);
+  if (overage) keys.push(overage);
   if (addonsPurchasable(plan)) {
     for (const addon of ADDON_KEYS) {
       if (addons.includes(addon)) keys.push(stripeLookupKey({ kind: "addon", addon }, interval));
@@ -193,7 +244,7 @@ export function subscriptionItems(lookupKeys: readonly string[]) {
   const addons = new Set<AddonKey>();
   for (const key of lookupKeys) {
     const parsed = parseStripeLookupKey(key);
-    if (!parsed) continue;
+    if (!parsed || parsed.kind === "overage") continue;
     if (parsed.kind === "plan") {
       plan = parsed.plan;
       interval = parsed.interval;
@@ -203,6 +254,19 @@ export function subscriptionItems(lookupKeys: readonly string[]) {
     }
   }
   return { plan, interval, addons: ADDON_KEYS.filter((addon) => addons.has(addon)) };
+}
+
+/**
+ * A meter event for a company's overage. `identifier` makes a retry of the
+ * same event a no-op on Stripe's side (24-hour dedupe window).
+ */
+export function overageMeterEvent(customerId: string, value: number, identifier: string, nowMs: number) {
+  return {
+    event_name: OVERAGE_METER_EVENT,
+    identifier,
+    timestamp: Math.floor(nowMs / 1000),
+    payload: { stripe_customer_id: customerId, value: String(Math.max(0, Math.floor(value))) },
+  };
 }
 
 /** Coupon id for a nonprofit percentage; one coupon per percentage, applied forever. */

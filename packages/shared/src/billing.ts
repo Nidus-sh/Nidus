@@ -179,6 +179,119 @@ export function addonPriceMinor(interval: BillingInterval) {
   return interval === "year" ? ADDON_YEARLY_MINOR : ADDON_MONTHLY_MINOR;
 }
 
+/* --------------------------------- overage --------------------------------- */
+
+/**
+ * Pay-per-asset overage (Jonathen, 2026-11-22). Stripe-billed Starter, Team
+ * and Business pay for each active asset over the plan's allotment instead of
+ * sitting at a soft cap. Priced a little above the plan's own per-asset rate,
+ * so a bigger plan is the better deal once the overage grows. Billed in
+ * arrears on the peak count of the billing period; yearly plans pay it at the
+ * yearly renewal at ten months' rate, like the plans. Free must upgrade, and
+ * App Store payers keep the soft cap (StoreKit cannot meter).
+ */
+export const ASSET_OVERAGE_MONTHLY_MINOR: Partial<Record<PlanKey, number>> = {
+  starter: 25,
+  team: 15,
+  business: 10,
+};
+
+export function hasAssetOverage(plan: PlanKey) {
+  return ASSET_OVERAGE_MONTHLY_MINOR[plan] !== undefined;
+}
+
+/** Price of one extra asset for a billing period, in cents, or null when the plan has no overage. */
+export function assetOverageMinor(plan: PlanKey, interval: BillingInterval): number | null {
+  const monthly = ASSET_OVERAGE_MONTHLY_MINOR[plan];
+  if (monthly === undefined) return null;
+  return interval === "year" ? monthly * YEARLY_MONTHS : monthly;
+}
+
+/** Active assets over the allotment. */
+export function overageAssets(count: number, cap: number | null) {
+  return cap === null ? 0 : Math.max(0, count - cap);
+}
+
+/**
+ * Whether overage is billed right now: a live Stripe subscription (not the
+ * App Store, not an operator-set plan), not in a trial, on a plan with an
+ * overage price, and no plan grant above what the company pays for (a comp's
+ * allotment is free).
+ */
+export function overageBilled(input: {
+  stripeLive: boolean;
+  appleLive: boolean;
+  status: BillingStatus;
+  paidPlan: PlanKey;
+  effectivePlan: PlanKey | null;
+}) {
+  return (
+    input.stripeLive &&
+    !input.appleLive &&
+    (input.status === "active" || input.status === "past_due") &&
+    hasAssetOverage(input.paidPlan) &&
+    input.effectivePlan === input.paidPlan
+  );
+}
+
+export type OverageTrack = {
+  periodEnd: number | null;
+  plan: PlanKey | null;
+  peak: number;
+  /** The value Stripe's meter holds for the period, or null when nothing was sent. */
+  reported: number | null;
+};
+
+/**
+ * The overage peak after a recount, and the value Stripe's meter should hold.
+ * The meter keeps the last value sent in a period, so Nidus sends the
+ * period's peak. A new period (a new `currentPeriodEnd`) or a plan change
+ * starts the peak again from the current overage. When overage is not
+ * billed the meter should hold 0. `send` is true when Stripe needs a new value.
+ */
+export function nextOverageTrack(
+  previous: OverageTrack,
+  current: { periodEnd: number | null; plan: PlanKey; overage: number; billed: boolean },
+): { track: OverageTrack; desired: number; send: boolean } {
+  const samePeriod = previous.periodEnd === current.periodEnd && previous.plan === current.plan;
+  const base = samePeriod ? previous.peak : 0;
+  const peak = current.billed ? Math.max(base, current.overage) : 0;
+  const reported = samePeriod ? previous.reported : null;
+  // Nothing was ever sent and nothing is owed: no call needed.
+  const send = reported === null ? peak > 0 : reported !== peak;
+  return { track: { periodEnd: current.periodEnd, plan: current.plan, peak, reported }, desired: peak, send };
+}
+
+/** A month on a plan at this many active assets, plan price plus overage, in cents. Null when custom. */
+export function monthlyCostAt(plan: PlanKey, assets: number): number | null {
+  const base = planPriceMinor(plan, "month");
+  if (base === null) return null;
+  const extra = overageAssets(assets, PLANS[plan].assetCap);
+  if (extra === 0) return base;
+  const perAsset = assetOverageMinor(plan, "month");
+  return perAsset === null ? null : base + extra * perAsset;
+}
+
+/** The cheapest bigger self-serve plan, when it costs less per month than this one at this size. */
+export function cheaperPlanAt(plan: PlanKey, assets: number): PlanKey | null {
+  const current = monthlyCostAt(plan, assets);
+  if (current === null) return null;
+  let best: { plan: PlanKey; cost: number } | null = null;
+  for (const candidate of ["starter", "team", "business"] as const) {
+    if (planRank(candidate) <= planRank(plan)) continue;
+    const cost = monthlyCostAt(candidate, assets);
+    if (cost !== null && cost < current && (best === null || cost < best.cost)) best = { plan: candidate, cost };
+  }
+  return best?.plan ?? null;
+}
+
+/** "$0.25 per extra asset a month", for plan cards and the billing page. */
+export function assetOverageLabel(plan: PlanKey, interval: BillingInterval = "month") {
+  const minor = assetOverageMinor(plan, interval);
+  if (minor === null) return null;
+  return `${formatPriceMinor(minor)} per extra asset a ${interval}`;
+}
+
 /* --------------------------------- state ----------------------------------- */
 
 /** The subscription a company pays for (`companyBilling`). */
@@ -342,7 +455,7 @@ export function featuresAllowedByPlan(features: readonly CompanyFeature[], entit
 /* ---------------------------------- prices --------------------------------- */
 
 export type PriceLine = {
-  key: "plan" | AddonKey;
+  key: "plan" | AddonKey | "overage";
   label: string;
   /** List price for the period in cents, or null when custom. */
   listMinor: number | null;
@@ -379,7 +492,13 @@ export function nonprofitPercentAt(nonprofit: NonprofitState | null | undefined,
 export function priceQuote(
   state: BillingState,
   grants: readonly BillingGrant[],
-  options: { now: number; at?: number; nonprofitDefaultPercent?: number },
+  options: {
+    now: number;
+    at?: number;
+    nonprofitDefaultPercent?: number;
+    /** Overage billed so far this period (its peak), only when `overageBilled`. Charged on the next invoice. */
+    overageAssets?: number;
+  },
 ): PriceQuote {
   const { now } = options;
   const at = options.at ?? state.currentPeriodEnd ?? now;
@@ -403,6 +522,18 @@ export function priceQuote(
     const list = addonPriceMinor(interval);
     const coveredBy = PLANS[effective].includesAllAddons ? "plan" : addonGrants.includes(addon) ? "grant" : null;
     lines.push({ key: addon, label: `${ADDONS[addon].label} add-on`, listMinor: list, chargedMinor: coveredBy ? 0 : list, coveredBy });
+  }
+  const extra = options.overageAssets ?? 0;
+  const perAsset = assetOverageMinor(plan, interval);
+  if (extra > 0 && perAsset !== null) {
+    const amount = extra * perAsset;
+    lines.push({
+      key: "overage",
+      label: `${extra.toLocaleString("en-US")} extra ${extra === 1 ? "asset" : "assets"} × ${formatPriceMinor(perAsset)}`,
+      listMinor: amount,
+      chargedMinor: amount,
+      coveredBy: null,
+    });
   }
   const custom = lines.some((line) => line.chargedMinor === null);
   const subtotal = custom ? null : lines.reduce((sum, line) => sum + (line.chargedMinor ?? 0), 0);
