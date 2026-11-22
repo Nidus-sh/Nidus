@@ -129,6 +129,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       email={access.user.email}
       roles={access.roles.map((role) => role.name)}
       permissions={access.permissions}
+      demo={"demo" in access && access.demo === true}
       company={access.company ? effectiveColors(access.company, access.appearance) : null}
       companyColors={access.company ? { primaryColor: access.company.primaryColor, accentColor: access.company.accentColor } : null}
       appearance={access.appearance ?? null}

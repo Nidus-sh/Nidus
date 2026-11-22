@@ -1,11 +1,11 @@
 /// <reference types="vite/client" />
-import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN } from "@itam/shared";
+import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN, DEMO_REVIEW_EMAIL } from "@itam/shared";
 import { convexTest } from "convex-test";
 import { describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import { DEMO_REVIEW_EMAIL, DEMO_USER_EMAIL } from "./demo";
+import { DEMO_USER_EMAIL } from "./demo";
 import { verifyPassword } from "./lib/password";
-import { requireSlug } from "./lib/company";
+import { isDemoSession, requireSlug } from "./lib/company";
 import { undeliverableAddress } from "./lib/email/send";
 import schema from "./schema";
 
@@ -61,6 +61,14 @@ describe("public demo company", () => {
     } finally {
       vi.unstubAllEnvs();
     }
+  });
+
+  test("only the shared demo user gets the demo experience, not App Review", () => {
+    const demo = { slug: DEMO_COMPANY_SLUG };
+    expect(isDemoSession(demo, { email: DEMO_USER_EMAIL })).toBe(true);
+    expect(isDemoSession(demo, { email: DEMO_REVIEW_EMAIL })).toBe(false);
+    expect(isDemoSession(demo, { email: "Apple@Nidus.sh" })).toBe(false);
+    expect(isDemoSession({ slug: "acme" }, { email: DEMO_USER_EMAIL })).toBe(false);
   });
 
   test("seed writes the acme catalog and directory at the demo email domain", async () => {

@@ -25,7 +25,7 @@
  * a second Manager, `apple@nidus.sh`, with that password. Company
  * `demo`, so it sees the same data. Run `demo:reset` after setting it.
  */
-import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN } from "@itam/shared";
+import { COMPANY_FEATURES, DEMO_COMPANY_SLUG, DEMO_EMAIL_DOMAIN, DEMO_REVIEW_EMAIL } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
@@ -41,7 +41,6 @@ import { releaseSlug } from "./tenantLifecycle";
 export const DEMO_USER_EMAIL = `demo.user@${DEMO_EMAIL_DOMAIN}`;
 const DEMO_USER_NAME = "Demo User";
 /** Password sign-in for App Review, only when `DEMO_REVIEW_PASSWORD` is set. */
-export const DEMO_REVIEW_EMAIL = "apple@nidus.sh";
 const DEMO_REVIEW_MIN_LENGTH = 8;
 
 /** dev `acme` as of 2026-11-14. */

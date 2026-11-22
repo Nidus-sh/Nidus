@@ -1449,3 +1449,4 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - The password is Convex env `DEMO_REVIEW_PASSWORD` (8+ characters), never in the repo. Unset means no review user, as before. After setting it, run `demo:reset` so the user exists before the nightly rebuild.
 - It is a real address on our domain (not `DEMO_EMAIL_DOMAIN`), so mail to it, such as sign-in notices, is delivered.
 - Reviewers sign in with company `demo`. Changes they make (including a new password or two-step setup) are wiped by the nightly reset.
+- **No demo UI for the review account.** `authz:getMyAccess` returns `demo`, true only for the shared demo user (`isDemoSession` in `lib/company.ts`). Web, iOS and Mac use it instead of the company slug, so `apple@nidus.sh` gets no demo banner, tour or "Exit demo", keeps its session like any account, and can rename itself or sign out other sessions. The Windows/Linux app already marks only "Try the Demo" sessions as demo.
