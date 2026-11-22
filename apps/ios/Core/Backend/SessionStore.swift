@@ -25,9 +25,10 @@ final class SessionStore {
     private var sessionToken: String?
 
     /// This session is the public demo (`demo.nidus.sh`). Its token lives only in memory, never in the
-    /// Keychain, so quitting the app (or closing its window) leaves the demo.
+    /// Keychain, so quitting the app (or closing its window) leaves the demo. The App Review account
+    /// (`apple@nidus.sh`) is in the demo company but the server reports `demo: false`, so it is a normal session.
     private var demoSession = false
-    var isDemo: Bool { demoSession || access?.company?.slug == Self.demoSlug }
+    var isDemo: Bool { demoSession || (access?.demo ?? (access?.company?.slug == Self.demoSlug)) }
     /// `DEMO_COMPANY_SLUG` in packages/shared/src/company.ts.
     static let demoSlug = "demo"
 

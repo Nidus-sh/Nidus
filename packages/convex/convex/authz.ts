@@ -19,7 +19,7 @@ import { writeAudit } from "./lib/audit";
 import { sessionIsLive } from "./lib/authCleanup";
 import { assertCanAddUser } from "./lib/billing";
 import { itamError } from "./lib/errors";
-import { companyByDirectory, ensureDirectoryCompany, ensurePreviewCompany, brandingFor } from "./lib/company";
+import { companyByDirectory, ensureDirectoryCompany, ensurePreviewCompany, brandingFor, isDemoSession } from "./lib/company";
 import {
   recomputeUsersInGroup,
   replaceEntraAccess,
@@ -145,6 +145,8 @@ export const getMyAccess = query({
       roles: mustChangePassword ? [] : roles,
       permissions: mustChangePassword ? ([] as Permission[]) : permissions,
       mustChangePassword,
+      /** The shared public demo user: clients show the demo banner, tour and "Exit demo". False for the App Review account. */
+      demo: company ? isDemoSession(company, user) : false,
       /** Null means every location. Otherwise the locations an admin limited this person to (#66). */
       locationScope: user && !mustChangePassword ? await scopePaths(ctx, user, permissions) : null,
     };

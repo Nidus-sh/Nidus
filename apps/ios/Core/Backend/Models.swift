@@ -66,6 +66,8 @@ nonisolated struct MyAccess: Decodable {
     let permissions: [String]
     let mustChangePassword: Bool
     let sessionRevoked: Bool?
+    /// The shared public demo user. False for the App Review account, which gets the normal app.
+    let demo: Bool?
     let appearance: Appearance?
     /// Null means every location; otherwise the locations this person is limited to.
     let locationScope: LocationScope?

@@ -1,4 +1,4 @@
-import { DEMO_COMPANY_SLUG, MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
+import { MEMBERSHIP_REFRESH_MS, type Permission } from "@itam/shared";
 import type { CSSProperties, ReactNode } from "react";
 import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-router";
 import { api } from "@itam/convex/api";
@@ -63,6 +63,7 @@ export function AppShell({
   email,
   roles,
   permissions,
+  demo = false,
   company,
   onRefreshAccess,
   children,
@@ -74,6 +75,8 @@ export function AppShell({
   roles: string[];
   /** Whether the name was edited in Nidus and the latest Entra name, if any. */
   permissions: Permission[];
+  /** The shared demo user (`getMyAccess.demo`): banner, tour and "Exit demo". False for the App Review account. */
+  demo?: boolean;
   company: {
     brandName: string;
     name: string;
@@ -119,7 +122,7 @@ export function AppShell({
   const tabs = mobileTabItems(visible);
   const sections = navSections(visible);
   const appTitle = company?.brandName ?? "Nidus";
-  const isDemo = company?.slug === DEMO_COMPANY_SLUG;
+  const isDemo = demo;
   const [demoExitOpen, setDemoExitOpen] = useState(false);
   // Ask for feedback on the way out, unless this browser already sent some.
   const requestDemoExit = () => (demoFeedbackSent() ? exitDemo() : setDemoExitOpen(true));
