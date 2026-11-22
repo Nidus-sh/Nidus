@@ -1443,3 +1443,9 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 - `#![windows_subsystem = "windows"]`: no console window on Windows.
 - macOS builds (development only) use GPUI's `runtime_shaders`, so no Metal toolchain is needed.
 - **Looks and acts like the Mac app** (`apps/ios/NidusMac`): system light/dark colors and the company tint kept readable (`ui.rs`, after `BrandTheme`); a source-list sidebar with icons and collapsible groups (remembered in `desktop.json`); a toolbar with the title, the page's actions (destructive ones under "…"), search, Find (⌘K), Reload (⌘R) and the Account menu; tables where click selects and double-click or Return opens, with sortable columns and the status chips on Assets; record pages with a large title, `LabeledContent`-style details and side cards; forms as sheets with grouped rows and pop-up buttons; failures as alerts. Shortcuts follow the Mac's Go menu (Ctrl/⌘1–9, ⌘N, ⌘[). The icons in `icons.rs` are drawn for this app, standing in for SF Symbols. Debug builds only: `NIDUS_AUTODEMO=1`, `NIDUS_SECTION=<key>` and `NIDUS_OPEN_FIRST=1|open` open the dev demo at a page, for screenshots.
+
+## App Review sign-in on the demo company (2026-11-22)
+- Apple's reviewers need an email and password. The demo company gets a second Manager, `apple@nidus.sh`, with a password credential, made on every demo rebuild (`demo.ts` `createReviewUser`).
+- The password is Convex env `DEMO_REVIEW_PASSWORD` (8+ characters), never in the repo. Unset means no review user, as before. After setting it, run `demo:reset` so the user exists before the nightly rebuild.
+- It is a real address on our domain (not `DEMO_EMAIL_DOMAIN`), so mail to it, such as sign-in notices, is delivered.
+- Reviewers sign in with company `demo`. Changes they make (including a new password or two-step setup) are wiped by the nightly reset.
