@@ -1,6 +1,6 @@
 [package]
 name = "nidus-desktop"
-version = "0.1.1"
+version = "0.2.0"
 edition = "2021"
 description = "Nidus for Windows and Linux (GPUI)"
 license = "UNLICENSED"
@@ -12,6 +12,23 @@ ureq = { version = "2", features = ["json"] }
 serde = { version = "1", features = ["derive"] }
 serde_json = "1"
 keyring = { version = "3", features = ["windows-native", "linux-native-sync-persistent"] }
+async-channel = "2"
+base64 = "0.22"
+chrono = { version = "0.4", default-features = false, features = ["clock", "std"] }
+dirs = "6"
+getrandom = "0.3"
+sha2 = "0.10"
+unicode-segmentation = "1"
+
+[dev-dependencies]
+usvg = "0.45"
+
+# Local macOS development builds only: compile Metal shaders at launch, so no Metal toolchain is needed.
+[target.'cfg(target_os = "macos")'.dependencies]
+gpui = { version = "0.2.2", features = ["runtime_shaders"] }
+
+[target.'cfg(windows)'.dependencies]
+winreg = "0.55"
 
 # gpui pulls xattr 0.2.3 through zed-async-tar. It names libc::ENOATTR, which
 # current libc no longer exports on Linux (ENOATTR is ENODATA there).
