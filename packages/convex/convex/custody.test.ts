@@ -320,4 +320,50 @@ describe("custody handoff", () => {
     expect(personHistory.history.filter((row) => row.status === "returned").length).toBeGreaterThanOrEqual(2);
     expect(personHistory.currentAssets).toEqual([]);
   });
+
+  test("assigns an asset to a location, moves it there, and returns it", async () => {
+    const { admin, other } = await boot();
+    const created = await createLaptop(admin, "DISPLAY-1");
+    const { locationId: roomId } = await admin.mutation(api.locations.create, {
+      name: "Board room",
+      kind: "room",
+      code: "BOARD",
+    });
+
+    await expect(
+      other.mutation(api.custody.assignToLocation, { assetId: created.assetId, locationId: roomId }),
+    ).rejects.toThrow();
+
+    const result = await admin.mutation(api.custody.assignToLocation, {
+      assetId: created.assetId,
+      locationId: roomId,
+      notes: "Wall display",
+    });
+    expect(result.locationName).toBe("Board room");
+    const held = await admin.query(api.assets.get, { assetId: created.assetId });
+    expect(held).toMatchObject({
+      status: "assigned",
+      assigneeId: null,
+      assigneePersonId: null,
+      assigneeLocationId: roomId,
+      assigneeKind: "location",
+      assigneeName: "Board room",
+      locationId: roomId,
+    });
+    const history = await admin.query(api.custody.assignmentsForAsset, { assetId: created.assetId });
+    expect(history.assignments[0]).toMatchObject({
+      status: "active",
+      assigneeKind: "location",
+      assigneeName: "Board room",
+      handoffComplete: true,
+    });
+
+    await expect(
+      admin.mutation(api.custody.assignToLocation, { assetId: created.assetId, locationId: roomId }),
+    ).rejects.toThrow(/return the asset/i);
+
+    await admin.mutation(api.custody.returnToStock, { assetId: created.assetId });
+    const back = await admin.query(api.assets.get, { assetId: created.assetId });
+    expect(back).toMatchObject({ status: "in_stock", assigneeLocationId: null, assigneeName: null });
+  });
 });

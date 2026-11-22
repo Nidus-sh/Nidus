@@ -96,7 +96,26 @@ async function unredirect(response) {
   return new Response(body, { status: response.status, statusText: response.statusText, headers: response.headers });
 }
 
-const api = { VERSION, unredirect, SHELL_CACHE, ASSET_CACHE, FONT_CACHE, OFFLINE_URL, PRECACHE, strategyFor, cacheable };
+/**
+ * A navigation the worker leaves alone (OAuth callbacks, `/api/auth/*`) must still use
+ * the navigation preload: once preload is on, the browser has already sent that request,
+ * and skipping `respondWith` makes it send the same URL a second time. Twice is fatal for
+ * one-time URLs: the Microsoft callback's state is spent by the first request, so the
+ * second (the one the person sees) ended in `state_mismatch`.
+ * @param {{ request: { mode?: string }, preloadResponse?: Promise<Response | undefined> }} event
+ * @param {(request: unknown) => Promise<Response>} fetchImpl
+ */
+async function passThrough(event, fetchImpl) {
+  const preloaded = event.preloadResponse ? await event.preloadResponse : undefined;
+  return preloaded || (await fetchImpl(event.request));
+}
+
+/** True when a network-only request is a navigation that preload has already sent. */
+function needsPassThrough(event) {
+  return Boolean(event.request && event.request.mode === "navigate" && event.preloadResponse);
+}
+
+const api = { VERSION, unredirect, passThrough, needsPassThrough, SHELL_CACHE, ASSET_CACHE, FONT_CACHE, OFFLINE_URL, PRECACHE, strategyFor, cacheable };
 self.__nidusSw = api;
 
 async function trim(cacheName, max) {
@@ -190,7 +209,11 @@ if (typeof self.addEventListener === "function" && typeof caches !== "undefined"
 
   self.addEventListener("fetch", (event) => {
     const strategy = strategyFor(event.request, self.location.origin);
-    if (strategy === "network-only") return; // browser default: no respondWith, no cache
+    if (strategy === "network-only") {
+      // Navigations answer with their preload so they reach the server once; the rest use the browser default.
+      if (needsPassThrough(event)) event.respondWith(passThrough(event, (request) => fetch(request)));
+      return;
+    }
     if (strategy === "navigate") event.respondWith(navigate(event));
     else if (strategy === "asset") event.respondWith(cacheFirst(event, ASSET_CACHE));
     else if (strategy === "static") event.respondWith(cacheFirst(event, SHELL_CACHE));

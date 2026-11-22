@@ -950,7 +950,7 @@ private struct RateSheet: View {
         }) {
             HStack {
                 TextField("Rate per \(unit)", text: $rate, prompt: Text("0.70"))
-                TextField("Currency", text: $currency).frame(width: 70)
+                TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
             DatePicker("Starting", selection: $from, displayedComponents: .date)
             Toggle("Fill in trips from that day that have no rate", isOn: $fill)

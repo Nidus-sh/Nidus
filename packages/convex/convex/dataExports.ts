@@ -519,12 +519,18 @@ class Lookup {
     return id ? await this.get(id) : null;
   }
 
-  /** Account holder first, else the directory-only person (#65). */
-  async holder(userId: Id<"users"> | undefined, personId: Id<"directoryPeople"> | undefined) {
+  /** Account holder first, else the directory-only person (#65), else a location holder. */
+  async holder(
+    userId: Id<"users"> | undefined,
+    personId: Id<"directoryPeople"> | undefined,
+    locationId?: Id<"locations">,
+  ) {
     const user = await this.user(userId);
     if (user) return { displayName: user.displayName, email: user.email ?? null };
     const person = personId ? await this.get(personId) : null;
-    return person ? { displayName: person.displayName, email: person.mail ?? person.userPrincipalName ?? null } : null;
+    if (person) return { displayName: person.displayName, email: person.mail ?? person.userPrincipalName ?? null };
+    const location = locationId ? await this.get(locationId) : null;
+    return location ? { displayName: location.name, email: null } : null;
   }
 
   async assetTag(id: Id<"assets">) {
@@ -553,7 +559,7 @@ const assetsPage: PageBuilder = async (ctx, job, opts, lookup) => {
     const own = serials.filter((serial) => serial.tenantId === job.tenantId);
     const primary = own.find((serial) => serial.isPrimary) ?? own[0];
     const others = own.filter((serial) => serial !== primary).map((serial) => serial.serialRaw);
-    const assignee = await lookup.holder(asset.assigneeId, asset.assigneePersonId);
+    const assignee = await lookup.holder(asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId);
     rows.push({
       cells: [
         asset.assetTag,

@@ -135,7 +135,8 @@ export function PersonPicker({
 }
 
 /** Small label shown next to a holder who has no Nidus sign-in. */
-export function NoAccountBadge({ kind }: { kind: "account" | "directory" | null | undefined }) {
+export function NoAccountBadge({ kind }: { kind: "account" | "directory" | "location" | null | undefined }) {
+  if (kind === "location") return <ToneBadge tone="muted">Location</ToneBadge>;
   if (kind !== "directory") return null;
   return (
     <ToneBadge tone="muted">

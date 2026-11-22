@@ -394,6 +394,12 @@ export default defineSchema({
      * who have no Nidus login, and alongside `assigneeId` when the holder has both.
      */
     assigneePersonId: v.optional(v.id("directoryPeople")),
+    /**
+     * The location holding the asset when it is assigned to a place rather
+     * than a person (a conference-room display, a front-desk printer). Then
+     * `locationId` is the same location and no person is set.
+     */
+    assigneeLocationId: v.optional(v.id("locations")),
     purchaseDate: v.optional(v.number()),
     purchaseCostMinor: v.optional(v.number()),
     purchaseCurrency: v.optional(v.string()),
@@ -433,6 +439,7 @@ export default defineSchema({
     .index("by_company_and_location", ["tenantId", "locationId"])
     .index("by_company_and_assignee", ["tenantId", "assigneeId"])
     .index("by_company_and_assignee_person", ["tenantId", "assigneePersonId"])
+    .index("by_company_and_assignee_location", ["tenantId", "assigneeLocationId"])
     .index("by_company_and_archived", ["tenantId", "isArchived"])
     .index("by_company_archived_and_status", ["tenantId", "isArchived", "status"])
     .searchIndex("search_text", {
@@ -679,6 +686,8 @@ export default defineSchema({
     assigneeId: v.optional(v.id("users")),
     /** Directory person, when the assignee was picked from the directory. */
     assigneePersonId: v.optional(v.id("directoryPeople")),
+    /** Location holder, when the asset was assigned to a place. No acknowledgment applies. */
+    assigneeLocationId: v.optional(v.id("locations")),
     assignedByUserId: v.id("users"),
     status: custodyStatus,
     assignedAt: v.number(),
@@ -1382,22 +1391,31 @@ export default defineSchema({
     appStoreUrl: v.optional(v.string()),
     /** Shows the Windows app on the Get apps page and marketing site. Unset or false hides it. */
     windowsDownloadsEnabled: v.optional(v.boolean()),
+    /** Shows the Mac app on Get apps. Unset or true shows it; false hides it. */
+    macDownloadsEnabled: v.optional(v.boolean()),
+    /** Shows the Linux app on Get apps. Unset or false hides it. */
+    linuxDownloadsEnabled: v.optional(v.boolean()),
+    /** Master switch for every desktop download (Mac, Windows, Linux) on Get apps. Unset or true shows them; false pauses all of them. */
+    desktopDownloadsEnabled: v.optional(v.boolean()),
     updatedAt: v.number(),
   }).index("by_key", ["key"]),
 
   /**
-   * A Mac or Windows installer the operator published (appDownloads.ts). The
-   * file lives in R2 under the platform prefix; every upload is kept as history,
-   * and the newest row per platform is the current download.
+   * A Mac, Windows or Linux app the operator published (appDownloads.ts). An
+   * uploaded installer lives in R2 under the platform prefix; a linked release
+   * (externalUrl) points at a file hosted elsewhere, such as a GitHub release.
+   * Every publish is kept as history, and the newest row per platform is the
+   * current download.
    */
   appReleases: defineTable({
-    platform: v.union(v.literal("mac"), v.literal("windows")),
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
     version: v.string(),
-    fileKey: v.string(),
+    fileKey: v.optional(v.string()),
     fileName: v.string(),
-    size: v.number(),
-    sha256: v.string(),
-    contentType: v.string(),
+    size: v.optional(v.number()),
+    sha256: v.optional(v.string()),
+    contentType: v.optional(v.string()),
+    externalUrl: v.optional(v.string()),
     notes: v.optional(v.string()),
     publishedAt: v.number(),
     publishedBy: v.string(),

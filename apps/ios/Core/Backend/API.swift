@@ -87,9 +87,11 @@ nonisolated struct AssetSummary: Decodable, Identifiable, Hashable {
     let locationName: String?
     let locationId: ConvexID?
     let assigneeName: String?
+    /// "account", "directory" (no Nidus sign-in) or "location" (assigned to a place).
     let assigneeKind: String?
     let assigneeId: ConvexID?
     let assigneePersonId: ConvexID?
+    let assigneeLocationId: ConvexID?
     let isArchived: Bool
 }
 
@@ -125,9 +127,11 @@ nonisolated struct AssetDetail: Decodable, Identifiable {
     let locationName: String?
     let locationId: ConvexID?
     let assigneeName: String?
+    /// "account", "directory" (no Nidus sign-in) or "location" (assigned to a place).
     let assigneeKind: String?
     let assigneeId: ConvexID?
     let assigneePersonId: ConvexID?
+    let assigneeLocationId: ConvexID?
     let isArchived: Bool
     let hardDeleteEnabled: Bool
     let discoverySources: [String]
@@ -137,6 +141,9 @@ nonisolated struct AssetDetail: Decodable, Identifiable {
     let purchaseCurrency: String?
     let vendor: String?
     let warrantyExpiresAt: Double?
+    let costCenter: String?
+    /// The cost center the asset is charged to: its own, else its holder's.
+    let chargedCostCenter: String?
     let customFields: [CustomFieldValue]
     let extraFields: [ExtraField]
     let sourceAbsentSince: Double?
@@ -177,6 +184,8 @@ nonisolated struct AssetInput: Encodable {
     var customFields: [CustomFieldValue]
     /// Free-form fields. nil keeps what the record has.
     var extraFields: [ExtraField]?
+    /// nil leaves it alone; `Nullable(nil)` clears it (update only).
+    var costCenter: Nullable<String>? = nil
 }
 
 nonisolated struct AssetAssignment: Decodable, Identifiable {
@@ -709,6 +718,16 @@ extension ConvexClient {
             assigneePersonId: recipient.userId == nil ? recipient.personId : nil,
             notes: notes
         ))
+    }
+
+    /// Assign an asset to a place (a room display, a shared printer). It moves there, and nobody signs.
+    func assignToLocation(_ assetId: ConvexID, locationId: ConvexID, notes: String?) async throws {
+        struct Args: Encodable {
+            let assetId: ConvexID
+            let locationId: ConvexID
+            let notes: String?
+        }
+        let _: Ignored = try await mutation("custody:assignToLocation", Args(assetId: assetId, locationId: locationId, notes: notes))
     }
 
     func returnToStock(_ assetId: ConvexID, condition: AssetCondition?, locationId: ConvexID?, notes: String?) async throws {

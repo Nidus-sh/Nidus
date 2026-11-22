@@ -42,6 +42,11 @@ struct PeopleListView: View {
         }
         .navigationTitle("People")
         .toolbar {
+            if store.has("receipts") {
+                ToolbarItem(placement: .topBarTrailing) {
+                    RouteLink(Route.screen(.receipts)) { Label("Receipts", systemImage: "signature") }
+                }
+            }
             if result?.hidingUnlicensed == true || showHidden {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Filter", systemImage: "line.3.horizontal.decrease") {

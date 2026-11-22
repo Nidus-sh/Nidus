@@ -346,6 +346,7 @@ private struct AssetDetailBody: View {
                 LabeledContent("Purchased", value: Fmt.date(asset.purchaseDate))
                 LabeledContent("Cost", value: Fmt.money(asset.purchaseCostMinor, asset.purchaseCurrency))
                 Field("Vendor", asset.vendor)
+                Field("Cost center", asset.costCenter ?? asset.chargedCostCenter.map { "\($0) (holder's)" })
                 LabeledContent("Warranty ends", value: Fmt.date(asset.warrantyExpiresAt))
             }
             .formStyle(.columns)
@@ -536,7 +537,8 @@ struct AssetFormSheet: View {
     @State private var name = ""
     @State private var make = ""
     @State private var model = ""
-    @State private var serial = ""
+    @State private var serials = ""
+    @State private var costCenter = ""
     @State private var categoryId: ConvexID?
     @State private var status: AssetStatus = .inStock
     @State private var condition: AssetCondition = .good
@@ -562,15 +564,21 @@ struct AssetFormSheet: View {
                 CategoryPicker(title: "Category", selection: $categoryId)
                 TextField("Make", text: $make)
                 TextField("Model", text: $model)
-                TextField("Serial number", text: $serial)
+                TextField("Serials", text: $serials, prompt: Text("Comma-separated, primary first"))
             }
             Section {
                 Picker("Status", selection: $status) {
-                    ForEach(existing?.status == .assigned ? AssetStatus.allCases : AssetStatus.editable) { Text($0.label).tag($0) }
+                    ForEach(held ? AssetStatus.allCases : AssetStatus.editable) { Text($0.label).tag($0) }
                 }
-                .disabled(existing?.status == .assigned)
+                .disabled(held)
                 Picker("Condition", selection: $condition) { ForEach(AssetCondition.allCases) { Text($0.label).tag($0) } }
                 LiveLocationPicker(title: "Location", selection: $locationId)
+                    .disabled(held)
+            } footer: {
+                if held {
+                    Text("Return the asset to change its status, or move it with a transfer.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             if !fields.isEmpty {
                 Section("Category fields") {
@@ -580,11 +588,10 @@ struct AssetFormSheet: View {
             Section("Purchase") {
                 Toggle("Purchase date", isOn: $hasPurchaseDate)
                 if hasPurchaseDate { DatePicker("Purchased", selection: $purchaseDate, displayedComponents: .date) }
-                HStack {
-                    TextField("Cost", text: $cost)
-                    TextField("Currency", text: $currency).frame(width: 70)
-                }
+                TextField("Cost", text: $cost, prompt: Text("0.00"))
+                TextField("Currency", text: $currency, prompt: Text("USD"))
                 TextField("Vendor", text: $vendor)
+                TextField("Cost center", text: $costCenter, prompt: Text(costCenterPrompt))
                 Toggle("Warranty", isOn: $hasWarranty)
                 if hasWarranty { DatePicker("Warranty ends", selection: $warranty, displayedComponents: .date) }
             }
@@ -593,6 +600,19 @@ struct AssetFormSheet: View {
         }
         .onAppear(perform: fill)
         .task(id: categoryId) { await loadFields() }
+    }
+
+    /// Assigned, or held by someone: status and location follow custody.
+    private var held: Bool {
+        guard let a = existing else { return false }
+        return a.status == .assigned || a.assigneeId != nil || a.assigneePersonId != nil || a.assigneeLocationId != nil
+    }
+
+    private var costCenterPrompt: String {
+        if let a = existing, (a.costCenter ?? "").isEmpty, let charged = a.chargedCostCenter, !charged.isEmpty {
+            return "Holder's: \(charged)"
+        }
+        return "Holder's cost center"
     }
 
     @ViewBuilder private func fieldEditor(_ field: CategoryField) -> some View {
@@ -619,7 +639,8 @@ struct AssetFormSheet: View {
         name = a.name
         make = a.make ?? ""
         model = a.model ?? ""
-        serial = a.primarySerial ?? ""
+        serials = a.serials.sorted { $0.isPrimary && !$1.isPrimary }.map(\.serialRaw).joined(separator: ", ")
+        costCenter = a.costCenter ?? ""
         categoryId = a.categoryId
         status = a.status
         condition = a.condition
@@ -662,21 +683,25 @@ struct AssetFormSheet: View {
             }
             custom.append(CustomFieldValue(key: field.key, valueJson: json))
         }
-        var serials = existing?.serials ?? []
-        let newSerial = serial.trimmed
-        if let index = serials.firstIndex(where: \.isPrimary) ?? (serials.isEmpty ? nil : 0) {
-            if newSerial.isEmpty { serials.remove(at: index) } else { serials[index].serialRaw = newSerial }
-        } else if !newSerial.isEmpty {
-            serials = [AssetSerial(serialRaw: newSerial, isPrimary: true)]
+        if !cost.trimmed.isEmpty && Fmt.minor(from: cost) == nil {
+            throw NidusError(message: "Purchase cost must be a positive amount with up to two decimal places.")
         }
+        let serialList = serials.split(whereSeparator: { $0 == "," || $0 == "\n" })
+            .map { String($0).trimmed }
+            .filter { !$0.isEmpty }
+            .enumerated()
+            .map { AssetSerial(serialRaw: $0.element, isPrimary: $0.offset == 0) }
+        let center = costCenter.trimmed
         let input = AssetInput(
             assetId: existing?.id, assetTag: tag.trimmed, categoryId: categoryId, name: name.trimmed,
-            make: make.blankAsNil, model: model.blankAsNil, condition: condition, status: status, locationId: locationId,
+            make: make.blankAsNil, model: model.blankAsNil, condition: condition, status: held ? existing!.status : status,
+            locationId: held ? existing?.locationId : locationId,
             purchaseDate: hasPurchaseDate ? purchaseDate.millis : nil,
             purchaseCostMinor: Fmt.minor(from: cost), purchaseCurrency: Fmt.minor(from: cost) == nil ? nil : currency.trimmed.uppercased(),
             vendor: vendor.blankAsNil, warrantyExpiresAt: hasWarranty ? warranty.millis : nil, notes: notes.blankAsNil,
-            serials: serials, customFields: fields.isEmpty && existing?.categoryId == categoryId ? existing?.customFields ?? [] : custom,
-            extraFields: ExtraFieldsEditor.fields(extra)
+            serials: serialList, customFields: fields.isEmpty && existing?.categoryId == categoryId ? existing?.customFields ?? [] : custom,
+            extraFields: ExtraFieldsEditor.fields(extra),
+            costCenter: existing == nil ? (center.isEmpty ? nil : Nullable(center)) : Nullable(center.isEmpty ? nil : center)
         )
         if let existing {
             try await store.convex.updateAsset(input)
@@ -704,17 +729,36 @@ struct AssignSheet: View {
     @Environment(SessionStore.self) private var store
     let asset: AssetDetail
     let done: () -> Void
+    @State private var toLocation = false
     @State private var person: Recipient?
+    @State private var location: ConvexID?
     @State private var notes = ""
     @State private var runner = ActionRunner()
 
     var body: some View {
-        FormSheet(title: "Assign \(asset.assetTag)", action: "Assign", disabled: person == nil, runner: runner, submit: {
-            guard let person else { return }
-            try await store.convex.assign(asset.id, to: person, notes: notes.blankAsNil)
+        FormSheet(title: "Assign \(asset.assetTag)", action: "Assign", disabled: toLocation ? location == nil : person == nil, runner: runner, submit: {
+            if toLocation {
+                guard let location else { return }
+                try await store.convex.assignToLocation(asset.id, locationId: location, notes: notes.blankAsNil)
+            } else {
+                guard let person else { return }
+                try await store.convex.assign(asset.id, to: person, notes: notes.blankAsNil)
+            }
             done()
         }) {
-            RecipientField(title: "Person", selection: $person)
+            Picker("Assign to", selection: $toLocation) {
+                Text("Person").tag(false)
+                Text("Location").tag(true)
+            }
+            .pickerStyle(.segmented)
+            if toLocation {
+                LiveLocationPicker(title: "Location", selection: $location)
+                Text("For things that live in a place, such as a room display or a shared printer. The asset moves there and nobody signs for it.")
+                    .font(.caption)
+                    .foregroundStyle(.secondary)
+            } else {
+                RecipientField(title: "Person", selection: $person)
+            }
             TextField("Notes", text: $notes)
         }
     }

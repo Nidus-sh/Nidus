@@ -29,6 +29,7 @@ import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
 import { OptionSelect } from "~/components/option-select";
 import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
+import { LocationPicker } from "~/components/catalog-pickers";
 import { PrintLabelButton } from "~/components/print-label";
 import { ScanLabel } from "~/components/scan-label";
 import {
@@ -141,7 +142,12 @@ function AssetDetailPage() {
     access?.permissions.includes("acknowledgments.respond") ? {} : "skip",
   );
   const assign = useMutation(api.custody.assign);
+  const assignToLocation = useMutation(api.custody.assignToLocation);
   const returnToStock = useMutation(api.custody.returnToStock);
+  // Assign to a person (default) or to a place, such as a conference-room display.
+  const [assignMode, setAssignMode] = useState<"person" | "location">("person");
+  const [holderLocationId, setHolderLocationId] = useState("");
+  const locationChoices = useQuery(api.locations.list, assignMode === "location" ? {} : "skip");
   const [assignee, setAssignee] = useState<PickedPerson | null>(null);
   const [touchedAssignee, setTouchedAssignee] = useState(false);
   const [requestReceipt, setRequestReceipt] = useState(false);
@@ -463,7 +469,9 @@ function AssetDetailPage() {
                             <NoAccountBadge kind={active.assigneeKind} />
                           </div>
                           <div className="text-xs text-muted-foreground">
-                            {active.handoffComplete
+                            {active.assigneeKind === "location"
+                              ? "Assigned to this location. Nobody signs for it."
+                              : active.handoffComplete
                               ? "Signed for it"
                               : active.assigneeKind === "directory"
                                 ? "No Nidus sign-in, so no signature yet. They are asked to sign when they first sign in."
@@ -488,6 +496,41 @@ function AssetDetailPage() {
                       <Button type="submit" variant="outline" disabled={!canAssign}>
                         Return to stock
                       </Button>
+                    </form>
+                  ) : assignMode === "location" ? (
+                    <form
+                      className="flex flex-col gap-3"
+                      onSubmit={(event) => {
+                        event.preventDefault();
+                        if (!holderLocationId) return;
+                        void assignToLocation({ assetId: asset.id, locationId: holderLocationId as never })
+                          .then((result) => {
+                            setHolderLocationId("");
+                            setAssignMode("person");
+                            toast.success(`Assigned to ${result.locationName}.`);
+                          })
+                          .catch((error: unknown) => toast.error(readConvexError(error, "Assign failed.")));
+                      }}
+                    >
+                      <AssignModeSwitch mode={assignMode} onChange={setAssignMode} disabled={!canAssign} />
+                      <Field>
+                        <FieldLabel htmlFor="assign-location">Assign to location</FieldLabel>
+                        <LocationPicker
+                          id="assign-location"
+                          value={holderLocationId}
+                          onValueChange={setHolderLocationId}
+                          placeholder={locationChoices === undefined ? "Loading…" : "Choose a location"}
+                          locations={locationChoices?.locations ?? []}
+                          label={(location) => (location.path ? `${location.path} · ${location.name}` : location.name)}
+                        />
+                      </Field>
+                      <Button type="submit" disabled={!canAssign || !holderLocationId || asset.isArchived}>
+                        Assign to location
+                      </Button>
+                      <p className="text-xs text-muted-foreground">
+                        For things that live in a place, such as a room display or a shared printer. The asset moves
+                        there and is held by the location. Nobody signs for it.
+                      </p>
                     </form>
                   ) : (
                     <form
@@ -545,6 +588,7 @@ function AssetDetailPage() {
                       ) : (
                         <p className="text-muted-foreground">Not assigned to anyone.</p>
                       )}
+                      <AssignModeSwitch mode={assignMode} onChange={setAssignMode} disabled={!canAssign} />
                       <Field>
                         <FieldLabel htmlFor="assignee">Assign to</FieldLabel>
                         <PersonPicker
@@ -600,7 +644,7 @@ function AssetDetailPage() {
             <Table>
               <TableHeader>
                 <TableRow>
-                  <TableHead>Person</TableHead>
+                  <TableHead>Held by</TableHead>
                   <TableHead>Assigned</TableHead>
                   <TableHead className="hidden sm:table-cell">Returned</TableHead>
                   <TableHead>Handoff</TableHead>
@@ -841,4 +885,36 @@ function readCustomValue(valueJson: string) {
   } catch {
     return valueJson;
   }
+}
+
+/** Person or location: who an unassigned asset is about to be assigned to. */
+function AssignModeSwitch({
+  mode,
+  onChange,
+  disabled,
+}: {
+  mode: "person" | "location";
+  onChange: (mode: "person" | "location") => void;
+  disabled?: boolean;
+}) {
+  return (
+    <div role="radiogroup" aria-label="Assign to" className="grid grid-cols-2 gap-1 rounded-lg bg-muted p-1">
+      {(["person", "location"] as const).map((value) => (
+        <button
+          key={value}
+          type="button"
+          role="radio"
+          aria-checked={mode === value}
+          disabled={disabled}
+          onClick={() => onChange(value)}
+          className={
+            "rounded-md px-2 py-1 text-xs font-medium transition-colors disabled:opacity-50 " +
+            (mode === value ? "bg-background text-foreground shadow-sm" : "text-muted-foreground hover:text-foreground")
+          }
+        >
+          {value === "person" ? "Person" : "Location"}
+        </button>
+      ))}
+    </div>
+  );
 }

@@ -456,6 +456,9 @@ struct ModuleSections: View {
             if can("support.read") {
                 RouteLink(Route.screen(.support)) { Label("Support tickets", systemImage: "lifepreserver") }
             }
+            if store.has("receipts"), can("people.read") || can("acknowledgments.respond") {
+                RouteLink(Route.screen(.receipts)) { Label("Receipts", systemImage: "signature") }
+            }
         }
         if (store.has("projects") && can("projects.read")) || store.has("mileage") || store.has("timeLog") {
             Section("Projects and field") {

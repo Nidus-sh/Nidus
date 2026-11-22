@@ -17,6 +17,10 @@ const DEPARTMENTS = [
   ["Development", "CC-3200"],
   ["Clinical Services", "CC-2300"],
 ] as const;
+/** The fake directory's cost center for a department name, if it is one of ours. */
+export function fakeDepartmentCostCenter(department: string): string | undefined {
+  return DEPARTMENTS.find(([name]) => name === department)?.[1];
+}
 const FIRST = ["Ana", "Ben", "Carla", "Dev", "Elena", "Femi", "Grace", "Hugo", "Iris", "Jamal", "Kira", "Luis", "Maya", "Noah", "Omar", "Priya", "Quinn", "Rosa", "Sam", "Tara", "Uma", "Victor", "Wen", "Ximena", "Yusuf", "Zoe"];
 const LAST = ["Alvarez", "Brooks", "Chen", "Diaz", "Evans", "Fischer", "Garcia", "Hughes", "Ibrahim", "Jones", "Kim", "Lopez", "Murphy", "Nguyen", "Okafor", "Patel", "Reyes", "Singh", "Torres", "Walsh"];
 const OFFICES = ["Main Office", "North Campus", "Riverside", "Remote"];

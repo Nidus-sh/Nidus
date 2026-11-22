@@ -99,8 +99,9 @@ async function personName(
   tenantId: Id<"tenants">,
   userId: Id<"users"> | undefined,
   personId?: Id<"directoryPeople">,
+  locationId?: Id<"locations">,
 ) {
-  return (await holderLabel(ctx, tenantId, userId, personId))?.name ?? "—";
+  return (await holderLabel(ctx, tenantId, userId, personId, locationId))?.name ?? "—";
 }
 
 export async function buildReport(
@@ -156,7 +157,7 @@ async function assetReport(
       asset.status,
       asset.condition,
       await locationName(ctx, tenantId, asset.locationId),
-      await personName(ctx, tenantId, asset.assigneeId, asset.assigneePersonId),
+      await personName(ctx, tenantId, asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId),
       asset.warrantyExpiresAt ? isoDate(asset.warrantyExpiresAt) : "—",
       asset.isArchived ? "Yes" : "No",
     ]);
@@ -207,7 +208,7 @@ async function custodyReport(
       rows.push([
         asset.assetTag,
         asset.name,
-        await personName(ctx, tenantId, assignment.assigneeId, assignment.assigneePersonId),
+        await personName(ctx, tenantId, assignment.assigneeId, assignment.assigneePersonId, assignment.assigneeLocationId),
         assignment.status,
         assignment.acknowledgedAt !== undefined ? "Signed" : assignment.status === "active" ? "Pending" : "—",
         isoDate(assignment.assignedAt),

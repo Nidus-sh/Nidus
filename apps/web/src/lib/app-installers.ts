@@ -1,4 +1,4 @@
-import { DOWNLOAD_EXTENSIONS, downloadExtensionOk, formatInstallerSize, type DownloadPlatform } from "@itam/shared";
+import { DOWNLOAD_EXTENSIONS, DOWNLOAD_PLATFORM_LABELS, downloadExtensionOk, formatInstallerSize, type DownloadPlatform } from "@itam/shared";
 
 export const INSTALLER_MAX_BYTES = 80 * 1024 * 1024;
 
@@ -11,6 +11,9 @@ const TYPE_BY_EXTENSION: Record<string, string> = {
   ".msi": "application/x-msi",
   ".msix": "application/octet-stream",
   ".msixbundle": "application/octet-stream",
+  ".tar.gz": "application/octet-stream",
+  ".appimage": "application/octet-stream",
+  ".deb": "application/octet-stream",
 };
 
 export function installerAccept(platform: DownloadPlatform): string {
@@ -28,7 +31,7 @@ export function installerContentType(platform: DownloadPlatform, file: File): st
 
 /** A message when the file cannot be published, or null when it can. */
 export function installerProblem(platform: DownloadPlatform, file: File): string | null {
-  const label = platform === "mac" ? "Mac" : "Windows";
+  const label = DOWNLOAD_PLATFORM_LABELS[platform];
   if (!installerContentType(platform, file)) {
     return `${label} installers must be ${DOWNLOAD_EXTENSIONS[platform].join(", ")}.`;
   }

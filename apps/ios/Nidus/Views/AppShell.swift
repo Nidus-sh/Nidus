@@ -25,7 +25,7 @@ nonisolated enum Route: Hashable {
 /// tab's path is the whole stack: mixing value links with view-destination
 /// `NavigationLink { … }` makes back and later links misbehave.
 nonisolated enum Screen: Hashable {
-    case support, categories, invoices, inventoryActivity
+    case support, categories, invoices, inventoryActivity, receipts
     case reports, exports, imports
     case admin, users, groups, directoryAdmin, ownerRecovery
     case branding, alerts, audit, entra, integrations, featureRequests
@@ -459,6 +459,7 @@ extension Screen {
         case .support: SupportView()
         case .categories: CategoryListView()
         case .invoices: InvoiceListView()
+        case .receipts: ReceiptListView()
         case .inventoryActivity: InventoryActivityView()
         case .reports: ReportsView()
         case .exports: ExportsView()
@@ -612,7 +613,8 @@ nonisolated enum LinkTarget: Equatable {
         case ("exports", _): self = .route(.screen(.exports))
         case ("import", _): self = .route(.screen(.imports))
         case ("inbox", _): self = .route(.inbox)
-        case ("receipts", let id?): self = .route(.receipt(id))
+        case ("receipts", let id?) where id != "mine": self = .route(.receipt(id))
+        case ("receipts", _): self = .route(.screen(.receipts))
         case ("projects", let id?): self = .route(.project(id))
         case ("projects", nil): self = .route(.screen(.projects))
         case ("mileage", let id?) where id != "statement": self = .route(.trip(id))

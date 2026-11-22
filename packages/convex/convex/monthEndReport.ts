@@ -146,12 +146,18 @@ class Names {
     return person && person.tenantId === this.tenantId ? (normalizeCostCenter(person.costCenter) ?? "") : "";
   }
 
-  /** Account holder first, else the directory-only person (#65). */
-  async holder(userId: Id<"users"> | undefined, personId: Id<"directoryPeople"> | undefined) {
+  /** Account holder first, else the directory-only person (#65), else a location holder. */
+  async holder(
+    userId: Id<"users"> | undefined,
+    personId: Id<"directoryPeople"> | undefined,
+    locationId?: Id<"locations">,
+  ) {
     const user = userId ? await this.get(userId) : null;
     if (user) return { name: user.displayName, email: user.email ?? "" };
     const person = personId ? await this.get(personId) : null;
-    return person ? { name: person.displayName, email: person.mail ?? person.userPrincipalName ?? "" } : { name: "", email: "" };
+    if (person) return { name: person.displayName, email: person.mail ?? person.userPrincipalName ?? "" };
+    const location = locationId ? await this.get(locationId) : null;
+    return location ? { name: location.name, email: "" } : { name: "", email: "" };
   }
 
   async invoice(id: Id<"invoices">): Promise<InvoiceMeta | null> {
@@ -430,7 +436,7 @@ export const assetsPage = internalQuery({
       let assignedThisMonth = 0;
       for (const row of custody) {
         if (row.status === "cancelled") continue;
-        const holder = await names.holder(row.assigneeId, row.assigneePersonId);
+        const holder = await names.holder(row.assigneeId, row.assigneePersonId, row.assigneeLocationId);
         if (inMonth(row.assignedAt)) {
           assignedThisMonth += 1;
           const handout = {
@@ -505,9 +511,9 @@ export const assetsPage = internalQuery({
       const unchangedSince = asset.updatedAt < end;
       const open = custodyAt(custody, end);
       const holder = open
-        ? await names.holder(open.assigneeId, open.assigneePersonId)
+        ? await names.holder(open.assigneeId, open.assigneePersonId, open.assigneeLocationId)
         : custody.length === 0 && unchangedSince
-          ? await names.holder(asset.assigneeId, asset.assigneePersonId)
+          ? await names.holder(asset.assigneeId, asset.assigneePersonId, asset.assigneeLocationId)
           : { name: "", email: "" };
       const place = locationAt(asset, transfers, end);
       const location = await names.location(place.id);
