@@ -214,9 +214,10 @@ export const updateDatto = mutation({
   args: {
     enabled: v.boolean(),
     apiUrl: v.string(),
-    username: v.string(),
     apiKey: v.optional(v.string()),
     apiSecret: v.optional(v.string()),
+    /** Ignored. Older app builds send these; Datto RMM needs only the API key and secret key. */
+    username: v.optional(v.string()),
     password: v.optional(v.string()),
   },
   returns: v.object({
@@ -236,12 +237,10 @@ export const updateDatto = mutation({
     const after = {
       enabled: next.enabled,
       apiUrl: next.apiUrl,
-      username: next.username,
       apiKey: auditSecret(next.secrets.apiKey),
       apiSecret: auditSecret(next.secrets.apiSecret),
-      password: auditSecret(next.secrets.password),
     };
-    assertSecretOmitted(after, [args.apiKey, args.apiSecret, args.password, next.secrets.apiKey, next.secrets.apiSecret, next.secrets.password]);
+    assertSecretOmitted(after, [args.apiKey, args.apiSecret, args.password, next.secrets.apiKey, next.secrets.apiSecret]);
     const configId = await saveProvider(ctx, {
       rows,
       current,

@@ -134,7 +134,7 @@ export const ADMIN_SECTIONS = [
     to: "/admin/integrations",
     label: "Integrations",
     sectionLabel: "Integrations",
-    description: "Intune, Datto, and Freshdesk",
+    description: "Device sources and Freshdesk",
     icon: Plug,
   },
   {
@@ -334,7 +334,7 @@ export const NAV_ITEMS: NavItem[] = [
   {
     to: "/discovery",
     label: "Discovery",
-    description: "Intune and Datto approval queue",
+    description: "Approve devices from Intune, Datto, Jamf, Kandji and Google",
     icon: Radar,
     permission: "discovery.read",
     feature: "discovery",

@@ -8,12 +8,14 @@ import SwiftUI
 nonisolated struct MacDashboard: Decodable {
     struct Integration: Decodable, Identifiable {
         let provider: String
+        let label: String?
         let enabled: Bool
         let configured: Bool
         let lastStatus: String?
         let lastFinishedAt: Double?
         let lastError: String?
         var id: String { provider }
+        var name: String { label ?? (provider == "freshdesk" ? "Freshdesk" : DeviceSourceName.label(provider)) }
     }
     struct Financial: Decodable {
         struct Currency: Decodable, Identifiable {
@@ -119,19 +121,14 @@ struct DashboardView: View {
                                     LabeledContent("Missing purchase data", value: financial.missingPurchaseData.whole)
                                 }
                             }
-                            if let integrations = data.dashboard.integrations, !integrations.isEmpty {
+                            // Only integrations that are turned on and set up, as on the web dashboard.
+                            if let integrations = data.dashboard.integrations?.filter({ $0.enabled && $0.configured }), !integrations.isEmpty {
                                 Card(title: "Integrations", systemImage: "puzzlepiece.extension") {
                                     ForEach(integrations) { item in
                                         HStack {
-                                            Text(Fmt.title(item.provider))
+                                            Text(item.name)
                                             Spacer()
-                                            if !item.configured {
-                                                StatusBadge(text: "Not set up")
-                                            } else if !item.enabled {
-                                                StatusBadge(text: "Off")
-                                            } else {
-                                                StatusBadge(text: Fmt.title(item.lastStatus ?? "never synced"), tone: StatusBadge.tone(forStatus: item.lastStatus ?? ""))
-                                            }
+                                            StatusBadge(text: Fmt.title(item.lastStatus ?? "never synced"), tone: StatusBadge.tone(forStatus: item.lastStatus ?? ""))
                                         }
                                         if let error = item.lastError { Text(error).font(.caption).foregroundStyle(.red) }
                                     }

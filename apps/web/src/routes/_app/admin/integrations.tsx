@@ -190,22 +190,18 @@ function DattoForm({
     enabled: boolean;
     source: "database" | "environment" | "unconfigured";
     apiUrl: string | null;
-    username: string | null;
     apiKeyConfigured: boolean;
     apiKeyLast4: string | null;
     apiSecretConfigured: boolean;
     apiSecretLast4: string | null;
-    passwordConfigured: boolean;
     problem: string | null;
   };
 }) {
   const update = useMutation(api.discovery.updateDatto);
   const [enabled, setEnabled] = useState(settings.enabled);
   const [apiUrl, setApiUrl] = useState(settings.apiUrl ?? "");
-  const [username, setUsername] = useState(settings.username ?? "");
   const [apiKey, setApiKey] = useState("");
   const [apiSecret, setApiSecret] = useState("");
-  const [password, setPassword] = useState("");
   const [error, setError] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
 
@@ -214,15 +210,16 @@ function DattoForm({
       <div className="flex flex-col gap-1">
         <h2 className="font-medium">Datto RMM</h2>
         <p className="text-sm text-muted-foreground">
-          API URL on centrastage.net or datto.com, plus the API key, API secret, username, and
-          password. All three secrets stay write-only.
+          In Datto RMM, open Setup → Users, choose a user with API access, and generate API keys.
+          Paste the API URL, API key and API secret key from that user's API details. Both keys
+          stay write-only.
         </p>
       </div>
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <StatusLine
           source={settings.source}
           problem={settings.problem}
-          configured={settings.apiKeyConfigured && settings.apiSecretConfigured && settings.passwordConfigured}
+          configured={settings.apiKeyConfigured && settings.apiSecretConfigured}
           secretLabel={settings.apiSecretLast4 ? `API secret ending in ${settings.apiSecretLast4}` : null}
         />
         <form
@@ -232,19 +229,15 @@ function DattoForm({
             setError(null);
             const key = apiKey.trim();
             const secret = apiSecret.trim();
-            const nextPassword = password.trim();
             void update({
               enabled,
               apiUrl,
-              username,
               ...(key ? { apiKey: key } : {}),
               ...(secret ? { apiSecret: secret } : {}),
-              ...(nextPassword ? { password: nextPassword } : {}),
             })
               .then(() => {
                 setApiKey("");
                 setApiSecret("");
-                setPassword("");
                 toast.success("Datto settings saved");
               })
               .catch((caught: unknown) => setError(readConvexError(caught, "Datto settings were rejected.")))
@@ -257,13 +250,8 @@ function DattoForm({
               <FieldLabel htmlFor="datto-url">API URL</FieldLabel>
               <Input id="datto-url" value={apiUrl} onChange={(event) => setApiUrl(event.target.value)} placeholder="https://pinotage-api.centrastage.net" className="font-mono" />
             </Field>
-            <Field>
-              <FieldLabel htmlFor="datto-user">API username</FieldLabel>
-              <Input id="datto-user" value={username} onChange={(event) => setUsername(event.target.value)} autoComplete="off" />
-            </Field>
             <SecretField id="datto-key" label="API key" value={apiKey} onChange={setApiKey} configured={settings.apiKeyConfigured} last4={settings.apiKeyLast4} />
-            <SecretField id="datto-secret" label="API secret" value={apiSecret} onChange={setApiSecret} configured={settings.apiSecretConfigured} last4={settings.apiSecretLast4} />
-            <SecretField id="datto-password" label="API password" value={password} onChange={setPassword} configured={settings.passwordConfigured} last4={null} />
+            <SecretField id="datto-secret" label="API secret key" value={apiSecret} onChange={setApiSecret} configured={settings.apiSecretConfigured} last4={settings.apiSecretLast4} />
             {error ? (
               <Alert variant="destructive">
                 <AlertTitle>Settings were not saved</AlertTitle>

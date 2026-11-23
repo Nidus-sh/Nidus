@@ -387,10 +387,8 @@ private struct DiscoverySettingsView: View {
     @State private var clientId = ""
     @State private var secret = ""
     @State private var apiUrl = ""
-    @State private var username = ""
     @State private var apiKey = ""
     @State private var apiSecret = ""
-    @State private var password = ""
     @State private var runner = ActionRunner()
 
     var body: some View {
@@ -419,16 +417,19 @@ private struct DiscoverySettingsView: View {
                     if let p = s.datto.problem { Section { Label(p, systemImage: "exclamationmark.triangle").foregroundStyle(.orange) } }
                     Section("Datto RMM") {
                         Toggle("On", isOn: $enabled)
-                        TextField("API URL", text: $apiUrl)
-                        TextField("Username", text: $username)
+                        TextField("API URL", text: $apiUrl, prompt: Text("https://pinotage-api.centrastage.net"))
                         SecretField(title: "API key", configured: s.datto.apiKeyConfigured, last4: s.datto.apiKeyLast4, text: $apiKey)
-                        SecretField(title: "API secret", configured: s.datto.apiSecretConfigured, last4: s.datto.apiSecretLast4, text: $apiSecret)
-                        SecretField(title: "Password", configured: s.datto.passwordConfigured, last4: nil, text: $password)
-                        Button("Save") {
-                            runner.run {
-                                try await store.convex.saveDatto(enabled: enabled, apiUrl: apiUrl.trimmed, username: username.trimmed, apiKey: apiKey.blankAsNil, apiSecret: apiSecret.blankAsNil, password: password.blankAsNil)
-                                apiKey = ""; apiSecret = ""; password = ""; runner.notice = "Saved."; await reload()
+                        SecretField(title: "API secret key", configured: s.datto.apiSecretConfigured, last4: s.datto.apiSecretLast4, text: $apiSecret)
+                        Text("In Datto RMM, Setup → Users: generate API keys for a user with API access, then copy the API URL, key and secret key.")
+                            .foregroundStyle(.secondary)
+                        HStack {
+                            Button("Save") {
+                                runner.run {
+                                    try await store.convex.saveDatto(enabled: enabled, apiUrl: apiUrl.trimmed, apiKey: apiKey.blankAsNil, apiSecret: apiSecret.blankAsNil)
+                                    apiKey = ""; apiSecret = ""; runner.notice = "Saved."; await reload()
+                                }
                             }
+                            Button("Sync Now") { runner.run { try await store.convex.syncDiscovery("datto"); runner.notice = "Datto sync started." } }
                         }
                     }
                 }
@@ -438,7 +439,7 @@ private struct DiscoverySettingsView: View {
                     enabled = s.intune.enabled; custom = s.intune.credentialSource == "custom"
                     directoryId = s.intune.directoryId ?? ""; clientId = s.intune.clientId ?? ""
                 } else {
-                    enabled = s.datto.enabled; apiUrl = s.datto.apiUrl ?? ""; username = s.datto.username ?? ""
+                    enabled = s.datto.enabled; apiUrl = s.datto.apiUrl ?? ""
                 }
             }
         }
@@ -501,6 +502,11 @@ private struct MdmSourceSection: View {
                         secret = ""
                         runner.notice = "Saved."
                         await reload()
+                    }
+                }
+                if setting.enabled, setting.problem == nil, setting.secretConfigured {
+                    Button("Sync Now") {
+                        runner.run { try await store.convex.syncDiscovery(setting.provider); runner.notice = "\(setting.label) sync started." }
                     }
                 }
             }

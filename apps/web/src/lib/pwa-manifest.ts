@@ -53,7 +53,7 @@ const SHORTCUT_ICON: ManifestIcon[] = [
 export const APP_SHORTCUTS: ManifestShortcut[] = [
   { name: "Scan a label", short_name: "Scan", description: "Scan an asset, stock, or location label", url: "/scan?source=pwa", icons: SHORTCUT_ICON },
   { name: "Assets", short_name: "Assets", description: "Search and open assets", url: "/assets?source=pwa", icons: SHORTCUT_ICON },
-  { name: "Discovery", short_name: "Discovery", description: "Review Intune and Datto devices", url: "/discovery?source=pwa", icons: SHORTCUT_ICON },
+  { name: "Discovery", short_name: "Discovery", description: "Review devices from your MDM and RMM tools", url: "/discovery?source=pwa", icons: SHORTCUT_ICON },
 ];
 
 export type ManifestCompany = {

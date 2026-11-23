@@ -85,7 +85,8 @@ export function parseDattoPage(body: unknown, apiOrigin: string): { devices: Sou
       continue;
     }
     const externalId = text(item.uid) ?? text(item.id) ?? text(item.deviceUid);
-    if (!externalId) {
+    // Devices in Datto's recycle bin are still listed, flagged `deleted`.
+    if (!externalId || item.deleted === true) {
       continue;
     }
     devices.push({
@@ -99,6 +100,8 @@ export function parseDattoPage(body: unknown, apiOrigin: string): { devices: Sou
       portalUrl: text(item.portalUrl),
       // Datto has spelled this both ways across releases.
       webRemoteUrl: text(item.webRemoteUrl) ?? text(item.webRemoteURL),
+      // Only Windows/Mac/Linux agents ("device") have a hardware audit; ESXi hosts and printers do not.
+      dattoAuditable: (text(item.deviceClass) ?? "device") === "device",
     });
   }
   const page = asRecord(record?.pageDetails);
@@ -115,6 +118,19 @@ export function parseDattoPage(body: unknown, apiOrigin: string): { devices: Sou
     }
   }
   return { devices, nextUrl };
+}
+
+/** Serial, make and model from a Datto device audit (`/api/v2/audit/device/{uid}`); the device list has none of them. */
+export function parseDattoAudit(body: unknown) {
+  const audit = asRecord(body);
+  const bios = asRecord(audit?.bios);
+  const system = asRecord(audit?.systemInfo);
+  const board = asRecord(audit?.baseBoard);
+  return {
+    serialRaw: text(bios?.serialNumber) ?? text(board?.serialNumber),
+    manufacturer: text(system?.manufacturer),
+    model: text(system?.model),
+  };
 }
 
 async function statusError(response: Response, label: string) {
@@ -169,18 +185,23 @@ function basicAuth(apiKey: string, apiSecret: string) {
   return btoa(binary);
 }
 
+const DATTO_AUDIT_CONCURRENCY = 4;
+
 export async function fetchDattoDevices(config: DattoRuntime, fetchImpl: typeof fetch = fetch) {
   const origin = new URL(config.apiUrl).origin;
+  // Datto RMM's token endpoint uses the fixed client `public-client`/`public`;
+  // the API key and API secret key go in as the username and password.
   const tokenResponse = await fetchImpl(`${config.apiUrl}/auth/oauth/token`, {
     method: "POST",
     headers: {
-      Authorization: `Basic ${basicAuth(config.apiKey, config.apiSecret)}`,
+      Authorization: `Basic ${basicAuth("public-client", "public")}`,
       "Content-Type": "application/x-www-form-urlencoded",
+      Accept: "application/json",
     },
     body: new URLSearchParams({
       grant_type: "password",
-      username: config.username,
-      password: config.password,
+      username: config.apiKey,
+      password: config.apiSecret,
     }),
   });
   if (!tokenResponse.ok) {
@@ -204,5 +225,27 @@ export async function fetchDattoDevices(config: DattoRuntime, fetchImpl: typeof 
     devices.push(...parsed.devices);
     url = devices.length >= DISCOVERY_DEVICE_CAP ? null : parsed.nextUrl;
   }
-  return devices.slice(0, DISCOVERY_DEVICE_CAP);
+  const capped = devices.slice(0, DISCOVERY_DEVICE_CAP);
+  // The device list has no serial number, make or model, so serial matching
+  // needs each device's audit. A failed audit leaves that device without them.
+  const queue = capped.filter((device) => device.dattoAuditable);
+  const worker = async () => {
+    for (let device = queue.shift(); device; device = queue.shift()) {
+      try {
+        const response = await fetchImpl(`${config.apiUrl}/api/v2/audit/device/${encodeURIComponent(device.externalId)}`, {
+          headers: { Authorization: `Bearer ${accessToken}`, Accept: "application/json" },
+        });
+        if (!response.ok) continue;
+        const audit = parseDattoAudit(await response.json());
+        device.serialRaw ??= audit.serialRaw;
+        device.manufacturer ??= audit.manufacturer;
+        device.model ??= audit.model;
+      } catch {
+        // Keep the device from the list.
+      }
+    }
+  };
+  await Promise.all(Array.from({ length: DATTO_AUDIT_CONCURRENCY }, worker));
+  for (const device of capped) delete device.dattoAuditable;
+  return capped;
 }

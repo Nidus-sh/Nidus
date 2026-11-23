@@ -61,7 +61,7 @@ function DashboardPage() {
 
   const visible = dashboard.cards.filter((card) => card.available && !card.hidden);
   const shows = (key: string) => visible.some((card) => card.key === key);
-  const openIntegrations = (dashboard.integrations ?? []).filter((row) => row.enabled);
+  const openIntegrations = (dashboard.integrations ?? []).filter((row) => row.enabled && row.configured);
   const firstName = access.user.displayName.split(" ")[0] ?? access.user.displayName;
   const hour = new Date().getHours();
   const greeting = hour < 12 ? "Good morning" : hour < 18 ? "Good afternoon" : "Good evening";
@@ -239,7 +239,7 @@ function DashboardPage() {
               <SideCard title="Integrations">
                 {openIntegrations.map((row) => (
                   <div key={row.provider} className="flex items-center justify-between gap-2 text-sm">
-                    <span className="capitalize">{row.provider}</span>
+                    <span>{row.label}</span>
                     <ToneBadge
                       tone={row.lastStatus === "failed" ? "bad" : row.lastStatus === "succeeded" ? "good" : "neutral"}
                     >

@@ -11,7 +11,7 @@ const CARD_DETAILS: Record<DashboardCard, string> = {
   asset_kpis: "Active, assigned, in stock, and source-absent counts. Archived assets stay out.",
   alerts: "Unread alerts, including how many are urgent.",
   reliability: "Open five-in-90 reviews and assets recommended for replacement.",
-  integrations: "Last sync for Intune, Datto, and Freshdesk once that integration is turned on.",
+  integrations: "Last sync for each integration that is turned on: Intune, Datto RMM, Jamf Pro, Kandji, Google Workspace and Freshdesk.",
   financial: "Book value where a purchase date and cost exist, plus warranties ending soon.",
 };
 

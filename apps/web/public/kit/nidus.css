@@ -411,5 +411,7 @@ html[data-kit] .nx-cards .panel, html[data-kit] #features .panel { --p-h: 250px;
 html[data-kit] main > section.hero--centred + .section { padding-top: calc(var(--nx-gap) * .6); }
 /* plan cards: one height, and the featured badge on the card's top edge so every price and button lines up */
 .nx-plans { align-items: stretch; }
-.nx-plans > .card { position: relative; }
+/* kit cards clip their overflow; a plan card lets the badge sit across its top edge */
+.nx-plans > .card { position: relative; overflow: visible; }
+.nx-plans > .card > .badge { white-space: nowrap; z-index: 1; }
 .nx-plans > .card > .badge { position: absolute; top: 0; left: var(--card-pad, 28px); transform: translateY(-50%); margin: 0; }

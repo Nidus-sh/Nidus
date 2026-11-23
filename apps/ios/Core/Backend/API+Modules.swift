@@ -341,12 +341,46 @@ nonisolated struct DiscoveryQueue: Decodable {
     struct Health: Decodable {
         let intune: ProviderHealth
         let datto: ProviderHealth
+        let jamf: ProviderHealth?
+        let kandji: ProviderHealth?
+        let google: ProviderHealth?
+
+        /// The device sources that are turned on and fully set up, in the order the web shows them.
+        /// Sources that are not set up stay hidden.
+        var sources: [(provider: String, name: String, health: ProviderHealth)] {
+            let all: [(String, String, ProviderHealth?)] = [
+                ("intune", "Intune", intune), ("datto", "Datto RMM", datto),
+                ("jamf", "Jamf Pro", jamf), ("kandji", "Kandji", kandji), ("google", "Google Workspace", google),
+            ]
+            return all.compactMap { provider, name, health in
+                guard let health, health.enabled, health.configured else { return nil }
+                return (provider, name, health)
+            }
+        }
+
+        func health(for provider: String) -> ProviderHealth? {
+            sources.first { $0.provider == provider }?.health
+        }
     }
     let candidates: [DiscoveryCandidate]
     let matching: Double
     let counts: Counts
     let health: Health?
     let sampleSyncAllowed: Bool?
+}
+
+/// Display names for a discovery source (`intune`, `datto`, `jamf`, `kandji`, `google`).
+nonisolated enum DeviceSourceName {
+    static func label(_ source: String) -> String {
+        switch source {
+        case "intune": "Intune"
+        case "datto": "Datto RMM"
+        case "jamf": "Jamf Pro"
+        case "kandji": "Kandji"
+        case "google": "Google Workspace"
+        default: source.capitalized
+        }
+    }
 }
 
 nonisolated enum DiscoveryBucket: String, CaseIterable, Identifiable {
@@ -607,16 +641,61 @@ nonisolated struct DiscoverySettings: Decodable {
     struct Datto: Decodable {
         let enabled: Bool
         let apiUrl: String?
-        let username: String?
         let apiKeyConfigured: Bool
         let apiKeyLast4: String?
         let apiSecretConfigured: Bool
         let apiSecretLast4: String?
-        let passwordConfigured: Bool
         let problem: String?
     }
     let intune: Intune
     let datto: Datto
+}
+
+/// Jamf Pro, Kandji and Google Workspace settings (`deviceSources:getSettings`).
+nonisolated struct DeviceSourceSettings: Decodable {
+    struct Source: Decodable, Identifiable {
+        let provider: String
+        let label: String
+        let enabled: Bool
+        let entitled: Bool
+        let fields: [String: String?]
+        let secretConfigured: Bool
+        let secretLast4: String?
+        let problem: String?
+        var id: String { provider }
+
+        func field(_ key: String) -> String { (fields[key] ?? nil) ?? "" }
+
+        /// The form fields for this provider: (key, label, placeholder).
+        var formFields: [(key: String, label: String, placeholder: String)] {
+            switch provider {
+            case "jamf": [("baseUrl", "Jamf Pro URL", "https://yourco.jamfcloud.com"), ("clientId", "API client ID", "")]
+            case "kandji": [("apiUrl", "API URL", "https://yourco.api.kandji.io")]
+            default: [
+                ("customerId", "Customer ID", "my_customer"),
+                ("adminEmail", "Admin email to act as", "admin@yourco.com"),
+                ("serviceAccountEmail", "Service account email", "nidus@project.iam.gserviceaccount.com"),
+            ]
+            }
+        }
+
+        var secretLabel: String {
+            switch provider {
+            case "jamf": "Client secret"
+            case "kandji": "API token"
+            default: "Service account JSON key"
+            }
+        }
+
+        var help: String {
+            switch provider {
+            case "jamf": "In Jamf Pro, Settings → API roles and clients: a role with Read Computers and Read Mobile Devices, and a client using it."
+            case "kandji": "In Kandji, Settings → Access → API token, with device list access."
+            default: "A service account with domain-wide delegation for the scope admin.directory.device.chromeos.readonly. Chromebooks only."
+            }
+        }
+    }
+    let settings: [Source]
 }
 
 nonisolated struct FreshdeskSettings: Decodable {
@@ -1233,9 +1312,18 @@ extension ConvexClient {
         let _: Ignored = try await mutation("discovery:updateIntune", A(enabled: enabled, credentialSource: custom ? "custom" : "entra", directoryId: directoryId, clientId: clientId, clientSecret: clientSecret))
     }
 
-    func saveDatto(enabled: Bool, apiUrl: String, username: String, apiKey: String?, apiSecret: String?, password: String?) async throws {
-        struct A: Encodable { let enabled: Bool; let apiUrl: String; let username: String; let apiKey: String?; let apiSecret: String?; let password: String? }
-        let _: Ignored = try await mutation("discovery:updateDatto", A(enabled: enabled, apiUrl: apiUrl, username: username, apiKey: apiKey, apiSecret: apiSecret, password: password))
+    /// Datto RMM needs only the API URL, API key and API secret key.
+    func saveDatto(enabled: Bool, apiUrl: String, apiKey: String?, apiSecret: String?) async throws {
+        struct A: Encodable { let enabled: Bool; let apiUrl: String; let apiKey: String?; let apiSecret: String? }
+        let _: Ignored = try await mutation("discovery:updateDatto", A(enabled: enabled, apiUrl: apiUrl, apiKey: apiKey, apiSecret: apiSecret))
+    }
+
+    func deviceSourceSettings() async throws -> DeviceSourceSettings { try await query("deviceSources:getSettings") }
+
+    /// Jamf Pro, Kandji or Google Workspace. A nil secret keeps the saved one.
+    func saveDeviceSource(provider: String, enabled: Bool, fields: [String: String], secret: String?) async throws {
+        struct A: Encodable { let provider: String; let enabled: Bool; let fields: [String: String]; let secret: String? }
+        let _: Ignored = try await mutation("deviceSources:saveSettings", A(provider: provider, enabled: enabled, fields: fields, secret: secret))
     }
 
     func freshdeskSettings() async throws -> FreshdeskSettings { try await query("support:getSettings") }

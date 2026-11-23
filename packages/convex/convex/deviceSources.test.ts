@@ -129,3 +129,110 @@ describe("Kandji sync end to end", () => {
     expect(candidates).toHaveLength(1);
   });
 });
+
+describe("device source fetchers", () => {
+  const json = (body: unknown, status = 200) => new Response(JSON.stringify(body), { status, headers: { "Content-Type": "application/json" } });
+
+  test("Datto signs in with public-client and the API key, then reads serials from each audit", async () => {
+    const { fetchDattoDevices } = await import("./lib/discoveryFetch");
+    const calls: Array<{ url: string; init?: RequestInit }> = [];
+    const fetchImpl = (async (input: RequestInfo | URL, init?: RequestInit) => {
+      const url = String(input);
+      calls.push({ url, init });
+      if (url.endsWith("/auth/oauth/token")) return json({ access_token: "tok" });
+      if (url.includes("/api/v2/account/devices")) {
+        return json({
+          pageDetails: { nextPageUrl: null },
+          devices: [
+            { id: 1, uid: "u-1", hostname: "Desk", deviceClass: "device" },
+            { id: 2, uid: "u-2", hostname: "Printer", deviceClass: "printer" },
+            { id: 3, uid: "u-3", hostname: "Old", deviceClass: "device", deleted: true },
+            { id: 4, uid: "u-4", hostname: "Laptop", deviceClass: "device" },
+          ],
+        });
+      }
+      if (url.endsWith("/api/v2/audit/device/u-1")) {
+        return json({ bios: { serialNumber: "SN-1" }, systemInfo: { manufacturer: "Dell Inc.", model: "OptiPlex 7090" } });
+      }
+      if (url.endsWith("/api/v2/audit/device/u-4")) return json({}, 500);
+      throw new Error(`unexpected ${url}`);
+    }) as typeof fetch;
+    const devices = await fetchDattoDevices(
+      { apiUrl: "https://merlot-api.centrastage.net", apiKey: "datto-key-1234", apiSecret: "datto-secret-1234" },
+      fetchImpl,
+    );
+    const token = calls[0]!;
+    expect((token.init?.headers as Record<string, string>).Authorization).toBe(`Basic ${btoa("public-client:public")}`);
+    const body = new URLSearchParams(String(token.init?.body));
+    expect(body.get("grant_type")).toBe("password");
+    expect(body.get("username")).toBe("datto-key-1234");
+    expect(body.get("password")).toBe("datto-secret-1234");
+    expect(devices.map((device) => device.externalId)).toEqual(["u-1", "u-2", "u-4"]);
+    expect(devices[0]).toMatchObject({ serialRaw: "SN-1", manufacturer: "Dell Inc.", model: "OptiPlex 7090" });
+    expect(devices[2]?.serialRaw).toBeUndefined();
+    expect(devices.every((device) => !("dattoAuditable" in device))).toBe(true);
+    expect(calls.some((call) => call.url.endsWith("/audit/device/u-2"))).toBe(false);
+  });
+
+  test("Jamf skips a list the API role cannot read, and fails only when it can read neither", async () => {
+    const { fetchJamfDevices } = await import("./lib/mdmFetch");
+    const config = { provider: "jamf" as const, baseUrl: "https://acme.jamfcloud.com", clientId: "client", clientSecret: "secret-1234" };
+    const computersOnly = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/oauth/token")) return json({ access_token: "tok" });
+      if (url.includes("computers-inventory")) {
+        return json({ totalCount: 1, results: [{ id: "1", general: { name: "Mac" }, hardware: { serialNumber: "C02" } }] });
+      }
+      return json({}, 403);
+    }) as typeof fetch;
+    expect((await fetchJamfDevices(config, computersOnly)).map((device) => device.externalId)).toEqual(["computer-1"]);
+
+    const detailMissing = (async (input: RequestInfo | URL) => {
+      const url = String(input);
+      if (url.endsWith("/api/oauth/token")) return json({ access_token: "tok" });
+      if (url.includes("computers-inventory")) return json({}, 403);
+      if (url.includes("/mobile-devices/detail")) return json({}, 404);
+      return json({ totalCount: 1, results: [{ id: "9", name: "iPad", serialNumber: "DMP", type: "ios" }] });
+    }) as typeof fetch;
+    expect((await fetchJamfDevices(config, detailMissing)).map((device) => device.externalId)).toEqual(["mobile-9"]);
+
+    const neither = (async (input: RequestInfo | URL) =>
+      String(input).endsWith("/api/oauth/token") ? json({ access_token: "tok" }) : json({}, 403)) as typeof fetch;
+    await expect(fetchJamfDevices(config, neither)).rejects.toThrow(/Read Computers or Read Mobile Devices/);
+  });
+
+  test("Jamf mobile detail rows read nested sections", () => {
+    const parsed = parseJamfMobileDevices({
+      totalCount: 1,
+      results: [
+        {
+          mobileDeviceId: "5",
+          deviceType: "iOS",
+          general: { displayName: "Ada's iPhone", osVersion: "18.1" },
+          hardware: { serialNumber: "F17", model: "iPhone 16" },
+          userAndLocation: { emailAddress: "ada@contoso.example" },
+        },
+      ],
+    });
+    expect(parsed.devices[0]).toMatchObject({
+      externalId: "mobile-5",
+      name: "Ada's iPhone",
+      serialRaw: "F17",
+      model: "iPhone 16",
+      operatingSystem: "iOS 18.1",
+      userPrincipalName: "ada@contoso.example",
+    });
+  });
+
+  test("Google skips deprovisioned Chromebooks and accepts a key with escaped newlines", () => {
+    const parsed = parseGoogleChromeDevices({
+      chromeosdevices: [
+        { deviceId: "a", serialNumber: "S1", status: "ACTIVE" },
+        { deviceId: "b", serialNumber: "S2", status: "DEPROVISIONED" },
+      ],
+    });
+    expect(parsed.devices.map((device) => device.externalId)).toEqual(["a"]);
+    const pem = cleanMdmSecret("google", "-----BEGIN PRIVATE KEY-----\\nMIIEabc\\n-----END PRIVATE KEY-----\\n");
+    expect(pem).toBe("-----BEGIN PRIVATE KEY-----\nMIIEabc\n-----END PRIVATE KEY-----");
+  });
+});

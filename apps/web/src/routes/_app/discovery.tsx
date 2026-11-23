@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { readConvexError, EXTERNAL_SOURCES, EXTERNAL_SOURCE_LABELS, MDM_SOURCES, type ExternalSource } from "@itam/shared";
+import { readConvexError, EXTERNAL_SOURCES, EXTERNAL_SOURCE_LABELS, type ExternalSource } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { useRef, useState, type ReactNode } from "react";
@@ -147,41 +147,16 @@ function DiscoveryQueue({
   const manufacturerOptions = [
     ...new Set([...queue.manufacturers, ...(filters.manufacturer ? [filters.manufacturer] : [])]),
   ].map((value) => ({ value, label: value }));
+  // Turned-off sources stay quiet, even if their last run failed.
   const failures = EXTERNAL_SOURCES.map((source) => queue.health[source]).filter(
-    (provider) => provider.lastStatus === "failed" || provider.problem,
+    (provider) => provider.enabled && (provider.lastStatus === "failed" || provider.problem),
   );
 
+  // Only sources that are turned on and fully set up get a sync button and a status tile.
+  const activeSources = EXTERNAL_SOURCES.filter((source) => queue.health[source].enabled && queue.health[source].configured);
   const syncButtons = canAdmin ? (
     <>
-      <Tip label="Fetch devices from Intune now instead of waiting for the hourly sync">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            void syncNow({ provider: "intune" })
-              .then(() => toast.success("Intune sync started"))
-              .catch((error: unknown) => toast.error(readConvexError(error, "Intune sync was not started.")));
-          }}
-        >
-          <RefreshCw />
-          Sync Intune
-        </Button>
-      </Tip>
-      <Tip label="Fetch devices from Datto RMM now instead of waiting for the hourly sync">
-        <Button
-          type="button"
-          variant="outline"
-          onClick={() => {
-            void syncNow({ provider: "datto" })
-              .then(() => toast.success("Datto sync started"))
-              .catch((error: unknown) => toast.error(readConvexError(error, "Datto sync was not started.")));
-          }}
-        >
-          <RefreshCw />
-          Sync Datto
-        </Button>
-      </Tip>
-      {MDM_SOURCES.filter((source) => queue.health[source].enabled && queue.health[source].configured).map((source) => (
+      {activeSources.map((source) => (
         <Tip key={source} label={`Fetch devices from ${EXTERNAL_SOURCE_LABELS[source]} now instead of waiting for the hourly sync`}>
           <Button
             type="button"
@@ -242,9 +217,7 @@ function DiscoveryQueue({
           onClick={() => onBucket("conflict")}
           active={bucket === "conflict"}
         />
-        <HealthTile title="Intune" health={queue.health.intune} />
-        <HealthTile title="Datto RMM" health={queue.health.datto} />
-        {MDM_SOURCES.filter((source) => queue.health[source].configured).map((source) => (
+        {activeSources.map((source) => (
           <HealthTile key={source} title={EXTERNAL_SOURCE_LABELS[source]} health={queue.health[source]} />
         ))}
       </StatGrid>
@@ -292,7 +265,7 @@ function DiscoveryQueue({
             ariaLabel="Source"
             value={filters.source}
             onValueChange={(source) => onFilters({ ...filters, source: source as SourceFilter })}
-            options={[{ value: "", label: "Any source" }, ...EXTERNAL_SOURCES.map((source) => ({ value: source, label: EXTERNAL_SOURCE_LABELS[source] }))]}
+            options={[{ value: "", label: "Any source" }, ...EXTERNAL_SOURCES.filter((source) => activeSources.includes(source) || filters.source === source).map((source) => ({ value: source, label: EXTERNAL_SOURCE_LABELS[source] }))]}
           />
           <FilterSelect
             ariaLabel="Manufacturer"
@@ -328,7 +301,9 @@ function DiscoveryQueue({
                   {filtering
                     ? "No devices in this queue match the search and filters."
                     : queue.sampleSyncAllowed
-                    ? "Nothing here. Load sample devices to review matches without Intune or Datto credentials."
+                    ? "Nothing here. Load sample devices to review matches without connecting a source."
+                    : activeSources.length === 0
+                    ? "No device source is set up yet. An admin can connect one under Administration → Integrations."
                     : "Nothing in this queue. Hourly sync fills it."}
                 </TableMessage>
               ) : (

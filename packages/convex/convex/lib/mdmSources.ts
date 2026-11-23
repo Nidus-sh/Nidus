@@ -86,7 +86,8 @@ export function cleanMdmSecret(provider: MdmSource, secret: string) {
   const value = secret.trim();
   if (provider === "google") {
     // Accept the whole service-account JSON key file or just its private key.
-    let pem = value;
+    // A key copied out of the JSON file (not parsed) keeps its `\n` escapes.
+    let pem = value.replace(/\\n/g, "\n");
     if (value.startsWith("{")) {
       try {
         const parsed = JSON.parse(value) as { private_key?: unknown };

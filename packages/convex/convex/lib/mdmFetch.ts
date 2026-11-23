@@ -69,16 +69,22 @@ export function parseJamfMobileDevices(body: unknown): { devices: SourceDevice[]
     const item = record(row);
     const id = text(item?.id) ?? text(item?.mobileDeviceId);
     if (!item || !id) continue;
-    const name = text(item.name) ?? text(item.displayName);
+    // `/v2/mobile-devices/detail` nests these in sections; `/v2/mobile-devices` has them flat.
+    const general = record(item.general);
+    const hardware = record(item.hardware);
+    const location = record(item.userAndLocation);
+    const name = text(item.name) ?? text(item.displayName) ?? text(general?.displayName);
+    const type = text(item.deviceType) ?? text(item.type) ?? text(item.osType);
+    const platform = type?.toLowerCase() === "tvos" ? "tvOS" : type?.toLowerCase() === "watchos" ? "watchOS" : "iOS";
     devices.push({
       externalId: `mobile-${id}`,
       name: name ?? "Unnamed device",
       nameFromDevice: Boolean(name),
-      serialRaw: text(item.serialNumber),
+      serialRaw: text(item.serialNumber) ?? text(hardware?.serialNumber),
       manufacturer: "Apple",
-      model: text(item.model) ?? text(item.modelIdentifier),
-      operatingSystem: [text(item.osType) ?? "iOS", text(item.osVersion)].filter(Boolean).join(" "),
-      userPrincipalName: text(item.emailAddress) ?? text(item.username),
+      model: text(item.model) ?? text(hardware?.model) ?? text(item.modelIdentifier) ?? text(hardware?.modelIdentifier),
+      operatingSystem: [platform, text(item.osVersion) ?? text(general?.osVersion)].filter(Boolean).join(" "),
+      userPrincipalName: text(item.emailAddress) ?? text(location?.emailAddress) ?? text(item.username) ?? text(location?.username),
     });
   }
   return { devices, total: typeof page?.totalCount === "number" ? page.totalCount : devices.length };
@@ -95,18 +101,37 @@ export async function fetchJamfDevices(config: JamfRuntime, fetchImpl: typeof fe
   if (!accessToken) throw new Error("Jamf token request failed (no token).");
   const headers = { Authorization: `Bearer ${accessToken}`, Accept: "application/json" };
   const devices: SourceDevice[] = [];
-  const lists: Array<[string, (body: unknown) => { devices: SourceDevice[]; total: number }]> = [
-    ["/api/v1/computers-inventory?section=GENERAL&section=HARDWARE&section=OPERATING_SYSTEM&section=USER_AND_LOCATION&page-size=100&page=", parseJamfComputers],
-    ["/api/v2/mobile-devices?page-size=100&page=", parseJamfMobileDevices],
-  ];
-  for (const [path, parse] of lists) {
+  /** Pages through one list. Returns the HTTP status that stopped it on its first page, or null. */
+  const readList = async (path: string, parse: (body: unknown) => { devices: SourceDevice[]; total: number }, label: string) => {
     for (let page = 0; page < DISCOVERY_PAGE_CAP && devices.length < DISCOVERY_DEVICE_CAP; page += 1) {
       const response = await fetchImpl(`${config.baseUrl}${path}${page}`, { headers });
-      if (!response.ok) await failed(response, "Jamf device list");
+      if (!response.ok) {
+        if (page === 0 && [403, 404].includes(response.status)) return response.status;
+        await failed(response, label);
+      }
       const parsed = parse(await response.json());
       devices.push(...parsed.devices);
       if (parsed.devices.length === 0 || (page + 1) * 100 >= parsed.total) break;
     }
+    return null;
+  };
+  const computers = await readList(
+    "/api/v1/computers-inventory?section=GENERAL&section=HARDWARE&section=OPERATING_SYSTEM&section=USER_AND_LOCATION&page-size=100&page=",
+    parseJamfComputers,
+    "Jamf computer list",
+  );
+  // The detail list has OS versions and users; older Jamf Pro versions only have the summary list.
+  let mobile = await readList(
+    "/api/v2/mobile-devices/detail?section=GENERAL&section=HARDWARE&section=USER_AND_LOCATION&page-size=100&page=",
+    parseJamfMobileDevices,
+    "Jamf mobile device list",
+  );
+  if (mobile === 404) mobile = await readList("/api/v2/mobile-devices?page-size=100&page=", parseJamfMobileDevices, "Jamf mobile device list");
+  // An API role may read only computers or only mobile devices (403). Fail only when neither list could be read.
+  if (computers !== null && mobile !== null) {
+    throw new Error(
+      `Jamf device list failed (${computers}). Give the API role Read Computers or Read Mobile Devices.`,
+    );
   }
   return devices.slice(0, DISCOVERY_DEVICE_CAP);
 }
@@ -160,7 +185,8 @@ export function parseGoogleChromeDevices(body: unknown): { devices: SourceDevice
   for (const row of rows) {
     const item = record(row);
     const id = text(item?.deviceId);
-    if (!item || !id) continue;
+    // Deprovisioned Chromebooks stay listed in the Admin console; they are no longer in use.
+    if (!item || !id || text(item.status) === "DEPROVISIONED") continue;
     const name = text(item.annotatedAssetId);
     devices.push({
       externalId: id,

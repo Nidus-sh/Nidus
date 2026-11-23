@@ -761,7 +761,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "If a linked device stops appearing in Intune or Datto, Nidus flags the asset as missing from the source. It never retires or deletes the asset for you.",
           ),
-          p("From a linked asset you can jump to the device in Intune, or open Datto RMM and Datto Web Remote."),
+          p("From a linked asset you can jump to the device in Intune, or open Datto RMM and Datto Web Remote. Datto serial numbers, makes and models come from each device's audit, so Datto devices match existing assets by serial."),
         ],
       },
     ],
@@ -1068,7 +1068,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Unsigned acknowledgments, reminded at 24 and 72 hours.",
             "Discovery backlog and devices missing from the source.",
             "Open reliability reviews.",
-            "A failed Intune, Datto, or Freshdesk sync.",
+            "A failed Intune, Datto RMM, Jamf Pro, Kandji, Google Workspace, or Freshdesk sync.",
           ),
           p(
             "Informational email and Teams messages wait during quiet hours. Held emails arrive in one morning digest, and held Teams posts go out at the same time. Urgent alerts send right away. Teams needs a webhook URL: in the channel, add the Workflows template \"Post to a channel when a webhook request is received\" and paste its URL. Each alert posts once to the channel, however many people receive it.",
@@ -1201,7 +1201,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "admin",
     title: "Company administration",
     summary:
-      "Add users, connect Microsoft Entra, Intune, Datto, and Freshdesk, choose features, set branding and finance options, and review the audit log.",
+      "Add users, connect Microsoft Entra, device sources, and Freshdesk, choose features, set branding and finance options, and review the audit log.",
     sections: [
       {
         id: "users",
@@ -1226,7 +1226,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Integrations",
         blocks: [
           p(
-            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, username, and secret), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
+            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, API key and API secret key from a Datto user's API details), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
           ),
         ],
       },

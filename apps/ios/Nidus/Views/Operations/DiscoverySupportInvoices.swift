@@ -32,10 +32,11 @@ struct DiscoveryView: View {
             }
             ErrorSection(message: runner.error)
             if let notice = runner.notice { Section { Label(notice, systemImage: "checkmark.circle") } }
-            if let health = queue?.health, store.can("admin.access") {
+            if let health = queue?.health, store.can("admin.access"), !health.sources.isEmpty {
                 Section("Sources") {
-                    ProviderStatusRow(name: "Intune", health: health.intune)
-                    ProviderStatusRow(name: "Datto RMM", health: health.datto)
+                    ForEach(health.sources, id: \.provider) { source in
+                        ProviderStatusRow(name: source.name, health: source.health)
+                    }
                 }
             }
             ForEach(queue?.candidates ?? []) { device in
@@ -44,7 +45,7 @@ struct DiscoveryView: View {
                     HStack {
                         Text(device.displayName).font(.body.weight(.medium))
                         Spacer()
-                        Text(device.source.capitalized).font(.caption).foregroundStyle(.secondary)
+                        Text(DeviceSourceName.label(device.source)).font(.caption).foregroundStyle(.secondary)
                     }
                     Text([device.manufacturer, device.model, device.serialRaw].compactMap { $0 }.joined(separator: " · "))
                         .font(.caption).foregroundStyle(.secondary)
@@ -84,12 +85,15 @@ struct DiscoveryView: View {
         }
         .refreshable { await load() }
         .toolbar {
-            if store.can("admin.access") || (queue?.sampleSyncAllowed == true && store.can("discovery.approve")) {
+            if (store.can("admin.access") && !(queue?.health?.sources.isEmpty ?? true))
+                || (queue?.sampleSyncAllowed == true && store.can("discovery.approve")) {
                 ToolbarItem(placement: .topBarTrailing) {
                     Menu("Sync", systemImage: "arrow.triangle.2.circlepath") {
                         if store.can("admin.access") {
-                            syncButton("intune", name: "Intune", health: queue?.health?.intune)
-                            syncButton("datto", name: "Datto RMM", health: queue?.health?.datto)
+                            // Only sources that are turned on and set up.
+                            ForEach(queue?.health?.sources ?? [], id: \.provider) { source in
+                                syncButton(source.provider, name: source.name, health: source.health)
+                            }
                         }
                         if queue?.sampleSyncAllowed == true, store.can("discovery.approve") {
                             Divider()
@@ -150,7 +154,7 @@ struct DiscoveryView: View {
             try? await Task.sleep(for: .seconds(delay))
             if Task.isCancelled { return }
             await load()
-            let health = provider == "intune" ? queue?.health?.intune : queue?.health?.datto
+            let health = queue?.health?.health(for: provider)
             if let health, (health.lastStartedAt ?? 0) >= requestedAt,
                let status = health.lastStatus, status != "running" {
                 runner.notice = status == "failed" ? nil : "\(name) sync finished."
@@ -238,13 +242,7 @@ struct DiscoveryDeviceView: View {
         }
     }
 
-    private var sourceName: String {
-        switch device.source {
-        case "intune": "Intune"
-        case "datto": "Datto RMM"
-        default: device.source.capitalized
-        }
-    }
+    private var sourceName: String { DeviceSourceName.label(device.source) }
 
     /// Decisions change the device's bucket, so go back to the refreshed list.
     private func act(_ action: () async throws -> Void) async {

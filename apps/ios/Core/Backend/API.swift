@@ -590,9 +590,32 @@ nonisolated struct Dashboard: Decodable {
         let urgentUnread: Double
     }
 
+    /// Last sync of each device source and Freshdesk (`integrations` dashboard card).
+    struct Integration: Decodable, Identifiable {
+        let provider: String
+        let label: String?
+        let enabled: Bool
+        let configured: Bool?
+        let lastStatus: String?
+        let lastError: String?
+        var id: String { provider }
+        var name: String { label ?? (provider == "freshdesk" ? "Freshdesk" : DeviceSourceName.label(provider)) }
+        var statusText: String {
+            switch lastStatus {
+            case nil: "No run yet"
+            case "succeeded": "Synced"
+            case let status?: status.capitalized
+            }
+        }
+    }
+
     let tasks: [Task]
     let assetKpis: AssetKpis?
     let alertSummary: AlertSummary?
+    let integrations: [Integration]?
+
+    /// Turned-on integrations, as the web dashboard lists them.
+    var openIntegrations: [Integration] { (integrations ?? []).filter { $0.enabled && $0.configured != false } }
 }
 
 // MARK: - Counts

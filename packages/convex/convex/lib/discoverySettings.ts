@@ -26,11 +26,13 @@ export type PublicDattoSettings = {
   enabled: boolean;
   source: "database" | "environment" | "unconfigured";
   apiUrl: string | null;
+  /** Always null; kept so older app builds still decode the settings. */
   username: string | null;
   apiKeyConfigured: boolean;
   apiKeyLast4: string | null;
   apiSecretConfigured: boolean;
   apiSecretLast4: string | null;
+  /** Always false; kept for older app builds, as `username`. */
   passwordConfigured: boolean;
   updatedAt: number | null;
   problem: string | null;
@@ -42,12 +44,15 @@ export type IntuneRuntime = {
   clientSecret: string;
 };
 
+/**
+ * Datto RMM signs in with the API key and API secret key from a user's API
+ * details (Setup → Users → API). Its token endpoint takes the fixed client
+ * `public-client`/`public`; no portal username or password is involved.
+ */
 export type DattoRuntime = {
   apiUrl: string;
-  username: string;
   apiKey: string;
   apiSecret: string;
-  password: string;
 };
 
 type DattoSecrets = {
@@ -198,45 +203,37 @@ export function normalizeDattoWrite(
   args: {
     enabled: boolean;
     apiUrl: string;
-    username: string;
+    /** Ignored: older app builds still send it. Datto RMM needs only the API key and secret. */
+    username?: string;
     apiKey?: string;
     apiSecret?: string;
+    /** Ignored, as `username`. */
     password?: string;
   },
   existing: DattoSecrets,
   now: number,
 ) {
   const apiUrl = normalizeDattoUrl(args.apiUrl);
-  const username = args.username.trim();
-  if (username.length < 1 || username.length > 120) {
-    throw itamError("BAD_REQUEST", "Datto username must be 1–120 characters.");
-  }
   const apiKey = keepOrSet(args.apiKey, existing.apiKey, "API key");
-  const apiSecret = keepOrSet(args.apiSecret, existing.apiSecret, "API secret");
-  const password = keepOrSet(args.password, existing.password, "password");
+  const apiSecret = keepOrSet(args.apiSecret, existing.apiSecret, "API secret key");
   return {
     enabled: args.enabled,
     apiUrl,
-    username,
     secrets: {
       apiKey: apiKey.value,
       apiSecret: apiSecret.value,
-      password: password.value,
     },
     changes: {
       apiKey: apiKey.change,
       apiSecret: apiSecret.change,
-      password: password.change,
     },
     settingsJson: JSON.stringify({
       apiUrl,
-      username,
       secretsUpdatedAt: now,
     }),
     secretValue: JSON.stringify({
       apiKey: apiKey.value,
       apiSecret: apiSecret.value,
-      password: password.value,
     }),
   };
 }
@@ -315,16 +312,16 @@ export function describeDattoRow(row: Doc<"integrationConfigs"> | null): PublicD
         enabled: true,
         source: "environment",
         apiUrl: env.apiUrl,
-        username: env.username,
+        username: null,
         apiKeyConfigured: true,
         apiKeyLast4: last4(env.apiKey),
         apiSecretConfigured: true,
         apiSecretLast4: last4(env.apiSecret),
-        passwordConfigured: true,
+        passwordConfigured: false,
         updatedAt: null,
         problem: null,
       };
-      assertSecretOmitted(settings, [env.apiKey, env.apiSecret, env.password]);
+      assertSecretOmitted(settings, [env.apiKey, env.apiSecret]);
       return settings;
     }
     return {
@@ -342,11 +339,9 @@ export function describeDattoRow(row: Doc<"integrationConfigs"> | null): PublicD
     };
   }
   let apiUrl: string | null = null;
-  let username: string | null = null;
   try {
     const value = JSON.parse(row.settingsJson) as Record<string, unknown>;
     apiUrl = typeof value.apiUrl === "string" ? value.apiUrl : null;
-    username = typeof value.username === "string" ? value.username : null;
   } catch {
     apiUrl = null;
   }
@@ -355,22 +350,20 @@ export function describeDattoRow(row: Doc<"integrationConfigs"> | null): PublicD
   if (row.enabled) {
     if (!apiUrl || !isAllowedDattoUrl(apiUrl)) {
       problem = "Saved Datto API URL is not a supported host.";
-    } else if (!username) {
-      problem = "Saved Datto username is missing.";
-    } else if (!secrets.apiKey || !secrets.apiSecret || !secrets.password) {
-      problem = "Saved Datto credentials are incomplete.";
+    } else if (!secrets.apiKey || !secrets.apiSecret) {
+      problem = "Saved Datto API key or secret key is missing. Enter both again.";
     }
   }
   const settings: PublicDattoSettings = {
     enabled: row.enabled,
     source: "database",
     apiUrl,
-    username,
+    username: null,
     apiKeyConfigured: Boolean(secrets.apiKey && secrets.apiKey.length >= MIN_SECRET),
     apiKeyLast4: last4(secrets.apiKey),
     apiSecretConfigured: Boolean(secrets.apiSecret && secrets.apiSecret.length >= MIN_SECRET),
     apiSecretLast4: last4(secrets.apiSecret),
-    passwordConfigured: Boolean(secrets.password && secrets.password.length >= MIN_SECRET),
+    passwordConfigured: false,
     updatedAt: row.updatedAt,
     problem,
   };
@@ -398,17 +391,15 @@ export function readIntuneEnv(): IntuneRuntime | null {
 
 export function readDattoEnv(): DattoRuntime | null {
   const apiUrl = process.env.DATTO_API_URL?.trim() ?? "";
-  const username = process.env.DATTO_USERNAME?.trim() ?? "";
   const apiKey = process.env.DATTO_API_KEY?.trim() ?? "";
   const apiSecret = process.env.DATTO_API_SECRET?.trim() ?? "";
-  const password = process.env.DATTO_PASSWORD?.trim() ?? "";
-  if (!apiUrl || !isAllowedDattoUrl(apiUrl.replace(/\/+$/, "")) || !username) {
+  if (!apiUrl || !isAllowedDattoUrl(apiUrl.replace(/\/+$/, ""))) {
     return null;
   }
-  if (apiKey.length < MIN_SECRET || apiSecret.length < MIN_SECRET || password.length < MIN_SECRET) {
+  if (apiKey.length < MIN_SECRET || apiSecret.length < MIN_SECRET) {
     return null;
   }
-  return { apiUrl: apiUrl.replace(/\/+$/, ""), username, apiKey, apiSecret, password };
+  return { apiUrl: apiUrl.replace(/\/+$/, ""), apiKey, apiSecret };
 }
 
 export function dattoEnvMatchesCompany(slug: string) {
@@ -442,19 +433,17 @@ export function intuneRuntimeFromRow(row: Doc<"integrationConfigs">): IntuneRunt
 
 export function dattoRuntimeFromRow(row: Doc<"integrationConfigs">): DattoRuntime | null {
   const described = describeDattoRow(row);
-  if (!row.enabled || described.problem || !described.apiUrl || !described.username) {
+  if (!row.enabled || described.problem || !described.apiUrl) {
     return null;
   }
   const secrets = parseDattoSecrets(openSecret(row.secretValue, "integration"));
-  if (!secrets.apiKey || !secrets.apiSecret || !secrets.password) {
+  if (!secrets.apiKey || !secrets.apiSecret) {
     return null;
   }
   return {
     apiUrl: described.apiUrl,
-    username: described.username,
     apiKey: secrets.apiKey,
     apiSecret: secrets.apiSecret,
-    password: secrets.password,
   };
 }
 

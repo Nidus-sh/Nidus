@@ -4,6 +4,8 @@ import {
   ASSET_CONDITION_LABELS,
   assetLabelPayload,
   type EmailDeliveryStatus,
+  EXTERNAL_SOURCE_LABELS,
+  type ExternalSource,
   RELIABILITY_QUALIFYING_THRESHOLD,
   RELIABILITY_STATUS_LABELS,
   RELIABILITY_WINDOW_DAYS,
@@ -833,7 +835,9 @@ function DeleteAssetDialog({
   discoverySources: string[];
   onDelete: () => Promise<void>;
 }) {
-  const sourceLabel = discoverySources.map((source) => (source === "intune" ? "Intune" : "Datto")).join(" and ");
+  const sourceLabel = discoverySources
+    .map((source) => (source in EXTERNAL_SOURCE_LABELS ? EXTERNAL_SOURCE_LABELS[source as ExternalSource] : source))
+    .join(" and ");
   const blocked = !enabled
     ? "Permanent delete is off for this company (platform setting: Soft archive only). Archive the asset instead."
     : assigned

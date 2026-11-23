@@ -15,10 +15,11 @@ struct DiscoveryView: View {
     var body: some View {
         Loaded(id: "\(bucket.rawValue)|\(search)", load: { try await store.convex.discoveryQueue(bucket, search: search) }) { queue, reload in
             VStack(spacing: 0) {
-                if let health = queue.health {
+                if let health = queue.health, !health.sources.isEmpty || queue.sampleSyncAllowed == true {
                     HStack(spacing: 20) {
-                        providerStatus("Intune", health.intune)
-                        providerStatus("Datto", health.datto)
+                        ForEach(health.sources, id: \.provider) { source in
+                            providerStatus(source.name, source.health)
+                        }
                         Spacer()
                         if queue.sampleSyncAllowed == true {
                             Button("Load Sample Devices") { runner.run { try await store.convex.loadDiscoverySample(); await reload() } }
@@ -33,7 +34,7 @@ struct DiscoveryView: View {
                 .pickerStyle(.segmented).labelsHidden().padding(10)
                 Table(queue.candidates, selection: $selection) {
                     TableColumn("Device") { Text($0.displayName) }
-                    TableColumn("Source") { Text(Fmt.title($0.source)) }.width(70)
+                    TableColumn("Source") { Text(DeviceSourceName.label($0.source)) }.width(110)
                     TableColumn("Serial") { Text($0.serialRaw ?? "—").monospaced() }
                     TableColumn("Make / model") { Text([$0.manufacturer, $0.model].compactMap { $0 }.joined(separator: " ")) }
                     TableColumn("Match") { row in
@@ -59,11 +60,15 @@ struct DiscoveryView: View {
                 .overlay { if queue.candidates.isEmpty { ContentUnavailableView("Nothing here", systemImage: "dot.radiowaves.left.and.right") } }
             }
             .toolbar {
-                if store.can("discovery.approve") {
+                // Starting a sync needs admin access on the server.
+                if store.can("admin.access"), let sources = queue.health?.sources, !sources.isEmpty {
                     ToolbarItem {
                         Menu("Sync Now") {
-                            Button("Intune") { runner.run { try await store.convex.syncDiscovery("intune"); runner.notice = "Intune sync started." } }
-                            Button("Datto") { runner.run { try await store.convex.syncDiscovery("datto"); runner.notice = "Datto sync started." } }
+                            ForEach(sources, id: \.provider) { source in
+                                Button(source.name) {
+                                    runner.run { try await store.convex.syncDiscovery(source.provider); runner.notice = "\(source.name) sync started." }
+                                }
+                            }
                         }
                     }
                 }

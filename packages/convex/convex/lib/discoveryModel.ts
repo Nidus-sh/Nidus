@@ -26,6 +26,8 @@ export type SourceDevice = {
   portalUrl?: string;
   /** Datto RMM API `webRemoteUrl` (Web Remote launch) for the device, when sent. */
   webRemoteUrl?: string;
+  /** Fetch-time only: a Datto agent whose hardware audit has the serial. Removed before ingest. */
+  dattoAuditable?: boolean;
 };
 
 export type NormalizedDevice = {

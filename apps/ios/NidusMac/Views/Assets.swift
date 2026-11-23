@@ -506,8 +506,9 @@ private struct IntuneCard: View {
         .task(id: asset.id) {
             guard asset.discoverySources.isEmpty == false else { return }
             suggestion = try? await store.convex.intuneSuggestion(asset.id).suggestion
-            intune = (try? await store.convex.deviceLink("intune", assetId: asset.id)) ?? .hidden
-            datto = (try? await store.convex.deviceLink("datto", assetId: asset.id)) ?? .hidden
+            // The queries are discovery:intuneDeviceLink and discovery:dattoDeviceLink.
+            intune = (try? await store.convex.deviceLink("intuneDeviceLink", assetId: asset.id)) ?? .hidden
+            datto = (try? await store.convex.deviceLink("dattoDeviceLink", assetId: asset.id)) ?? .hidden
         }
         .runnerAlerts(runner)
     }

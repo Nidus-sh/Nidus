@@ -114,6 +114,21 @@ struct HomeView: View {
 
             MyTasksSection()
 
+            if let integrations = dashboard?.openIntegrations, !integrations.isEmpty {
+                Section("Integrations") {
+                    ForEach(integrations) { item in
+                        VStack(alignment: .leading, spacing: 2) {
+                            LabeledContent(item.name) {
+                                Text(item.statusText).foregroundStyle(item.lastStatus == "failed" ? .red : .secondary)
+                            }
+                            if item.lastStatus == "failed", let error = item.lastError {
+                                Text(error).font(.caption).foregroundStyle(.red).lineLimit(2)
+                            }
+                        }
+                    }
+                }
+            }
+
             if !mine.isEmpty {
                 Section("Assigned to you") {
                     ForEach(mine) { item in
@@ -209,6 +224,17 @@ struct HomeView: View {
                                 DashboardRow(title: item.title, subtitle: item.subtitle, monospacedSubtitle: true, systemImage: item.systemImage) {
                                     router.open(item.route)
                                 }
+                            }
+                        }
+                    }
+
+                    if let integrations = dashboard?.openIntegrations, !integrations.isEmpty {
+                        DashboardCard(title: "Integrations", systemImage: "puzzlepiece.extension") {
+                            ForEach(integrations) { item in
+                                DashboardRow(title: item.name, subtitle: item.lastStatus == "failed" ? item.lastError : nil, value: item.statusText) {
+                                    router.go(.discovery)
+                                }
+                                .disabled(item.provider == "freshdesk" || !store.can("discovery.read"))
                             }
                         }
                     }

@@ -10,6 +10,8 @@ import {
   WARRANTY_ALERT_DAYS,
   addUtcMonths,
   bookValueMinor,
+  EXTERNAL_SOURCE_LABELS,
+  EXTERNAL_SOURCES,
   formatMinor,
   isoDate,
   warrantyIsExpiring,
@@ -665,13 +667,16 @@ async function reliabilitySummary(ctx: Reader, tenantId: Id<"tenants">) {
 }
 
 async function integrationHealth(ctx: Reader, tenantId: Id<"tenants">) {
-  const providers = ["intune", "datto", "freshdesk"] as const;
+  const providers = [...EXTERNAL_SOURCES, "freshdesk"] as const;
   const health = [];
   for (const provider of providers) {
-    const configs = await ctx.db
-      .query("integrationConfigs")
-      .withIndex("by_company_and_provider", (q) => q.eq("tenantId", tenantId).eq("provider", provider))
-      .take(1);
+    // Newest row first, the same one the settings pages show.
+    const configs = (
+      await ctx.db
+        .query("integrationConfigs")
+        .withIndex("by_company_and_provider", (q) => q.eq("tenantId", tenantId).eq("provider", provider))
+        .take(5)
+    ).sort((left, right) => right.updatedAt - left.updatedAt);
     const runs = await ctx.db
       .query("integrationSyncRuns")
       .withIndex("by_company_provider_started", (q) => q.eq("tenantId", tenantId).eq("provider", provider))
@@ -680,6 +685,7 @@ async function integrationHealth(ctx: Reader, tenantId: Id<"tenants">) {
     const run = runs[0] ?? null;
     health.push({
       provider,
+      label: provider === "freshdesk" ? "Freshdesk" : EXTERNAL_SOURCE_LABELS[provider],
       enabled: configs[0]?.enabled ?? false,
       configured: Boolean(configs[0]),
       lastStatus: run?.status ?? null,

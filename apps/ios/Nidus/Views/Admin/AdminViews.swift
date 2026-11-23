@@ -18,7 +18,7 @@ struct AdminView: View {
             }
             Section("Connections") {
                 RouteLink(Route.screen(.entra)) { Label("Microsoft Entra", systemImage: "building.columns") }
-                RouteLink(Route.screen(.integrations)) { Label("Intune, Datto and Freshdesk", systemImage: "puzzlepiece.extension") }
+                RouteLink(Route.screen(.integrations)) { Label("Device sources and Freshdesk", systemImage: "puzzlepiece.extension") }
             }
             Section {
                 RouteLink(Route.screen(.featureRequests)) { Label("Feature requests", systemImage: "lightbulb") }
@@ -588,9 +588,83 @@ struct EntraView: View {
 
 // MARK: - Integrations
 
+/// Jamf Pro, Kandji or Google Workspace: its fields, write-only secret, save and sync.
+private struct DeviceSourceSection: View {
+    @Environment(SessionStore.self) private var store
+    let source: DeviceSourceSettings.Source
+    let reload: () async -> Void
+    @State private var enabled = false
+    @State private var fields: [String: String] = [:]
+    @State private var secret = ""
+    @State private var runner = FormRunner()
+
+    var body: some View {
+        Section {
+            if !source.entitled {
+                Text("Comes with the Device management add-on or the Business plan.").foregroundStyle(.secondary)
+            } else {
+                Toggle(source.label, isOn: $enabled)
+                ForEach(source.formFields, id: \.key) { field in
+                    TextField(field.placeholder.isEmpty ? field.label : "\(field.label) (\(field.placeholder))", text: binding(field.key))
+                        .textInputAutocapitalization(.never)
+                        .autocorrectionDisabled()
+                }
+                SecureField(
+                    source.secretConfigured ? source.secretLast4.map { "\(source.secretLabel) (…\($0))" } ?? "\(source.secretLabel) (saved)" : source.secretLabel,
+                    text: $secret
+                )
+                if let problem = source.problem { Text(problem).font(.caption).foregroundStyle(.orange) }
+                if let error = runner.error { Text(error).font(.caption).foregroundStyle(.red) }
+                if let notice = runner.notice { Text(notice).font(.caption).foregroundStyle(.secondary) }
+                HStack {
+                    Button("Save") {
+                        Task {
+                            runner.notice = nil
+                            let ok = await runner.run {
+                                try await store.convex.saveDeviceSource(
+                                    provider: source.provider,
+                                    enabled: enabled,
+                                    fields: fields.mapValues { $0.trimmingCharacters(in: .whitespacesAndNewlines) },
+                                    secret: secret.nilIfBlank
+                                )
+                            }
+                            if ok { secret = ""; runner.notice = "\(source.label) saved."; await reload() }
+                        }
+                    }
+                    Spacer()
+                    Button("Sync now") {
+                        Task {
+                            runner.notice = nil
+                            if await runner.run({ try await store.convex.syncDiscovery(source.provider) }) {
+                                runner.notice = "\(source.label) sync started."
+                            }
+                        }
+                    }
+                    .disabled(!(source.enabled && source.secretConfigured && source.problem == nil))
+                }
+                .buttonStyle(.borderless)
+                .disabled(runner.busy)
+            }
+        } header: {
+            Text(source.label)
+        } footer: {
+            Text(source.help)
+        }
+        .onAppear {
+            enabled = source.enabled
+            fields = Dictionary(uniqueKeysWithValues: source.formFields.map { ($0.key, source.field($0.key)) })
+        }
+    }
+
+    private func binding(_ key: String) -> Binding<String> {
+        Binding(get: { fields[key] ?? "" }, set: { fields[key] = $0 })
+    }
+}
+
 struct IntegrationsView: View {
     @Environment(SessionStore.self) private var store
     @State private var discovery: DiscoverySettings?
+    @State private var deviceSources: [DeviceSourceSettings.Source] = []
     @State private var freshdesk: FreshdeskSettings?
     @State private var runner = FormRunner()
 
@@ -602,10 +676,8 @@ struct IntegrationsView: View {
 
     @State private var dattoOn = false
     @State private var dattoUrl = ""
-    @State private var dattoUser = ""
     @State private var dattoKey = ""
     @State private var dattoSecret = ""
-    @State private var dattoPassword = ""
 
     @State private var fdOn = false
     @State private var fdDomain = ""
@@ -646,15 +718,13 @@ struct IntegrationsView: View {
 
             Section {
                 Toggle("Datto RMM", isOn: $dattoOn)
-                TextField("API URL", text: $dattoUrl).keyboardType(.URL).textInputAutocapitalization(.never)
-                TextField("Username", text: $dattoUser).textInputAutocapitalization(.never)
+                TextField("API URL (https://…-api.centrastage.net)", text: $dattoUrl).keyboardType(.URL).textInputAutocapitalization(.never).autocorrectionDisabled()
                 SecureField(discovery?.datto.apiKeyLast4.map { "API key (…\($0))" } ?? "API key", text: $dattoKey)
-                SecureField(discovery?.datto.apiSecretLast4.map { "API secret (…\($0))" } ?? "API secret", text: $dattoSecret)
-                SecureField(discovery?.datto.passwordConfigured == true ? "Password (saved)" : "Password", text: $dattoPassword)
+                SecureField(discovery?.datto.apiSecretLast4.map { "API secret key (…\($0))" } ?? "API secret key", text: $dattoSecret)
                 if let problem = discovery?.datto.problem { Text(problem).font(.caption).foregroundStyle(.orange) }
                 HStack {
                     Button("Save") {
-                        Task { await act("Datto saved.") { try await store.convex.saveDatto(enabled: dattoOn, apiUrl: dattoUrl, username: dattoUser, apiKey: dattoKey.nilIfBlank, apiSecret: dattoSecret.nilIfBlank, password: dattoPassword.nilIfBlank) } }
+                        Task { await act("Datto saved.") { try await store.convex.saveDatto(enabled: dattoOn, apiUrl: dattoUrl, apiKey: dattoKey.nilIfBlank, apiSecret: dattoSecret.nilIfBlank) } }
                     }
                     Spacer()
                     Button("Sync now") { Task { await act("Datto sync started.") { try await store.convex.syncDiscovery("datto") } } }
@@ -662,6 +732,12 @@ struct IntegrationsView: View {
                 .buttonStyle(.borderless)
             } header: {
                 Text("Datto RMM")
+            } footer: {
+                Text("In Datto RMM, Setup → Users: generate API keys for a user with API access, then copy the API URL, key and secret key.")
+            }
+
+            ForEach(deviceSources) { source in
+                DeviceSourceSection(source: source) { await load() }
             }
 
             Section {
@@ -703,6 +779,7 @@ struct IntegrationsView: View {
     private func load() async {
         await runner.run {
             discovery = try await store.convex.discoverySettings()
+            deviceSources = (try? await store.convex.deviceSourceSettings().settings) ?? []
             freshdesk = try? await store.convex.freshdeskSettings()
         }
         if let intune = discovery?.intune {
@@ -714,14 +791,13 @@ struct IntegrationsView: View {
         if let datto = discovery?.datto {
             dattoOn = datto.enabled
             dattoUrl = datto.apiUrl ?? ""
-            dattoUser = datto.username ?? ""
         }
         if let freshdesk {
             fdOn = freshdesk.enabled
             fdDomain = freshdesk.domain ?? ""
             fdField = freshdesk.assetTagField ?? ""
         }
-        intuneSecret = ""; dattoKey = ""; dattoSecret = ""; dattoPassword = ""; fdKey = ""; fdWebhook = ""
+        intuneSecret = ""; dattoKey = ""; dattoSecret = ""; fdKey = ""; fdWebhook = ""
     }
 
     private func act(_ notice: String, _ action: () async throws -> Void) async {
