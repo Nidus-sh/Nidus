@@ -25,3 +25,6 @@ worker-configuration.d.ts
 xcuserdata/
 DerivedData/
 *.xcuserstate
+
+# design-taste-frontend skill working files (deal history, checker output)
+.taste-skill/

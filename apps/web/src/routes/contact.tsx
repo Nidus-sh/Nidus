@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { ContactPage } from "~/components/marketing/company-pages";
+import { ContactPage } from "~/components/marketing/kit/company";
 import { apexOnly } from "~/lib/marketing-route";
-import { marketingHead } from "~/lib/seo-head";
+import { kitHead } from "~/lib/kit-head";
 
 export const Route = createFileRoute("/contact")({
-  head: () => marketingHead("/contact"),
+  head: () => kitHead("/contact"),
   beforeLoad: apexOnly,
   component: ContactPage,
 });

@@ -1,0 +1,415 @@
+/* Nidus marketing pages: the dealt palette and type (start.mjs brand, Nidus ink and amber,
+   Host Grotesk), then page CSS that sits inside a visual. Linked after the kit's stylesheets. */
+:root {
+  --p-bg: #fafaf9; --p-surface: #f2f1ee; --p-ink: #18181b; --p-muted: #6c6c6e;
+  --p-accent: #f59e0b; --p-accent-ink: #111111; --p-action: #18181b; --p-action-ink: #fafaf9;
+  --p-inv-bg: #18181b; --p-inv-surface: #252528; --p-inv-ink: #fafaf9; --p-inv-muted: #9b9b9c;
+  --p-inv-accent: #f59e0b; --p-inv-accent-ink: #111111; --p-inv-action: #f59e0b; --p-inv-action-ink: #111111;
+  --font-display: "Host Grotesk", system-ui, sans-serif;
+  --font-text: "Host Grotesk", system-ui, sans-serif;
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+  --display-weight: 500;
+  --display-tracking: -0.035em;
+  --display-tracking-xl: -0.04em;
+}
+
+/* The app's own stylesheet (shadcn tokens) shares four names with the kit. On the kit's pages the
+   kit's values win, whichever sheet the browser read last. */
+html[data-kit] {
+  --muted: var(--p-muted); --accent: var(--p-accent); --card: var(--p-surface);
+  --font-mono: "JetBrains Mono", ui-monospace, "SFMono-Regular", Menlo, Consolas, monospace;
+}
+
+/* the Nidus nest mark in the nav and footer (the client's own logo) */
+.nidus-mark { width: 28px; height: 28px; flex: none; display: block; }
+
+/* feature cards: one panel height for the group (cards.md) */
+#features .panel { --p-h: 300px; }
+@media (max-width: 639px) { #features .panel { --p-h: 200px; }
+}
+
+/* a printed DYMO label inside a card panel */
+.nx-label { display: grid; grid-template-columns: 88px minmax(0, 1fr); gap: 16px; align-items: center; padding: 18px; background: #fff; border-radius: 10px; border: 1px solid rgba(24, 24, 27, .12); box-shadow: 0 1px 2px rgba(24, 24, 27, .06), 0 8px 24px rgba(24, 24, 27, .08); color: #18181b; }
+.nx-label svg { width: 88px; height: 88px; display: block; }
+.nx-label b { display: block; font: 500 18px/1.2 var(--font-mono); }
+.nx-label span { display: block; font-size: 13px; color: #55555a; margin-top: 4px; }
+
+/* the counter row under the pricing cards */
+.nx-figures { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--s-5); margin-top: var(--s-8); }
+.nx-figures p { margin: 0; }
+@media (max-width: 639px) { .nx-figures { grid-template-columns: repeat(2, minmax(0, 1fr)); margin-top: var(--s-7); }
+}
+
+/* the hero window (centred hero): a light Nidus window on the painted ground */
+/* a plain light ground that leaves the window to carry the colour */
+.hero--centred .hero__window { background: linear-gradient(#efeff1, #e7e7ea); }
+
+.nx-label--sm { display: block; padding: 14px 16px; width: 240px; }
+.nx-label--sm b { font-size: 15px; }
+
+/* text people read is ink at 7:1 (the kit's lead and hero lead are grey) */
+.hero--centred .hero__lead, .section .t-lead { color: #3f3f46; }
+.ground-inverse .t-lead { color: var(--p-inv-ink); }
+/* split pictures beside the words run square, so the section is filled */
+#integrations .frame--split, #tenants .frame--split { --ratio: 100%; }
+/* the FAQ's real icons: the apps and the files Nidus reads and writes */
+.nx-icons { list-style: none; margin: var(--s-8) 0 0; padding: 0; display: flex; gap: var(--s-6); }
+.nx-icons li { display: flex; }
+.nx-icons .ic { width: 40px; height: 40px; object-fit: contain; flex: none; }
+
+/* the rolling figures keep room above and below each digit */
+.nx-figures .t-stat { line-height: 1.25; }
+
+/* sections whose stacked content runs past one screen at the tablet and on a phone take two there */
+@media (min-width: 640px) and (max-width: 1023px) { #integrations, #tenants, #pricing, #faq { --h: 2; }
+}
+.nx-dash__list { background: #fff; border: 1px solid #e4e4e7; border-radius: 10px; }
+.nx-dash__row { display: grid; grid-template-columns: 28px minmax(0, 1fr) 16px; gap: 12px; align-items: center; padding: 9px 12px; }
+.nx-dash__row + .nx-dash__row { border-top: 1px solid #f0f0f2; }
+.nx-dash__row .n { width: 28px; height: 28px; border-radius: 7px; background: #f4f4f5; display: grid; place-items: center; font-size: 12px; font-weight: 600; }
+.nx-dash__row .n.is-hot { background: #fdecd0; color: #9a5a00; }
+.nx-dash__row b { display: block; font-weight: 600; font-size: 14px; }
+.nx-dash__row small { display: block; font-size: 12px; color: #71717a; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.nx-dash__row svg { color: #a1a1aa; }
+
+.nx-dash__toast { position: absolute; z-index: 2; top: 10px; right: 18px; display: flex; align-items: center; gap: 10px;
+  padding: 9px 14px 9px 10px; background: #18181b; color: #fafafa; border-radius: 10px;
+  box-shadow: 0 12px 30px -12px rgb(24 24 27 / .5); animation: nx-toast 4s cubic-bezier(.22,1,.36,1) infinite; }
+.nx-dash__toast .ok { width: 24px; height: 24px; border-radius: 7px; background: #f59e0b; color: #18181b; display: grid; place-items: center; }
+.nx-dash__toast .ok svg { width: 14px; height: 14px; stroke-width: 2.6; }
+.nx-dash__toast b { display: block; font-weight: 600; font-size: 13px; }
+.nx-dash__toast small { display: block; font-size: 12px; color: #a1a1aa; }
+@keyframes nx-toast {
+  0%, 12% { opacity: 0; transform: translateY(-8px) scale(.98); }
+  20%, 88% { opacity: 1; transform: none; }
+  96%, 100% { opacity: 0; transform: translateY(-4px); }
+}
+/* a figure that turns over: two lines in a one-line window */
+.nx-flip { display: block; height: 1.2em; line-height: 1.2em; overflow: hidden; }
+.nx-flip > span { display: block; animation: nx-flip 4s cubic-bezier(.22,1,.36,1) infinite; }
+.nx-dash__row .n.nx-flip { display: grid; height: 28px; line-height: 28px; align-content: start; place-items: stretch; text-align: center; }
+.nx-dash__row .n.nx-flip > span { height: 28px; }
+@keyframes nx-flip {
+  0%, 24% { transform: translateY(0); }
+  32%, 92% { transform: translateY(-100%); }
+  100% { transform: translateY(0); }
+}
+.nx-dash__row .n.nx-flip > span { animation-name: nx-flip-row; }
+@keyframes nx-flip-row {
+  0%, 30% { transform: translateY(0); }
+  38%, 92% { transform: translateY(-28px); }
+  100% { transform: translateY(0); }
+}
+.nx-tick { animation: nx-tick 4s ease-out infinite; }
+@keyframes nx-tick {
+  0%, 24% { border-color: #e4e4e7; box-shadow: none; }
+  30% { border-color: #f59e0b; box-shadow: 0 0 0 3px rgb(245 158 11 / .18); }
+  60%, 100% { border-color: #e4e4e7; box-shadow: none; }
+}
+@media (max-width: 639px) { .nx-dash__toast small { display: none; } .nx-dash__toast { right: 12px; left: 12px; }
+}
+/* the phone */
+.nx-phone { width: 260px; padding: 9px; border-radius: 40px; background: #18181b; box-shadow: 0 30px 60px -30px rgb(24 24 27 / .6); }
+.nx-phone__screen { border-radius: 32px; overflow: hidden; background: #fbfbfc; font: 400 14px/1.35 "Source Sans 3", sans-serif; color: #18181b; }
+.nx-phone__cam { height: 220px; position: relative; background: linear-gradient(160deg, #3f3f46, #18181b); display: grid; place-items: center; }
+.nx-phone__target { width: 120px; height: 120px; border: 3px solid #fbbf24; border-radius: 18px; }
+.nx-phone__code { position: absolute; bottom: 18px; padding: 4px 10px; border-radius: 8px; background: rgb(0 0 0 / .55); color: #fff; font: 500 12px/1.2 "JetBrains Mono", monospace; }
+.nx-phone__sheet { padding: 14px 16px 18px; display: grid; gap: 6px; }
+.nx-phone__sheet small { color: #71717a; font-size: 12px; } .nx-phone__sheet > b { font-size: 18px; font-weight: 600; }
+.nx-phone__line { display: flex; align-items: center; gap: 8px; font-size: 13px; color: #3f3f46; }
+.nx-phone svg { width: 15px; height: 15px; fill: none; stroke: currentColor; stroke-width: 2; }
+.nx-phone__btns { display: grid; grid-template-columns: 1fr 1fr; gap: 6px; margin-top: 6px; }
+.nx-phone__btns span { height: 34px; border-radius: 9px; display: grid; place-items: center; font-size: 13px; font-weight: 600; border: 1px solid #e4e4e7; }
+.nx-phone__btns .is-primary { background: #f59e0b; border-color: #f59e0b; }
+
+/* ------------------------------------------------------------------------------------------------
+   The inner pages' heroes and visuals: a light ground the app pieces sit on */
+.nx-stage { position: relative; overflow: hidden; border-radius: var(--r-lg); background: linear-gradient(#efeff1, #e7e7ea); }
+.hero--split .hero__media.nx-stage { display: grid; place-items: center; padding: var(--s-7); }
+.hero--split .hero__media.nx-stage > * { position: relative; }
+.hero--collage .hero__art { background: linear-gradient(#efeff1, #e7e7ea); }
+.hero--collage .hero__art > .ly-piece--main { width: 640px; }
+.hero--collage .hero__art > .ly-piece--note { left: var(--s-6); bottom: var(--s-6); width: 300px; z-index: 2; }
+@media (max-width: 1023px) { .hero--collage .hero__art > .ly-piece--note { left: var(--s-4); bottom: var(--s-4); width: 270px; }
+}
+.ly-collage { container-type: inline-size; background: linear-gradient(#efeff1, #e7e7ea); border-radius: var(--r-lg); }
+.ly-collage .ly-piece > .nx-app, .ly-collage .ly-piece > .nx-label { width: 100%; }
+.ly-collage .ly-piece > .nx-phone { width: 100%; }
+/* a split's visual on a section: the app piece on the light stage, cut by the frame's foot */
+.frame.nx-frame { background: linear-gradient(#efeff1, #e7e7ea); border: 0; }
+.nx-frame .nx-fit { width: min(100%, 560px); }
+.nx-frame .nx-fit--sm { width: min(100%, 380px); }
+/* open cards whose panels hold app pieces */
+.nx-cards .panel { --p-h: 280px; background: linear-gradient(#efeff1, #e7e7ea); }
+@media (max-width: 639px) { .nx-cards .panel { --p-h: 220px; }
+}
+/* the contact form: the kit's fields, its own submit (system.js only takes form.form) */
+.nx-form { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: var(--s-5); }
+.nx-form > .field--full, .nx-form > .btn-row, .nx-form > p, .nx-form > .nx-check { grid-column: 1 / -1; }
+.nx-check { display: flex; gap: var(--s-3); align-items: flex-start; font-size: var(--t-body); }
+.nx-check input { width: 20px; height: 20px; margin-top: 2px; accent-color: #18181b; }
+.nx-honeypot { position: absolute; left: -10000px; width: 1px; height: 1px; overflow: hidden; }
+@media (max-width: 639px) { .nx-form { grid-template-columns: minmax(0, 1fr); }
+}
+/* the pricing plans: four across, a period switch */
+.nx-plans { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: var(--card-gap); margin-top: var(--s-7); }
+@media (max-width: 1279px) { .nx-plans { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+}
+@media (max-width: 639px) { .nx-plans { grid-template-columns: minmax(0, 1fr); }
+}
+.nx-switch { display: inline-flex; gap: 4px; padding: 4px; border: 1px solid var(--line); border-radius: 10px; }
+.nx-switch button { height: 36px; padding: 0 14px; border: 0; border-radius: 7px; background: transparent; font: 500 15px/1 var(--font-text); color: var(--ink); cursor: pointer; }
+.nx-switch button[aria-selected="true"] { background: var(--ink); color: var(--bg); }
+/* the compare table */
+.nx-table { width: 100%; border-collapse: collapse; font-size: 15px; margin-top: var(--s-7); }
+.nx-table th, .nx-table td { padding: 12px 10px; border-bottom: 1px solid var(--line); text-align: center; }
+.nx-table th[scope="row"], .nx-table thead th:first-child { text-align: left; font-weight: 400; }
+.nx-table thead th { font-weight: 500; }
+@media (max-width: 767px) { .nx-table { font-size: 13px; } .nx-table th, .nx-table td { padding: 10px 4px; }
+}
+.hero--centred .hero__window > .nx-centre-piece { width: min(1040px, calc(100% - 2 * var(--s-6))); }
+
+.nx-items li { display: grid; gap: 2px; padding: 10px 0; }
+.nx-items li p { margin: 0; color: #3f3f46; }
+html[data-kit] .nx-cards .panel { background: linear-gradient(#efeff1, #e7e7ea); }
+html[data-kit] .nx-cards .panel::before { display: none; }
+.grid > :is(.span-5, .span-6) > h2 + :is(p, ul) { margin-top: var(--s-5); }
+.grid > :is(.span-5, .span-6) > .rows { margin-block: var(--s-6); }
+.grid > :is(.span-5, .span-6) > .t-lead + .link { display: inline-block; margin-top: var(--s-5); }
+.nx-switch { flex-direction: row; flex-wrap: nowrap; align-self: end; }
+.nx-switch button { display: inline-flex; align-items: center; width: auto; }
+.nx-plans .price { margin: var(--s-4) 0 0; font: var(--display-weight) var(--t-stat)/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
+.nx-plans .price .t-small { font-family: var(--font-text); letter-spacing: 0; font-weight: 400; }
+.section-head--split > .nx-switch { display: inline-flex; grid-auto-flow: column; }
+#request h2 + * { margin-top: var(--s-7); }
+#request .stack-4 > .link { display: block; width: fit-content; }
+/* phones: the collage shows one piece a set, inside its frame; the handoff card drops its chip */
+.ly-collage { overflow: hidden; }
+@media (max-width: 639px) {
+  .ly-collage .ly-piece:not(:first-child) { display: none; }
+  .ly-collage .ly-piece:first-child { left: 8% !important; top: 6% !important; width: 84% !important; height: auto !important; }
+  .ly-collage .ly-piece:first-child > .nx-phone { width: 220px; margin-inline: auto; }
+}
+
+/* ================================================================================================
+   The Nidus app as it is (measured from the running app at 1440): Source Sans 3 and IBM Plex Mono,
+   zinc ground oklch(.985), lines oklch(.91), muted oklch(.5), amber #ffab01 primary buttons and the
+   selected tile, 12px cards and tables, segmented tabs on a grey track, outlined status pills.
+   kit/pieces.ts builds every app screen on the marketing pages from these. */
+.nxa { --a-bg: #fbfbfc; --a-ink: #18181b; --a-line: #e4e4e7; --a-muted: #6b6b74; --a-track: #f4f4f5; --a-amber: #ffab01;
+  font: 400 14px/1.4 "Source Sans 3", "Segoe UI", sans-serif; color: var(--a-ink); text-align: left; }
+.nxa svg { width: 16px; height: 16px; fill: none; stroke: currentColor; stroke-width: 2; stroke-linecap: round; stroke-linejoin: round; flex: none; }
+.nxa .mono { font-family: "IBM Plex Mono", ui-monospace, monospace; font-size: 12px; }
+/* the window: sidebar and page */
+.nxa-win { display: grid; grid-template-columns: 216px minmax(0, 1fr); background: var(--a-bg); border-radius: 14px; overflow: hidden;
+  box-shadow: 0 0 0 1px rgb(24 24 27 / .08), 0 30px 70px -30px rgb(24 24 27 / .45); }
+.nxa-win--bare { grid-template-columns: minmax(0, 1fr); }
+.nxa-side { margin: 8px; padding: 10px 8px; background: #fff; border: 1px solid var(--a-line); border-radius: 12px; display: grid; align-content: start; gap: 1px; }
+.nxa-side .co { display: flex; align-items: center; gap: 8px; padding: 2px 4px 8px; }
+.nxa-side .co i { width: 30px; height: 30px; border-radius: 8px; background: var(--co, #f59e0b); color: var(--co-ink, #18181b); display: grid; place-items: center; font: 600 12px/1 inherit; font-style: normal; }
+.nxa-side .co small { display: block; font-size: 10px; letter-spacing: .14em; text-transform: uppercase; color: var(--a-muted); }
+.nxa-side .co b { font-weight: 600; }
+.nxa-side .find { display: flex; align-items: center; gap: 8px; height: 32px; padding: 0 8px; margin-bottom: 6px; background: #fafafa; border: 1px solid var(--a-line); border-radius: 8px; color: var(--a-muted); font-size: 13px; }
+.nxa-side .find kbd { margin-left: auto; font: 500 11px/1 inherit; border: 1px solid #d4d4d8; border-radius: 4px; padding: 2px 4px; }
+.nxa-side .grp { margin: 8px 6px 2px; font-size: 12px; font-weight: 500; color: var(--a-muted); }
+.nxa-side .it { display: flex; align-items: center; gap: 9px; height: 30px; padding: 0 8px; border-radius: 10px; color: #3f3f46; }
+.nxa-side .it em { margin-left: auto; font-style: normal; font-size: 12px; }
+.nxa-side .it.is-on { background: var(--co-soft, #fef3c7); color: var(--a-ink); font-weight: 600; }
+.nxa-side .it.is-on svg { color: var(--co-strong, #d97706); }
+.nxa-page { padding: 14px 24px 0; min-width: 0; display: grid; align-content: start; gap: 14px; }
+.nxa-crumb { margin: 0; font-size: 12px; color: var(--a-muted); }
+.nxa-crumb b { color: var(--a-ink); font-weight: 400; }
+.nxa-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 16px; }
+.nxa-head h4 { margin: 0; font-size: 24px; line-height: 32px; font-weight: 600; letter-spacing: -.01em; }
+.nxa-head p { margin: 0; font-size: 14px; color: var(--a-muted); }
+.nxa-acts { display: flex; gap: 8px; flex: none; }
+.nxa-btn { display: inline-flex; align-items: center; gap: 6px; height: 36px; padding: 0 12px; border-radius: 10px; border: 1px solid var(--a-line); background: #fff; font-size: 14px; font-weight: 500; white-space: nowrap; color: var(--a-ink); }
+.nxa-btn--primary { background: var(--a-amber); border-color: var(--a-amber); }
+.nxa-btn--dark { background: var(--a-ink); border-color: var(--a-ink); color: #fafafa; }
+.nxa-btn--sm { height: 28px; padding: 0 10px; font-size: 13px; border-radius: 8px; }
+.nxa-tiles { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; }
+.nxa-tile { background: #fff; border: 1px solid var(--a-line); border-radius: 12px; padding: 14px 16px; }
+.nxa-tile.is-on { border-color: var(--a-amber); }
+.nxa-tile small { display: block; font-size: 12px; font-weight: 500; color: var(--a-muted); }
+.nxa-tile b { display: block; font-size: 24px; line-height: 32px; font-weight: 600; font-variant-numeric: tabular-nums; }
+.nxa-tile b.is-warn { color: #c2410c; }
+.nxa-tile em { display: block; font-style: normal; font-size: 12px; color: var(--a-muted); }
+.nxa-tabs { display: grid; grid-auto-flow: column; grid-auto-columns: minmax(0, 1fr); gap: 2px; padding: 3px; background: var(--a-track); border-radius: 12px; color: var(--a-muted); }
+.nxa-tabs span { height: 29px; display: grid; place-items: center; border-radius: 10px; font-size: 14px; font-weight: 500; white-space: nowrap; }
+.nxa-tabs .is-on { background: var(--a-bg); color: var(--a-ink); box-shadow: 0 1px 2px rgb(24 24 27 / .08); }
+.nxa-filters { display: flex; gap: 8px; }
+.nxa-input { display: flex; align-items: center; gap: 8px; height: 36px; padding: 0 12px; border: 1px solid var(--a-line); border-radius: 10px; background: #fff; color: var(--a-muted); font-size: 14px; min-width: 0; }
+.nxa-input.grow { flex: 1; }
+.nxa-input.is-focus { border-color: var(--a-amber); box-shadow: 0 0 0 3px rgb(255 171 1 / .25); color: var(--a-ink); }
+.nxa-table { border: 1px solid var(--a-line); border-radius: 12px; overflow: hidden; background: #fff; }
+.nxa-table table { width: 100%; border-collapse: collapse; }
+.nxa-table th { height: 40px; padding: 0 10px; font-size: 14px; font-weight: 500; text-align: left; white-space: nowrap; border-bottom: 1px solid var(--a-line); }
+.nxa-table td { padding: 8px 10px; font-size: 13px; border-bottom: 1px solid #f0f0f2; white-space: nowrap; }
+.nxa-table td.r, .nxa-table th.r { text-align: right; }
+.nxa-table td.m { color: var(--a-muted); }
+.nxa-table td b { font-weight: 600; }
+.nxa-table td.chev { width: 18px; color: #a1a1aa; }
+.nxa-pill { display: inline-flex; align-items: center; height: 22px; padding: 0 8px; border-radius: 99px; font-size: 12px; font-weight: 500; border: 1px solid; white-space: nowrap; }
+.nxa-pill--blue { color: #0b6aa2; background: rgb(14 165 233 / .1); border-color: rgb(14 165 233 / .3); }
+.nxa-pill--green { color: #0f7a5c; background: rgb(16 185 129 / .1); border-color: rgb(16 185 129 / .3); }
+.nxa-pill--amber { color: #c2410c; background: rgb(245 158 11 / .1); border-color: rgb(245 158 11 / .3); }
+.nxa-pill--grey { color: var(--a-muted); background: var(--a-track); border-color: var(--a-line); }
+.nxa-pill--red { color: #fff; background: #c43c32; border-color: transparent; }
+.nxa-card { background: #fff; border: 1px solid var(--a-line); border-radius: 12px; padding: 14px 16px; display: grid; gap: 10px; align-content: start; }
+.nxa-card > h5 { margin: 0; font-size: 14px; font-weight: 600; }
+.nxa-dl { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px 16px; margin: 0; }
+.nxa-dl dt { font-size: 12px; color: var(--a-muted); } .nxa-dl dd { margin: 0; font-size: 14px; }
+.nxa-cols { display: grid; grid-template-columns: minmax(0, 1.6fr) minmax(0, 1fr); gap: 14px; align-items: start; }
+.nxa-who { display: flex; align-items: center; gap: 10px; }
+.nxa-av { width: 30px; height: 30px; border-radius: 50%; background: var(--a-track); display: grid; place-items: center; font-size: 12px; font-weight: 600; flex: none; }
+.nxa-who b { display: block; font-weight: 600; } .nxa-who small { display: block; font-size: 12px; color: var(--a-muted); }
+.nxa-banner { display: flex; align-items: center; gap: 10px; padding: 10px 14px; border-radius: 12px; background: #fffbeb; border: 1px solid #fde68a; font-size: 13px; }
+.nxa-banner b { font-weight: 600; }
+/* an inbox alert, as on /inbox */
+.nxa-alert { background: #fff; border: 1px solid var(--a-line); border-radius: 12px; padding: 12px 14px; display: grid; grid-template-columns: 18px minmax(0, 1fr); gap: 4px 12px; }
+.nxa-alert > svg { color: #a1a1aa; margin-top: 2px; }
+.nxa-alert .t { display: flex; align-items: center; gap: 8px; flex-wrap: wrap; font-weight: 600; }
+.nxa-alert .t::before { content: ""; width: 8px; height: 8px; border-radius: 50%; background: var(--a-amber); }
+.nxa-alert .t .nxa-pill { height: 20px; font-weight: 500; }
+.nxa-alert p { grid-column: 2; margin: 0; font-size: 13px; color: #3f3f46; }
+.nxa-alert .a { grid-column: 2; display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--a-muted); margin-top: 4px; }
+.nxa-alerts { display: grid; gap: 10px; }
+/* the stock label, as on an item's page */
+.nxa-label { display: grid; grid-template-columns: 84px minmax(0, 1fr); gap: 14px; align-items: center; }
+.nxa-label svg { width: 84px; height: 84px; }
+.nxa-label small { display: block; font-size: 12px; color: var(--a-muted); } .nxa-label b { font: 500 14px/1.3 "IBM Plex Mono", monospace; }
+/* export cards, as on /exports */
+.nxa-grid3 { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 12px; }
+.nxa-card p { margin: 0; font-size: 13px; color: var(--a-muted); }
+.nxa-row { display: flex; gap: 8px; flex-wrap: wrap; }
+.nxa-check { display: flex; align-items: center; gap: 8px; font-size: 13px; } .nxa-check i { width: 16px; height: 16px; border: 1px solid #d4d4d8; border-radius: 4px; }
+/* admin tabs, as under Administration */
+.nxa-admintabs { display: flex; gap: 2px; padding: 3px; background: var(--a-track); border-radius: 12px; font-size: 13px; color: var(--a-muted); overflow: hidden; }
+.nxa-admintabs span { padding: 5px 10px; border-radius: 9px; white-space: nowrap; } .nxa-admintabs .is-on { background: var(--a-bg); color: var(--a-ink); font-weight: 500; }
+.nxa-meter { height: 8px; border-radius: 99px; background: linear-gradient(90deg, var(--a-amber) calc(var(--k) * 100%), var(--a-track) 0); }
+/* history list, as on an asset's History tab */
+.nxa-hist { display: grid; }
+.nxa-hist div { display: grid; grid-template-columns: 10px minmax(0, 1fr) auto; gap: 12px; align-items: baseline; padding: 9px 0; border-top: 1px solid #f0f0f2; }
+.nxa-hist div:first-child { border-top: 0; }
+.nxa-hist i { width: 8px; height: 8px; border-radius: 50%; background: #d4d4d8; } .nxa-hist i.is-on { background: var(--a-amber); }
+.nxa-hist b { font-weight: 600; } .nxa-hist small, .nxa-hist time { font-size: 12px; color: var(--a-muted); }
+/* the window sizes: a screen at its real width, cut by its frame */
+.nxa-shot { width: 1040px; }
+.nxa-shot--md { width: 880px; }
+@media (max-width: 1023px) { .nxa-win { grid-template-columns: 180px minmax(0, 1fr); }
+}
+@media (max-width: 639px) {
+  .nxa-win { grid-template-columns: minmax(0, 1fr); } .nxa-side { display: none; }
+  .nxa-page { padding: 12px 14px 0; } .nxa-acts { display: none; }
+  .nxa-tiles { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .nxa-shot, .nxa-shot--md { width: 600px; }
+}
+/* a section frame holding a window: the window at its corner, cut by the frame's right and foot */
+.frame.nx-frame > .stage > .at-corner { --ax: 40px; --ay: 40px; }
+.nx-frame .nxa-card, .nx-frame .nxa-alerts, .nx-frame .nxa-alert { width: min(100%, 460px); }
+
+/* full app screens in frames: the window at its real width, 40px in, cut by the frame's right and
+   foot, fading at the foot (a screenshot of the app, never a shrunken one) */
+.stage.nx-shot-stage { position: absolute; inset: 0; overflow: hidden; border-radius: inherit;
+  -webkit-mask: linear-gradient(#000 78%, transparent); mask: linear-gradient(#000 78%, transparent); }
+.stage.nx-shot-stage > .nxa-win { position: absolute; left: 40px; top: 40px; }
+.hero--split .hero__media.nx-stage--shot { position: relative; min-height: 520px; height: 100%; }
+@media (max-width: 1023px) { .hero--split .hero__media.nx-stage--shot { min-height: 420px; }
+}
+@media (max-width: 639px) { .stage.nx-shot-stage > .nxa-win { left: 16px; top: 16px; } .hero--split .hero__media.nx-stage--shot { min-height: 360px; }
+}
+.hero--collage .hero__art > .ly-piece--main:has(.nxa-win) { width: 1040px; }
+.nxa-page { position: relative; }
+.hero--centred .hero__window > .nx-dash-hero, .hero--centred .hero__window > .nx-centre-piece { width: min(1120px, calc(100% - 2 * var(--s-6))); }
+.nx-dash-hero > .nxa-win, .nx-centre-piece > .nxa-win { width: 100%; }
+.hero--centred .hero__window { background: linear-gradient(#efeff1, #e7e7ea); }
+/* cards' panels hold one real component, whole */
+.nx-cards .panel .nxa-card, .nx-cards .panel .nxa-alerts { width: 100%; }
+/* the sign-in card */
+.nx-signin-card { width: 340px; padding: 22px; }
+.nx-signin-card__brand { display: grid; justify-items: center; gap: 2px; margin-bottom: 4px; text-align: center; }
+.nx-signin-card__brand i { width: 34px; height: 34px; border-radius: 9px; background: #0f766e; margin-bottom: 6px; }
+.nx-signin-card__brand b { font-size: 16px; font-weight: 600; }
+.nx-signin-card .nxa-btn { justify-content: center; }
+.nx-or { display: flex; align-items: center; gap: 10px; font-size: 12px; color: #a1a1aa; } .nx-or::before, .nx-or::after { content: ""; flex: 1; height: 1px; background: #e4e4e7; }
+@media (max-width: 639px) { .hero--centred .hero__window > .nx-dash-hero, .hero--centred .hero__window > .nx-centre-piece { width: calc(100% - 2 * var(--s-4)); }
+}
+/* the home page's Inventory screen across the wrap */
+.frame.nx-app-frame { display: block; height: 560px; margin-top: var(--s-7); padding: 0; border: 0; background: linear-gradient(#efeff1, #e7e7ea); }
+.frame.nx-app-frame::before { display: none; }
+@media (max-width: 1023px) { .frame.nx-app-frame { height: 480px; }
+}
+@media (max-width: 639px) { .frame.nx-app-frame { height: 420px; }
+}
+.hero--split .hero__media.nx-stage--shot > .stage.nx-shot-stage { position: absolute; inset: 0; }
+/* on a phone a screen fits its frame's width (the app's own phone layout), cut only at the foot */
+@media (max-width: 639px) { .stage.nx-shot-stage > .nxa-win { width: calc(100% - 32px); }
+}
+@media (max-width: 639px) {
+  .nx-table th:last-child, .nx-table td:last-child { display: none; }
+  .nx-table { font-size: 12px; } .nx-table th, .nx-table td { padding: 8px 3px; }
+  .hero--collage .hero__art > .ly-piece--main:has(.nxa-win) { width: calc(100% - 32px); }
+}
+@media (max-width: 639px) { .nxa-page > .nx-dash__toast { position: static; }
+}
+html[data-kit][data-ground] .section.nx-cards .card > .panel { background: linear-gradient(#efeff1, #e7e7ea); }
+#request .stack-4 > .link { white-space: nowrap; }
+
+/* ------------------------------------------------------------------------------------------------
+   Section rhythm. The kit makes every section exactly one or two screens tall, which left wide empty
+   bands under short sections. Here a section is as tall as its content, with one even gap between
+   sections; the hero alone keeps the first screen. */
+:root { --nx-gap: clamp(72px, 7vw, 112px); }
+html[data-kit] main > :is(section, .section):not(.hero), html[data-kit] footer.closing {
+  height: auto; min-height: 0; padding: var(--nx-gap) 0;
+}
+html[data-kit] main > :is(section, .section):not(.hero) > .wrap, html[data-kit] footer.closing > .wrap { height: auto; }
+html[data-kit] main > :is(section, .section).g2:not(.hero) > .wrap { display: flex; flex-direction: column; row-gap: var(--card-gap); }
+html[data-kit] main > :is(section, .section):not(.hero) > .wrap > .fill { flex: none; }
+/* two sections on one surface ground read as one band: the gap between them is halved */
+html[data-kit] main > .section.ground-surface + .section.ground-surface { padding-top: 0; }
+/* the footer's close keeps its own room above the links */
+html[data-kit] footer.closing > .wrap { gap: var(--nx-gap); }
+
+/* the triptych's middle: three real pieces of the app on the light ground, side by side, none
+   covering another (replaces the kit's rotating collage, whose sets crossed over each other) */
+.nx-trio { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); grid-template-rows: auto auto; gap: 20px;
+  align-content: center; align-items: start; padding: 32px; border-radius: var(--r-lg); background: linear-gradient(#efeff1, #e7e7ea); min-height: 520px; }
+.nx-trio__tall { grid-row: 1 / span 2; display: grid; justify-items: center; }
+.nx-trio__tall > .nx-phone { width: min(100%, 250px); }
+.nx-trio__tall > .nxa-card, .nx-trio__top > *, .nx-trio__bottom > * { width: 100%; }
+.nx-trio .nx-signin-card { width: 100%; }
+@media (max-width: 1023px) { .nx-trio { min-height: 0; } }
+@media (max-width: 639px) {
+  .nx-trio { grid-template-columns: minmax(0, 1fr); padding: 16px; gap: 12px; }
+  .nx-trio__tall { grid-row: auto; }
+  .nx-trio__bottom { display: none; }
+}
+@media (max-width: 1279px) { .hero--triptych .hero-text > .nx-trio { grid-column: 1 / -1; } }
+/* a hero fills the first screen and grows when its content needs more, never laying it over the next section */
+html[data-kit] main > section.hero { height: auto; min-height: 100vh; min-height: 100svh; }
+@media (max-width: 639px) {
+  .hero--collage .hero__art > .ly-piece--main > .nxa-win { width: 100%; }
+  .hero--collage .hero__art:has(.nxa-win) { min-height: 360px; }
+}
+.nxa-input { white-space: nowrap; overflow: hidden; }
+@media (max-width: 639px) { .nxa-cols { grid-template-columns: minmax(0, 1fr); } .nxa-grid3 { grid-template-columns: minmax(0, 1fr); } }
+/* a split hero that shows one component (not a screen) is as tall as the component, never cut */
+@media (max-width: 1023px) { .hero--split .hero__media.nx-stage:not(.nx-stage--shot) { height: auto; min-height: 0; flex: none; } }
+
+/* heroes other than the centred one end after their content with the page's one gap (a forced full
+   screen left ~170px of nothing under a short hero); the centred hero keeps the screen, its window fills it */
+html[data-kit] main > section.hero:not(.hero--centred) { min-height: 0; height: auto; padding-bottom: var(--nx-gap); }
+html[data-kit] main > section.hero:not(.hero--centred) > .wrap { height: auto; }
+/* card panels sized to the components they hold */
+html[data-kit] .nx-cards .panel, html[data-kit] #features .panel { --p-h: 250px; }
+@media (max-width: 639px) { html[data-kit] .nx-cards .panel, html[data-kit] #features .panel { --p-h: 220px; } }
+/* a frame holding one component (a dialog, a card) fits it with even padding, instead of a square of grey */
+.frame.nx-frame:not(:has(> .nx-shot-stage)) { --ratio: 0px; padding: 56px; }
+.frame.nx-frame:not(:has(> .nx-shot-stage))::before { display: none; }
+/* the centred hero's window fades out at its foot, so the next section starts a little closer */
+html[data-kit] main > section.hero--centred + .section { padding-top: calc(var(--nx-gap) * .6); }
+/* plan cards: one height, and the featured badge on the card's top edge so every price and button lines up */
+.nx-plans { align-items: stretch; }
+.nx-plans > .card { position: relative; }
+.nx-plans > .card > .badge { position: absolute; top: 0; left: var(--card-pad, 28px); transform: translateY(-50%); margin: 0; }

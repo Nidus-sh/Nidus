@@ -51,7 +51,7 @@ export type MarketingPage = {
  * changes, so crawlers know to come back. Google uses it; changefreq and
  * priority are ignored.
  */
-export const MARKETING_LASTMOD = "2026-11-15";
+export const MARKETING_LASTMOD = "2026-11-22";
 
 export const MARKETING_PAGES: readonly MarketingPage[] = [
   {

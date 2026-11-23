@@ -1461,3 +1461,14 @@ Jonathen's calls (2026-11-22): companies over their plan's assets pay per extra 
 - **Setup**: run `npx convex run stripe:syncCatalog` (and `--prod`) once after deploy. It creates the meter, the product and the six metered prices. Until then checkout and plan changes leave the overage price out (it is optional in `pricesForLookupKeys`) and reports log `price_missing`; once synced, the next report adds the item to each subscription.
 - **Shown**: Admin → Billing (Assets tile, "Paying for extra assets" notice with the cheaper plan, an "Extra assets" section, and the overage line in Next renewal), the app-shell banner (calm and dismissable while billed), the plan picker, the pricing page (plan cards, compare table row, callout, FAQ), the terms (`LEGAL_UPDATED` 2026-11-22), the user guide, and the iOS and Mac billing screens and banners (`PlanCatalog.overageExplanation`, `CapNotice.text` in `Core/Backend/API+Billing.swift`).
 - Existing Stripe customers get a new kind of charge: the terms promise 30 days' notice of price increases, so tell paying companies before deploying.
+
+## Marketing pages on the design kit (2026-11-22)
+
+The marketing pages (home, features and the four feature pages, pricing, security, about, contact) are rebuilt with the design-taste-frontend skill's kit. Docs, legal, help, demo and signup keep the old `MarketingLayout`.
+
+- The kit is plain CSS and ES modules copied into `apps/web/public/kit/` (system, layout, motion, cards, diagrams, moments, real tool icons). `lib/kit-head.ts` links it only on those routes and sets the kit's `<html>` attributes before paint; `kit/shell.tsx` starts its modules after hydration through an inline module script (Vite would otherwise try to bundle files from `/public`).
+- Pages live in `src/components/marketing/kit/`. `app.css` has `@source not "../components/marketing/kit"`, because Tailwind turned kit class names into utilities (`.start-7` became `inset-inline-start`).
+- The app's shadcn tokens share `--muted`, `--accent`, `--card` and `--font-mono` with the kit; `public/kit/nidus.css` pins the kit's values on `html[data-kit]`.
+- Product pictures are drawn as the real app (`kit/pieces.ts`: Source Sans 3, the amber sidebar accent), not stock or generic dashboards. The home hero is the dashboard itself with a 4-second loop.
+- Palette from the Nidus logo (ink `#18181b`, amber `#f59e0b`), Host Grotesk for headings.
+- Links between kit pages are plain anchors (full loads), so the kit's scripts run on a fresh page each time.

@@ -1,0 +1,63 @@
+import { marketingHead } from "~/lib/seo-head";
+
+/**
+ * Head for the marketing pages built on the design kit in `public/kit`
+ * (system.css, layout, motion, cards). The kit is plain CSS and ES modules,
+ * loaded only on these routes, so the signed-in app never sees it.
+ *
+ * The inline script sets the kit's `<html>` attributes before the first paint
+ * (page type, radius, ground, button look, motion layer, hero entrance) and
+ * `KitShell` removes them again when the visitor leaves for the app.
+ */
+export const KIT_HTML_ATTRS = {
+  "data-type": "software",
+  "data-radius": "soft",
+  "data-ground": "sand",
+  "data-buttons": "arrow",
+  "data-motion": "",
+  "data-kit": "",
+} as const;
+
+const FONTS = "https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap";
+
+const KIT_CSS = [
+  "/kit/system.css",
+  "/kit/ui/cards.css",
+  "/kit/motion/motion.css",
+  "/kit/backgrounds/backgrounds.css",
+  "/kit/layout/layout.css",
+  "/kit/layout/demo.css",
+  "/kit/icons/icon.css",
+  "/kit/ui/base.css",
+  "/kit/diagrams/diagram.css",
+  "/kit/nidus.css",
+];
+
+/** The kit's moment loader and the moments these pages deal (references/moments.md). */
+const KIT_PRELOAD = [
+  "/kit/moments/moments.js",
+  "/kit/moments/lib.js",
+  "/kit/moments/iris-opens/moment.js",
+  "/kit/moments/counter-rolls/moment.js",
+];
+
+export const kitInitScript = `(function(){var d=document.documentElement;var a=${JSON.stringify(KIT_HTML_ATTRS)};for(var k in a)d.setAttribute(k,a[k]);d.classList.remove('dark');d.style.colorScheme='light';d.classList.add('m-enter','mo-js');setTimeout(function(){d.classList.add('m-enter-done')},700);setTimeout(function(){d.classList.add('mo-safe')},2500)})();`;
+
+export function kitHead(path: string, extraJsonLd: readonly unknown[] = []) {
+  const base = marketingHead(path, extraJsonLd);
+  return {
+    ...base,
+    meta: [
+      ...base.meta,
+      { name: "site-kind", content: "software" },
+      { name: "page-type", content: "software" },
+    ],
+    links: [
+      ...base.links,
+      { rel: "stylesheet", href: FONTS },
+      ...KIT_CSS.map((href) => ({ rel: "stylesheet", href })),
+      ...KIT_PRELOAD.map((href) => ({ rel: "modulepreload", href })),
+    ],
+    scripts: [{ children: kitInitScript }, { src: "/kit/backgrounds/backgrounds.js" }, ...base.scripts],
+  };
+}
