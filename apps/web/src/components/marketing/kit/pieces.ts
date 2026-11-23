@@ -462,3 +462,13 @@ export const ASSET_DETAIL = win(
     ${HANDOFF.replace('<div class="nxa nxa-card" aria-hidden="true">', '<div class="nxa-card">')}
   </div>`,
 );
+
+const escapeHtml = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
+
+/** The 404 page's picture: the address the visitor followed, scanned and not found, like an unknown code. */
+export function notFoundScan(path: string) {
+  const shown = path.length > 42 ? `${path.slice(0, 41)}…` : path;
+  return `<div class="nxa nxa-card nx-404-card" aria-hidden="true"><h5>Scan</h5><span class="nxa-input is-focus">${ICON.scan}<span class="mono">nidus.sh${escapeHtml(shown)}</span></span>
+  ${pill("No match", "grey")}<p>No page, feature or guide has this address. Nothing was created.</p>
+  <div class="nxa-row">${btn("Home", "", "primary")}${btn("Features")}${btn("Docs")}</div></div>`;
+}

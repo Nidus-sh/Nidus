@@ -18,9 +18,9 @@ export const KIT_HTML_ATTRS = {
   "data-kit": "",
 } as const;
 
-const FONTS = "https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap";
+export const KIT_FONTS = "https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap";
 
-const KIT_CSS = [
+export const KIT_CSS = [
   "/kit/system.css",
   "/kit/ui/cards.css",
   "/kit/motion/motion.css",
@@ -54,7 +54,7 @@ export function kitHead(path: string, extraJsonLd: readonly unknown[] = []) {
     ],
     links: [
       ...base.links,
-      { rel: "stylesheet", href: FONTS },
+      { rel: "stylesheet", href: KIT_FONTS },
       ...KIT_CSS.map((href) => ({ rel: "stylesheet", href })),
       ...KIT_PRELOAD.map((href) => ({ rel: "modulepreload", href })),
     ],

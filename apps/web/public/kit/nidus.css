@@ -415,3 +415,9 @@ html[data-kit] main > section.hero--centred + .section { padding-top: calc(var(-
 .nx-plans > .card { position: relative; overflow: visible; }
 .nx-plans > .card > .badge { white-space: nowrap; z-index: 1; }
 .nx-plans > .card > .badge { position: absolute; top: 0; left: var(--card-pad, 28px); transform: translateY(-50%); margin: 0; }
+
+/* 404: the address scanned with no match, one card on the hero's stage */
+.nx-404-piece { width: min(100%, 420px); }
+.nx-404-card .nxa-input .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
+.nx-404-card > .nxa-pill { align-self: start; justify-self: start; width: max-content; }
+@media (max-width: 639px) { .hero--split .hero__media.nx-stage:has(> .nx-404-piece) { padding: var(--s-5); } }
