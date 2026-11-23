@@ -1,4 +1,5 @@
 import { workerProxyToken } from "@itam/shared";
+import { fileSecrets } from "./file-secrets";
 
 /**
  * Headers that prove a request to Convex came through this Worker, plus the
@@ -11,8 +12,7 @@ export const WORKER_PROOF_HEADER = "x-itam-worker";
 async function filesSecret(): Promise<string | null> {
   try {
     const { env } = await import("cloudflare:workers");
-    const secret = typeof env.ITAM_FILES_SECRET === "string" ? env.ITAM_FILES_SECRET.trim() : "";
-    return secret || null;
+    return fileSecrets(env).secret;
   } catch {
     return null;
   }

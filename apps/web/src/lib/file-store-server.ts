@@ -1,4 +1,5 @@
 import { handleFileRequest, type FileBucket } from "@itam/shared";
+import { fileSecrets } from "./file-secrets";
 
 /**
  * Server-only glue between the Worker's R2 binding (`FILES`) and the shared
@@ -8,13 +9,8 @@ import { handleFileRequest, type FileBucket } from "@itam/shared";
 async function fileStoreDeps() {
   try {
     const { env } = await import("cloudflare:workers");
-    const secret = typeof env.ITAM_FILES_SECRET === "string" ? env.ITAM_FILES_SECRET.trim() : "";
-    const encryptionKey = typeof env.ITAM_FILES_ENCRYPTION_KEY === "string" ? env.ITAM_FILES_ENCRYPTION_KEY.trim() : "";
-    return {
-      bucket: (env.FILES as FileBucket | undefined) ?? null,
-      secret: secret || null,
-      encryptionKey: encryptionKey || null,
-    };
+    const { secret, encryptionKey } = fileSecrets(env);
+    return { bucket: (env.FILES as FileBucket | undefined) ?? null, secret, encryptionKey };
   } catch {
     return { bucket: null, secret: null, encryptionKey: null };
   }
