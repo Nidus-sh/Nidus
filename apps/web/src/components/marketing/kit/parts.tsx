@@ -331,7 +331,6 @@ export function FaqSection({ id = "faq", title, lead, items, icons }: { id?: str
 const ICON_NAMES: Record<string, string> = {
   "microsoft-icon": "Microsoft Intune and Entra",
   teams: "Microsoft Teams",
-  datto: "Datto RMM",
   "google-icon": "Google",
   xlsx: "Excel",
   pdf2: "PDF",

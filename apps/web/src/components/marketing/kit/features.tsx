@@ -51,7 +51,7 @@ const featuresFaq: Faq[] = [
     a: "Yes. Devices are assets with a unique asset tag and optional serial numbers. Cables, adapters and spares are stock items with a balance at each location.",
   },
   {
-    q: "Can Intune or Datto add assets on their own?",
+    q: "Can Intune add assets on its own?",
     a: "No. They feed a discovery queue, and a person with permission approves a new asset or links the device to one you already have.",
   },
   {
@@ -92,16 +92,16 @@ export function FeaturesPage() {
       <SplitSection
         id="integrations"
         surface
-        title="Integrations with Intune, Datto and Freshdesk"
-        lead="An admin connects each tool for their company, and saved secrets can't be read back. Devices found by Intune or Datto wait for a person to approve them."
+        title="Integrations with Intune, Entra and Teams"
+        lead="An admin connects each tool for their company, and saved secrets can't be read back. Devices found by Intune wait for a person to approve them."
         rows={[
           { name: "Microsoft Entra", value: "Single sign-on, hourly people sync" },
-          { name: "Freshdesk", value: "Tickets linked on the asset" },
+          { name: "Jamf, Kandji, Google", value: "Device discovery, as an add-on" },
           { name: "Microsoft Teams", value: "Alerts to a channel" },
         ]}
         link={{ href: "/pricing", label: "See which plans include them" }}
         visual={DISCOVERY}
-        label="The Nidus discovery queue with devices from Intune and Datto waiting to be linked or approved"
+        label="The Nidus discovery queue with devices from Intune waiting to be linked or approved"
       />
       <SplitSection
         id="platform"
@@ -117,7 +117,7 @@ export function FeaturesPage() {
         visualSize="sm"
         label="A person's role and location scope in Nidus, with their signed-in sessions"
       />
-      <FaqSection title="Questions about features" lead="What IT teams ask first about the asset record." items={featuresFaq} icons={["microsoft-icon", "datto", "teams", "google-icon"]} />
+      <FaqSection title="Questions about features" lead="What IT teams ask first about the asset record." items={featuresFaq} icons={["microsoft-icon", "teams", "google-icon", "apple"]} />
     </KitShell>
   );
 }
@@ -131,7 +131,7 @@ export const assetInventoryFaq: Faq[] = [
   },
   {
     q: "Can discovery tools create assets automatically?",
-    a: "Not by default. Intune and Datto feed a discovery queue. A person with permission approves a new asset or links the device to an existing one.",
+    a: "Not by default. Intune and the other device sources feed a discovery queue. A person with permission approves a new asset or links the device to an existing one.",
   },
   {
     q: "What happens to an asset we retire?",
@@ -169,7 +169,7 @@ export function AssetInventoryPage() {
           { name: "Invoices and photos", value: "Attach one invoice to every asset it covers, and pick the cover photo." },
         ]}
         visual={DISCOVERY}
-        label="Devices found by Intune and Datto, each waiting to be linked to an asset or approved"
+        label="Devices found by Intune, each waiting to be linked to an asset or approved"
       />
       <SplitSection
         id="stock"
@@ -328,12 +328,12 @@ export function CustodyAuditPage() {
 export const reportsAlertsFaq: Faq[] = [
   {
     q: "Which reports are included?",
-    a: "Asset inventory, custody and acknowledgments, stock balances, discovery queue, reliability reviews and a financial forecast. Each can be filtered, saved and exported.",
+    a: "Asset inventory, custody and acknowledgments, stock balances, the discovery queue and a financial forecast. Each can be filtered, saved and exported.",
   },
   { q: "Where do alerts go?", a: "To each person's Nidus inbox, with an unread count in the sidebar, and, as you set it up, to email and a Microsoft Teams channel." },
   {
     q: "Can we export raw data, not just reports?",
-    a: "Yes. The export center builds CSV files of assets, stock, tickets, locations and categories in the background, with the same permissions as the list pages, kept for seven days.",
+    a: "Yes. The export center builds CSV files of assets, stock, locations and categories in the background, with the same permissions as the list pages, kept for seven days.",
   },
   { q: "Can alerts wait until morning?", a: "Informational email and Teams alerts wait out quiet hours and roll into a daily digest. Urgent alerts still send." },
 ];
@@ -355,7 +355,7 @@ export function ReportsAlertsPage() {
         items={[
           { name: "Asset inventory", value: "Every device by category, status, location and holder." },
           { name: "Custody and stock", value: "Who holds what, unsigned handoffs, and balances by location." },
-          { name: "Discovery and reliability", value: "Devices waiting on a decision, and assets with repeat tickets." },
+          { name: "Discovery queue", value: "Devices waiting on a decision from your device sources." },
           { name: "Financial forecast", value: "Purchase cost, straight-line book value and a 12-month view." },
         ]}
         visual={EXPORTS}
@@ -365,13 +365,13 @@ export function ReportsAlertsPage() {
         id="alerts"
         surface
         title="Seven alert rules in one inbox"
-        lead="Warranties ending, repeat tickets, unsigned handoffs, discovery backlog, failed syncs, devices that stop reporting and low stock."
+        lead="Warranties ending, unsigned handoffs, discovery backlog, failed syncs, devices that stop reporting and low stock, each one a rule you turn on."
         rows={[
           { name: "Inbox", value: "Unread counts in the sidebar" },
           { name: "Email and Teams", value: "Quiet hours, then a daily digest" },
         ]}
         visual={ALERTS}
-        label="The Nidus alert inbox: warranties ending, low stock and a reliability review"
+        label="The Nidus alert inbox: warranties ending, low stock and an unsigned handoff"
       />
       <FaqSection title="Questions about reports" lead="Report families, alert channels, raw exports and quiet hours." items={reportsAlertsFaq} icons={["xlsx", "pdf2", "teams"]} />
     </KitShell>

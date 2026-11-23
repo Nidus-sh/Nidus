@@ -223,15 +223,15 @@ export const DISCOVERY = win(
   "discovery",
   `<p class="nxa-crumb">Northfield</p>
   ${head("Discovery", "Devices your MDM and RMM tools report. Nothing becomes an official asset until someone approves it.", btn("Refresh"))}
-  ${tiles([["Waiting for review", "8"], ["Conflicts", "0"], ["Intune", "Synced", "Today 09:00"], ["Datto RMM", "Synced", "Today 09:00"]])}
+  ${tiles([["Waiting for review", "8"], ["Conflicts", "0"], ["Intune", "Synced", "Today 09:00"], ["Jamf Pro", "Synced", "Today 09:00"]])}
   ${tabs(["New 8", "Proposed links", "Conflicts", "Ignored", "Approvals"])}
   ${table(
     ["Device", "Serial", "Source", "Review", "Actions"],
     [
       [twoLine("MBP-INESV", "Apple MacBook Pro 14″ M3"), mono("C02FK3XQ"), pill("Intune", "grey"), "Matches LAP-1042", btn("Link", "", "sm")],
-      [twoLine("DESKTOP-7Q2", "Dell OptiPlex 7010"), mono("7Q2LK83"), pill("Datto RMM", "grey"), "New device", btn("Approve", "", "sm")],
+      [twoLine("MBA-FRONTDESK", "Apple MacBook Air 13″"), mono("FVFH21Q0"), pill("Jamf Pro", "grey"), "New device", btn("Approve", "", "sm")],
       [twoLine("IPAD-FRONTDESK", "Apple iPad Air 11″"), mono("F4GXK92M"), pill("Intune", "grey"), pill("Name conflict", "amber"), btn("Review", "", "sm")],
-      [twoLine("AUS-SW-02", "Cisco Catalyst 9200L"), mono("FOC2614X0"), pill("Datto RMM", "grey"), "New device", btn("Approve", "", "sm")],
+      [twoLine("CHROME-LIB-04", "Acer Chromebook 314"), mono("NXK0QAA04"), pill("Google", "grey"), "New device", btn("Approve", "", "sm")],
     ],
     [],
     false,
@@ -244,7 +244,7 @@ export const ALERTS = win(
   `<p class="nxa-crumb">Northfield</p>
   ${head("Inbox", "Sync failures, integration health, and other alerts for you. They update live.", btn("Alert rules") + btn("Mark all read"))}
   ${tabs(["Unread 17", "All"])}
-  <div class="nxa-alerts">${alert("Warranties expiring", "Warranty expiring", "19 laptops at Chicago HQ reach the end of warranty within 30 days.", "now")}${alert("Low stock", "Low stock", "1 out of stock, 2 at or below the reorder point: CBL-USBC-1M, ADP-USBC-ETH.", "8 min")}${alert("Open reliability reviews", "Reliability review", "TAB-0031 has five Freshdesk tickets in 90 days.", "2 h")}</div>`,
+  <div class="nxa-alerts">${alert("Warranties expiring", "Warranty expiring", "19 laptops at Chicago HQ reach the end of warranty within 30 days.", "now")}${alert("Low stock", "Low stock", "1 out of stock, 2 at or below the reorder point: CBL-USBC-1M, ADP-USBC-ETH.", "8 min")}${alert("Handoffs unsigned", "Acknowledgment reminder", "PHN-0077 has waited 72 hours for Tomasz Wolny to sign. A reminder went out.", "2 h")}</div>`,
 );
 
 /** /reports, the Financial forecast tab. */
@@ -325,8 +325,7 @@ export const BILLING = win(
     <div class="nxa-card"><h5>Plan</h5><div class="nxa-head"><div><h4 style="font-size:20px;line-height:28px">Team, monthly</h4><p>$129 a month · renews Dec 1</p></div>${pill("Active", "green")}</div><p><b style="color:#18181b">1,034</b> of 1,000 assets · 34 extra on the next invoice</p><div class="nxa-meter" style="--k:1"></div><div class="nxa-row">${btn("Change plan")}${btn("Invoices")}</div></div>
     <div class="nxa-card"><h5>Add-ons</h5>
       <div class="nxa-head"><div><b>Microsoft Entra</b><p>SSO, directory sync, Intune</p></div>${pill("On", "green")}</div>
-      <div class="nxa-head"><div><b>Datto RMM</b><p>Device discovery</p></div>${btn("Add", "", "sm")}</div>
-      <div class="nxa-head"><div><b>Freshdesk</b><p>Tickets on assets</p></div>${btn("Add", "", "sm")}</div>
+      <div class="nxa-head"><div><b>Device management</b><p>Jamf, Kandji, Google discovery</p></div>${btn("Add", "", "sm")}</div>
     </div>
   </div>`,
 );

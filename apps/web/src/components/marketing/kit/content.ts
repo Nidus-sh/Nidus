@@ -9,7 +9,7 @@ export const homeFaq: Faq[] = [
   },
   {
     q: "Does a scan ever create an asset?",
-    a: "No. A scan only looks a code up. Discovery from Intune or Datto suggests matches, and a person with permission approves each one.",
+    a: "No. A scan only looks a code up. Discovery from Intune suggests matches, and a person with permission approves each one.",
   },
   {
     q: "Which apps are there?",

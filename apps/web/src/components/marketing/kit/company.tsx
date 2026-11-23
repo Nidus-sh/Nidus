@@ -41,6 +41,12 @@ function listWords(items: readonly string[]) {
   return `${items.slice(0, -1).join(", ")} and ${items[items.length - 1]}`;
 }
 
+/* Freshdesk and the Datto part of device management are not shown on the marketing pages until they are
+   confirmed working; the device management add-on is named by the sources that are. */
+const SHOWN_ADDONS = ADDON_KEYS.filter((addon) => addon !== "freshdesk");
+const addonLabel = (addon: (typeof ADDON_KEYS)[number]) => (addon === "datto" ? "Device management (Jamf, Kandji, Google)" : ADDONS[addon].label);
+const ENTITLEMENT_NAMES: Partial<Record<Entitlement, string>> = { datto: "Jamf, Kandji and Google discovery" };
+
 const ADDON_PRICE_TEXT = `${formatPriceMinor(ADDON_MONTHLY_MINOR)} a month or ${formatPriceMinor(ADDON_YEARLY_MINOR)} a year`;
 const ADDON_PLAN_LABELS = PLAN_KEYS.filter(addonsPurchasable).map((plan) => PLANS[plan].label);
 const ADDON_INCLUDED_LABELS = PLAN_KEYS.filter((plan) => PLANS[plan].includesAllAddons).map((plan) => PLANS[plan].label);
@@ -60,11 +66,11 @@ export const pricingFaq: Faq[] = [
   },
   {
     q: "What are add-ons?",
-    a: `${listWords(ADDON_KEYS.map((addon) => ADDONS[addon].label))}, priced per company at ${ADDON_PRICE_TEXT} on ${listWords(ADDON_PLAN_LABELS)}. ${listWords(ADDON_INCLUDED_LABELS)} include all of them.`,
+    a: `${listWords(SHOWN_ADDONS.map(addonLabel))}, priced per company at ${ADDON_PRICE_TEXT} on ${listWords(ADDON_PLAN_LABELS)}. ${listWords(ADDON_INCLUDED_LABELS)} include all of them.`,
   },
   {
     q: "Can I have Intune without Entra?",
-    a: `No. Intune discovery is part of the ${ADDONS.entra.label} add-on, with single sign-on and directory sync. Datto and Freshdesk are separate add-ons.`,
+    a: `No. Intune discovery is part of the ${ADDONS.entra.label} add-on, with single sign-on and directory sync. Device management (Jamf, Kandji and Google) is a separate add-on.`,
   },
   { q: "Is single sign-on required?", a: `No. Every company signs in with email and password by default. Entra single sign-on comes with ${entitlementAvailability("sso")}.` },
   { q: "Is there a discount for paying yearly?", a: `Yes. Yearly billing is ${YEARLY_MONTHS} months for twelve, on plans and add-ons.` },
@@ -79,10 +85,10 @@ const PLAN_FEATURES: Record<Exclude<PlanKey, "enterprise">, string[]> = {
   free: ["Assets, stock and locations", "Phone app for scans and counts", "DYMO QR labels", "Custody and audit trail"],
   starter: ["Everything in Free", "Reports and month-end report", "Your logo, colours and tab icon", "Add-ons available"],
   team: ["Everything in Starter", "Unlimited users", "Room for a growing fleet", "Add-ons available"],
-  business: ["Everything in Team", "Entra SSO and Intune", "Device management and Freshdesk", "Audit export"],
+  business: ["Everything in Team", "Entra SSO and Intune", "Device management add-on", "Audit export"],
 };
 
-const COMPARE_ENTITLEMENTS: readonly Entitlement[] = ["reports", "branding", "auditExport", "sso", "intune", "datto", "freshdesk"];
+const COMPARE_ENTITLEMENTS: readonly Entitlement[] = ["reports", "branding", "auditExport", "sso", "intune", "datto"];
 
 function limitLabel(value: number | null, empty: string) {
   return value === null ? empty : value.toLocaleString("en-US");
@@ -207,7 +213,7 @@ export function PricingPage() {
               </tr>
               {COMPARE_ENTITLEMENTS.map((entitlement) => (
                 <tr key={entitlement}>
-                  <th scope="row">{ENTITLEMENT_LABELS[entitlement]}</th>
+                  <th scope="row">{ENTITLEMENT_NAMES[entitlement] ?? ENTITLEMENT_LABELS[entitlement]}</th>
                   {PLAN_KEYS.map((plan) => (
                     <td key={plan}>{cellFor(plan, entitlement)}</td>
                   ))}

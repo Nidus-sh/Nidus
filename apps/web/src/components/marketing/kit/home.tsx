@@ -18,14 +18,13 @@ import { ALERT_CARD as ALERTS_CARD, DASHBOARD as HERO_WINDOW, DYMO_LABEL as LABE
 
 const HUB = JSON.stringify({
   layout: "hub",
-  alt: "Nidus connects to Microsoft Intune, Entra ID, Datto RMM, Google, Freshdesk, Microsoft Teams and Excel files.",
+  alt: "Nidus connects to Microsoft Intune, Entra ID, Google, Apple devices, Microsoft Teams and Excel files.",
   center: { label: "Nidus", icon: "nidus" },
   spokes: [
     { label: "Intune", icon: "microsoft-icon" },
     { label: "Entra ID", icon: "microsoft-icon" },
-    { label: "Datto RMM", icon: "datto" },
     { label: "Google", icon: "google-icon" },
-    { label: "Freshdesk", icon: "ui:life-buoy" },
+    { label: "Jamf and Kandji", icon: "apple" },
     { label: "Teams", icon: "teams" },
     { label: "CSV and Excel", icon: "xlsx" },
   ],
@@ -54,7 +53,7 @@ export function MarketingHome() {
                 Asset and inventory software for IT
               </h1>
               <p className="hero__lead">
-                Scan a label, assign the laptop, count the stockroom. Nidus pulls devices from Intune and Datto and people from Entra.
+                Scan a label, assign the laptop, count the stockroom. Nidus pulls devices from Intune and people from Entra.
                 Free for one person and 50 assets.
               </p>
               <div className="btn-row">
@@ -155,14 +154,14 @@ export function MarketingHome() {
         <div className="wrap">
           <div className="grid">
             <div className="span-5">
-              <h2 id="int-h">Devices from Intune and Datto, people from Entra</h2>
+              <h2 id="int-h">Devices from Intune, people from Entra</h2>
               <p className="t-lead">
                 Managed devices land in a discovery queue, and a person approves each match before the catalog changes. Directory
                 people sync every hour, with departments, managers and leavers.
               </p>
               <ul className="rows">
-                <li><span className="rows__name">Device sources</span><span className="rows__value">Intune, Datto, Jamf, Kandji, Google</span></li>
-                <li><span className="rows__name">Tickets</span><span className="rows__value">Freshdesk, linked on the asset</span></li>
+                <li><span className="rows__name">Device sources</span><span className="rows__value">Intune, Jamf, Kandji, Google</span></li>
+                <li><span className="rows__name">Alerts</span><span className="rows__value">Inbox, email, Microsoft Teams</span></li>
                 <li><span className="rows__name">Imports</span><span className="rows__value">CSV with a dry run first</span></li>
               </ul>
               <a className="link" href="/features">
