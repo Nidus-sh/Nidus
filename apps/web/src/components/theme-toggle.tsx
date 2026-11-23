@@ -27,6 +27,18 @@ export function applyThemeChoice(choice: ThemeChoice) {
   document.documentElement.style.colorScheme = dark ? "dark" : "light";
 }
 
+/** Puts the visitor's saved theme back (after a light-only page such as sign-in). */
+export function applyStoredTheme() {
+  try {
+    applyThemeChoice(readChoice());
+  } catch {
+    // No storage: stay as is.
+  }
+}
+
+/** Light before first paint, for pages that are light only like the marketing site (sign-in, links from email). */
+export const forceLightScript = `(function(){var d=document.documentElement;d.classList.remove("dark");d.style.colorScheme="light";})();`;
+
 function readChoice(): ThemeChoice {
   const stored = localStorage.getItem(STORAGE_KEY);
   if (stored === "light" || stored === "dark" || stored === "system") {

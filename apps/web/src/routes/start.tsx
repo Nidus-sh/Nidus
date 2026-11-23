@@ -12,7 +12,8 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { Check, MailCheck } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { MarketingFooter, MarketingHeader } from "~/components/marketing/site-header";
+import { KitAppPage } from "~/components/marketing/kit/shell";
+import { withKit } from "~/lib/kit-head";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
@@ -41,7 +42,7 @@ type StartSearch = { plan?: PlanPick; interval?: BillingInterval };
 const PICKS: readonly PlanPick[] = ["trial", "free", ...CHECKOUT_PLANS];
 
 export const Route = createFileRoute("/start")({
-  head: () => ({
+  head: () => withKit({
     meta: [
       { title: "Start your company · Nidus" },
       { name: "robots", content: "noindex, nofollow" },
@@ -133,9 +134,8 @@ function StartPage() {
   }
 
   return (
-    <div className="min-h-screen bg-background text-foreground">
-      <MarketingHeader />
-      <main className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[0.8fr_1.2fr]">
+    <KitAppPage>
+      <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[0.8fr_1.2fr]">
         <section>
           <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Get started</p>
           <h1 className="mt-3 text-4xl font-semibold tracking-tight text-balance">Start your company on Nidus.</h1>
@@ -346,9 +346,8 @@ function StartPage() {
             </form>
           </Card>
         )}
-      </main>
-      <MarketingFooter />
-    </div>
+      </div>
+    </KitAppPage>
   );
 }
 

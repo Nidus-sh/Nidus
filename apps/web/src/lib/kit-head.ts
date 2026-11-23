@@ -1,3 +1,4 @@
+import type { JSX } from "react";
 import { marketingHead } from "~/lib/seo-head";
 
 /**
@@ -43,21 +44,24 @@ const KIT_PRELOAD = [
 
 export const kitInitScript = `(function(){var d=document.documentElement;var a=${JSON.stringify(KIT_HTML_ATTRS)};for(var k in a)d.setAttribute(k,a[k]);d.classList.remove('dark');d.style.colorScheme='light';d.classList.add('m-enter','mo-js');setTimeout(function(){d.classList.add('m-enter-done')},700);setTimeout(function(){d.classList.add('mo-safe')},2500)})();`;
 
-export function kitHead(path: string, extraJsonLd: readonly unknown[] = []) {
-  const base = marketingHead(path, extraJsonLd);
+type Meta = JSX.IntrinsicElements["meta"] | { title: string } | Record<string, unknown>;
+type Head = { meta?: Meta[]; links?: JSX.IntrinsicElements["link"][]; scripts?: JSX.IntrinsicElements["script"][] };
+
+/** Adds the kit's metas, stylesheets, preloads and head scripts to any route's head. */
+export function withKit<T extends Head>(head: T) {
   return {
-    ...base,
-    meta: [
-      ...base.meta,
-      { name: "site-kind", content: "software" },
-      { name: "page-type", content: "software" },
-    ],
+    ...head,
+    meta: [...(head.meta ?? []), { name: "site-kind", content: "software" }, { name: "page-type", content: "software" }],
     links: [
-      ...base.links,
-      { rel: "stylesheet", href: KIT_FONTS },
+      ...(head.links ?? []),
+      { rel: "stylesheet", href: KIT_FONTS } as JSX.IntrinsicElements["link"],
       ...KIT_CSS.map((href) => ({ rel: "stylesheet", href })),
       ...KIT_PRELOAD.map((href) => ({ rel: "modulepreload", href })),
     ],
-    scripts: [{ children: kitInitScript }, { src: "/kit/backgrounds/backgrounds.js" }, ...base.scripts],
+    scripts: [{ children: kitInitScript }, { src: "/kit/backgrounds/backgrounds.js" }, ...(head.scripts ?? [])] as JSX.IntrinsicElements["script"][],
   };
+}
+
+export function kitHead(path: string, extraJsonLd: readonly unknown[] = []) {
+  return withKit(marketingHead(path, extraJsonLd));
 }

@@ -1,5 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
-import { BrandLockup } from "~/components/brand-mark";
+import { AuthHeading, AuthLayout } from "~/components/auth/auth-layout";
 
 /**
  * The Microsoft sign-in return for the iOS app (a Universal Link). The app
@@ -14,12 +14,10 @@ export const Route = createFileRoute("/mobile/sso/callback")({
 
 function CallbackPage() {
   return (
-    <main className="mx-auto flex min-h-screen max-w-md flex-col justify-center gap-4 px-6 text-center">
-      <BrandLockup />
-      <h1 className="text-2xl font-semibold">Return to the Nidus app</h1>
-      <p className="text-sm text-muted-foreground">
+    <AuthLayout>
+      <AuthHeading kicker="Signed in" title="Return to the Nidus app">
         Sign-in finished in the browser. Switch back to the Nidus app. If it does not continue, start Microsoft sign-in again from the app.
-      </p>
-    </main>
+      </AuthHeading>
+    </AuthLayout>
   );
 }

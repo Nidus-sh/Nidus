@@ -421,3 +421,25 @@ html[data-kit] main > section.hero--centred + .section { padding-top: calc(var(-
 .nx-404-card .nxa-input .mono { overflow: hidden; text-overflow: ellipsis; white-space: nowrap; min-width: 0; }
 .nx-404-card > .nxa-pill { align-self: start; justify-self: start; width: max-content; }
 @media (max-width: 639px) { .hero--split .hero__media.nx-stage:has(> .nx-404-piece) { padding: var(--s-5); } }
+
+/* Pages whose body is the app's own components (docs, legal, help, signup, demo) inside the kit's
+   nav and footer. The kit's element rules (headings, lists) are unlayered, so they would beat the
+   app's Tailwind utilities; revert-layer hands those properties back to the app's layers. The
+   four token names both stylesheets use get the app's values again inside the body. */
+html[data-kit] .nx-tw {
+  --muted: oklch(0.965 0.002 286); --accent: oklch(0.955 0.03 85); --card: oklch(1 0 0);
+  --background: var(--p-bg);
+  padding-top: var(--nav);
+  font-family: var(--font-text);
+  color: var(--p-ink);
+}
+.nx-tw :is(h1, h2, h3, h4, h5, h6) { font-size: revert-layer; line-height: revert-layer; font-weight: revert-layer; letter-spacing: revert-layer; margin: revert-layer; }
+.nx-tw :is(ul, ol) { padding: revert-layer; list-style: revert-layer; margin: revert-layer; }
+.nx-tw :is(p, figure, blockquote) { margin: revert-layer; }
+.nx-tw :is(button, input, select, textarea) { font-family: inherit; }
+.nx-tw .font-mono, .nx-tw code, .nx-tw kbd { font-family: var(--font-mono); }
+/* Tailwind's own class names the kit also defines (.grid, .group, .muted): the app's meaning wins in the body */
+.nx-tw .grid { grid-template-columns: revert-layer; column-gap: revert-layer; row-gap: revert-layer; }
+.nx-tw .grid > * { grid-column: revert-layer; min-width: revert-layer; }
+.nx-tw .group { display: revert-layer; flex-direction: revert-layer; min-height: revert-layer; }
+.nx-tw .muted { color: revert-layer; }

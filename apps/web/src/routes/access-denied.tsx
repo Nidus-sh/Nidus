@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { AuthHeading, AuthLayout } from "~/components/auth/auth-layout";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { authClient } from "~/lib/auth-client";
@@ -13,13 +14,9 @@ export const Route = createFileRoute("/access-denied")({
 function AccessDeniedPage() {
   const { reason } = Route.useSearch();
   return (
-    <main className="mx-auto flex min-h-screen max-w-xl flex-col justify-center gap-5 p-6">
-      <p className="font-mono text-xs tracking-[0.16em] text-muted-foreground uppercase">
-        Access denied
-      </p>
-      <h1 className="text-3xl font-semibold tracking-tight">
-        Your account is signed in, and Nidus still has nothing to grant.
-      </h1>
+    <AuthLayout>
+      <AuthHeading kicker="Access denied" title="You are signed in, but have no role yet" />
+      <div className="flex flex-col gap-5">
       <Alert>
         <AlertTitle>No role is mapped</AlertTitle>
         <AlertDescription>
@@ -47,6 +44,7 @@ function AccessDeniedPage() {
       >
         Sign out
       </Button>
-    </main>
+      </div>
+    </AuthLayout>
   );
 }

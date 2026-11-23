@@ -2,7 +2,8 @@ import { parseSignupPlan, signInCallbackUrl, signupPlanProps } from "@itam/share
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { MarketingFooter, MarketingHeader } from "~/components/marketing/site-header";
+import { KitAppPage } from "~/components/marketing/kit/shell";
+import { withKit } from "~/lib/kit-head";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { track } from "~/lib/analytics";
@@ -10,7 +11,7 @@ import { authClient } from "~/lib/auth-client";
 import { apexFromEnv } from "~/lib/company-host";
 
 export const Route = createFileRoute("/start_/confirm")({
-  head: () => ({
+  head: () => withKit({
     meta: [
       { title: "Confirm your email · Nidus" },
       { name: "robots", content: "noindex, nofollow" },
@@ -96,9 +97,8 @@ function ConfirmPage() {
   }, []);
 
   return (
-    <div className="flex min-h-screen flex-col bg-background text-foreground">
-      <MarketingHeader />
-      <main className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-4 py-16 sm:px-6">
+    <KitAppPage>
+      <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-4 py-16 sm:px-6">
         <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Get started</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance">Creating your company</h1>
         <div className="mt-8">
@@ -147,8 +147,7 @@ function ConfirmPage() {
             </div>
           ) : null}
         </div>
-      </main>
-      <MarketingFooter />
-    </div>
+      </div>
+    </KitAppPage>
   );
 }

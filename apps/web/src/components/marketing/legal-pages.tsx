@@ -1,7 +1,7 @@
 import { Link } from "@tanstack/react-router";
 import { BookOpen, Bug, CreditCard, KeyRound, LifeBuoy, Mail, ShieldAlert, UserCog } from "lucide-react";
 import type { ReactNode } from "react";
-import { MarketingLayout } from "~/components/marketing/site-header";
+import { KitAppPage } from "~/components/marketing/kit/shell";
 import { CheckList, Faq, FeatureCard, PageHero, Section } from "~/components/marketing/sections";
 import { CONTACT_EMAIL } from "~/lib/seo";
 
@@ -69,7 +69,7 @@ export const helpFaq = [
 
 export function HelpPage() {
   return (
-    <MarketingLayout>
+    <KitAppPage>
       <PageHero
         path="/help"
         eyebrow="Support"
@@ -209,7 +209,7 @@ export function HelpPage() {
       <Section muted eyebrow="Questions" title="Common questions">
         <Faq items={helpFaq} />
       </Section>
-    </MarketingLayout>
+    </KitAppPage>
   );
 }
 
@@ -231,7 +231,7 @@ function LegalDocument({
   sections: LegalSection[];
 }) {
   return (
-    <MarketingLayout>
+    <KitAppPage>
       <PageHero path={path} eyebrow={eyebrow} title={title} lead={lead} />
       <div className="mx-auto grid max-w-6xl gap-10 px-4 pb-20 sm:px-6 lg:grid-cols-[15rem_minmax(0,1fr)] lg:gap-14">
         <nav aria-label="On this page" className="lg:sticky lg:top-24 lg:self-start">
@@ -259,7 +259,7 @@ function LegalDocument({
           ))}
         </article>
       </div>
-    </MarketingLayout>
+    </KitAppPage>
   );
 }
 

@@ -4,11 +4,9 @@ import { Link } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, MailCheck } from "lucide-react";
 import { useEffect, useRef, useState, type ReactNode } from "react";
-import { BrandLockup } from "~/components/brand-mark";
-import { ThemeToggle } from "~/components/theme-toggle";
+import { AuthHeading, AuthLayout } from "~/components/auth/auth-layout";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { setCompanySlug } from "~/lib/company-session";
@@ -16,22 +14,25 @@ import { localPasswordProblem } from "~/lib/password-policy";
 
 export type LinkAudience = "company" | "operator";
 
-/** Centered card used by every emailed-link page. */
-export function AuthShell({ title, description, children }: { title: string; description?: ReactNode; children: ReactNode }) {
+/** The layout every emailed-link page uses: the shared doorway layout with a heading. */
+export function AuthShell({
+  title,
+  description,
+  children,
+  audience = "company",
+}: {
+  title: string;
+  description?: ReactNode;
+  children: ReactNode;
+  audience?: LinkAudience;
+}) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-md flex-col justify-center gap-6 px-4 py-10">
-      <div className="flex items-center justify-between">
-        <BrandLockup />
-        <ThemeToggle />
-      </div>
-      <Card>
-        <CardHeader>
-          <CardTitle>{title}</CardTitle>
-          {description ? <CardDescription>{description}</CardDescription> : null}
-        </CardHeader>
-        <CardContent>{children}</CardContent>
-      </Card>
-    </main>
+    <AuthLayout aside={audience === "operator" ? "operator" : "nidus"}>
+      <AuthHeading kicker={audience === "operator" ? "Platform operator" : undefined} title={title}>
+        {description}
+      </AuthHeading>
+      {children}
+    </AuthLayout>
   );
 }
 
@@ -68,7 +69,7 @@ export function ForgotPasswordPage({ audience, initialCompany }: { audience: Lin
 
   if (done) {
     return (
-      <AuthShell title="Check your email">
+      <AuthShell audience={audience} title="Check your email">
         <div className="flex flex-col gap-4 text-sm">
           <MailCheck className="size-8 text-primary" aria-hidden />
           <p>
@@ -89,7 +90,7 @@ export function ForgotPasswordPage({ audience, initialCompany }: { audience: Lin
   }
 
   return (
-    <AuthShell
+    <AuthShell audience={audience}
       title="Reset your password"
       description={audience === "operator" ? "Platform operators: we'll email you a link." : "Enter the email you sign in with. We'll email you a link."}
     >
@@ -154,7 +155,7 @@ export function SetPasswordFromLinkPage({ audience, token, mode }: { audience: L
 
   if (done) {
     return (
-      <AuthShell title={invite ? "You're all set" : "Password changed"}>
+      <AuthShell audience={audience} title={invite ? "You're all set" : "Password changed"}>
         <div className="flex flex-col gap-4 text-sm">
           <CheckCircle2 className="size-8 text-primary" aria-hidden />
           <p>
@@ -174,7 +175,7 @@ export function SetPasswordFromLinkPage({ audience, token, mode }: { audience: L
 
   if (!token || info === null) {
     return (
-      <AuthShell title="This link doesn't work">
+      <AuthShell audience={audience} title="This link doesn't work">
         <div className="flex flex-col gap-4 text-sm">
           <p>It may have expired, been used already, or been replaced by a newer link.</p>
           <p className="text-muted-foreground">
@@ -197,7 +198,7 @@ export function SetPasswordFromLinkPage({ audience, token, mode }: { audience: L
 
   if (info === undefined) {
     return (
-      <AuthShell title={invite ? "Set your password" : "Choose a new password"}>
+      <AuthShell audience={audience} title={invite ? "Set your password" : "Choose a new password"}>
         <p className="text-sm text-muted-foreground">Checking your link…</p>
       </AuthShell>
     );
@@ -205,7 +206,7 @@ export function SetPasswordFromLinkPage({ audience, token, mode }: { audience: L
 
   const where = audience === "operator" ? "the Nidus operator console" : (info.companyName ?? "your company");
   return (
-    <AuthShell
+    <AuthShell audience={audience}
       title={invite ? "Set your password" : "Choose a new password"}
       description={
         <>

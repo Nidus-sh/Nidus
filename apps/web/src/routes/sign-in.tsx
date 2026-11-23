@@ -9,8 +9,7 @@ import { createFileRoute, Link, redirect } from "@tanstack/react-router";
 import { useMutation } from "convex/react";
 import { ChevronDown, KeyRound } from "lucide-react";
 import { useEffect, useState, type CSSProperties } from "react";
-import { BrandMark } from "~/components/brand-mark";
-import { ThemeToggle } from "~/components/theme-toggle";
+import { AuthHeading, AuthLayout, CompanyAside } from "~/components/auth/auth-layout";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -36,6 +35,10 @@ export const Route = createFileRoute("/sign-in")({
     ...(typeof search.redirect === "string" ? { redirect: search.redirect } : {}),
   }),
   beforeLoad: ({ context, search }) => {
+    // The console's host has no companies: its sign-in is the operator sign-in.
+    if (context.hostResolution.kind === "platform") {
+      throw redirect({ to: "/platform/sign-in" });
+    }
     if (context.isAuthenticated) {
       throw redirect({ href: sanitizeReturnPath(search.redirect) });
     }
@@ -65,6 +68,9 @@ export const Route = createFileRoute("/sign-in")({
   }),
   component: SignInPage,
 });
+
+/** Company names that lead to the operator console's sign-in instead (the console's own host labels). */
+const OPERATOR_SLUGS = new Set(["platform", "admin"]);
 
 /** The SSO provider companies sign in with. Entra ID is the only one today. */
 const SSO_PROVIDER = { id: "microsoft", name: "Microsoft", fullName: "Microsoft Entra ID" } as const;
@@ -117,7 +123,7 @@ async function responseMessage(response: Response, fallback: string) {
 
 function SignInPage() {
   const search = Route.useSearch();
-  const { initialCompany } = Route.useRouteContext();
+  const { initialCompany, hostResolution } = Route.useRouteContext();
   const returnTo = sanitizeReturnPath(search.redirect);
   const [company, setCompany] = useState(initialCompany);
   const [error, setError] = useState<{ title: string; message: string } | null>(null);
@@ -296,11 +302,17 @@ function SignInPage() {
   // Still asking Convex what this slug supports: wait before choosing SSO or password.
   const optionsLoading = !placeholder && slug.length >= 2 && signInOptions === undefined;
   // SSO companies sign in at Microsoft, so they only need the company slug.
-  const canContinue = slug.length >= 2 && (mode.showSso || emailLooksValid) && !optionsLoading && pending === null;
+  // "platform" (or "admin") is never a company: it is how an operator gets to the console's sign-in.
+  const isOperator = OPERATOR_SLUGS.has(slug);
+  const canContinue = isOperator || (slug.length >= 2 && (mode.showSso || emailLooksValid) && !optionsLoading && pending === null);
 
   /** Step 1 → decide: SSO companies go straight to their sign-in, everyone else gets the password step. */
   function continueFromIdentify() {
     if (!canContinue) return;
+    if (isOperator) {
+      window.location.assign("/platform/sign-in");
+      return;
+    }
     setError(null);
     setCompanySlug(slug);
     if (mode.showSso) {
@@ -329,305 +341,301 @@ function SignInPage() {
     ? "Two-step verification"
     : passwordStep
       ? "Enter your password"
-      : branding
+      : isOperator
+        ? "Operator sign-in"
+        : branding
         ? `Sign in to ${branding.name}`
         : "Sign in to Nidus";
   const subheading = codeStep
     ? `Enter the 6-digit code from your authenticator app for ${signInEmail}.`
     : passwordStep
       ? "Passwords are per company. The same email in another company has a separate password."
-      : mode.showSso
+      : isOperator
+        ? "The operator console has its own sign-in, separate from company accounts."
+        : mode.showSso
         ? `Your company signs in with ${SSO_PROVIDER.fullName}.`
         : "Enter your company and work email to continue.";
 
+  const onCompanyHost = hostResolution?.kind === "company";
   return (
-    <main
-      className={cn(
-        "relative flex min-h-screen flex-col bg-background text-foreground",
-        brand && "brand-tint",
-      )}
+    <AuthLayout
+      className={cn(brand && "brand-tint")}
       style={brand ? (brand as CSSProperties) : undefined}
+      aside={
+        branding ? (
+          <CompanyAside
+            name={branding.name}
+            logoUrl={branding.logoUrl}
+            logoBackgroundColor={branding.logoBackgroundColor}
+            address={`${slug}.${apexDomain}`}
+          />
+        ) : (
+          "nidus"
+        )
+      }
+      footer={onCompanyHost ? null : <a className="hover:text-foreground" href="/platform/sign-in">Operator sign-in</a>}
     >
-      <div
-        aria-hidden
-        className="pointer-events-none absolute inset-x-0 top-0 h-80 bg-[radial-gradient(60%_100%_at_50%_0%,color-mix(in_oklab,var(--primary)_14%,transparent),transparent)]"
-      />
-      <header className="relative flex items-center justify-between px-4 py-4 md:px-8">
-        <Link to="/" className="flex items-center gap-2 text-sm font-semibold tracking-tight">
-          <BrandMark className="size-6 text-primary" />
-          Nidus
-        </Link>
-        <ThemeToggle />
-      </header>
+      {branding?.logoUrl ? (
+        <CompanyLogo
+          className="mb-6 size-12 rounded-xl shadow-sm lg:hidden"
+          logoUrl={branding.logoUrl}
+          backgroundColor={branding.logoBackgroundColor}
+          fallback={branding.brandName.slice(0, 2).toUpperCase()}
+        />
+      ) : null}
+      <AuthHeading kicker={isOperator ? "Platform operator" : branding ? `${slug}.${apexDomain}` : undefined} title={heading}>
+        {subheading}
+      </AuthHeading>
+      <div className="flex flex-col gap-5">
+        {placeholder ? (
+          <Alert>
+            <AlertTitle>Convex is still a placeholder</AlertTitle>
+            <AlertDescription>
+              Set VITE_CONVEX_URL and VITE_CONVEX_SITE_URL in apps/web/.env.local, then restart the web app.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {error ? (
+          <Alert variant="destructive">
+            <AlertTitle>{error.title}</AlertTitle>
+            <AlertDescription>{error.message}</AlertDescription>
+          </Alert>
+        ) : null}
 
-      <div className="relative flex flex-1 items-center justify-center px-4 pb-16 pt-4">
-        <div className="flex w-full max-w-sm flex-col gap-6">
-          <div className="flex flex-col items-center gap-4 text-center">
-            {branding?.logoUrl ? (
-              <CompanyLogo
-                className="size-14 rounded-xl shadow-sm"
-                logoUrl={branding.logoUrl}
-                backgroundColor={branding.logoBackgroundColor}
-                fallback={branding.brandName.slice(0, 2).toUpperCase()}
-              />
-            ) : (
-              <div className="flex size-14 items-center justify-center rounded-xl border bg-card shadow-sm">
-                <BrandMark className="size-8 text-primary" />
-              </div>
-            )}
-            <div className="flex flex-col gap-1.5">
-              <h1 className="text-2xl font-semibold tracking-tight">{heading}</h1>
-              <p className="text-sm text-muted-foreground">{subheading}</p>
-            </div>
-          </div>
-
-          <div className="flex flex-col gap-5 rounded-xl border bg-card p-6 text-card-foreground shadow-sm">
-            {placeholder ? (
-              <Alert>
-                <AlertTitle>Convex is still a placeholder</AlertTitle>
-                <AlertDescription>
-                  Set VITE_CONVEX_URL and VITE_CONVEX_SITE_URL in apps/web/.env.local, then restart the web app.
-                </AlertDescription>
-              </Alert>
-            ) : null}
-            {error ? (
-              <Alert variant="destructive">
-                <AlertTitle>{error.title}</AlertTitle>
-                <AlertDescription>{error.message}</AlertDescription>
-              </Alert>
-            ) : null}
-
-            {!passwordStep && !codeStep ? (
-              <form
-                className="flex flex-col gap-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  continueFromIdentify();
-                }}
-              >
-                <Field>
-                  <FieldLabel htmlFor="company-slug">Company</FieldLabel>
-                  <div className="relative">
-                    <Input
-                      id="company-slug"
-                      value={company}
-                      autoComplete="organization"
-                      autoCapitalize="none"
-                      autoCorrect="off"
-                      spellCheck={false}
-                      enterKeyHint="next"
-                      placeholder="northwind"
-                      className="pr-24"
-                      onChange={(event) => setCompany(event.target.value)}
-                      required
-                    />
-                    <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-mono text-xs text-muted-foreground">
-                      .{apexDomain}
-                    </span>
-                  </div>
-                </Field>
-                {mode.showSso ? null : (
-                  <Field>
-                    <FieldLabel htmlFor="sign-in-email">Work email</FieldLabel>
-                    <Input
-                      id="sign-in-email"
-                      type="email"
-                      autoComplete="username webauthn"
-                      autoCapitalize="none"
-                      enterKeyHint="go"
-                      placeholder="you@company.com"
-                      value={signInEmail}
-                      onChange={(e) => setSignInEmail(e.target.value)}
-                      required
-                    />
-                  </Field>
-                )}
-                <Button type="submit" size="lg" disabled={!canContinue}>
-                  {mode.showSso && pending !== "microsoft" ? <MicrosoftLogo /> : null}
-                  {pending === "microsoft"
-                    ? `Redirecting to ${SSO_PROVIDER.name}…`
-                    : optionsLoading
-                      ? "Checking company…"
-                      : mode.showSso
-                        ? `Continue with ${SSO_PROVIDER.name}`
-                        : "Continue"}
-                </Button>
-                {canUsePasskey && !mode.showSso ? (
-                  <>
-                    <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground">
-                      <Separator className="flex-1" />
-                      or
-                      <Separator className="flex-1" />
-                    </div>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      size="lg"
-                      disabled={pending !== null || slug.length < 2}
-                      onClick={() => void signInWithPasskey()}
-                    >
-                      <KeyRound />
-                      {pending === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
-                    </Button>
-                  </>
-                ) : null}
-              </form>
-            ) : (
-              <form
-                className="flex flex-col gap-4"
-                onSubmit={(event) => {
-                  event.preventDefault();
-                  submitPassword();
-                }}
-              >
-                <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2">
-                  <div className="min-w-0">
-                    <p className="truncate text-sm font-medium">{signInEmail}</p>
-                    <p className="truncate font-mono text-xs text-muted-foreground">
-                      {slug}.{apexDomain}
-                    </p>
-                  </div>
-                  <Button type="button" variant="ghost" size="sm" disabled={pending !== null} onClick={backToIdentify}>
-                    Change
-                  </Button>
-                </div>
-                {/* Lets password managers pair the saved password with this email. */}
-                <input
-                  className="sr-only"
-                  type="email"
-                  autoComplete="username"
-                  value={signInEmail}
-                  readOnly
-                  tabIndex={-1}
-                  aria-hidden
+        {!passwordStep && !codeStep ? (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              continueFromIdentify();
+            }}
+          >
+            <Field>
+              <FieldLabel htmlFor="company-slug">Company</FieldLabel>
+              <div className="relative">
+                <Input
+                  id="company-slug"
+                  value={company}
+                  autoComplete="organization"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="next"
+                  placeholder="northwind"
+                  className="pr-24"
+                  onChange={(event) => setCompany(event.target.value)}
+                  required
                 />
-                {codeStep ? (
-                  <>
-                    <Field>
-                      <FieldLabel htmlFor="sign-in-code">Verification code</FieldLabel>
-                      <Input
-                        id="sign-in-code"
-                        autoComplete="one-time-code"
-                        inputMode="numeric"
-                        autoFocus
-                        maxLength={20}
-                        value={signInCode}
-                        onChange={(e) => setSignInCode(e.target.value)}
-                        required
-                      />
-                    </Field>
-                    <p className="text-xs leading-5 text-muted-foreground">
-                      No phone? Enter one of your recovery codes instead. If you have none left, ask a company admin to reset your password.
-                    </p>
-                  </>
-                ) : (
-                  <Field>
-                    <div className="flex items-center justify-between">
-                      <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
-                      <Link
-                        to="/forgot-password"
-                        search={slug ? { company: slug } : {}}
-                        className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
-                      >
-                        Forgot password?
-                      </Link>
-                    </div>
-                    <Input
-                      id="sign-in-password"
-                      type="password"
-                      autoComplete="current-password"
-                      autoFocus
-                      value={signInPassword}
-                      onChange={(e) => setSignInPassword(e.target.value)}
-                      required
-                    />
-                  </Field>
-                )}
-                <Button type="submit" size="lg" disabled={pending !== null}>
-                  {pending === "password" ? (codeStep ? "Checking…" : "Signing in…") : codeStep ? "Verify and sign in" : "Sign in"}
-                </Button>
-              </form>
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-mono text-xs text-muted-foreground">
+                  .{apexDomain}
+                </span>
+              </div>
+            </Field>
+            {mode.showSso || isOperator ? null : (
+              <Field>
+                <FieldLabel htmlFor="sign-in-email">Work email</FieldLabel>
+                <Input
+                  id="sign-in-email"
+                  type="email"
+                  autoComplete="username webauthn"
+                  autoCapitalize="none"
+                  enterKeyHint="go"
+                  placeholder="you@company.com"
+                  value={signInEmail}
+                  onChange={(e) => setSignInEmail(e.target.value)}
+                  required
+                />
+              </Field>
             )}
-
-          </div>
-
-          {mode.showSso && companyFound && !placeholder ? (
-            <Collapsible className="rounded-xl border bg-card/60 px-4 py-3 text-card-foreground">
-              <CollapsibleTrigger className="group flex w-full items-center justify-between text-sm font-medium">
-                Owner recovery
-                <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
-              </CollapsibleTrigger>
-              <CollapsibleContent className="mt-3 flex flex-col gap-3">
-                <p className="text-xs leading-5 text-muted-foreground">
-                  Company owners only, when {SSO_PROVIDER.name} sign-in is unavailable. Works on this company only.
-                </p>
-                {recovery?.available ? (
-                  <>
-                    <Field>
-                      <FieldLabel htmlFor="recovery-email">Email</FieldLabel>
-                      <Input
-                        id="recovery-email"
-                        type="email"
-                        autoComplete="username"
-                        value={recoveryEmail}
-                        onChange={(event) => setRecoveryEmail(event.target.value)}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="recovery-password">Password</FieldLabel>
-                      <Input
-                        id="recovery-password"
-                        type="password"
-                        autoComplete="current-password"
-                        value={recoveryPassword}
-                        onChange={(event) => setRecoveryPassword(event.target.value)}
-                      />
-                    </Field>
-                    <Field>
-                      <FieldLabel htmlFor="recovery-code">Authenticator code</FieldLabel>
-                      <Input
-                        id="recovery-code"
-                        inputMode="numeric"
-                        autoComplete="one-time-code"
-                        value={recoveryCode}
-                        onChange={(event) => setRecoveryCode(event.target.value)}
-                      />
-                    </Field>
-                    <Button
-                      type="button"
-                      variant="outline"
-                      disabled={pending !== null || !recoveryEmail || recoveryPassword.length < 12 || recoveryCode.trim().length < 6}
-                      onClick={submitRecovery}
-                    >
-                      {pending === "recovery" ? "Checking recovery sign-in…" : "Sign in as owner"}
-                    </Button>
-                  </>
-                ) : (
-                  <p className="text-xs leading-5 text-muted-foreground">
-                    {recovery === undefined
-                      ? "Checking whether this company has owner recovery."
-                      : "Owner recovery is not enrolled for this company."}
-                  </p>
-                )}
-              </CollapsibleContent>
-            </Collapsible>
-          ) : null}
-
-          <p className="text-center text-xs leading-5 text-muted-foreground">
-            {signup?.enabled ? (
+            <Button type="submit" size="lg" disabled={!canContinue}>
+              {mode.showSso && !isOperator && pending !== "microsoft" ? <MicrosoftLogo /> : null}
+              {isOperator
+                ? "Continue to operator sign-in"
+                : pending === "microsoft"
+                ? `Redirecting to ${SSO_PROVIDER.name}…`
+                : optionsLoading
+                  ? "Checking company…"
+                  : mode.showSso
+                    ? `Continue with ${SSO_PROVIDER.name}`
+                    : "Continue"}
+            </Button>
+            {canUsePasskey && !mode.showSso && !isOperator ? (
               <>
-                <Link to="/start" className="underline underline-offset-4 hover:text-foreground">
-                  Start a company
-                </Link>
-                {" · "}
+                <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground">
+                  <Separator className="flex-1" />
+                  or
+                  <Separator className="flex-1" />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  disabled={pending !== null || slug.length < 2}
+                  onClick={() => void signInWithPasskey()}
+                >
+                  <KeyRound />
+                  {pending === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
+                </Button>
               </>
             ) : null}
-            <Link to="/" className="underline underline-offset-4 hover:text-foreground">
-              nidus.sh
-            </Link>
-          </p>
-        </div>
+          </form>
+        ) : (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitPassword();
+            }}
+          >
+            <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{signInEmail}</p>
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  {slug}.{apexDomain}
+                </p>
+              </div>
+              <Button type="button" variant="ghost" size="sm" disabled={pending !== null} onClick={backToIdentify}>
+                Change
+              </Button>
+            </div>
+            {/* Lets password managers pair the saved password with this email. */}
+            <input
+              className="sr-only"
+              type="email"
+              autoComplete="username"
+              value={signInEmail}
+              readOnly
+              tabIndex={-1}
+              aria-hidden
+            />
+            {codeStep ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="sign-in-code">Verification code</FieldLabel>
+                  <Input
+                    id="sign-in-code"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    autoFocus
+                    maxLength={20}
+                    value={signInCode}
+                    onChange={(e) => setSignInCode(e.target.value)}
+                    required
+                  />
+                </Field>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  No phone? Enter one of your recovery codes instead. If you have none left, ask a company admin to reset your password.
+                </p>
+              </>
+            ) : (
+              <Field>
+                <div className="flex items-center justify-between">
+                  <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+                  <Link
+                    to="/forgot-password"
+                    search={slug ? { company: slug } : {}}
+                    className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+                <Input
+                  id="sign-in-password"
+                  type="password"
+                  autoComplete="current-password"
+                  autoFocus
+                  value={signInPassword}
+                  onChange={(e) => setSignInPassword(e.target.value)}
+                  required
+                />
+              </Field>
+            )}
+            <Button type="submit" size="lg" disabled={pending !== null}>
+              {pending === "password" ? (codeStep ? "Checking…" : "Signing in…") : codeStep ? "Verify and sign in" : "Sign in"}
+            </Button>
+          </form>
+        )}
       </div>
-    </main>
+
+      {mode.showSso && companyFound && !placeholder ? (
+        <Collapsible className="mt-6 rounded-xl border bg-card/60 px-4 py-3 text-card-foreground">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between text-sm font-medium">
+            Owner recovery
+            <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-3 flex flex-col gap-3">
+            <p className="text-xs leading-5 text-muted-foreground">
+              Company owners only, when {SSO_PROVIDER.name} sign-in is unavailable. Works on this company only.
+            </p>
+            {recovery?.available ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="recovery-email">Email</FieldLabel>
+                  <Input
+                    id="recovery-email"
+                    type="email"
+                    autoComplete="username"
+                    value={recoveryEmail}
+                    onChange={(event) => setRecoveryEmail(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="recovery-password">Password</FieldLabel>
+                  <Input
+                    id="recovery-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={recoveryPassword}
+                    onChange={(event) => setRecoveryPassword(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="recovery-code">Authenticator code</FieldLabel>
+                  <Input
+                    id="recovery-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={recoveryCode}
+                    onChange={(event) => setRecoveryCode(event.target.value)}
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending !== null || !recoveryEmail || recoveryPassword.length < 12 || recoveryCode.trim().length < 6}
+                  onClick={submitRecovery}
+                >
+                  {pending === "recovery" ? "Checking recovery sign-in…" : "Sign in as owner"}
+                </Button>
+              </>
+            ) : (
+              <p className="text-xs leading-5 text-muted-foreground">
+                {recovery === undefined
+                  ? "Checking whether this company has owner recovery."
+                  : "Owner recovery is not enrolled for this company."}
+              </p>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+
+      {onCompanyHost || isOperator ? null : (
+        <p className="mt-8 text-sm text-muted-foreground">
+          New to Nidus?{" "}
+          {signup?.enabled ? (
+            <>
+              <a href="/start" className="font-medium text-foreground underline underline-offset-4">
+                Start a free trial
+              </a>{" "}
+              or{" "}
+            </>
+          ) : null}
+          <a href="/demo" className="font-medium text-foreground underline underline-offset-4">
+            {signup?.enabled ? "try the demo" : "Try the demo"}
+          </a>
+          .
+        </p>
+      )}
+    </AuthLayout>
   );
 }

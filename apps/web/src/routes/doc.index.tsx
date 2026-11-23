@@ -1,10 +1,10 @@
 import { createFileRoute } from "@tanstack/react-router";
 import { DocsIndexPage } from "~/components/marketing/docs";
 import { apexOnly } from "~/lib/marketing-route";
-import { marketingHead } from "~/lib/seo-head";
+import { kitHead } from "~/lib/kit-head";
 
 export const Route = createFileRoute("/doc/")({
-  head: () => marketingHead("/doc"),
+  head: () => kitHead("/doc"),
   beforeLoad: apexOnly,
   component: DocsIndexPage,
 });

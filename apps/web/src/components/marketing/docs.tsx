@@ -5,7 +5,7 @@ import { Input } from "~/components/ui/input";
 import { cn } from "~/lib/utils";
 import { DOC_GROUPS, docNeighbors, docPath, docsByGroup, DOC_PAGES, type DocBlock, type DocPage } from "~/lib/docs";
 import { Breadcrumbs, CtaBand, Eyebrow } from "./sections";
-import { MarketingLayout } from "./site-header";
+import { KitAppPage } from "./kit/shell";
 
 /** Renders **bold**, `code`, and [links](/doc/…) inside guide text. */
 function Rich({ text }: { text: string }) {
@@ -153,7 +153,7 @@ function DocsNavList({ current }: { current?: string }) {
 /** Guide layout: the marketing frame, a sidebar of every page, and the content. */
 function DocsLayout({ current, children }: { current?: string; children: ReactNode }) {
   return (
-    <MarketingLayout>
+    <KitAppPage current="docs">
       <div className="mx-auto grid max-w-6xl gap-8 px-4 pt-8 pb-16 sm:px-6 lg:grid-cols-[14rem_minmax(0,1fr)] lg:gap-12 lg:pt-12">
         <aside className="hidden lg:block">
           <nav aria-label="Docs" className="sticky top-24 max-h-[calc(100dvh-7rem)] overflow-y-auto pb-6">
@@ -180,7 +180,7 @@ function DocsLayout({ current, children }: { current?: string; children: ReactNo
         title="Need a hand?"
         body="Ask your company's Nidus admin about roles and modules. For anything else, or to bring Nidus to your team, get in touch."
       />
-    </MarketingLayout>
+    </KitAppPage>
   );
 }
 

@@ -6,11 +6,10 @@ import type { FunctionReturnType } from "convex/server";
 import { CheckCircle2, Download, ShieldAlert } from "lucide-react";
 import { useState, type ReactNode } from "react";
 import { toast } from "sonner";
-import { BrandLockup } from "~/components/brand-mark";
+import { AuthLayout } from "~/components/auth/auth-layout";
 import { formatDate } from "~/components/page-kit";
 import { ReceiptSignForm, saveBase64Pdf } from "~/components/receipts";
 import { Button } from "~/components/ui/button";
-import { ThemeToggle } from "~/components/theme-toggle";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 
@@ -35,13 +34,9 @@ type Opened = Extract<FunctionReturnType<typeof api.receipts.byLink>, { state: "
 
 function Shell({ children }: { children: ReactNode }) {
   return (
-    <main className="mx-auto flex min-h-dvh w-full max-w-2xl flex-col gap-6 px-4 py-10">
-      <div className="flex items-center justify-between">
-        <BrandLockup />
-        <ThemeToggle />
-      </div>
-      {children}
-    </main>
+    <AuthLayout wide aside={false}>
+      <div className="flex flex-col gap-6">{children}</div>
+    </AuthLayout>
   );
 }
 

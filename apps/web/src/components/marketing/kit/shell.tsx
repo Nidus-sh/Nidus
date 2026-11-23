@@ -247,7 +247,7 @@ export function KitShell({
   children,
 }: {
   current?: NavKey;
-  close: { title: string; line: string };
+  close?: { title: string; line: string };
   children: ReactNode;
 }) {
   useKitRuntime();
@@ -255,7 +255,22 @@ export function KitShell({
     <>
       <KitNav current={current} />
       <main id="top">{children}</main>
-      <KitFooter title={close.title} line={close.line} />
+      <KitFooter title={(close ?? DEFAULT_CLOSE).title} line={(close ?? DEFAULT_CLOSE).line} />
     </>
+  );
+}
+
+const DEFAULT_CLOSE = { title: "Track every device and spare in one place", line: "Start a trial, or walk through the live demo first." };
+
+/**
+ * A page whose body is the app's own components (Tailwind and shadcn: forms, docs, legal text)
+ * inside the kit's nav and footer. `.nx-tw` hands typography and the shared token names back to
+ * the app's stylesheet (nidus.css), so the body looks as it does in the app.
+ */
+export function KitAppPage({ current = null, close, children }: { current?: NavKey; close?: { title: string; line: string }; children: ReactNode }) {
+  return (
+    <KitShell current={current} close={close}>
+      <div className="nx-tw">{children}</div>
+    </KitShell>
   );
 }
