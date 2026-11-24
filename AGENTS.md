@@ -4,11 +4,11 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 
 ## Product and stack
 - **Nidus** (https://nidus.sh): multi-tenant, white-label IT asset/inventory SaaS ("Built by IT, for IT").
-- Web: TanStack Start (`apps/web`) on Cloudflare Worker **`itam-web`**, routes `nidus.sh` and `*.nidus.sh/*` (one subdomain per company).
+- Web: TanStack Start (`apps/web`) on Cloudflare Worker **`nidus-web`**, routes `nidus.sh` and `*.nidus.sh/*` (one subdomain per company).
 - Backend: Convex (`packages/convex`). Auth: Better Auth, session cookie scoped to `.nidus.sh`.
 - Entra SSO per company; Intune/Datto device discovery; Freshdesk tickets.
 - Directory people sync from Entra Graph (app-only `User.Read.All`), hourly cron (`crons.ts`).
-- Internal names stay `itam` (`@itam/*`, `ITAM_*` env vars, `itam_company` cookie, `x-itam-company` header). Local company hosts use `nidus.localhost`.
+- The Worker was renamed `itam-web` → `nidus-web`. Other internal names stay `itam` (`@itam/*`, `ITAM_*` env vars, `itam_company` cookie, `x-itam-company` header). Local company hosts use `nidus.localhost`.
 
 ## Clients: web/PWA and native iOS
 - Expo (`apps/mobile`) was removed on 2026-11-08. Do not reintroduce Expo or React Native.
@@ -32,16 +32,16 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 - `.github/workflows/deploy.yml` runs on push to `main` (path-filtered to web/convex/shared/lockfile):
   1. **check**: typecheck shared/convex/web, tests convex/web.
   2. **Convex prod deploy** with secret `CONVEX_DEPLOY_KEY`. A guard fails the run unless the key starts with `prod:tangible-hummingbird-508|`.
-  3. **Worker deploy** of `itam-web` with secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, plus repo variable `VITE_POSTHOG_KEY`, which is inlined at build.
+  3. **Worker deploy** of `nidus-web` with secrets `CLOUDFLARE_API_TOKEN` and `CLOUDFLARE_ACCOUNT_ID`, plus repo variable `VITE_POSTHOG_KEY`, which is inlined at build.
   4. **smoke**: GET nidus.sh and /sw.js.
-- `.github/workflows/preview.yml` (PR #50, branch `ci/preview-deploy`; merge when Jonathen approves):
+- `.github/workflows/preview.yml` (same-repo PRs to `main`):
   - PR pushes deploy Convex to **dev** (`flippant-puma-801`) only. The prod key is never used.
-  - Builds the web app against the account's `itam-web-preview.<subdomain>.workers.dev` URL, patches TanStack's redirected `dist/server/wrangler.json` (which drops `env.preview`) so the upload targets Worker **`itam-web-preview`** with no `nidus.sh` routes, then `versions upload --preview-alias <branch-slug>` and posts the URL as a PR comment.
+  - The web app goes to the prod Worker **`nidus-web`** as a preview-only version: `wrangler versions upload --preview-alias preview` (never `wrangler deploy`), so it takes no `nidus.sh` traffic. URL: `https://preview-nidus-web.<account>.workers.dev`, one for all PRs (dev Convex is shared, last push wins). The job fails if the active deployment changed.
+  - The version binds `nidus-files-dev` and sets `ITAM_FILES_SET=dev`, so it reads the Worker secrets `DEV_ITAM_FILES_SECRET`/`DEV_ITAM_FILES_ENCRYPTION_KEY` (`lib/file-secrets.ts`). Never upload secrets with a preview version: secrets are shared by all versions and the next prod deploy can inherit them.
   - Merge to `main` still goes through `deploy.yml` (Convex prod, then Cloudflare).
-  - Limits: no company subdomains on preview, no SSO, and dev Convex is shared, so the last preview push wins.
-  - Pitfall: never rely on `wrangler --env preview` after a TanStack Start build. The redirected config has no environments and would upload to prod `itam-web`.
+  - Limits: no company subdomains on preview, no SSO.
 
-- Cloudflare's own Git build integration for `itam-web` fails at the repo root ("run in the root of a workspace"). Disconnect it (Workers & Pages → itam-web → Settings → Builds) so only GitHub Actions deploys.
+- Cloudflare's own Git build integration for `nidus-web` fails at the repo root ("run in the root of a workspace"). Disconnect it (Workers & Pages → nidus-web → Settings → Builds) so only GitHub Actions deploys.
 - Manual deploy is a **fallback only**. Follow DECISIONS.md and the workflow steps: Convex first (`npx convex deploy` with the prod key), then the web build with `VITE_POSTHOG_KEY`, then `wrangler deploy` from `apps/web`.
 
 ## Rules

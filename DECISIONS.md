@@ -572,7 +572,16 @@ Build-time web env that is **not** secret (hard-coded in the workflow): `VITE_CO
 - No Cloudflare Workers Builds / Convex GitHub App integration is configured from the repo side; this workflow is the intended path.
 - First enablement needs the three secrets (and ideally the PostHog variable) set **before** merging to `main`, or the first push will fail the deploy jobs after checks pass.
 
-## PR preview deploys (dev Convex + itam-web-preview)
+## PR preview deploys on the prod Worker (2026-11-23)
+
+Replaces the separate `itam-web-preview` Worker below. The Worker is now `nidus-web` (renamed from `itam-web`). `preview.yml` uploads a preview-only version of `nidus-web` with `wrangler versions upload --preview-alias preview`: a version that takes no traffic, served at `https://preview-nidus-web.<account>.workers.dev`. `wrangler.jsonc` sets `preview_urls: true`, and `env.preview` is gone.
+- One stable alias, not one per branch: dev Convex is shared so the last push wins anyway, and dev Convex `SITE_URL` / `ITAM_FILES_ORIGIN` need a fixed host.
+- A version carries its own bindings, so the workflow patches `dist/server/wrangler.json` to bind `nidus-files-dev`, rate-limit namespace `4272`, the preview `VITE_SITE_URL` and `ITAM_FILES_SET=dev`.
+- Worker secrets are shared by every version, and a secret uploaded with one version can be inherited by the next `wrangler deploy`, so the preview never uploads secrets. The dev file secrets sit on `nidus-web` as `DEV_ITAM_FILES_SECRET` and `DEV_ITAM_FILES_ENCRYPTION_KEY`; `ITAM_FILES_SET=dev` makes the Worker read those and never the prod ones (`apps/web/src/lib/file-secrets.ts`). The job fails if they are missing.
+- The job reads `wrangler deployments status` before and after and fails if the active deployment changed.
+- Trade-off accepted: `CLOUDFLARE_PREVIEW_API_TOKEN` must now edit `nidus-web`, and the job runs PR-branch code, so anyone who can push a same-repo branch could deploy prod with it. Fork PRs stay skipped.
+
+## PR preview deploys (dev Convex + itam-web-preview) — superseded 2026-11-23
 
 `.github/workflows/preview.yml`: on a same-repo PR to `main` (fork PRs skipped, no secrets), run typecheck/tests, deploy Convex to **dev `flippant-puma-801`** (key guarded to `dev:flippant-puma-801|`), build web with dev Convex URLs, and uploads to a **separate Worker `itam-web-preview`** (workers.dev only, no routes). TanStack Start's redirected `dist/server/wrangler.json` drops `env.preview`, so the workflow patches that file (name/routes/workers_dev/preview_urls) before `wrangler versions upload --preview-alias <branch-slug>`; never use `--env preview` against the redirected config or it uploads to prod `itam-web`. Prod `itam-web`, `nidus.sh`, `*.nidus.sh/*` are never touched. Sticky PR comment with the URL. Merge → `deploy.yml` → prod. The prod `CONVEX_DEPLOY_KEY` is never referenced.
 
