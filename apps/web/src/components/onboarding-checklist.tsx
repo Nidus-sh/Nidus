@@ -9,6 +9,12 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/com
 
 const STEPS = {
   location: { title: "Add your first location", detail: "An office, a storeroom or a site.", to: "/locations", action: "Add a location" },
+  category: {
+    title: "Set up your categories",
+    detail: "Start from templates for laptops, switches, printers and more.",
+    to: "/categories/templates",
+    action: "Browse templates",
+  },
   asset: { title: "Add your first asset", detail: "Type it in, scan it, or import a spreadsheet.", to: "/assets/new", action: "Add an asset" },
   teammate: { title: "Invite a teammate", detail: "Give the rest of IT their own sign-in.", to: "/admin/users", action: "Invite someone" },
 } as const;

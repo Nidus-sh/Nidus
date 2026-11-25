@@ -33,7 +33,7 @@ const wipeMethod = v.union(
   v.literal("not_applicable"),
 );
 
-function cleanText(value: string | undefined, max: number) {
+export function cleanText(value: string | undefined, max: number) {
   const text = value?.trim();
   return text ? text.slice(0, max) : undefined;
 }
@@ -46,7 +46,7 @@ function cleanMoney(costMinor: number | undefined, currency: string | undefined)
   return { costMinor, currency: code };
 }
 
-async function scopedAsset(ctx: Reader, tenantId: Id<"tenants">, scope: LocationScope, assetId: Id<"assets">) {
+export async function scopedAsset(ctx: Reader, tenantId: Id<"tenants">, scope: LocationScope, assetId: Id<"assets">) {
   const asset = await ctx.db.get(assetId);
   if (!asset || asset.tenantId !== tenantId || !inScope(scope, asset.locationId)) {
     throw itamError("NOT_FOUND", "Asset was not found.");
@@ -54,7 +54,7 @@ async function scopedAsset(ctx: Reader, tenantId: Id<"tenants">, scope: Location
   return asset;
 }
 
-function held(asset: Doc<"assets">) {
+export function held(asset: Doc<"assets">) {
   return (
     asset.status === "assigned" ||
     Boolean(asset.assigneeId) ||

@@ -5,7 +5,14 @@
  * import accepts.
  */
 
-import { ASSET_CONDITIONS, ASSET_CONDITION_LABELS, ASSET_STATUSES, ASSET_STATUS_LABELS } from "./model";
+import {
+  ASSET_CONDITIONS,
+  ASSET_CONDITION_LABELS,
+  ASSET_OWNERSHIP,
+  ASSET_OWNERSHIP_LABELS,
+  ASSET_STATUSES,
+  ASSET_STATUS_LABELS,
+} from "./model";
 
 export type ImportKind = "assets" | "stock";
 
@@ -53,6 +60,11 @@ export const ASSET_IMPORT_COLUMNS: readonly ImportColumn[] = [
   { key: "currency", required: null, description: "3-letter ISO code, e.g. USD." },
   { key: "vendor", required: null, description: "Where it was bought." },
   { key: "warranty_expires", required: null, description: "YYYY-MM-DD." },
+  {
+    key: "ownership",
+    required: null,
+    description: `One of ${ASSET_OWNERSHIP.join(", ")}. New assets default to owned. Only owned assets depreciate.`,
+  },
   { key: "notes", required: null, description: "Free text." },
 ];
 
@@ -356,6 +368,10 @@ export function parseImportStatus(raw: string) {
 
 export function parseImportCondition(raw: string) {
   return matchEnum(raw, ASSET_CONDITIONS, ASSET_CONDITION_LABELS);
+}
+
+export function parseImportOwnership(raw: string) {
+  return matchEnum(raw, ASSET_OWNERSHIP, ASSET_OWNERSHIP_LABELS);
 }
 
 function matchEnum<T extends string>(raw: string, values: readonly T[], labels: Record<T, string>): T | null {

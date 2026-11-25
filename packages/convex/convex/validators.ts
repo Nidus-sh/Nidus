@@ -8,6 +8,7 @@ import {
   RECEIPT_SIGNED_VIA,
   EMAIL_DELIVERY_STATUSES,
   ASSET_CONDITIONS,
+  ASSET_OWNERSHIP,
   ASSET_STATUSES,
   ATTACHMENT_KINDS,
   CATEGORY_KINDS,
@@ -103,6 +104,7 @@ export const roleKey = literals(ROLE_KEYS);
 export const permission = literals(PERMISSIONS);
 export const assetStatus = literals(ASSET_STATUSES);
 export const assetCondition = literals(ASSET_CONDITIONS);
+export const assetOwnership = literals(ASSET_OWNERSHIP);
 export const categoryKind = literals(CATEGORY_KINDS);
 export const fieldType = literals(FIELD_TYPES);
 export const locationKind = literals(LOCATION_KINDS);

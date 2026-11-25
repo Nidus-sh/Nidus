@@ -247,6 +247,7 @@ describe("signup.confirm", () => {
     expect(await admin.query(api.onboarding.checklist, {})).toEqual({
       steps: [
         { key: "location", done: false },
+        { key: "category", done: false },
         { key: "asset", done: false },
         { key: "teammate", done: false },
       ],

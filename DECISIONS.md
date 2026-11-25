@@ -1482,6 +1482,17 @@ The marketing pages (home, features and the four feature pages, pricing, securit
 - Palette from the Nidus logo (ink `#18181b`, amber `#f59e0b`), Host Grotesk for headings.
 - Links between kit pages are plain anchors (full loads), so the kit's scripts run on a fresh page each time.
 
+## Asset ownership: owned, leased, rented, vendor-managed (2026-11-24)
+
+Ownership is a built-in asset field (`assets.ownership`, shared `ASSET_OWNERSHIP`), not a custom field, because depreciation, reports and lease returns depend on it and custom fields are per category with names each company chooses.
+
+- **Owned is stored as unset**, so existing assets need no migration and there is one way to say it. `isOwnedAsset` (shared `model.ts`) is the check. Index `by_company_and_ownership` finds the leased, rented and vendor-managed ones.
+- **Only owned assets have a book value.** `assets.get` returns `bookValueMinor: null` for the rest; the financial report shows them as "Not owned" with an Ownership column and a count in the summary, and the dashboard's financial card leaves them out of the totals (`notOwnedCount`). Purchase cost is kept (a buyout value, say) but never depreciated.
+- **Lease terms live on a contract** of kind `lease` linked through `contractAssets`, not on the asset.
+- **Older clients keep it.** `assets.update` without `ownership` leaves it as it is, so the iOS and Mac apps before the picker can't reset leased gear to owned. The public API does the same; `null` there means owned.
+- CSV import and export have an `ownership` column (values or labels, case-insensitive). The demo seed puts the shared printers on a lease and every fifth piece of network gear as vendor-managed.
+- **Lease returns (phase 3).** Leased and rented assets go back through `leaseReturns.returnToLessor`, which writes an `assetDisposals` row with method `returned` and retires the asset; `undoReturn` reverses it. Unlike `maintenance.dispose` it does **not** need the Maintenance module, because any company with leased gear must be able to send it back; it needs `assets.archive` and location scope. Audit `asset.returned_to_lessor` goes out as the `asset.disposed` webhook (`asset.returned` already means a custody return). The renewals alert names the assets a lease still covers (not archived, not retired).
+- **Category templates (phase 4).** 29 built-in templates are plain data in shared `categoryTemplates.ts`; a company's own live in the `categoryTemplates` table (`categoryTemplates.ts`, max 200, 30 fields each). Applying copies a template into a category, or adds only the missing fields to an active category with the same name; nothing stays linked. A template's depreciation life is applied only when the caller has `admin.access` (the permission that sets a category's life), and stock templates carry no fields because stock categories can't have them. Templates download and import as `nidus.category-template.v1` JSON. `categoryTemplates.get` returns null for a deleted template so an open editor doesn't fail. The onboarding checklist gained a "Set up your categories" step that opens the gallery.
 ## PR preview sign-in on dev (2026-11-24)
 
 PR previews (`preview-nidus-web.<account>.workers.dev`, dev Convex) could not sign in: Better Auth checks the Origin of requests that carry cookies and answered 403 `INVALID_ORIGIN`, because dev trusted only its loopback `SITE_URL` and `*.nidus.sh`. The sign-in page showed that as a wrong password.

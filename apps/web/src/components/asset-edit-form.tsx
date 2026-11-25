@@ -2,12 +2,15 @@ import { api } from "@itam/convex/api";
 import {
   ASSET_CONDITIONS,
   ASSET_CONDITION_LABELS,
+  ASSET_OWNERSHIP,
+  ASSET_OWNERSHIP_LABELS,
   ASSET_STATUSES,
   ASSET_STATUS_LABELS,
   cleanExtraFields,
   readConvexError,
   validateMoney,
   type AssetCondition,
+  type AssetOwnership,
   type AssetStatus,
   type ExtraField,
 } from "@itam/shared";
@@ -59,6 +62,7 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
   );
   const [condition, setCondition] = useState<AssetCondition>(asset.condition);
   const [status, setStatus] = useState<AssetStatus>(asset.status);
+  const [ownership, setOwnership] = useState<AssetOwnership>(asset.ownership);
   const [purchaseDate, setPurchaseDate] = useState(isoDate(asset.purchaseDate));
   const [warranty, setWarranty] = useState(isoDate(asset.warrantyExpiresAt));
   const [purchaseCost, setPurchaseCost] = useState(majorText(asset.purchaseCostMinor));
@@ -125,6 +129,7 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
       name,
       condition,
       status: held ? asset.status : status,
+      ownership,
       serials: serialList.map((serialRaw, index) => ({ serialRaw, isPrimary: index === 0 })),
       customFields: built.values,
       extraFields: extraFields.values,
@@ -218,6 +223,7 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
           <FieldLabel htmlFor="edit-model">Model</FieldLabel>
           <Input id="edit-model" value={model} onChange={(event) => setModel(event.target.value)} autoComplete="off" />
         </Field>
+        <OwnershipField id="edit-ownership" value={ownership} onValueChange={setOwnership} />
         <Field>
           <FieldLabel htmlFor="edit-purchased">Purchase date</FieldLabel>
           <Input id="edit-purchased" type="date" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} />
@@ -227,7 +233,7 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
           <Input id="edit-warranty" type="date" value={warranty} onChange={(event) => setWarranty(event.target.value)} />
         </Field>
         <Field>
-          <FieldLabel htmlFor="edit-cost">Purchase cost</FieldLabel>
+          <FieldLabel htmlFor="edit-cost">{costLabel(ownership)}</FieldLabel>
           <Input
             id="edit-cost"
             inputMode="decimal"
@@ -307,5 +313,38 @@ export function AssetEditForm({ asset, onDone }: { asset: AssetDetail; onDone: (
         </Button>
       </div>
     </form>
+  );
+}
+
+/** Purchase cost reads as a buyout value for gear the company doesn't own. */
+export function costLabel(ownership: AssetOwnership) {
+  return ownership === "owned" ? "Purchase cost" : "Buyout value";
+}
+
+/** Owned, leased, rented or vendor-managed. Only owned assets depreciate. */
+export function OwnershipField({
+  id,
+  value,
+  onValueChange,
+}: {
+  id: string;
+  value: AssetOwnership;
+  onValueChange: (value: AssetOwnership) => void;
+}) {
+  return (
+    <Field className="md:col-span-2">
+      <FieldLabel htmlFor={id}>Ownership</FieldLabel>
+      <OptionSelect
+        id={id}
+        value={value}
+        onValueChange={(next) => onValueChange(next as AssetOwnership)}
+        options={ASSET_OWNERSHIP.map((option) => ({ value: option, label: ASSET_OWNERSHIP_LABELS[option] }))}
+      />
+      <FieldDescription>
+        {value === "owned"
+          ? "Owned assets depreciate."
+          : "Not depreciated. Keep the lease terms on a lease contract and link this asset to it."}
+      </FieldDescription>
+    </Field>
   );
 }

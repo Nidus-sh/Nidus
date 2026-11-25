@@ -13,6 +13,7 @@ import {
   isValidDepreciationMonths,
   isValidFiscalStartMonth,
   isValidFiscalYear,
+  isOwnedAsset,
   normalizeCostCenter,
   validateMoney,
 } from "@itam/shared";
@@ -247,6 +248,10 @@ export const budgets = query({
     let missingCost = 0;
     for (const asset of assets.slice(0, BUDGET_SCAN_CAP)) {
       if (asset.purchaseDate === undefined || asset.purchaseDate < range.start || asset.purchaseDate >= range.end) {
+        continue;
+      }
+      // A leased asset's cost is a buyout value, not spend; its lease contract carries the spend.
+      if (!isOwnedAsset(asset.ownership)) {
         continue;
       }
       const cost = asset.purchaseCostMinor;

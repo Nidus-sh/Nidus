@@ -1,5 +1,12 @@
 import { api } from "@itam/convex/api";
-import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/shared";
+import {
+  ASSET_OWNERSHIP,
+  ASSET_OWNERSHIP_LABELS,
+  ASSET_STATUS_LABELS,
+  ASSET_STATUSES,
+  type AssetOwnership,
+  type AssetStatus,
+} from "@itam/shared";
 import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { usePaginatedQuery, useQuery } from "convex/react";
 import { ChevronRight, FileDown, FileUp, Plus } from "lucide-react";
@@ -19,7 +26,7 @@ import {
   Toolbar,
   clickableRow,
 } from "~/components/page-kit";
-import { AssetStatusBadge } from "~/components/status-badges";
+import { AssetStatusBadge, ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useDebounced } from "~/lib/use-debounced";
@@ -47,6 +54,7 @@ function AssetsList() {
   const counts = useQuery(api.assets.statusCounts, {});
   const [term, setTerm] = useState("");
   const [status, setStatus] = useState<AssetStatus | "all">("all");
+  const [ownership, setOwnership] = useState<AssetOwnership | "all">("all");
   const [includeArchived, setIncludeArchived] = useState(false);
   const query = useDebounced(term.trim());
   const {
@@ -55,7 +63,12 @@ function AssetsList() {
     loadMore,
   } = usePaginatedQuery(
     api.assets.listPage,
-    { query, includeArchived, ...(status === "all" ? {} : { status }) },
+    {
+      query,
+      includeArchived,
+      ...(status === "all" ? {} : { status }),
+      ...(ownership === "all" ? {} : { ownership }),
+    },
     { initialNumItems: PAGE_SIZE },
   );
   const canWrite = access?.permissions.includes("assets.write") ?? false;
@@ -66,7 +79,7 @@ function AssetsList() {
     <Page>
       <PageHeader
         title="Assets"
-        description="Tagged equipment the company owns, where it is, and who has it."
+        description="Tagged equipment the company owns or leases, where it is, and who has it."
         actions={
           <>
             {scoped ? null : (
@@ -135,6 +148,15 @@ function AssetsList() {
               ...ASSET_STATUSES.map((value) => ({ value, label: ASSET_STATUS_LABELS[value] })),
             ]}
           />
+          <FilterSelect
+            ariaLabel="Ownership"
+            value={ownership}
+            onValueChange={(value) => setOwnership(value as AssetOwnership | "all")}
+            options={[
+              { value: "all", label: "Any ownership" },
+              ...ASSET_OWNERSHIP.map((value) => ({ value, label: ASSET_OWNERSHIP_LABELS[value] })),
+            ]}
+          />
           <CheckField
             id="assets-archived"
             label="Include archived"
@@ -161,7 +183,7 @@ function AssetsList() {
                 <TableSkeleton colSpan={8} label="Loading assets…" />
               ) : results.length === 0 ? (
                 <TableMessage colSpan={8}>
-                  {term.trim() || status !== "all"
+                  {term.trim() || status !== "all" || ownership !== "all"
                     ? "No asset matches these filters."
                     : "No assets yet. Use New asset to add a tagged asset."}
                 </TableMessage>
@@ -176,7 +198,12 @@ function AssetsList() {
                     <TableCell className="hidden max-w-[14rem] truncate text-muted-foreground lg:table-cell">
                       {[asset.make, asset.model].filter(Boolean).join(" ") || "—"}
                     </TableCell>
-                    <TableCell className="hidden text-muted-foreground md:table-cell">{asset.categoryName}</TableCell>
+                    <TableCell className="hidden text-muted-foreground md:table-cell">
+                      {asset.categoryName}
+                      {asset.ownership === "owned" ? null : (
+                        <ToneBadge className="ml-2">{asset.ownershipLabel}</ToneBadge>
+                      )}
+                    </TableCell>
                     <TableCell>
                       <AssetStatusBadge status={asset.status} archived={asset.isArchived} />
                     </TableCell>

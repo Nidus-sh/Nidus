@@ -472,6 +472,12 @@ export async function seedCompanyData(
         : rand() < 0.12 ? pick(["Has 32 GB RAM upgrade.", "Spare charger in the bag.", "Loaner pool.", "Executive device, white glove."])
         : undefined;
       const created = purchaseDate + int(1, 10) * DAY;
+      // Shared printers are on a copier lease, and every fifth piece of
+      // network gear is ISP-managed. No extra rand() so the rest of the seed stays the same.
+      const ownership =
+        category.slug === "printers" ? ("leased" as const)
+        : category.slug === "network" && i % 5 === 0 ? ("vendor_managed" as const)
+        : undefined;
       const assetId = await ctx.db.insert("assets", {
         tenantId,
         assetTag: tag,
@@ -496,6 +502,7 @@ export async function seedCompanyData(
         createdAt: Math.min(created, now - DAY),
         updatedAt: ago(int(0, 90)),
         ...(assignee ? { assigneeId: assignee.userId } : {}),
+        ...(ownership ? { ownership } : {}),
         ...(notes ? { notes } : {}),
       });
       bump("assets");

@@ -289,7 +289,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "everyday",
     title: "Assets",
     summary:
-      "Add tagged devices, fill in serials, costs, and custom fields, change a tag without breaking old labels, add photos, move assets between locations, and archive them.",
+      "Add tagged devices with serials, costs, and custom fields, mark leased gear, change a tag without breaking old labels, add photos, move assets, and archive them.",
     sections: [
       {
         id: "what",
@@ -315,6 +315,24 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           p(
             "To add many at once, use **Import CSV** on the Assets page. Devices from Intune or Datto come in through [Discovery](/doc/discovery).",
+          ),
+        ],
+      },
+      {
+        id: "ownership",
+        heading: "Owned and leased assets",
+        blocks: [
+          p(
+            "Every asset has an **Ownership**: Owned, Leased, Rented, or Vendor-managed (gear your ISP or MSP owns, such as a modem or a managed switch). New assets are Owned. Set it when you add the asset or with **Edit**, or with the `ownership` column in a CSV import.",
+          ),
+          p(
+            "Only owned assets depreciate. For the rest, the cost field reads **Buyout value**, the asset has no book value, and reports, the dashboard, budgets, and the month-end report leave it out of their totals. Filter the Assets list by ownership to see everything you lease.",
+          ),
+          p(
+            "Keep the lease itself (lessor, dates, monthly cost, notice period) on a **Lease** contract in [Contracts](/doc/contracts) and add the assets it covers. The asset page then shows the lease and when it ends, and the dashboard shows your monthly lease spend. A leased asset with no lease linked says so on its page.",
+          ),
+          p(
+            "When a lease is close to its decision date, the renewals alert names the assets still on it, for example *Copier lease (return or buy out PRN-1001, PRN-1002 and 4 more by 2027-03-01)*. When gear goes back, open it and choose **Return to lessor** under **Lease return**: say when, to whom, and how its data was wiped. The asset becomes Retired and drops off the lease alert. **Undo return** puts back its earlier status. This works without the Maintenance module and needs the permission to archive assets.",
           ),
         ],
       },
@@ -651,6 +669,21 @@ export const DOC_PAGES: readonly DocPage[] = [
         blocks: [
           p(
             "Categories group assets and stock (Laptops, Monitors, Cables). Each category can add **custom fields**, such as RAM or screen size, which then appear on its assets and as `field:` columns in CSV import and export. A category can also set its own depreciation life. Open a category to change its name, description, or **Used for** (Asset, Stock, or Both), add or remove custom fields, or **Delete category**. Deleting hides the category and its fields; move or archive its assets and stock items first, because a category that still has them cannot be deleted.",
+          ),
+        ],
+      },
+      {
+        id: "templates",
+        heading: "Category templates",
+        blocks: [
+          p(
+            "On **Categories**, choose **From a template** to start a category with the fields that kind of equipment needs. There are built-in templates for servers, switches, firewalls, access points, storage, UPSs, printers and copiers, laptops, phones, meeting-room gear, cameras, and more, each with fields such as hostname, IP address, MAC address, firmware, rack and U position, or end of support. Pick one, check the name, and choose **Create category**. When an admin applies it, the category also gets the template's depreciation life.",
+          ),
+          p(
+            "If you already have a category with that name, Nidus offers to add only the missing fields to it and leaves everything else alone. Applying copies the template: changing or deleting the template later never changes your categories.",
+          ),
+          p(
+            "Make your own with **New template**, or open a category and choose **Save as template**. Built-in templates can be copied and edited with **Copy and edit**. **Download** saves a template as a file, and **Import file** adds one, so you can reuse a setup in another company.",
           ),
         ],
       },
@@ -1010,7 +1043,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Reports** has six families: asset inventory, custody and acknowledgments, stock balances, discovery queue, reliability reviews, and financial forecast. Filter, save the view, and export to Excel or PDF.",
           ),
           p(
-            "Financial figures use straight-line depreciation to zero over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Assets missing a purchase date or cost are listed separately and left out of the totals.",
+            "Financial figures use straight-line depreciation to zero over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Assets missing a purchase date or cost are listed separately and left out of the totals. Leased, rented, and vendor-managed assets show as **Not owned** and are not depreciated.",
           ),
         ],
       },
@@ -1274,7 +1307,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "`GET /api/v1/assets` and `/api/v1/assets/{tag}`: assets with status, holder, serials, cost and warranty.",
             "`GET /api/v1/people`, `/stock`, `/licenses`, `/contracts`.",
             "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
-            "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
+            "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `ownership` (`owned`, `leased`, `rented` or `vendor_managed`), `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
             "Keys are limited to 120 requests a minute. Revoke a key at any time.",
           ),
         ],

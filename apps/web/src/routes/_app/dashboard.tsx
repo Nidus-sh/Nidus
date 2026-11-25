@@ -231,8 +231,19 @@ function DashboardPage() {
                     </div>
                   ))
                 )}
+                {dashboard.financial.leaseMonthly.map((row) => (
+                  <div key={`lease-${row.currency}`}>
+                    <p className="text-lg font-semibold tabular-nums">{formatMinor(row.monthlyMinor, row.currency)}/month</p>
+                    <p className="text-xs text-muted-foreground">
+                      {row.contracts} {row.contracts === 1 ? "lease" : "leases"} · not in book value
+                    </p>
+                  </div>
+                ))}
                 <MiniStat label="Warranties ending in 30 days" value={dashboard.financial.warrantyExpiring30} tone="warn" />
                 <MiniStat label="Missing purchase data" value={dashboard.financial.missingPurchaseData} />
+                {dashboard.financial.notOwnedCount > 0 ? (
+                  <MiniStat label="Leased, rented or vendor-managed" value={dashboard.financial.notOwnedCount} />
+                ) : null}
               </SideCard>
             ) : null}
             {shows("integrations") && openIntegrations.length > 0 ? (

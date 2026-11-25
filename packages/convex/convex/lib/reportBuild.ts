@@ -3,16 +3,20 @@ import {
   DASHBOARD_CARD_LABELS,
   DASHBOARD_CARDS,
   DASHBOARD_SCAN_CAP,
+  ASSET_OWNERSHIP_LABELS,
   DEPRECIATION_USEFUL_LIFE_MONTHS,
   EXPORT_CAP,
   FORECAST_HORIZON_MONTHS,
   REPORT_FAMILY_LABELS,
   WARRANTY_ALERT_DAYS,
   addUtcMonths,
+  annualCostMinor,
   bookValueMinor,
+  contractState,
   EXTERNAL_SOURCE_LABELS,
   EXTERNAL_SOURCES,
   formatMinor,
+  isOwnedAsset,
   isoDate,
   warrantyIsExpiring,
 } from "@itam/shared";
@@ -20,6 +24,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { holderLabel } from "./assignees";
 import { depreciationLookup } from "./fiscal";
+import { hasFeature, loadModules } from "./features";
 import { requireCompanyDoc } from "./company";
 
 type Reader = QueryCtx;
@@ -411,6 +416,7 @@ async function financialReport(
   const totals = new Map<string, { cost: number; book: number; count: number }>();
   let missing = 0;
   let expiring = 0;
+  let notOwned = 0;
   const rows: string[][] = [];
   const forecastAt = addUtcMonths(now, FORECAST_HORIZON_MONTHS);
   for (const asset of loaded.assets) {
@@ -429,7 +435,13 @@ async function financialReport(
     let costLabel = "Missing purchase data";
     let bookLabel = "Missing purchase data";
     let forecastLabel = "Missing purchase data";
-    if (cost !== undefined && purchased !== undefined && currency) {
+    if (!isOwnedAsset(asset.ownership)) {
+      // Leased, rented and vendor-managed gear has no book value; its cost lives on the lease contract.
+      notOwned += 1;
+      costLabel = cost !== undefined && currency ? formatMinor(cost, currency) : "—";
+      bookLabel = "Not owned";
+      forecastLabel = "Not owned";
+    } else if (cost !== undefined && purchased !== undefined && currency) {
       const life = lifeOf(asset);
       lives.add(life);
       const book = bookValueMinor(cost, purchased, now, life);
@@ -455,6 +467,7 @@ async function financialReport(
       costLabel,
       purchased ? isoDate(purchased) : "—",
       asset.warrantyExpiresAt ? isoDate(asset.warrantyExpiresAt) : "—",
+      ASSET_OWNERSHIP_LABELS[asset.ownership ?? "owned"],
       bookLabel,
       forecastLabel,
       asset.isArchived ? "Yes" : "No",
@@ -463,6 +476,7 @@ async function financialReport(
   const summary = [
     `${depreciationSummary(lives)} Residual value zero. No currency conversion.`,
     `Missing purchase data: ${missing}.`,
+    `Leased, rented or vendor-managed (not depreciated): ${notOwned}.`,
     `Warranties ending within ${WARRANTY_ALERT_DAYS} days: ${expiring}.`,
   ];
   for (const [currency, bucket] of totals) {
@@ -473,7 +487,7 @@ async function financialReport(
   return {
     family: "financial",
     title: REPORT_FAMILY_LABELS.financial,
-    headers: ["Tag", "Name", "Cost", "Purchased", "Warranty", "Book value", "Book value in 12 months", "Archived"],
+    headers: ["Tag", "Name", "Cost", "Purchased", "Warranty", "Ownership", "Book value", "Book value in 12 months", "Archived"],
     rows,
     summary,
     capped: loaded.capped,
@@ -561,7 +575,10 @@ export async function buildDashboard(
   const integrations = show("integrations") ? await integrationHealth(ctx, args.tenantId) : null;
   const financial =
     show("financial") && assetScan
-      ? financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationLookup(ctx, args.tenantId))
+      ? {
+          ...financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationLookup(ctx, args.tenantId)),
+          leaseMonthly: await leaseMonthlySpend(ctx, args.tenantId, args.now),
+        }
       : null;
 
   return { cards, tasks, assetKpis, alertSummary, reliability, integrations, financial };
@@ -707,6 +724,32 @@ function depreciationSummary(lives: Set<number>) {
   return `Straight-line over ${sorted.join(", ")} months, by category (default ${DEPRECIATION_USEFUL_LIFE_MONTHS}).`;
 }
 
+const LEASE_SCAN_CAP = 500;
+
+/**
+ * Monthly cost of lease contracts that haven't ended, per currency (yearly
+ * ones count a twelfth). Empty when the contracts module is off.
+ */
+async function leaseMonthlySpend(ctx: Reader, tenantId: Id<"tenants">, now: number) {
+  if (!hasFeature(await loadModules(ctx, tenantId), "contracts")) return [];
+  const day = new Date(now).toISOString().slice(0, 10);
+  const totals = new Map<string, { minor: number; count: number }>();
+  const rows = await ctx.db
+    .query("contracts")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+    .take(LEASE_SCAN_CAP);
+  for (const contract of rows) {
+    if (contract.kind !== "lease" || !contract.currency || contractState(contract, day) === "ended") continue;
+    const annual = annualCostMinor(contract.costMinor, contract.billing);
+    if (annual <= 0) continue;
+    const bucket = totals.get(contract.currency) ?? { minor: 0, count: 0 };
+    bucket.minor += Math.round(annual / 12);
+    bucket.count += 1;
+    totals.set(contract.currency, bucket);
+  }
+  return [...totals].map(([currency, bucket]) => ({ currency, monthlyMinor: bucket.minor, contracts: bucket.count }));
+}
+
 function financialSnapshot(
   assets: Doc<"assets">[],
   now: number,
@@ -716,6 +759,7 @@ function financialSnapshot(
   const totals = new Map<string, { book: number; cost: number; count: number }>();
   let missingPurchaseData = 0;
   let warrantyExpiring30 = 0;
+  let notOwnedCount = 0;
   for (const asset of assets) {
     if (asset.isArchived) {
       continue;
@@ -725,6 +769,10 @@ function financialSnapshot(
       warrantyIsExpiring(asset.warrantyExpiresAt, now, WARRANTY_ALERT_DAYS)
     ) {
       warrantyExpiring30 += 1;
+    }
+    if (!isOwnedAsset(asset.ownership)) {
+      notOwnedCount += 1;
+      continue;
     }
     if (
       asset.purchaseCostMinor === undefined ||
@@ -754,6 +802,8 @@ function financialSnapshot(
     })),
     missingPurchaseData,
     warrantyExpiring30,
+    /** Leased, rented and vendor-managed assets, left out of the totals. */
+    notOwnedCount,
     capped,
   };
 }

@@ -9,7 +9,7 @@ import {
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight } from "lucide-react";
+import { ChevronRight, LayoutTemplate } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
@@ -64,6 +64,7 @@ function CategoryPage() {
           </span>
         }
         title={category.name}
+        actions={<SaveAsTemplate categoryId={category.id} name={category.name} />}
         description={
           <span className="mt-1 flex flex-wrap items-center gap-2">
             <ToneBadge tone={KIND_TONES[category.kind]}>{CATEGORY_KIND_LABELS[category.kind]}</ToneBadge>
@@ -307,5 +308,34 @@ function RemoveField({ field }: { field: CategoryField }) {
         </AlertDialogFooter>
       </AlertDialogContent>
     </AlertDialog>
+  );
+}
+
+/** Copies this category and its active fields into a company template. */
+function SaveAsTemplate({ categoryId, name }: { categoryId: Category["id"]; name: string }) {
+  const save = useMutation(api.categoryTemplates.saveFromCategory);
+  const navigate = useNavigate();
+  const [busy, setBusy] = useState(false);
+  return (
+    <Button
+      type="button"
+      variant="outline"
+      disabled={busy}
+      onClick={() => {
+        setBusy(true);
+        void save({ categoryId })
+          .then(({ templateId }) => {
+            toast.success(`Saved ${name} as a template.`);
+            void navigate({ to: "/categories/templates/$templateId", params: { templateId } });
+          })
+          .catch((error: unknown) => {
+            toast.error(readConvexError(error, "Could not save the template."));
+            setBusy(false);
+          });
+      }}
+    >
+      <LayoutTemplate />
+      Save as template
+    </Button>
   );
 }

@@ -45,6 +45,7 @@ import {
   monthEndRowCount,
   monthEndXlsx,
   monthPeriodRange,
+  isOwnedAsset,
   normalizeCostCenter,
   XLSX_CONTENT_TYPE,
   zonedDate,
@@ -399,8 +400,10 @@ export const assetsPage = internalQuery({
           .take(200)
       ).filter((row) => row.tenantId === job.tenantId);
       const invoices = await names.assetInvoices(asset._id);
-      const currency = asset.purchaseCostMinor === undefined ? "" : (asset.purchaseCurrency ?? "");
-      const unitCost = money(asset.purchaseCostMinor);
+      // Leased, rented and vendor-managed gear isn't the company's value: no cost, so no totals.
+      const valued = isOwnedAsset(asset.ownership) && asset.purchaseCostMinor !== undefined;
+      const currency = valued ? (asset.purchaseCurrency ?? "") : "";
+      const unitCost = valued ? money(asset.purchaseCostMinor) : "";
       const placeAt = async (at: number) => await names.location(locationAt(asset, transfers, at).id);
       const addedThisMonth = inMonth(asset.createdAt);
       const receivedHead = {

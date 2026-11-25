@@ -18,6 +18,7 @@ import {
   receiptSignedVia,
   emailDeliveryStatus,
   assetCondition,
+  assetOwnership,
   assetStatus,
   exportFormat,
   exportJobStatus,
@@ -330,6 +331,32 @@ export default defineSchema({
     .index("by_company_and_slug", ["tenantId", "slug"])
     .index("by_company_and_archived", ["tenantId", "isArchived"]),
 
+  /**
+   * A company's own category templates (phase 4). Applying one copies it into
+   * a category; nothing stays linked. Built-in templates live in shared
+   * `categoryTemplates.ts`, not here.
+   */
+  categoryTemplates: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    kind: categoryKind,
+    depreciationMonths: v.optional(v.number()),
+    fields: v.array(
+      v.object({
+        key: v.string(),
+        label: v.string(),
+        fieldType,
+        required: v.boolean(),
+        allowedValues: v.optional(v.array(v.string())),
+      }),
+    ),
+    createdByUserId: v.id("users"),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+
   categoryFields: defineTable({
     tenantId: v.id("tenants"),
     categoryId: v.id("categories"),
@@ -410,6 +437,11 @@ export default defineSchema({
      */
     costCenter: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
+    /**
+     * Owned, leased, rented or vendor-managed. Unset means owned. Only owned
+     * assets have a book value; lease terms live on a `lease` contract.
+     */
+    ownership: v.optional(assetOwnership),
     customFields: v.array(customFieldValue),
     /** Free-form fields a person added to this asset, beyond its category fields. */
     extraFields: v.optional(v.array(extraField)),
@@ -442,6 +474,7 @@ export default defineSchema({
     .index("by_company_and_assignee_location", ["tenantId", "assigneeLocationId"])
     .index("by_company_and_archived", ["tenantId", "isArchived"])
     .index("by_company_archived_and_status", ["tenantId", "isArchived", "status"])
+    .index("by_company_and_ownership", ["tenantId", "ownership"])
     .searchIndex("search_text", {
       searchField: "searchText",
       filterFields: ["tenantId", "isArchived", "status"],

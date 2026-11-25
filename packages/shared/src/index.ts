@@ -11,6 +11,10 @@ export {
   EMAIL_DELIVERY_STATUSES,
   ASSET_CONDITION_LABELS,
   ASSET_CONDITIONS,
+  ASSET_OWNERSHIP,
+  ASSET_OWNERSHIP_LABELS,
+  type AssetOwnership,
+  isOwnedAsset,
   ASSET_STATUS_LABELS,
   ASSET_STATUSES,
   ATTACHMENT_KINDS,
@@ -450,6 +454,7 @@ export {
   parseCsv,
   parseImportBoolean,
   parseImportCondition,
+  parseImportOwnership,
   parseImportDate,
   parseImportMoney,
   parseImportStatus,
@@ -686,3 +691,4 @@ export {
   type ApiScope,
   type WebhookEvent,
 } from "./publicApi";
+export * from "./categoryTemplates";

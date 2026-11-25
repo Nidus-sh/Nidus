@@ -169,6 +169,32 @@ export async function runEvaluation(ctx: MutationCtx, tenantId: Id<"tenants">, n
  * Contracts whose decision day (end minus notice) is within RENEWAL_ALERT_DAYS
  * and licenses that renew within it. Only for modules the company has on.
  */
+const LEASE_TAGS_SHOWN = 3;
+
+/** Tags of assets a lease still covers: not archived and not already returned or retired. */
+async function leasedTags(ctx: MutationCtx, tenantId: Id<"tenants">, contractId: Id<"contracts">) {
+  const links = await ctx.db
+    .query("contractAssets")
+    .withIndex("by_contract", (q) => q.eq("contractId", contractId))
+    .take(200);
+  const tags: string[] = [];
+  for (const link of links) {
+    if (link.tenantId !== tenantId) continue;
+    const asset = await ctx.db.get(link.assetId);
+    if (asset && asset.tenantId === tenantId && !asset.isArchived && asset.status !== "retired") {
+      tags.push(asset.assetTag);
+    }
+  }
+  return tags.sort();
+}
+
+/** "PRN-1, PRN-2, PRN-3 and 3 more" */
+export function leaseTagText(tags: string[]) {
+  const shown = tags.slice(0, LEASE_TAGS_SHOWN).join(", ");
+  const extra = tags.length - LEASE_TAGS_SHOWN;
+  return extra > 0 ? `${shown} and ${extra} more` : shown;
+}
+
 async function renewalsDue(ctx: MutationCtx, tenantId: Id<"tenants">, now: number) {
   const modules = await loadModules(ctx, tenantId);
   const day = utcDateKey(now);
@@ -180,7 +206,13 @@ async function renewalsDue(ctx: MutationCtx, tenantId: Id<"tenants">, now: numbe
       .take(1000);
     for (const contract of contracts) {
       if (contractState(contract, day, RENEWAL_ALERT_DAYS) === "decide_soon") {
-        labels.push(`${contract.name} (decide by ${contractDecisionDay(contract.endDay!, contract.noticeDays)})`);
+        const decideBy = contractDecisionDay(contract.endDay!, contract.noticeDays);
+        const tags = contract.kind === "lease" ? await leasedTags(ctx, tenantId, contract._id) : [];
+        labels.push(
+          tags.length > 0
+            ? `${contract.name} (return or buy out ${leaseTagText(tags)} by ${decideBy})`
+            : `${contract.name} (decide by ${decideBy})`,
+        );
       }
     }
   }
