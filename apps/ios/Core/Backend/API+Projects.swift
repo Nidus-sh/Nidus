@@ -125,8 +125,43 @@ nonisolated struct ProjectLinks: Decodable {
         let quantity: Double
         let unit: String
     }
+    struct LinkedInvoice: Decodable, Identifiable {
+        var id: ConvexID { linkId }
+        let linkId: ConvexID
+        let invoiceId: ConvexID
+        let invoiceNumber: String?
+        let vendor: String?
+        let amountMinor: Double?
+        let currency: String?
+        let fileName: String
+    }
+    struct LinkedTicket: Decodable, Identifiable {
+        var id: ConvexID { linkId }
+        let linkId: ConvexID
+        let ticketId: ConvexID
+        let freshdeskTicketId: String
+        let subject: String
+        let status: String
+        let url: String?
+    }
+    struct Can: Decodable { let assets: Bool; let invoices: Bool; let tickets: Bool; let stock: Bool }
     let assets: [Asset]
     let stock: [Stock]
+    let invoices: [LinkedInvoice]
+    let tickets: [LinkedTicket]
+    /// What this person may see and link here. Missing on older servers.
+    let can: Can?
+
+    private enum CodingKeys: String, CodingKey { case assets, stock, invoices, tickets, can }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        assets = try c.decodeIfPresent([Asset].self, forKey: .assets) ?? []
+        stock = try c.decodeIfPresent([Stock].self, forKey: .stock) ?? []
+        invoices = try c.decodeIfPresent([LinkedInvoice].self, forKey: .invoices) ?? []
+        tickets = try c.decodeIfPresent([LinkedTicket].self, forKey: .tickets) ?? []
+        can = try c.decodeIfPresent(Can.self, forKey: .can)
+    }
 }
 
 // MARK: - Entries (mileage and time)
@@ -297,6 +332,11 @@ nonisolated struct TimeEntry: Decodable, Identifiable, Hashable {
     let notes: String?
     let status: EntryStatus
     let editable: Bool
+    /// Who it's for and what it's on; sent back unchanged when editing so a manager's edit keeps the owner.
+    let userId: ConvexID?
+    let personId: ConvexID?
+    let projectId: ConvexID?
+    let taskId: ConvexID?
 }
 
 nonisolated struct TimeList: Decodable {
@@ -310,6 +350,10 @@ nonisolated struct TimeList: Decodable {
 }
 
 nonisolated struct TimeInput: Codable {
+    /// Set to update an entry (`timeEntries:update`); nil creates one.
+    var entryId: ConvexID?
+    var userId: ConvexID?
+    var personId: ConvexID?
     var day: String
     var projectId: ConvexID?
     var taskId: ConvexID?
@@ -505,6 +549,10 @@ extension ConvexClient {
 
     func createTime(_ input: TimeInput) async throws {
         let _: Ignored = try await mutation("timeEntries:create", input)
+    }
+
+    func updateTime(_ input: TimeInput) async throws {
+        let _: Ignored = try await mutation("timeEntries:update", input)
     }
 
     func submitTime(_ ids: [ConvexID]) async throws {

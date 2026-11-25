@@ -87,8 +87,11 @@ struct AccountView: View {
                 }
 
                 Section {
-                    LabeledContent("Backend", value: store.backend.label)
-                    LabeledContent("Convex", value: store.backend.deployment)
+                    // Which backend is only worth showing off production (Debug builds that picked dev).
+                    if !store.backend.isProduction {
+                        LabeledContent("Backend", value: store.backend.label)
+                        LabeledContent("Convex", value: store.backend.deployment)
+                    }
                     LabeledContent("Version", value: Bundle.main.versionString)
                 } footer: {
                     if !store.backend.isProduction {

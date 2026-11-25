@@ -194,6 +194,8 @@ struct ProjectDetailPage: View {
     @State private var editing = false
     @State private var addingTask = false
     @State private var linking = false
+    /// "invoice" or "ticket" while that link sheet is open.
+    @State private var linkingKind: String?
     @State private var runner = ActionRunner()
 
     private struct Data {
@@ -265,6 +267,41 @@ struct ProjectDetailPage: View {
                                     }
                                 }
                             }
+                            if data.links.can?.invoices == true, !data.links.invoices.isEmpty || data.detail.canEdit {
+                                Card(title: "Linked invoices", systemImage: "doc.text") {
+                                    if data.links.invoices.isEmpty { Text("None").foregroundStyle(.secondary) }
+                                    ForEach(data.links.invoices) { link in
+                                        HStack {
+                                            RouteButton(link.invoiceNumber ?? link.fileName, .invoice(link.invoiceId))
+                                            if let vendor = link.vendor { Text(vendor).foregroundStyle(.secondary) }
+                                            Spacer()
+                                            if link.amountMinor != nil { Text(Fmt.money(link.amountMinor, link.currency)).monospacedDigit().foregroundStyle(.secondary) }
+                                            if data.detail.canEdit {
+                                                Button("Unlink") { runner.run { try await store.convex.call("mutation", "projects:unlink", Args(values: ["linkId": AnyEncodable(link.linkId)])); await reload() } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if data.links.can?.tickets == true, !data.links.tickets.isEmpty || data.detail.canEdit {
+                                Card(title: "Support tickets", systemImage: "lifepreserver") {
+                                    if data.links.tickets.isEmpty { Text("None").foregroundStyle(.secondary) }
+                                    ForEach(data.links.tickets) { link in
+                                        HStack {
+                                            if let url = link.url.flatMap(URL.init(string:)) {
+                                                Link("#\(link.freshdeskTicketId) \(link.subject)", destination: url)
+                                            } else {
+                                                Text("#\(link.freshdeskTicketId) \(link.subject)")
+                                            }
+                                            Spacer()
+                                            StatusBadge(text: Fmt.title(link.status))
+                                            if data.detail.canEdit {
+                                                Button("Unlink") { runner.run { try await store.convex.call("mutation", "projects:unlink", Args(values: ["linkId": AnyEncodable(link.linkId)])); await reload() } }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
                             if !data.links.stock.isEmpty {
                                 Card(title: "Stock used", systemImage: "archivebox") {
                                     ForEach(data.links.stock) { s in
@@ -313,7 +350,13 @@ struct ProjectDetailPage: View {
                             }
                         }
                     }
-                    ToolbarItem { Button("Link Asset", systemImage: "link") { linking = true } }
+                    ToolbarItem {
+                        Menu {
+                            Button("Assets…") { linking = true }
+                            if data.links.can?.invoices == true { Button("Invoice…") { linkingKind = "invoice" } }
+                            if data.links.can?.tickets == true { Button("Support Ticket…") { linkingKind = "ticket" } }
+                        } label: { Label("Link", systemImage: "link") }
+                    }
                     ToolbarItem { Button("Edit", systemImage: "pencil") { editing = true } }
                     ToolbarItem {
                         Button(p.isArchived ? "Restore" : "Archive", systemImage: "archivebox") {
@@ -330,8 +373,68 @@ struct ProjectDetailPage: View {
                     await reload()
                 }
             }
+            .sheet(item: Binding(get: { linkingKind.map { EditBox(value: $0) } }, set: { linkingKind = $0?.value })) { box in
+                LinkRecordToProjectSheet(projectId: id, kind: box.value) { Task { await reload() } }
+            }
         }
         .runnerAlerts(runner)
+    }
+}
+
+/// Link an invoice or a support ticket to a project (`projects:link`).
+private struct LinkRecordToProjectSheet: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let projectId: ConvexID
+    let kind: String
+    let done: () -> Void
+    @State private var search = ""
+    @State private var options: [Option] = []
+    @State private var runner = ActionRunner()
+
+    struct Option: Identifiable { let id: ConvexID; let title: String; let detail: String }
+
+    var body: some View {
+        FormSheet(title: kind == "invoice" ? "Link an Invoice" : "Link a Support Ticket", action: "Close", runner: runner, submit: {}) {
+            TextField("Search", text: $search, prompt: Text(kind == "invoice" ? "Invoice number or vendor" : "Subject or ticket number"))
+            if options.isEmpty {
+                Text(search.trimmed.isEmpty && kind == "invoice" ? "Type to search invoices." : "Nothing found.").foregroundStyle(.secondary)
+            }
+            ForEach(options) { option in
+                HStack {
+                    VStack(alignment: .leading) {
+                        Text(option.title)
+                        Text(option.detail).font(.caption).foregroundStyle(.secondary)
+                    }
+                    Spacer()
+                    Button("Link") {
+                        runner.run {
+                            var args = Args()
+                            args["projectId"] = projectId
+                            args["kind"] = kind
+                            args["targetId"] = option.id
+                            try await store.convex.call("mutation", "projects:link", args)
+                            done()
+                            dismiss()
+                        }
+                    }
+                }
+            }
+        }
+        .task(id: search) {
+            try? await Task.sleep(for: .milliseconds(search.isEmpty ? 0 : 250))
+            if kind == "invoice" {
+                guard !search.trimmed.isEmpty else { options = []; return }
+                options = ((try? await store.convex.invoices(search.trimmed)) ?? []).prefix(20).map {
+                    Option(id: $0.id, title: $0.invoiceNumber ?? $0.fileName, detail: $0.vendor ?? $0.fileName)
+                }
+            } else {
+                struct Ticket: Decodable { let id: ConvexID; let number: String; let subject: String; let status: String }
+                struct R: Decodable { let tickets: [Ticket] }
+                let r: R? = try? await store.convex.query("projects:ticketOptions", Args(values: ["search": AnyEncodable(search.trimmed)]))
+                options = (r?.tickets ?? []).map { Option(id: $0.id, title: "#\($0.number)", detail: "\($0.subject) · \(Fmt.title($0.status))") }
+            }
+        }
     }
 }
 
@@ -770,6 +873,7 @@ struct TimeView: View {
     @State private var month = Date()
     @State private var everyone = false
     @State private var creating = false
+    @State private var editing: TimeEntry?
     @State private var selection = Set<ConvexID>()
     @State private var runner = ActionRunner()
 
@@ -801,6 +905,10 @@ struct TimeView: View {
                     TableColumn("Status") { StatusBadge(text: $0.status.label, tone: tone($0.status)) }.width(90)
                 }
                 .contextMenu(forSelectionType: ConvexID.self) { ids in
+                    if ids.count == 1, let entry = list.entries.first(where: { $0.id == ids.first }), entry.editable {
+                        Button("Edit…") { editing = entry }
+                        Divider()
+                    }
                     Button("Submit") { decide(ids, "submit", reload) }
                     if config.canManage {
                         Button("Approve") { decide(ids, "approve", reload) }
@@ -814,6 +922,8 @@ struct TimeView: View {
                             await reload()
                         }
                     }
+                } primaryAction: { ids in
+                    if ids.count == 1, let entry = list.entries.first(where: { $0.id == ids.first }), entry.editable { editing = entry }
                 }
             }
             .toolbar {
@@ -824,6 +934,7 @@ struct TimeView: View {
                 ToolbarItem { Button("Log Time", systemImage: "plus") { creating = true }.keyboardShortcut("n", modifiers: .command) }
             }
             .sheet(isPresented: $creating) { TimeFormSheet(config: config) { Task { await reload() } } }
+            .sheet(item: $editing) { entry in TimeFormSheet(config: config, existing: entry) { Task { await reload() } } }
         }
         .safeAreaInset(edge: .top, spacing: 0) { MonthBar(month: $month) }
         .runnerAlerts(runner)
@@ -841,6 +952,7 @@ struct TimeView: View {
 private struct TimeFormSheet: View {
     @Environment(SessionStore.self) private var store
     let config: TimeConfig
+    var existing: TimeEntry?
     let done: () -> Void
     @State private var day = Date()
     @State private var projects: [ProjectOption] = []
@@ -854,13 +966,20 @@ private struct TimeFormSheet: View {
     @State private var runner = ActionRunner()
 
     var body: some View {
-        FormSheet(title: "Log Time", action: "Save", disabled: parseDuration(duration) == nil || (config.entriesNeedProject && project == nil), runner: runner, submit: {
+        FormSheet(title: existing == nil ? "Log Time" : "Edit Time", action: "Save", disabled: parseDuration(duration) == nil || (config.entriesNeedProject && project == nil), runner: runner, submit: {
             var input = TimeInput(day: Fmt.dayString(day), minutes: parseDuration(duration) ?? 0, billable: billable)
             input.projectId = project
             input.taskId = task
             input.notes = notes.blankAsNil
             input.submit = submit ? true : nil
-            try await store.convex.createTime(input)
+            if let existing {
+                input.entryId = existing.id
+                input.userId = existing.userId
+                input.personId = existing.userId == nil ? existing.personId : nil
+                try await store.convex.updateTime(input)
+            } else {
+                try await store.convex.createTime(input)
+            }
             done()
         }) {
             DatePicker("Day", selection: $day, displayedComponents: .date)
@@ -881,9 +1000,19 @@ private struct TimeFormSheet: View {
             TextField("Notes", text: $notes, axis: .vertical)
             if config.approvals { Toggle("Submit for approval", isOn: $submit) }
         }
+        .onAppear {
+            guard let existing else { return }
+            day = Fmt.dayFormatter.date(from: existing.day) ?? Date()
+            project = existing.projectId
+            duration = formatMinutes(existing.minutes)
+            billable = existing.billable
+            notes = existing.notes ?? ""
+            submit = existing.status == .submitted
+        }
         .task { if config.projects { projects = (try? await store.convex.projectOptions()) ?? [] } }
         .task(id: project) {
-            task = nil
+            // Keep the entry's own task the first time its project loads.
+            if let existing, project == existing.projectId, task == nil { task = existing.taskId } else { task = nil }
             guard config.tasks, let project else { tasks = []; return }
             tasks = (try? await store.convex.projectTasks(project).tasks) ?? []
         }

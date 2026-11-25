@@ -1,3 +1,4 @@
+import UniformTypeIdentifiers
 import SwiftUI
 
 /// Create or edit an asset, including its category fields. Free-form custom
@@ -19,6 +20,8 @@ struct AssetFormView: View {
     @State private var serial = ""
     @State private var vendor = ""
     @State private var cost = ""
+    @State private var currency = ""
+    @State private var costCenter = ""
     @State private var ownership: AssetOwnership = .owned
     @State private var hasPurchaseDate = false
     @State private var purchaseDate = Date()
@@ -30,6 +33,13 @@ struct AssetFormView: View {
     @State private var fields: [CategoryField] = []
     /// Category field values as plain text: strings, numbers, YYYY-MM-DD, or "true"/"false".
     @State private var fieldValues: [String: String] = [:]
+    /// The category the field values belong to, so switching category starts them fresh.
+    @State private var valuesCategory: ConvexID?
+    @State private var invoiceFile: PickedFile?
+    @State private var invoiceNumber = ""
+    @State private var pickingInvoice = false
+    @State private var invoiceProblem: String?
+    @State private var createdId: ConvexID?
     @State private var extras: [ExtraRow] = []
     @State private var locations: [Location] = []
     @State private var busy = false
@@ -41,7 +51,7 @@ struct AssetFormView: View {
     var body: some View {
         NavigationStack {
             Form {
-                Section("Identity") {
+                Section {
                     HStack {
                         TextField("Asset tag", text: $tag)
                             .textInputAutocapitalization(.characters)
@@ -50,12 +60,21 @@ struct AssetFormView: View {
                         Button("Scan tag", systemImage: "barcode.viewfinder") { scanningField = .tag }
                             .labelStyle(.iconOnly)
                     }
-                    TextField("Name", text: $name)
+                    TextField("Name", text: $name, prompt: Text("e.g. Priya's MacBook Pro"))
                     Picker("Category", selection: $categoryId) {
                         Text("Choose…").tag(ConvexID?.none)
-                        ForEach(categories.filter { $0.holdsAssets || $0.id == categoryId }) { category in
+                        // Archived categories are hidden, except the one already chosen.
+                        ForEach(categories.filter { ($0.holdsAssets && !$0.isArchived) || $0.id == categoryId }) { category in
                             Text(category.name).tag(ConvexID?.some(category.id))
                         }
+                    }
+                } header: {
+                    Text("Identity")
+                } footer: {
+                    if !missing.isEmpty {
+                        Text("Add \(ListFormatter.localizedString(byJoining: missing)) to save.")
+                    } else if let existing, tag.trimmingCharacters(in: .whitespaces) != existing.assetTag {
+                        Text("Labels printed with \(existing.assetTag) will still scan.")
                     }
                 }
 
@@ -70,15 +89,20 @@ struct AssetFormView: View {
                     }
                 }
 
-                Section("State") {
+                Section {
                     Picker("Status", selection: $status) {
                         ForEach(statusChoices) { Text($0.label).tag($0) }
                     }
-                    .disabled(status == .assigned)
+                    .disabled(held)
                     Picker("Condition", selection: $condition) {
                         ForEach(AssetCondition.allCases) { Text($0.label).tag($0) }
                     }
                     LocationPicker(title: "Location", locations: locations, selection: $locationId)
+                        .disabled(held)
+                } header: {
+                    Text("State")
+                } footer: {
+                    if held { Text("Return the asset to change its status, or move it with a transfer.") }
                 }
 
                 Section("Hardware") {
@@ -99,28 +123,60 @@ struct AssetFormView: View {
                         ForEach(AssetOwnership.allCases) { Text($0.label).tag($0) }
                     }
                     TextField("Vendor", text: $vendor)
-                    TextField(ownership == .owned ? "Cost" : "Buyout value", text: $cost)
-                        .keyboardType(.decimalPad)
-                    Toggle("Purchase date", isOn: $hasPurchaseDate.animation())
-                    if hasPurchaseDate {
-                        DatePicker("Purchased", selection: $purchaseDate, displayedComponents: .date)
+                    LabeledContent(ownership.costLabel) {
+                        HStack {
+                            TextField(ownership.costLabel, text: $cost, prompt: Text("1299.00"))
+                                .keyboardType(.decimalPad)
+                                .multilineTextAlignment(.trailing)
+                            TextField("Currency", text: $currency, prompt: Text(defaultCurrency))
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .frame(width: 56)
+                                .onChange(of: currency) { _, value in
+                                    let code = String(value.uppercased().filter(\.isLetter).prefix(3))
+                                    if code != value { currency = code }
+                                }
+                        }
                     }
-                    Toggle("Warranty", isOn: $hasWarranty.animation())
-                    if hasWarranty {
-                        DatePicker("Warranty ends", selection: $warranty, displayedComponents: .date)
-                    }
+                    TextField("Cost center", text: $costCenter, prompt: Text(costCenterPrompt))
+                    DateRow(title: "Purchase date", isOn: $hasPurchaseDate, date: $purchaseDate)
+                    DateRow(title: "Warranty ends", isOn: $hasWarranty, date: $warranty)
                 } header: {
                     Text("Ownership and purchase")
                 } footer: {
-                    if ownership != .owned {
-                        Text("Not depreciated. Keep the lease terms on a lease contract on the web.")
-                    }
+                    Text(ownership == .owned
+                         ? "Cost and currency are saved together. Leave the cost blank if you don't have it yet."
+                         : "Not depreciated. Keep the lease terms on a lease contract on the web.")
                 }
 
                 ExtraFieldsEditor(rows: $extras)
 
+                if existing == nil, store.has("invoices") {
+                    Section {
+                        if let invoiceFile {
+                            LabeledContent("Invoice file") {
+                                HStack {
+                                    Text(invoiceFile.name).lineLimit(1).truncationMode(.middle)
+                                    Button("Remove", systemImage: "xmark.circle.fill") { self.invoiceFile = nil }
+                                        .labelStyle(.iconOnly).foregroundStyle(.secondary).buttonStyle(.borderless)
+                                }
+                            }
+                        }
+                        Button(invoiceFile == nil ? "Attach invoice…" : "Choose another file…", systemImage: "doc.badge.plus") { pickingInvoice = true }
+                        LabeledContent("Invoice number") {
+                            TextField("Invoice number", text: $invoiceNumber, prompt: Text("INV-1042"))
+                                .autocorrectionDisabled()
+                                .multilineTextAlignment(.trailing)
+                        }
+                    } header: {
+                        Text("Invoice")
+                    } footer: {
+                        Text("Optional. PDF, JPEG, PNG or WebP, up to 25 MB. The same file or number is stored once.")
+                    }
+                }
+
                 Section("Notes") {
-                    TextField("Notes", text: $notes, axis: .vertical)
+                    TextField("Notes", text: $notes, prompt: Text("Anything worth knowing about this asset"), axis: .vertical)
                         .lineLimit(3...8)
                 }
 
@@ -138,6 +194,18 @@ struct AssetFormView: View {
             }
             .task { await load() }
             .task(id: categoryId) { await loadFields() }
+            .fileImporter(isPresented: $pickingInvoice, allowedContentTypes: [.pdf, .jpeg, .png, .webP]) { result in
+                guard case let .success(url) = result else { return }
+                let access = url.startAccessingSecurityScopedResource()
+                defer { if access { url.stopAccessingSecurityScopedResource() } }
+                do {
+                    let data = try Data(contentsOf: url)
+                    guard data.count <= 25 * 1024 * 1024 else { error = "The invoice file is over 25 MB."; return }
+                    invoiceFile = PickedFile(name: url.lastPathComponent, data: data, type: UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/pdf")
+                } catch {
+                    self.error = error.localizedDescription
+                }
+            }
             .fullScreenCover(item: $scanningField) { field in
                 CodeCaptureView(title: field == .tag ? "Scan asset tag" : "Scan serial") { code in
                     switch field {
@@ -147,12 +215,39 @@ struct AssetFormView: View {
                     scanningField = nil
                 }
             }
+            .alert("The asset was created, but the invoice wasn't saved", isPresented: Binding(get: { invoiceProblem != nil }, set: { if !$0 { invoiceProblem = nil } })) {
+                Button("OK") {
+                    if let createdId { saved(createdId) }
+                    dismiss()
+                }
+            } message: { Text(invoiceProblem ?? "") }
             .avoidsDuoKeyboard()
         }
     }
 
     private var statusChoices: [AssetStatus] {
-        status == .assigned ? AssetStatus.allCases : AssetStatus.editable
+        held || status == .assigned ? AssetStatus.allCases : AssetStatus.editable
+    }
+
+    /// Assigned, or held by someone: status and location follow custody.
+    private var held: Bool {
+        guard let a = existing else { return false }
+        return a.status == .assigned || a.assigneeId != nil || a.assigneePersonId != nil || a.assigneeLocationId != nil
+    }
+
+    private var missing: [String] {
+        var list: [String] = []
+        if tag.nilIfBlank == nil { list.append("an asset tag") }
+        if name.nilIfBlank == nil { list.append("a name") }
+        if categoryId == nil { list.append("a category") }
+        return list
+    }
+
+    private var defaultCurrency: String { existing?.purchaseCurrency ?? Locale.current.currency?.identifier ?? "USD" }
+
+    private var costCenterPrompt: String {
+        if let a = existing, (a.costCenter ?? "").isEmpty, let charged = a.chargedCostCenter, !charged.isEmpty { return "Holder's: \(charged)" }
+        return "Holder's cost center"
     }
 
     private func load() async {
@@ -160,6 +255,7 @@ struct AssetFormView: View {
             tag = existing.assetTag
             name = existing.name
             categoryId = existing.categoryId
+            valuesCategory = existing.categoryId
             status = existing.status
             condition = existing.condition
             locationId = existing.locationId
@@ -169,8 +265,10 @@ struct AssetFormView: View {
             vendor = existing.vendor ?? ""
             ownership = existing.ownershipOrOwned
             if let minor = existing.purchaseCostMinor { cost = String(format: "%.2f", minor / 100) }
-            if let date = existing.purchaseDate { hasPurchaseDate = true; purchaseDate = date.date }
-            if let date = existing.warrantyExpiresAt { hasWarranty = true; warranty = date.date }
+            currency = existing.purchaseCurrency ?? ""
+            costCenter = existing.costCenter ?? ""
+            if let date = existing.purchaseDate { hasPurchaseDate = true; purchaseDate = date.localDayFromUTC }
+            if let date = existing.warrantyExpiresAt { hasWarranty = true; warranty = date.localDayFromUTC }
             notes = existing.notes ?? ""
             extras = existing.extraFields.map { ExtraRow(label: $0.label, value: $0.value) }
             for value in existing.customFields {
@@ -187,6 +285,11 @@ struct AssetFormView: View {
     }
 
     private func loadFields() async {
+        // A different category has different fields: don't carry the old values over.
+        if categoryId != valuesCategory {
+            fieldValues = [:]
+            valuesCategory = categoryId
+        }
         guard let categoryId else { fields = []; return }
         let detail = try? await store.convex.category(categoryId)
         fields = detail?.fields.filter { !$0.isArchived } ?? []
@@ -236,6 +339,13 @@ struct AssetFormView: View {
                 return
             }
             costMinor = NSDecimalNumber(decimal: value * 100).doubleValue.rounded()
+            if costMinor! < 0 { error = "The cost can't be negative."; return }
+        }
+        let code = currency.nilIfBlank?.uppercased() ?? defaultCurrency
+        if costMinor != nil, code.count != 3 { error = "Currency must be a 3-letter code, like USD."; return }
+        if existing == nil, invoiceNumber.nilIfBlank != nil, invoiceFile == nil {
+            error = "Choose the invoice file, or clear the invoice number."
+            return
         }
         var serials = existing?.serials.filter { !$0.isPrimary } ?? []
         if let primary = serial.nilIfBlank {
@@ -251,13 +361,13 @@ struct AssetFormView: View {
             make: make.nilIfBlank,
             model: model.nilIfBlank,
             condition: condition,
-            status: status,
-            locationId: locationId,
-            purchaseDate: hasPurchaseDate ? purchaseDate.millis : nil,
+            status: held ? (existing?.status ?? status) : status,
+            locationId: held ? existing?.locationId : locationId,
+            purchaseDate: hasPurchaseDate ? purchaseDate.utcMidnightMillis : nil,
             purchaseCostMinor: costMinor,
-            purchaseCurrency: costMinor == nil ? nil : (existing?.purchaseCurrency ?? Locale.current.currency?.identifier ?? "USD"),
+            purchaseCurrency: costMinor == nil ? nil : code,
             vendor: vendor.nilIfBlank,
-            warrantyExpiresAt: hasWarranty ? warranty.millis : nil,
+            warrantyExpiresAt: hasWarranty ? warranty.utcMidnightMillis : nil,
             // Sent only when it changed (or is not owned on create), so an older server never sees it unasked.
             ownership: ownership == (existing?.ownershipOrOwned ?? .owned) ? nil : ownership,
             notes: notes.nilIfBlank,
@@ -266,7 +376,10 @@ struct AssetFormView: View {
             extraFields: extras.compactMap { row in
                 guard let label = row.label.nilIfBlank else { return nil }
                 return ExtraField(label: label, value: row.value.trimmingCharacters(in: .whitespaces))
-            }
+            },
+            costCenter: existing == nil
+                ? costCenter.nilIfBlank.map { Nullable($0) }
+                : Nullable(costCenter.nilIfBlank)
         )
         busy = true
         defer { busy = false }
@@ -275,7 +388,18 @@ struct AssetFormView: View {
                 try await store.convex.updateAsset(input)
                 saved(existing.id)
             } else {
-                saved(try await store.convex.createAsset(input))
+                let id = try await store.convex.createAsset(input)
+                if let invoiceFile {
+                    do {
+                        try await store.convex.uploadInvoice(invoiceFile.data, fileName: invoiceFile.name, contentType: invoiceFile.type, number: invoiceNumber.nilIfBlank, assetId: id, stockItemId: nil)
+                    } catch {
+                        // The asset exists: say so, then close, so it can't be created twice.
+                        createdId = id
+                        invoiceProblem = "\(error.localizedDescription) Link the invoice from the asset page."
+                        return
+                    }
+                }
+                saved(id)
             }
             dismiss()
         } catch {
@@ -286,6 +410,37 @@ struct AssetFormView: View {
 
 /// Location picker showing the tree by indentation.
 /// One typed category field (text, number, date, select, yes/no).
+/// A file chosen in the form, read into memory.
+struct PickedFile: Equatable {
+    let name: String
+    let data: Data
+    let type: String
+}
+
+/// A day that may be left blank: "Set date" adds it, the minus clears it.
+struct DateRow: View {
+    let title: String
+    @Binding var isOn: Bool
+    @Binding var date: Date
+
+    var body: some View {
+        if isOn {
+            HStack {
+                DatePicker(title, selection: $date, displayedComponents: .date)
+                Button("Clear \(title.lowercased())", systemImage: "minus.circle.fill") { withAnimation { isOn = false } }
+                    .labelStyle(.iconOnly)
+                    .foregroundStyle(.secondary)
+                    .buttonStyle(.borderless)
+            }
+        } else {
+            LabeledContent(title) {
+                Button("Set date") { withAnimation { isOn = true } }
+                    .buttonStyle(.borderless)
+            }
+        }
+    }
+}
+
 struct CategoryFieldInput: View {
     let field: CategoryField
     @Binding var value: String
@@ -304,18 +459,11 @@ struct CategoryFieldInput: View {
         case .boolean:
             Toggle(label, isOn: Binding(get: { value == "true" }, set: { value = $0 ? "true" : "false" }))
         case .date:
-            HStack {
-                Toggle(label, isOn: Binding(
-                    get: { !value.isEmpty },
-                    set: { value = $0 ? Self.dayFormatter.string(from: .now) : "" }
-                ))
-            }
-            if !value.isEmpty {
-                DatePicker("Date", selection: Binding(
-                    get: { Self.dayFormatter.date(from: value) ?? .now },
-                    set: { value = Self.dayFormatter.string(from: $0) }
-                ), displayedComponents: .date)
-            }
+            DateRow(
+                title: label,
+                isOn: Binding(get: { !value.isEmpty }, set: { value = $0 ? Self.dayFormatter.string(from: .now) : "" }),
+                date: Binding(get: { Self.dayFormatter.date(from: value) ?? .now }, set: { value = Self.dayFormatter.string(from: $0) })
+            )
         }
     }
 

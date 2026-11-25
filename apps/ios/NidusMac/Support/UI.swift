@@ -315,6 +315,19 @@ enum Fmt {
 
     static func ms(_ date: Date) -> Double { (date.timeIntervalSince1970 * 1000).rounded() }
 
+    /// UTC midnight of the calendar day `date` shows here, the way the web stores a picked day
+    /// (purchase date, warranty end). Saving local time would shift the day for people west of UTC.
+    static func utcMidnight(_ date: Date) -> Double { date.utcMidnightMillis }
+
+    /// The local date to show in a date picker for a day stored as UTC midnight.
+    static func localDay(fromUTC ms: Double) -> Date { ms.localDayFromUTC }
+
+    /// A stored day (UTC midnight), or "—".
+    static func storedDay(_ ms: Double?) -> String {
+        guard let ms else { return "—" }
+        return utcDate(ms)
+    }
+
     static func title(_ raw: String) -> String {
         let spaced = raw.replacingOccurrences(of: "_", with: " ")
         return spaced.prefix(1).uppercased() + spaced.dropFirst()
@@ -335,6 +348,25 @@ enum Fmt {
 
 extension String {
     var trimmed: String { trimmingCharacters(in: .whitespacesAndNewlines) }
+}
+
+// MARK: - Alerts
+
+enum MacAlert {
+    /// An alert shown once the current sheet has closed, for news that outlives it.
+    @MainActor static func later(_ title: String, _ message: String) {
+        Task { @MainActor in
+            try? await Task.sleep(for: .milliseconds(400))
+            let alert = NSAlert()
+            alert.messageText = title
+            alert.informativeText = message
+            if let window = NSApp.keyWindow ?? NSApp.mainWindow {
+                alert.beginSheetModal(for: window) { _ in }
+            } else {
+                alert.runModal()
+            }
+        }
+    }
 }
 
 // MARK: - Files

@@ -13,6 +13,7 @@ struct SecurityView: View {
     @State private var recoveryCodes: [String] = []
     @State private var renaming: MySecurity.Passkey?
     @State private var nickname = ""
+    @State private var confirmSignOut = false
 
     enum CodePrompt: String, Identifiable {
         case disable = "disableTotp", regenerate = "regenerateRecoveryCodes"
@@ -36,6 +37,28 @@ struct SecurityView: View {
                 }
 
                 if security.passwordUser {
+                    Section {
+                        if let verified = security.emailVerifiedAt {
+                            LabeledContent(security.email ?? "Email") { Text("Confirmed \(verified.date.formatted(date: .abbreviated, time: .omitted))") }
+                        } else {
+                            LabeledContent(security.email ?? "Email") { Text("Not confirmed").foregroundStyle(.orange) }
+                            Button("Send confirmation email", systemImage: "envelope") {
+                                Task {
+                                    await runner.run {
+                                        struct R: Decodable { let sent: Bool; let email: String? }
+                                        let r: R = try await store.convex.mutation("emails:requestEmailVerification")
+                                        runner.notice = r.sent ? "We sent a link to \(r.email ?? "your email"). Open it to confirm." : "Your email is already confirmed."
+                                    }
+                                    await load()
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Email")
+                    } footer: {
+                        Text("A confirmed email lets you reset your password and receive security notices.")
+                    }
+
                     Section {
                         if let enabled = security.totpEnabledAt {
                             LabeledContent("Verification app") { Text("On since \(enabled.date.formatted(date: .abbreviated, time: .omitted))") }
@@ -86,6 +109,16 @@ struct SecurityView: View {
                 }
             }
 
+            if security != nil {
+                Section {
+                    Button("Sign out other sessions", systemImage: "rectangle.portrait.and.arrow.right", role: .destructive) { confirmSignOut = true }
+                } header: {
+                    Text("Sessions")
+                } footer: {
+                    Text("Ends every other place you're signed in: browsers, other phones and Macs. This device stays signed in.")
+                }
+            }
+
             if !activity.isEmpty {
                 Section("Recent activity") {
                     ForEach(activity) { event in
@@ -128,6 +161,21 @@ struct SecurityView: View {
             Button("Cancel", role: .cancel) {}
         } message: {
             Text("Enter a code from your verification app.")
+        }
+        .confirmationDialog("Sign out everywhere else?", isPresented: $confirmSignOut, titleVisibility: .visible) {
+            Button("Sign out other sessions", role: .destructive) {
+                Task {
+                    await runner.run {
+                        struct R: Decodable { let ended: Double }
+                        let r: R = try await store.convex.mutation("account:signOutOtherSessions")
+                        runner.notice = r.ended == 0 ? "You weren't signed in anywhere else." : "Signed out of \(r.ended.whole) other session\(r.ended == 1 ? "" : "s")."
+                    }
+                    await load()
+                }
+            }
+        }
+        .alert(runner.notice ?? "", isPresented: Binding(get: { runner.notice != nil && !confirmSignOut && codePrompt == nil }, set: { if !$0 { runner.notice = nil } })) {
+            Button("OK") { runner.notice = nil }
         }
         .alert("Rename passkey", isPresented: Binding(get: { renaming != nil }, set: { if !$0 { renaming = nil } })) {
             TextField("Name", text: $nickname)

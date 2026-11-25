@@ -281,6 +281,8 @@ struct StockMoveSheet: View {
     let type: StockMovementType
     let done: () -> Void
     @State private var quantity = 1
+    /// Transfers: what actually arrived. A difference from `quantity` goes to Review (`stock:confirmTransfer`).
+    @State private var arrived = 1
     @State private var from: ConvexID?
     @State private var to: ConvexID?
     @State private var reason = ""
@@ -290,7 +292,26 @@ struct StockMoveSheet: View {
     @State private var runner = ActionRunner()
 
     var body: some View {
-        FormSheet(title: "\(type.label) \(item.sku)", action: type.label, disabled: (type.needsFrom && from == nil) || (type.needsTo && to == nil), runner: runner, submit: {
+        FormSheet(title: "\(type.label) \(item.sku)", action: type == .transfer ? "Confirm Transfer" : type.label, disabled: (type.needsFrom && from == nil) || (type.needsTo && to == nil) || (type == .transfer && from == to), runner: runner, submit: {
+            if type == .transfer, let from, let to {
+                struct Result: Decodable { let applied: Bool; let discrepancyId: ConvexID? }
+                var args = Args()
+                args["stockItemId"] = item.id
+                args["fromLocationId"] = from
+                args["toLocationId"] = to
+                args["expectedQuantity"] = Double(quantity)
+                args["actualQuantity"] = Double(arrived)
+                args["idempotencyKey"] = "mac-\(UUID().uuidString)"
+                args["reason"] = reason.blankAsNil
+                let result: Result = try await store.convex.mutation("stock:confirmTransfer", args)
+                if !result.applied {
+                    MacAlert.later("On-hand was not changed", "The shortfall is under Inventory → Activity → Discrepancies.")
+                } else if result.discrepancyId != nil {
+                    MacAlert.later("Transfer recorded", "The quantity difference is under Inventory → Activity → Discrepancies.")
+                }
+                done()
+                return
+            }
             var input = StockMoveInput(stockItemId: item.id, movementType: type.rawValue, quantity: quantity, idempotencyKey: "mac-\(UUID().uuidString)")
             input.fromLocationId = type.needsFrom ? from : nil
             input.toLocationId = type.needsTo ? to : nil
@@ -304,7 +325,15 @@ struct StockMoveSheet: View {
             done()
         }) {
             Stepper(value: $quantity, in: (type == .adjustment ? -100_000 : 1)...100_000) {
-                LabeledContent("Quantity") { TextField("", value: $quantity, format: .number).frame(width: 80) }
+                LabeledContent(type == .transfer ? "Expected" : "Quantity") { TextField("", value: $quantity, format: .number).frame(width: 80) }
+            }
+            .onChange(of: quantity) { old, new in if arrived == old { arrived = new } }
+            if type == .transfer {
+                Stepper(value: $arrived, in: 0...100_000) {
+                    LabeledContent("Arrived") { TextField("", value: $arrived, format: .number).frame(width: 80) }
+                }
+                Text("The arrived quantity is what moves. A difference from the expected quantity goes to Review.")
+                    .font(.caption).foregroundStyle(.secondary)
             }
             if type.needsFrom {
                 Picker("From", selection: $from) {
@@ -683,6 +712,10 @@ struct CategoriesView: View {
                 Toggle("Show Archived", systemImage: "archivebox", isOn: $showArchived)
                     .help(showArchived ? "Hide archived categories" : "Show archived categories")
             }
+            ToolbarItem {
+                Button("Templates", systemImage: "square.on.square") { navigator.open(.categoryTemplates) }
+                    .help("Start a category from a template")
+            }
             if store.can("assets.write") || store.can("inventory.write") {
                 ToolbarItem { Button("New Category", systemImage: "plus") { creating = true }.keyboardShortcut("n", modifiers: .command) }
             }
@@ -722,6 +755,7 @@ struct CategoryDetailPage: View {
     let id: ConvexID
     @State private var editing = false
     @State private var addingField = false
+    @State private var savingTemplate = false
     @State private var runner = ActionRunner()
 
     var body: some View {
@@ -758,8 +792,12 @@ struct CategoryDetailPage: View {
                         ToolbarItem { Button("Archive", systemImage: "archivebox") { runner.run { try await store.convex.archiveCategory(id); await reload() } } }
                     }
                 }
+                if store.can("assets.write") {
+                    ToolbarItem { Button("Save as Template", systemImage: "square.on.square") { savingTemplate = true } }
+                }
             }
             .sheet(isPresented: $editing) { CategoryFormSheet(existing: category) { Task { await reload() } } }
+            .sheet(isPresented: $savingTemplate) { SaveCategoryAsTemplateSheet(category: category) }
             .sheet(isPresented: $addingField) { FieldFormSheet(categoryId: id) { Task { await reload() } } }
         }
         .runnerAlerts(runner)

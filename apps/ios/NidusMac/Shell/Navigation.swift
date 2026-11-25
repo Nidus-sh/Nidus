@@ -21,6 +21,7 @@ nonisolated enum MacRoute: Hashable, Codable {
     case mileageStatement
     case inventoryActivity
     case loanerDesk
+    case categoryTemplates
     case section(MacSection)
 }
 
@@ -278,6 +279,7 @@ final class Navigator {
         case ("assets", let id?) where id != "new": return .asset(id)
         case ("inventory", let id?): return .stock(id)
         case ("locations", let id?): return .location(id)
+        case ("categories", "templates"): return .categoryTemplates
         case ("categories", let id?): return .category(id)
         case ("invoices", let id?): return .invoice(id)
         case ("projects", let id?): return .project(id)

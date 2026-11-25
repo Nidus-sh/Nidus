@@ -219,6 +219,8 @@ private struct AssetDetailBody: View {
                         photoCard
                         purchaseCard
                         IntuneCard(asset: asset, reload: reload)
+                        LeaseReturnCard(asset: asset, reload: reload)
+                        RecordProjectsCard(kind: "asset", targetId: asset.id)
                         AssetModulesCards(assetId: asset.id, reloadAsset: reload)
                     }
                     .frame(width: 320)
@@ -344,7 +346,7 @@ private struct AssetDetailBody: View {
         Card(title: "Ownership and purchase", systemImage: "cart") {
             Form {
                 LabeledContent("Ownership", value: asset.ownershipOrOwned.label)
-                LabeledContent("Purchased", value: Fmt.date(asset.purchaseDate))
+                LabeledContent("Purchased", value: Fmt.storedDay(asset.purchaseDate))
                 LabeledContent(asset.ownershipOrOwned.costLabel, value: Fmt.money(asset.purchaseCostMinor, asset.purchaseCurrency))
                 if asset.ownershipOrOwned != .owned {
                     LabeledContent("Book value", value: "Not depreciated")
@@ -353,7 +355,7 @@ private struct AssetDetailBody: View {
                 }
                 Field("Vendor", asset.vendor)
                 Field("Cost center", asset.costCenter ?? asset.chargedCostCenter.map { "\($0) (holder's)" })
-                LabeledContent("Warranty ends", value: Fmt.date(asset.warrantyExpiresAt))
+                LabeledContent("Warranty ends", value: Fmt.storedDay(asset.warrantyExpiresAt))
             }
             .formStyle(.columns)
         }
@@ -432,9 +434,23 @@ private struct AssetDetailBody: View {
                     } placeholder: { Color.secondary.opacity(0.1) }
                     .frame(height: 110)
                     .clipShape(.rect(cornerRadius: 8))
+                    .overlay(alignment: .topLeading) {
+                        if photo.isPreview && photos.count > 1 {
+                            StatusBadge(text: "Preview", tone: .info).padding(6)
+                        }
+                    }
+                    .help(photo.isPreview ? "The preview photo, shown in lists" : "Right-click to use as the preview")
                     .contextMenu {
                         if let url = photo.url.flatMap(URL.init(string:)) {
                             Button("Open") { NSWorkspace.shared.open(url) }
+                        }
+                        if store.can("assets.write"), !photo.isPreview {
+                            Button("Use as Preview") {
+                                runner.run {
+                                    try await store.convex.call("mutation", "attachments:setPreview", Args(values: ["assetId": AnyEncodable(asset.id), "attachmentId": AnyEncodable(photo.id)]))
+                                    await reload()
+                                }
+                            }
                         }
                         if store.can("assets.write") {
                             Button("Delete Photo", role: .destructive) {
@@ -487,6 +503,7 @@ private struct IntuneCard: View {
     @State private var suggestion: IntuneSuggestion.Suggestion?
     @State private var intune: DeviceLink = .hidden
     @State private var datto: DeviceLink = .hidden
+    @State private var dattoRemote: DeviceLink = .hidden
     @State private var runner = ActionRunner()
 
     var body: some View {
@@ -506,6 +523,7 @@ private struct IntuneCard: View {
                     }
                     link("Open in Intune", intune)
                     link("Open in Datto", datto)
+                    link("Remote Control in Datto", dattoRemote)
                 }
             }
         }
@@ -515,12 +533,13 @@ private struct IntuneCard: View {
             // The queries are discovery:intuneDeviceLink and discovery:dattoDeviceLink.
             intune = (try? await store.convex.deviceLink("intuneDeviceLink", assetId: asset.id)) ?? .hidden
             datto = (try? await store.convex.deviceLink("dattoDeviceLink", assetId: asset.id)) ?? .hidden
+            dattoRemote = (try? await store.convex.deviceLink("dattoWebRemoteLink", assetId: asset.id)) ?? .hidden
         }
         .runnerAlerts(runner)
     }
 
     private var hasLink: Bool {
-        if case .hidden = intune, case .hidden = datto { return false }
+        if case .hidden = intune, case .hidden = datto, case .hidden = dattoRemote { return false }
         return true
     }
 
@@ -535,6 +554,7 @@ private struct IntuneCard: View {
 
 // MARK: - Form
 
+/// New and edit asset. Same fields and rules as the web's New asset page and edit form.
 struct AssetFormSheet: View {
     @Environment(SessionStore.self) private var store
     let existing: AssetDetail?
@@ -554,25 +574,58 @@ struct AssetFormSheet: View {
     @State private var purchaseDate = Date()
     @State private var cost = ""
     @State private var ownership: AssetOwnership = .owned
-    @State private var currency = "USD"
+    @State private var currency = ""
     @State private var vendor = ""
     @State private var hasWarranty = false
     @State private var warranty = Date()
     @State private var notes = ""
-    @State private var fields: [CategoryField] = []
+    @State private var category: CategoryDetail?
+    @State private var loadingFields = false
     @State private var values: [String: String] = [:]
+    /// The category the field values belong to, so switching category starts them fresh.
+    @State private var valuesCategory: ConvexID?
     @State private var extra: [ExtraFieldRow] = []
+    @State private var invoiceFile: URL?
+    @State private var invoiceNumber = ""
     @State private var runner = ActionRunner()
 
+    private var fields: [CategoryField] { category?.fields.filter { !$0.isArchived } ?? [] }
+    private var missing: [String] {
+        var list: [String] = []
+        if tag.trimmed.isEmpty { list.append("an asset tag") }
+        if name.trimmed.isEmpty { list.append("a name") }
+        if categoryId == nil { list.append("a category") }
+        return list
+    }
+
     var body: some View {
-        FormSheet(title: existing == nil ? "New Asset" : "Edit \(existing!.assetTag)", disabled: tag.trimmed.isEmpty || name.trimmed.isEmpty || categoryId == nil, width: 600, runner: runner, submit: submit) {
+        FormSheet(
+            title: existing == nil ? "New Asset" : "Edit \(existing!.assetTag)",
+            action: existing == nil ? "Create Asset" : "Save",
+            disabled: !missing.isEmpty || loadingFields,
+            width: 620,
+            runner: runner,
+            submit: submit
+        ) {
             Section {
-                TextField("Asset tag", text: $tag)
-                TextField("Name", text: $name)
+                TextField("Asset tag", text: $tag, prompt: Text("e.g. LT-1042"))
+                    .autocorrectionDisabled()
+                TextField("Name", text: $name, prompt: Text("e.g. Priya's MacBook Pro"))
                 CategoryPicker(title: "Category", selection: $categoryId)
-                TextField("Make", text: $make)
-                TextField("Model", text: $model)
+                TextField("Make", text: $make, prompt: Text("e.g. Apple"))
+                TextField("Model", text: $model, prompt: Text("e.g. MacBook Pro 14\""))
                 TextField("Serials", text: $serials, prompt: Text("Comma-separated, primary first"))
+                    .autocorrectionDisabled()
+            } header: {
+                Text("Identity")
+            } footer: {
+                if !missing.isEmpty {
+                    Text("Add \(ListFormatter.localizedString(byJoining: missing)) to \(existing == nil ? "create the asset" : "save").")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if let existing, tag.trimmed != existing.assetTag {
+                    Text("Labels printed with \(existing.assetTag) will still scan.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             Section {
                 Picker("Status", selection: $status) {
@@ -582,14 +635,18 @@ struct AssetFormSheet: View {
                 Picker("Condition", selection: $condition) { ForEach(AssetCondition.allCases) { Text($0.label).tag($0) } }
                 LiveLocationPicker(title: "Location", selection: $locationId)
                     .disabled(held)
+            } header: {
+                Text("Status and location")
             } footer: {
                 if held {
                     Text("Return the asset to change its status, or move it with a transfer.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            if !fields.isEmpty {
-                Section("Category fields") {
+            if loadingFields {
+                Section { HStack { ProgressView().controlSize(.small); Text("Loading category fields…").foregroundStyle(.secondary) } }
+            } else if !fields.isEmpty {
+                Section("\(category?.name ?? "Category") fields") {
                     ForEach(fields) { field in fieldEditor(field) }
                 }
             }
@@ -597,24 +654,54 @@ struct AssetFormSheet: View {
                 Picker("Ownership", selection: $ownership) {
                     ForEach(AssetOwnership.allCases) { Text($0.label).tag($0) }
                 }
-                Toggle("Purchase date", isOn: $hasPurchaseDate)
-                if hasPurchaseDate { DatePicker("Purchased", selection: $purchaseDate, displayedComponents: .date) }
-                TextField(ownership.costLabel, text: $cost, prompt: Text("0.00"))
+                OptionalDateRow(title: "Purchase date", isOn: $hasPurchaseDate, date: $purchaseDate)
+                OptionalDateRow(title: "Warranty ends", isOn: $hasWarranty, date: $warranty)
+                TextField(ownership.costLabel, text: $cost, prompt: Text("1299.00"))
                 TextField("Currency", text: $currency, prompt: Text("USD"))
+                    .autocorrectionDisabled()
+                    .onChange(of: currency) { _, value in
+                        let code = String(value.uppercased().filter(\.isLetter).prefix(3))
+                        if code != value { currency = code }
+                    }
                 TextField("Vendor", text: $vendor)
                 TextField("Cost center", text: $costCenter, prompt: Text(costCenterPrompt))
-                Toggle("Warranty", isOn: $hasWarranty)
-                if hasWarranty { DatePicker("Warranty ends", selection: $warranty, displayedComponents: .date) }
             } header: {
                 Text("Ownership and purchase")
             } footer: {
-                if ownership != .owned {
-                    Text("Not depreciated. Keep the lease terms on a lease contract.")
+                Text(ownership == .owned
+                     ? "Cost and currency are saved together. Leave both blank if you don't have them yet."
+                     : "Not depreciated. Keep the lease terms on a lease contract.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+            ExtraFieldsEditor(rows: $extra)
+            if existing == nil, store.has("invoices") {
+                Section {
+                    LabeledContent("Invoice file") {
+                        HStack {
+                            if let invoiceFile {
+                                Text(invoiceFile.lastPathComponent).lineLimit(1).truncationMode(.middle)
+                                Button { self.invoiceFile = nil } label: { Image(systemName: "xmark.circle.fill") }
+                                    .buttonStyle(.borderless)
+                                    .help("Remove the file")
+                            }
+                            Button(invoiceFile == nil ? "Choose…" : "Change…") {
+                                if let url = MacFiles.pick([.pdf, .jpeg, .png, .webP]) { invoiceFile = url }
+                            }
+                        }
+                    }
+                    TextField("Invoice number", text: $invoiceNumber, prompt: Text("INV-1042"))
+                } header: {
+                    Text("Invoice")
+                } footer: {
+                    Text("Optional. PDF, JPEG, PNG or WebP, up to 25 MB. The same file or number is stored once and can be linked to other assets and stock.")
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
-            ExtraFieldsEditor(rows: $extra)
-            Section("Notes") { TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...8) }
+            Section("Notes") {
+                TextField("Notes", text: $notes, prompt: Text("Anything worth knowing about this asset"), axis: .vertical)
+                    .labelsHidden()
+                    .lineLimit(3...8)
+            }
         }
         .onAppear(perform: fill)
         .task(id: categoryId) { await loadFields() }
@@ -645,8 +732,20 @@ struct AssetFormSheet: View {
                 ForEach(field.allowedValues, id: \.self) { Text($0).tag($0) }
             }
         case .date:
-            TextField(label, text: binding, prompt: Text("YYYY-MM-DD"))
-        case .number, .text:
+            OptionalDateRow(
+                title: label,
+                isOn: Binding(
+                    get: { !binding.wrappedValue.isEmpty },
+                    set: { binding.wrappedValue = $0 ? Fmt.dayString(Date()) : "" }
+                ),
+                date: Binding(
+                    get: { Fmt.dayFormatter.date(from: binding.wrappedValue) ?? Date() },
+                    set: { binding.wrappedValue = Fmt.dayString($0) }
+                )
+            )
+        case .number:
+            TextField(label, text: binding, prompt: Text("0"))
+        case .text:
             TextField(label, text: binding)
         }
     }
@@ -660,24 +759,31 @@ struct AssetFormSheet: View {
         serials = a.serials.sorted { $0.isPrimary && !$1.isPrimary }.map(\.serialRaw).joined(separator: ", ")
         costCenter = a.costCenter ?? ""
         categoryId = a.categoryId
+        valuesCategory = a.categoryId
         status = a.status
         condition = a.condition
         locationId = a.locationId
-        if let d = a.purchaseDate { hasPurchaseDate = true; purchaseDate = d.date }
+        if let d = a.purchaseDate { hasPurchaseDate = true; purchaseDate = Fmt.localDay(fromUTC: d) }
         cost = Fmt.major(a.purchaseCostMinor)
-        currency = a.purchaseCurrency ?? "USD"
+        currency = a.purchaseCurrency ?? ""
         vendor = a.vendor ?? ""
         ownership = a.ownershipOrOwned
-        if let w = a.warrantyExpiresAt { hasWarranty = true; warranty = w.date }
+        if let w = a.warrantyExpiresAt { hasWarranty = true; warranty = Fmt.localDay(fromUTC: w) }
         notes = a.notes ?? ""
         extra = ExtraFieldsEditor.rows(a.extraFields)
         for value in a.customFields { values[value.key] = Self.plain(value.valueJson) }
     }
 
     private func loadFields() async {
-        guard let categoryId else { fields = []; return }
-        let detail = try? await store.convex.category(categoryId)
-        fields = detail?.fields.filter { !$0.isArchived } ?? []
+        // A different category has different fields: don't carry the old values over.
+        if categoryId != valuesCategory {
+            values = [:]
+            valuesCategory = categoryId
+        }
+        guard let categoryId else { category = nil; return }
+        loadingFields = true
+        defer { loadingFields = false }
+        category = try? await store.convex.category(categoryId)
         for field in fields where values[field.key] == nil {
             if let json = field.defaultJson { values[field.key] = Self.plain(json) }
         }
@@ -702,8 +808,25 @@ struct AssetFormSheet: View {
             }
             custom.append(CustomFieldValue(key: field.key, valueJson: json))
         }
-        if !cost.trimmed.isEmpty && Fmt.minor(from: cost) == nil {
+        let minor = Fmt.minor(from: cost)
+        if !cost.trimmed.isEmpty && (minor == nil || minor! < 0) {
             throw NidusError(message: "Purchase cost must be a positive amount with up to two decimal places.")
+        }
+        // Like the web: a cost with no currency is the company's usual USD; a currency with no cost is dropped.
+        let code = currency.trimmed.isEmpty ? "USD" : currency.trimmed.uppercased()
+        if minor != nil, code.count != 3 { throw NidusError(message: "Currency must be a 3-letter code, like USD.") }
+        let extraFields = ExtraFieldsEditor.fields(extra)
+        if extra.contains(where: { ($0.label.trimmed.isEmpty) != ($0.value.trimmed.isEmpty) }) {
+            throw NidusError(message: "Each custom field needs both a name and a value.")
+        }
+        if existing == nil, !invoiceNumber.trimmed.isEmpty, invoiceFile == nil {
+            throw NidusError(message: "Choose the invoice file, or clear the invoice number.")
+        }
+        var invoiceData: Data?
+        if existing == nil, let invoiceFile {
+            let data = try Data(contentsOf: invoiceFile)
+            if data.count > 25 * 1024 * 1024 { throw NidusError(message: "The invoice file is over 25 MB.") }
+            invoiceData = data
         }
         let serialList = serials.split(whereSeparator: { $0 == "," || $0 == "\n" })
             .map { String($0).trimmed }
@@ -715,22 +838,34 @@ struct AssetFormSheet: View {
             assetId: existing?.id, assetTag: tag.trimmed, categoryId: categoryId, name: name.trimmed,
             make: make.blankAsNil, model: model.blankAsNil, condition: condition, status: held ? existing!.status : status,
             locationId: held ? existing?.locationId : locationId,
-            purchaseDate: hasPurchaseDate ? purchaseDate.millis : nil,
-            purchaseCostMinor: Fmt.minor(from: cost), purchaseCurrency: Fmt.minor(from: cost) == nil ? nil : currency.trimmed.uppercased(),
-            vendor: vendor.blankAsNil, warrantyExpiresAt: hasWarranty ? warranty.millis : nil,
+            purchaseDate: hasPurchaseDate ? Fmt.utcMidnight(purchaseDate) : nil,
+            purchaseCostMinor: minor, purchaseCurrency: minor == nil ? nil : code,
+            vendor: vendor.blankAsNil, warrantyExpiresAt: hasWarranty ? Fmt.utcMidnight(warranty) : nil,
             // Sent only when it changed (or is not owned on create), so an older server never sees it unasked.
             ownership: ownership == (existing?.ownershipOrOwned ?? .owned) ? nil : ownership,
             notes: notes.blankAsNil,
             serials: serialList, customFields: fields.isEmpty && existing?.categoryId == categoryId ? existing?.customFields ?? [] : custom,
-            extraFields: ExtraFieldsEditor.fields(extra),
+            extraFields: extraFields,
             costCenter: existing == nil ? (center.isEmpty ? nil : Nullable(center)) : Nullable(center.isEmpty ? nil : center)
         )
         if let existing {
             try await store.convex.updateAsset(input)
             saved(existing.id)
-        } else {
-            saved(try await store.convex.createAsset(input))
+            return
         }
+        let id = try await store.convex.createAsset(input)
+        if let invoiceFile, let invoiceData {
+            do {
+                try await store.convex.uploadInvoice(
+                    invoiceData, fileName: invoiceFile.lastPathComponent, contentType: MacFiles.contentType(of: invoiceFile),
+                    number: invoiceNumber.blankAsNil, assetId: id, stockItemId: nil
+                )
+            } catch {
+                // The sheet closes once the asset exists, so say it after, on the window.
+                MacAlert.later("The asset was created, but the invoice wasn't saved", error.localizedDescription + " Link it from the asset page.")
+            }
+        }
+        saved(id)
     }
 
     static func plain(_ json: String) -> String {

@@ -30,30 +30,67 @@ nonisolated struct MacDashboard: Decodable {
         let warrantyExpiring30: Double
         let capped: Bool
     }
-    let tasks: [Dashboard.Task]
+    struct Card: Decodable, Identifiable {
+        let key: String
+        let label: String
+        let available: Bool
+        let hidden: Bool
+        var id: String { key }
+    }
+    struct Reliability: Decodable {
+        let openReviews: Double
+        let replacementRecommended: Double
+    }
+    /// Null when the person hid the Tasks card.
+    let tasks: [Dashboard.Task]?
     let assetKpis: Dashboard.AssetKpis?
     let alertSummary: Dashboard.AlertSummary?
     let integrations: [Integration]?
     let financial: Financial?
+    let reliability: Reliability?
+    /// The cards this person may see and which they hid (Customize). Missing on older servers: show everything.
+    let cards: [Card]?
+
+    func shows(_ key: String) -> Bool {
+        guard let cards else { return true }
+        return cards.contains { $0.key == key && $0.available && !$0.hidden }
+    }
+}
+
+/// Projects-and-field work for the dashboard (web `ProjectWorkCards`).
+private struct WorkSummary {
+    struct OverBudget: Decodable, Identifiable {
+        let id: ConvexID
+        let name: String
+        let spentMinor: Double
+        let budgetMinor: Double
+        let currency: String
+    }
+    var waiting: Double = 0
+    var overBudget: [OverBudget] = []
 }
 
 struct DashboardView: View {
     @Environment(SessionStore.self) private var store
     @Environment(Navigator.self) private var navigator
 
+    @State private var customizing = false
+
     private struct Data {
         var dashboard: MacDashboard
         var acknowledgments: [PendingAcknowledgment]
         var mine: [MyAssignment]
         var tasks: [MyTask]
+        var work: WorkSummary
     }
 
     var body: some View {
         Loaded(load: load) { data, reload in
+            let board = data.dashboard
             ScrollView {
                 VStack(alignment: .leading, spacing: 20) {
                     PageHeader(title: "Good \(greeting), \(firstName)", subtitle: store.access?.company?.brandName)
-                    if let kpis = data.dashboard.assetKpis {
+                    if board.shows("asset_kpis"), let kpis = board.assetKpis {
                         LazyVGrid(columns: [GridItem(.adaptive(minimum: 180), spacing: 12)], spacing: 12) {
                             KPI(title: "Active assets", value: kpis.active.whole, systemImage: "shippingbox") { navigator.go(.assets) }
                             KPI(title: "Assigned", value: kpis.assigned.whole, systemImage: "person.crop.circle.badge.checkmark") { navigator.go(.assets) }
@@ -61,16 +98,26 @@ struct DashboardView: View {
                             KPI(title: "Missing from source", value: kpis.sourceAbsent.whole, systemImage: "exclamationmark.magnifyingglass") {
                                 if store.visible(.discovery) { navigator.go(.discovery) }
                             }
-                            if let alerts = data.dashboard.alertSummary {
+                            if board.shows("alerts"), let alerts = board.alertSummary {
                                 KPI(title: alerts.urgentUnread > 0 ? "Unread (\(alerts.urgentUnread.whole) urgent)" : "Unread alerts", value: alerts.unread.whole, systemImage: "bell") { navigator.go(.inbox) }
                             }
                         }
                     }
                     HStack(alignment: .top, spacing: 16) {
                         VStack(spacing: 16) {
-                            if !data.dashboard.tasks.isEmpty {
+                            if data.work.waiting > 0 {
+                                Card(title: "Waiting for your approval", systemImage: "checkmark.seal") {
+                                    HStack {
+                                        let count = data.work.waiting
+                                        Text("\(count.whole)\(count >= 100 ? "+" : "") trip or time entr\(count == 1 ? "y" : "ies") submitted.")
+                                        Spacer()
+                                        Button("Review") { navigator.go(.approvals) }.buttonStyle(.borderedProminent)
+                                    }
+                                }
+                            }
+                            if board.shows("tasks"), let tasks = board.tasks, !tasks.isEmpty {
                                 Card(title: "Needs attention", systemImage: "checklist") {
-                                    ForEach(data.dashboard.tasks) { task in
+                                    ForEach(tasks) { task in
                                         HStack {
                                             Text(task.title)
                                             Spacer()
@@ -111,7 +158,26 @@ struct DashboardView: View {
                             }
                         }
                         VStack(spacing: 16) {
-                            if let financial = data.dashboard.financial {
+                            if board.shows("reliability"), let reliability = board.reliability {
+                                Card(title: "Reliability", systemImage: "lifepreserver") {
+                                    LabeledContent("Open reviews", value: reliability.openReviews.whole)
+                                    LabeledContent("Replacement recommended", value: reliability.replacementRecommended.whole)
+                                    if store.visible(.support) { Button("Open Support") { navigator.go(.support) }.buttonStyle(.link) }
+                                }
+                            }
+                            if !data.work.overBudget.isEmpty {
+                                Card(title: "Projects over budget", systemImage: "exclamationmark.triangle") {
+                                    ForEach(data.work.overBudget.prefix(8)) { project in
+                                        HStack {
+                                            RouteButton(project.name, .project(project.id))
+                                            Spacer()
+                                            Text("\(Fmt.money(project.spentMinor, project.currency)) of \(Fmt.money(project.budgetMinor, project.currency))")
+                                                .monospacedDigit().foregroundStyle(.red)
+                                        }
+                                    }
+                                }
+                            }
+                            if board.shows("financial"), let financial = board.financial {
                                 Card(title: "Financial snapshot", systemImage: "banknote") {
                                     ForEach(financial.currencies) { row in
                                         LabeledContent("Book value (\(row.currency))", value: Fmt.money(row.bookValueMinor, row.currency))
@@ -122,7 +188,7 @@ struct DashboardView: View {
                                 }
                             }
                             // Only integrations that are turned on and set up, as on the web dashboard.
-                            if let integrations = data.dashboard.integrations?.filter({ $0.enabled && $0.configured }), !integrations.isEmpty {
+                            if board.shows("integrations"), let integrations = board.integrations?.filter({ $0.enabled && $0.configured }), !integrations.isEmpty {
                                 Card(title: "Integrations", systemImage: "puzzlepiece.extension") {
                                     ForEach(integrations) { item in
                                         HStack {
@@ -140,6 +206,14 @@ struct DashboardView: View {
                 }
                 .padding(24)
             }
+            .toolbar {
+                if let cards = board.cards, cards.contains(where: \.available) {
+                    ToolbarItem { Button("Customize", systemImage: "slider.horizontal.3") { customizing = true } }
+                }
+            }
+            .sheet(isPresented: $customizing) {
+                DashboardCardsSheet(cards: (board.cards ?? []).filter(\.available)) { Task { await reload() } }
+            }
         }
     }
 
@@ -154,7 +228,51 @@ struct DashboardView: View {
         async let acks = (try? store.convex.pendingAcknowledgments()) ?? []
         async let mine = (try? store.convex.myAssignments()) ?? []
         async let tasks = store.has("projects") ? ((try? await store.convex.myTasks()) ?? []) : []
-        return try await Data(dashboard: dashboard, acknowledgments: acks, mine: mine, tasks: tasks)
+        async let work = loadWork()
+        return try await Data(dashboard: dashboard, acknowledgments: acks, mine: mine, tasks: tasks, work: work)
+    }
+
+    private func loadWork() async -> WorkSummary {
+        var work = WorkSummary()
+        if store.has("approvals") {
+            struct R: Decodable { let count: Double }
+            work.waiting = ((try? await store.convex.query("approvals:waiting")) as R?)?.count ?? 0
+        }
+        if store.has("projectCosts") {
+            struct R: Decodable { let projects: [WorkSummary.OverBudget] }
+            work.overBudget = ((try? await store.convex.query("projects:overBudget")) as R?)?.projects ?? []
+        }
+        return work
+    }
+}
+
+/// Which dashboard cards this person sees (web Profile → Dashboard). Saved per person, per company.
+private struct DashboardCardsSheet: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let cards: [MacDashboard.Card]
+    let saved: () -> Void
+    @State private var hidden: Set<String> = []
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        FormSheet(title: "Customize Dashboard", runner: runner, submit: {
+            try await store.convex.call("mutation", "reporting:setDashboardLayout", Args(values: ["hiddenCardKeys": AnyEncodable(Array(hidden).sorted())]))
+            saved()
+        }) {
+            Section {
+                ForEach(cards) { card in
+                    Toggle(card.label, isOn: Binding(
+                        get: { !hidden.contains(card.key) },
+                        set: { show in if show { hidden.remove(card.key) } else { hidden.insert(card.key) } }
+                    ))
+                    .toggleStyle(.checkbox)
+                }
+            } footer: {
+                Text("Saved for you in this company, on the web and in the apps.").font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .onAppear { hidden = Set(cards.filter(\.hidden).map(\.key)) }
     }
 }
 

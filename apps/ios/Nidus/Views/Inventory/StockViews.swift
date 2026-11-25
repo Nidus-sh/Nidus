@@ -276,6 +276,9 @@ struct StockMoveSheet: View {
     var done: () -> Void
 
     @State private var quantity = 1
+    /// Transfers: what actually arrived. A difference goes to the discrepancy list (`stock:confirmTransfer`).
+    @State private var arrived = 1
+    @State private var transferNote: String?
     @State private var fromId: ConvexID?
     @State private var toId: ConvexID?
     @State private var recipient: Recipient?
@@ -295,16 +298,28 @@ struct StockMoveSheet: View {
                         ForEach(StockMovementType.allCases) { Text($0.label).tag($0) }
                     }
                     Stepper(value: $quantity, in: type == .adjustment ? -100_000...100_000 : 1...100_000) {
-                        LabeledContent("Quantity") {
+                        LabeledContent(type == .transfer ? "Expected" : "Quantity") {
                             TextField("Quantity", value: $quantity, format: .number)
                                 .keyboardType(.numbersAndPunctuation)
                                 .multilineTextAlignment(.trailing)
                                 .monospacedDigit()
                         }
                     }
+                    if type == .transfer {
+                        Stepper(value: $arrived, in: 0...100_000) {
+                            LabeledContent("Arrived") {
+                                TextField("Arrived", value: $arrived, format: .number)
+                                    .keyboardType(.numberPad)
+                                    .multilineTextAlignment(.trailing)
+                                    .monospacedDigit()
+                            }
+                        }
+                    }
                 } footer: {
                     if type == .adjustment {
                         Text("Use a negative number to remove stock.")
+                    } else if type == .transfer {
+                        Text("The arrived quantity is what moves. A difference from the expected quantity goes to the discrepancy list.")
                     }
                 }
 
@@ -350,6 +365,10 @@ struct StockMoveSheet: View {
                 if fromId == nil { fromId = item.balances.max(by: { $0.quantity < $1.quantity })?.locationId }
                 if toId == nil, item.balances.count == 1 { toId = item.balances.first?.locationId }
             }
+            .onChange(of: quantity) { old, new in if arrived == old { arrived = new } }
+            .alert("Transfer recorded", isPresented: Binding(get: { transferNote != nil }, set: { if !$0 { transferNote = nil } })) {
+                Button("OK") { done(); dismiss() }
+            } message: { Text(transferNote ?? "") }
             .onChange(of: type) { _, _ in
                 if type != .adjustment, quantity < 1 { quantity = 1 }
                 idempotencyKey = "ios-\(UUID().uuidString)"
@@ -366,6 +385,31 @@ struct StockMoveSheet: View {
     private func submit() async {
         busy = true
         defer { busy = false }
+        if type == .transfer, let fromId, let toId {
+            struct Result: Decodable { let applied: Bool; let discrepancyId: ConvexID? }
+            var args = Args()
+            args["stockItemId"] = item.id
+            args["fromLocationId"] = fromId
+            args["toLocationId"] = toId
+            args["expectedQuantity"] = Double(quantity)
+            args["actualQuantity"] = Double(arrived)
+            args["idempotencyKey"] = idempotencyKey
+            args["reason"] = reason.nilIfBlank
+            do {
+                let result: Result = try await store.convex.mutation("stock:confirmTransfer", args)
+                if !result.applied {
+                    transferNote = "On-hand was not changed. The shortfall is in the discrepancy list."
+                } else if result.discrepancyId != nil {
+                    transferNote = "The quantity difference is in the discrepancy list."
+                } else {
+                    done()
+                    dismiss()
+                }
+            } catch {
+                self.error = error.localizedDescription
+            }
+            return
+        }
         do {
             try await store.convex.moveStock(StockMoveInput(
                 stockItemId: item.id,

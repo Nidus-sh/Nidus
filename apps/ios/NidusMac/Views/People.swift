@@ -185,6 +185,11 @@ private struct DirectoryList: View {
                         Toggle("Show unlicensed (\(facets.unlicensedHidden.whole))", isOn: $showHidden).toggleStyle(.checkbox)
                     }
                     Spacer()
+                    if store.can("admin.access") {
+                        Button("Export CSV…", systemImage: "square.and.arrow.down") { exportCSV() }
+                            .labelStyle(.titleAndIcon)
+                            .help("The people these filters show, up to 5,000")
+                    }
                 }
                 .labelsHidden()
                 .padding(8)
@@ -200,6 +205,56 @@ private struct DirectoryList: View {
             done = false
             rows = []
             await loadMore()
+        }
+    }
+
+    /// Same columns as the web's people export.
+    private func exportCSV() {
+        struct Row: Decodable {
+            let displayName: String
+            let mail: String?
+            let userPrincipalName: String?
+            let jobTitle: String?
+            let department: String?
+            let costCenter: String?
+            let officeLocation: String?
+            let manager: String?
+            let employeeId: String?
+            let userType: String?
+            let unlicensed: Bool
+            let status: String
+            let edited: Bool?
+        }
+        struct Export: Decodable { let rows: [Row]; let capped: Bool; let costCenter: Bool }
+        Task {
+            do {
+                var args = Args()
+                args["search"] = search.blankAsNil
+                args["department"] = department
+                args["status"] = status
+                args["showHidden"] = showHidden
+                let data: Export = try await store.convex.query("directory:exportPeople", args)
+                func cell(_ value: String?) -> String {
+                    let text = value ?? ""
+                    return text.contains(where: { $0 == "," || $0 == "\"" || $0 == "\n" || $0 == "\r" }) ? "\"" + text.replacingOccurrences(of: "\"", with: "\"\"") + "\"" : text
+                }
+                var header = ["Name", "Email", "UPN", "Job title", "Department"]
+                if data.costCenter { header.append("Cost center") }
+                header += ["Office", "Manager", "Employee ID", "Type", "Licensed", "Status", "Edited in Nidus"]
+                var lines = [header.map(cell).joined(separator: ",")]
+                for r in data.rows {
+                    var fields: [String?] = [r.displayName, r.mail, r.userPrincipalName, r.jobTitle, r.department]
+                    if data.costCenter { fields.append(r.costCenter) }
+                    fields += [r.officeLocation, r.manager, r.employeeId, r.userType, r.unlicensed ? "no" : "yes", r.status, r.edited == true ? "yes" : ""]
+                    lines.append(fields.map(cell).joined(separator: ","))
+                }
+                let saved = MacFiles.save(Data(lines.joined(separator: "\r\n").utf8), suggestedName: "people-\(Fmt.dayString(Date())).csv")
+                if saved != nil, data.capped {
+                    MacAlert.later("Export stopped at 5,000 people", "Narrow the filters for the rest.")
+                }
+            } catch {
+                MacAlert.later("Export failed", error.localizedDescription)
+            }
         }
     }
 
@@ -328,6 +383,7 @@ struct AccountPersonPage: View {
     let userId: ConvexID
     let personId: ConvexID?
     @State private var requesting = false
+    @State private var checkingOut = false
     @State private var runner = ActionRunner()
 
     var body: some View {
@@ -360,12 +416,18 @@ struct AccountPersonPage: View {
                         }
                     }
                 }
+                if store.has("receipts"), store.can("assets.assign") || store.can("inventory.write") {
+                    ToolbarItem { Button("Check Out…", systemImage: "cart") { checkingOut = true } }
+                }
                 if store.has("receipts"), store.can("assets.assign") {
                     ToolbarItem { Button("Request Receipt", systemImage: "signature") { requesting = true } }
                 }
             }
             .sheet(isPresented: $requesting) {
                 RequestReceiptSheet(target: ReceiptTarget(userId: userId, personId: personId), title: data.person.displayName) { Task { await reload() } }
+            }
+            .sheet(isPresented: $checkingOut) {
+                CheckoutCartSheet(target: ReceiptTarget(userId: userId), title: data.person.displayName) { Task { await reload() } }
             }
         }
         .runnerAlerts(runner)
@@ -377,6 +439,7 @@ struct DirectoryPersonPage: View {
     let personId: ConvexID
     @State private var editing: String?
     @State private var requesting = false
+    @State private var checkingOut = false
     @State private var runner = ActionRunner()
 
     private struct Data { var detail: DirectoryPersonDetail; var holdings: DirectoryHoldings }
@@ -446,9 +509,15 @@ struct DirectoryPersonPage: View {
             }
             .navigationTitle(person.displayName)
             .toolbar {
+                if store.has("receipts"), store.can("assets.assign") || store.can("inventory.write") {
+                    ToolbarItem { Button("Check Out…", systemImage: "cart") { checkingOut = true } }
+                }
                 if store.has("receipts"), store.can("assets.assign") {
                     ToolbarItem { Button("Request Receipt", systemImage: "signature") { requesting = true } }
                 }
+            }
+            .sheet(isPresented: $checkingOut) {
+                CheckoutCartSheet(target: ReceiptTarget(personId: personId), title: person.displayName) { Task { await reload() } }
             }
             .sheet(item: Binding(get: { editing.map { EditBox(value: $0) } }, set: { editing = $0?.value })) { box in
                 TextPromptSheet(title: "Edit \(Self.editable.first { $0.key == box.value }?.label ?? box.value)", label: "Value", initial: value(person, box.value) ?? "") { text in

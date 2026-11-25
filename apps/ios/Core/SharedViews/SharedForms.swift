@@ -40,11 +40,34 @@ struct StockPicker: View {
     var pick: (StockItem) -> Void
     @State private var search = ""
     @State private var items: [StockItem] = []
+    @State private var selected: ConvexID?
 
     var body: some View {
+        #if os(macOS)
+        // A Mac list picks by selection: click a row (or use the arrow keys and Return).
+        List(items, selection: $selected) { item in
+            LabeledContent(item.name, value: item.sku).tag(item.id)
+        }
+        .onChange(of: selected) { _, id in
+            if let id, let item = items.first(where: { $0.id == id }) { pick(item) }
+        }
+        .modifier(StockPickerChrome(search: $search, items: $items))
+        #else
         List(items) { item in
             Button { pick(item) } label: { LabeledContent(item.name, value: item.sku) }.tint(.primary)
         }
+        .modifier(StockPickerChrome(search: $search, items: $items))
+        #endif
+    }
+}
+
+private struct StockPickerChrome: ViewModifier {
+    @Environment(SessionStore.self) private var store
+    @Binding var search: String
+    @Binding var items: [StockItem]
+
+    func body(content: Content) -> some View {
+        content
         .navigationTitle("Choose stock item")
         .inlineTitleOnPhone()
         .alwaysSearchable(text: $search, prompt: "Search")
@@ -65,7 +88,8 @@ struct LocationPicker: View {
     var body: some View {
         Picker(title, selection: $selection) {
             Text(noneLabel).tag(ConvexID?.none)
-            ForEach(locations) { location in
+            // Archived locations are hidden, except the one already chosen.
+            ForEach(locations.filter { !$0.isArchived || $0.id == selection }) { location in
                 Text(String(repeating: "   ", count: location.depth) + location.name + (location.code.map { " (\($0))" } ?? ""))
                     .tag(ConvexID?.some(location.id))
             }

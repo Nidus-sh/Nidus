@@ -648,6 +648,17 @@ nonisolated struct Dashboard: Decodable {
     let alertSummary: AlertSummary?
     let integrations: [Integration]?
 
+    private enum CodingKeys: String, CodingKey { case tasks, assetKpis, alertSummary, integrations }
+
+    init(from decoder: Decoder) throws {
+        let c = try decoder.container(keyedBy: CodingKeys.self)
+        // `tasks` is null when the person hid the Tasks card (web Profile → Dashboard).
+        tasks = try c.decodeIfPresent([Task].self, forKey: .tasks) ?? []
+        assetKpis = try c.decodeIfPresent(AssetKpis.self, forKey: .assetKpis)
+        alertSummary = try c.decodeIfPresent(AlertSummary.self, forKey: .alertSummary)
+        integrations = try c.decodeIfPresent([Integration].self, forKey: .integrations)
+    }
+
     /// Turned-on integrations, as the web dashboard lists them.
     var openIntegrations: [Integration] { (integrations ?? []).filter { $0.enabled && $0.configured != false } }
 }
