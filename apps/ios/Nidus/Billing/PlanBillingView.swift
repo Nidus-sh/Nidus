@@ -233,9 +233,19 @@ struct PlanBillingView: View {
         } header: {
             Text(billing.billedByApple ? "Change plan" : "Choose a plan")
         } footer: {
-            Text(billing.billedByApple
-                ? "Billed to the Apple account that bought it. Changes apply through the App Store; an upgrade starts now, a downgrade at the next renewal."
-                : "Billed to your Apple account and renews automatically until you cancel in Settings. Starter yearly is ten months for twelve.")
+            VStack(alignment: .leading, spacing: 8) {
+                Text(billing.billedByApple
+                    ? "Billed to the Apple account that bought it. Changes apply through the App Store; an upgrade starts now, a downgrade at the next renewal."
+                    : "Starter yearly is ten months for twelve.")
+                // Guideline 3.1.2: auto-renew terms and working Terms of Use / Privacy Policy links next to the purchase.
+                Text("Nidus plans are auto-renewing subscriptions, monthly or yearly as shown, at the price shown. Payment is charged to your Apple account when you confirm the purchase. The subscription renews automatically at the same price unless it is canceled at least 24 hours before the end of the current period, and your account is charged for the renewal within 24 hours before the period ends. Manage or cancel it in your Apple account settings.")
+                HStack(spacing: 16) {
+                    Link("Terms of Use (EULA)", destination: URL(string: "https://www.apple.com/legal/internet-services/itunes/dev/stdeula/")!)
+                    Link("Privacy Policy", destination: URL(string: "https://nidus.sh/privacy")!)
+                    Link("Nidus Terms", destination: URL(string: "https://nidus.sh/terms")!)
+                }
+                .font(.footnote.weight(.medium))
+            }
         }
 
         Section {
