@@ -1501,3 +1501,12 @@ PR previews (`preview-nidus-web.<account>.workers.dev`, dev Convex) could not si
 - `auth.ts` reads it **only while `SITE_URL` is loopback**, so it can never widen production sign-in even if set there by mistake.
 - Dev (`flippant-puma-801`) sets `ITAM_EXTRA_TRUSTED_ORIGINS=https://*.dev-4ba.workers.dev`. The session cookie on dev is already host-only (loopback `SITE_URL`), so it sticks on the workers.dev host.
 - The sign-in page now says when a request was refused before the password was checked; a wrong company, email or password is still one message.
+
+## Faster first load and marketing CTA cleanup (2026-11-24)
+
+- The browser's Convex client sets `initialAuthTokenReuse: true` (`apps/web/src/router.tsx`). The server render already hands it a fresh token (`initialToken`). Without the option, Convex fetched a second token as soon as the first was confirmed and re-authenticated, which re-ran every authenticated query and added a `convex/token` round trip before demo and app pages filled in. The option is marked experimental in Convex 1.48; if a Convex upgrade drops it, the client falls back to the old behaviour.
+- `components/connection-notice.tsx`: when the live connection is missing for 4 s, the app shell says it is still connecting (or reconnecting) and offers Reload, instead of leaving skeletons with no explanation on a slow network.
+- Ctrl K hides Scan unless the window is phone-width, like the sidebar (`md:hidden`), so both list the same Overview items. Typed text counts as searching until the debounce runs, so "No results." no longer flashes first.
+- Marketing heroes no longer use the kit's entrance (`data-enter`, `html.m-enter`). It held the headline, lead and buttons at opacity 0 for up to 700 ms, longer on slow networks until motion.js arrived.
+- Every marketing button uses the kit's CSS arrow glyph. The drawn `<Arrow />` (stem hidden until hover, so it read as ">") is gone. `.link` overrides in `nidus.css` keep `inline-flex` so the arrow keeps its gap.
+- While signup is closed, `InviteNote` (`kit/shell.tsx`) says signup is by invitation under the hero buttons, above the pricing plans and in the closing section.

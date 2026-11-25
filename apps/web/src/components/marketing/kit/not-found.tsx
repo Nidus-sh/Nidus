@@ -1,5 +1,5 @@
 import { useRouterState } from "@tanstack/react-router";
-import { Arrow, KitShell, Raw } from "~/components/marketing/kit/shell";
+import { KitShell, Raw } from "~/components/marketing/kit/shell";
 import { notFoundScan } from "~/components/marketing/kit/pieces";
 import { KIT_CSS, KIT_FONTS, kitInitScript } from "~/lib/kit-head";
 
@@ -26,7 +26,7 @@ export function KitNotFound() {
         <link key={href} rel="stylesheet" href={href} />
       ))}
       <KitShell close={{ title: "Track every device and spare in one place", line: "Start a trial, or walk through the live demo first." }}>
-        <section className="hero hero--split nx-404" data-enter aria-labelledby="hero-h">
+        <section className="hero hero--split nx-404" aria-labelledby="hero-h">
           <div className="wrap">
             <div className="hero-text grid hero__grid">
               <div className="hero__text span-5">
@@ -39,7 +39,6 @@ export function KitNotFound() {
                 <div className="btn-row">
                   <a className="btn btn--primary" href="/">
                     Back to home
-                    <Arrow />
                   </a>
                   <a className="btn btn--secondary" href="/doc">
                     Read the docs

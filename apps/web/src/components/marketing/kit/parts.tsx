@@ -1,6 +1,6 @@
 import type React from "react";
 import type { ReactNode } from "react";
-import { Arrow, Raw, useMainAction } from "~/components/marketing/kit/shell";
+import { InviteNote, Raw, useMainAction } from "~/components/marketing/kit/shell";
 import type { Faq } from "~/components/marketing/kit/content";
 import { isScreen } from "~/components/marketing/kit/pieces";
 
@@ -11,17 +11,19 @@ type Css = React.CSSProperties & Record<`--${string}`, string | number>;
 function HeroButtons({ secondary }: { secondary?: { href: string; label: string } }) {
   const action = useMainAction();
   return (
-    <div className="btn-row">
-      <a className="btn btn--primary" href={action.href}>
-        {action.label}
-        <Arrow />
-      </a>
-      {secondary ? (
-        <a className="btn btn--secondary" href={secondary.href}>
-          {secondary.label}
+    <>
+      <div className="btn-row">
+        <a className="btn btn--primary" href={action.href}>
+          {action.label}
         </a>
-      ) : null}
-    </div>
+        {secondary ? (
+          <a className="btn btn--secondary" href={secondary.href}>
+            {secondary.label}
+          </a>
+        ) : null}
+      </div>
+      <InviteNote />
+    </>
   );
 }
 
@@ -35,7 +37,7 @@ export function HeroSplit(props: {
   label: string;
 }) {
   return (
-    <section className="hero hero--split" data-enter aria-labelledby="hero-h">
+    <section className="hero hero--split" aria-labelledby="hero-h">
       <div className="wrap">
         <div className="hero-text grid hero__grid">
           <div className="hero__text span-5">
@@ -73,7 +75,7 @@ export function HeroCollage(props: {
   label: string;
 }) {
   return (
-    <section className="hero hero--collage" data-enter aria-labelledby="hero-h">
+    <section className="hero hero--collage" aria-labelledby="hero-h">
       <div className="wrap">
         <div className="hero-text grid hero__grid">
           <div className="hero__text span-5">
@@ -98,7 +100,7 @@ export function HeroTriptych(props: { title: string; lead: string; pieces: [stri
   const action = useMainAction();
   const [tall, top, bottom] = props.pieces;
   return (
-    <section className="hero hero--triptych" data-enter aria-labelledby="hero-h">
+    <section className="hero hero--triptych" aria-labelledby="hero-h">
       <div className="wrap">
         <div className="hero-text grid hero__grid">
           <div className="span-3">
@@ -134,7 +136,7 @@ export function HeroCentred(props: {
 }) {
   const html = props.bare ? props.window : `<div class="ly-piece nx-centre-piece" aria-hidden="true">${props.window}</div>`;
   return (
-    <section className="hero hero--centred" data-enter aria-labelledby="hero-h">
+    <section className="hero hero--centred" aria-labelledby="hero-h">
       <div className="wrap">
         <div className="hero-text">
           <div className="hero__c">

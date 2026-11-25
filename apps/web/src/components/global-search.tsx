@@ -22,6 +22,7 @@ import {
 import { cn } from "~/lib/utils";
 import type { NavSection } from "~/lib/navigation";
 import { useFeature } from "~/lib/features";
+import { useSidebar } from "~/components/ui/sidebar";
 
 const SearchContext = createContext<{ open: () => void } | null>(null);
 
@@ -104,9 +105,12 @@ function SearchBody({
     canPeople && facets && !facets.hasDirectory && term ? { search: term, limit: 10 } : "skip",
   );
 
+  // Scan is a camera page: like the sidebar, list it only on a phone-width window.
+  const { isMobile } = useSidebar();
   const lower = text.trim().toLowerCase();
   const pages = sections
     .flatMap((section) => section.items.map((item) => ({ ...item, section: section.label })))
+    .filter((item) => isMobile || item.to !== "/scan")
     .filter(
       (item) =>
         !lower ||
@@ -117,11 +121,14 @@ function SearchBody({
   const people = facets?.hasDirectory
     ? (directory ?? []).map((person) => ({ id: person.id, name: person.displayName, detail: person.jobTitle, directory: true }))
     : (accounts?.people ?? []).map((person) => ({ id: person.id, name: person.displayName, detail: person.email, directory: false }));
+  // Typed text waits out the debounce before any query runs, so it counts as searching too:
+  // otherwise "No results." flashes before the first answer.
   const searching =
-    Boolean(term) &&
+    text.trim() !== term ||
+    (Boolean(term) &&
     ((canAssets && assets === undefined) ||
       (canStock && stock === undefined) ||
-      (canPeople && (facets === undefined || (facets.hasDirectory ? directory === undefined : accounts === undefined))));
+      (canPeople && (facets === undefined || (facets.hasDirectory ? directory === undefined : accounts === undefined)))));
 
   const go = (run: () => void) => {
     onDone();

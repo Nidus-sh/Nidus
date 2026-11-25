@@ -25,7 +25,7 @@ import { useState, type FormEvent } from "react";
 import type { Faq } from "~/components/marketing/kit/content";
 import { FaqSection, HeroCentred, HeroCollage, HeroSplit, HeroTriptych, ListSection, SplitSection } from "~/components/marketing/kit/parts";
 import { AUDIT, BILLING, DASHBOARD, ONBOARD, ROLE_CARD, ROLES, SIGN_IN, TENANT } from "~/components/marketing/kit/pieces";
-import { Arrow, KitShell, useMainAction } from "~/components/marketing/kit/shell";
+import { InviteNote, KitShell, useMainAction } from "~/components/marketing/kit/shell";
 import { useSignupOpen } from "~/lib/signup-cta";
 import { CONTACT_EMAIL } from "~/lib/seo";
 
@@ -138,6 +138,7 @@ export function PricingPage() {
               </button>
             </div>
           </div>
+          <InviteNote className="nx-invite--plans" />
           <div className="nx-plans">
             {plans.map((plan) => {
               const featured = plan.key === "business";
@@ -487,7 +488,6 @@ export function ContactPage() {
               {signupOpen ? (
                 <a className="link" href={action.href}>
                   {action.label}
-                  <Arrow />
                 </a>
               ) : null}
             </div>
