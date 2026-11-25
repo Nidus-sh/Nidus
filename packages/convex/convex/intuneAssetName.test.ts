@@ -217,12 +217,9 @@ describe("resync keeps names people typed", () => {
     });
     const seenAt = Date.now();
     await syncGraph(booted, [LAPTOP], seenAt);
-    const proposed = await booted.admin.query(api.discovery.queue, { bucket: "conflict" });
-    const candidate = proposed.candidates.find((row) => row.externalId === "intune-1");
-    if (!candidate) {
-      throw new Error("missing candidate");
-    }
-    await booted.admin.mutation(api.discovery.decide, { candidateId: candidate.id, decision: "approve_link", assetId });
+    // The serial matches, so the sync linked it even though the names differ.
+    const approved = await booted.admin.query(api.discovery.queue, { bucket: "approved" });
+    expect(approved.candidates.find((row) => row.externalId === "intune-1")?.proposedAssetTag).toBe("LAPTOP-9");
     await syncGraph(booted, [{ ...LAPTOP, deviceName: "LT-OTHER" }], seenAt + 1000);
     expect(await assetName(booted, assetId)).toBe("Front desk laptop");
   });

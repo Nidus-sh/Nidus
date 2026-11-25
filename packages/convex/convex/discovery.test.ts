@@ -268,7 +268,7 @@ describe("discovery sync and approval", () => {
     expect(JSON.stringify(otherSettings)).not.toContain("Ada desktop");
   });
 
-  test("requires a person to create or link, and blocks a second asset for the same serial or source device", async () => {
+  test("links a single serial match on sync, needs a person for the rest, and never makes a second asset for a serial", async () => {
     const { t, admin } = await boot();
     const categoryId = await category(admin);
     const access = await admin.query(api.authz.getMyAccess, {});
@@ -294,9 +294,12 @@ describe("discovery sync and approval", () => {
         { externalId: "fresh-1", name: "Brand new", serialRaw: "SN-FRESH-1", manufacturer: "HP", model: "Elite" },
       ],
     });
+    // A serial on exactly one asset is linked on sync, with no person in the loop.
     expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
-    const proposed = await admin.query(api.discovery.queue, { bucket: "proposed" });
-    const match = proposed.candidates.find((row) => row.externalId === "match-1");
+    expect((await admin.query(api.discovery.queue, { bucket: "proposed" })).candidates).toEqual([]);
+    const match = (await admin.query(api.discovery.queue, { bucket: "approved" })).candidates.find(
+      (row) => row.externalId === "match-1",
+    );
     expect(match?.proposedAssetTag).toBe("LAPTOP-1");
     if (!match) {
       throw new Error("missing match");
@@ -307,13 +310,7 @@ describe("discovery sync and approval", () => {
         decision: "approve_create",
         categoryId,
       }),
-    ).rejects.toThrow(/already has this serial/i);
-    const linked = await admin.mutation(api.discovery.decide, {
-      candidateId: match.id,
-      decision: "approve_link",
-    });
-    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(1);
-    expect((await admin.query(api.assets.get, { assetId: linked.assetId! })).status).toBe("in_stock");
+    ).rejects.toThrow(/already linked/i);
 
     const fresh = (await admin.query(api.discovery.queue, { bucket: "new" })).candidates.find(
       (row) => row.externalId === "fresh-1",
@@ -341,16 +338,41 @@ describe("discovery sync and approval", () => {
       seenAt: Date.now(),
       devices: [{ externalId: "datto-fresh", name: "Brand new", serialRaw: "SN-FRESH-1", model: "Other" }],
     });
-    const conflict = (await admin.query(api.discovery.queue, { bucket: "conflict" })).candidates.find(
+    // Another source with the same serial links to the same asset, never a second one.
+    const datto = (await admin.query(api.discovery.queue, { bucket: "approved" })).candidates.find(
       (row) => row.externalId === "datto-fresh",
     );
-    expect(conflict?.conflictFlags).toContain("precedence:intune");
-    if (!conflict) {
-      throw new Error("missing conflict");
+    expect(datto?.proposedAssetTag).toBe(created.assetTag);
+    expect((await admin.query(api.assets.list, {})).assets).toHaveLength(2);
+
+    // A serial on two assets still needs a person, and cannot become a third.
+    for (const tag of ["TWIN-1", "TWIN-2"]) {
+      await admin.mutation(api.assets.create, {
+        assetTag: tag,
+        categoryId,
+        name: tag,
+        condition: "good",
+        status: "in_stock",
+        serials: [{ serialRaw: "SN-TWIN", isPrimary: true }],
+        customFields: [],
+      });
+    }
+    await t.mutation(internal.discovery.applySyncBatch, {
+      tenantId,
+      provider: "intune",
+      seenAt: Date.now(),
+      devices: [{ externalId: "twin-device", name: "Twin", serialRaw: "SN-TWIN" }],
+    });
+    const twin = (await admin.query(api.discovery.queue, { bucket: "conflict" })).candidates.find(
+      (row) => row.externalId === "twin-device",
+    );
+    expect(twin?.conflictFlags).toContain("serial_ambiguous");
+    if (!twin) {
+      throw new Error("missing twin");
     }
     await expect(
       admin.mutation(api.discovery.decide, {
-        candidateId: conflict.id,
+        candidateId: twin.id,
         decision: "approve_create",
         categoryId,
       }),

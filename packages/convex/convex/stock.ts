@@ -8,6 +8,9 @@ import {
   effectiveReorderPoint,
   validateMoney,
   isValidReorderPoint,
+  assetSearchText,
+  canonicalAssetTag,
+  normalizeSerial,
   type ExtraField,
   type StockMovementType,
 } from "@itam/shared";
@@ -32,6 +35,10 @@ import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
 import { assertFeature, loadModules } from "./lib/features";
 import { assetCondition, extraField, stockMovementType } from "./validators";
+import { findAssetByTag, nextFreeAssetTags } from "./lib/assetTags";
+import { createAssetAs } from "./assets";
+import { assignAsset } from "./custody";
+import { autoLinkSerialMatches } from "./discovery";
 
 const MAX_QTY = 1_000_000;
 
@@ -198,12 +205,23 @@ export const get = query({
         recipientPersonId: row.recipientPersonId ?? null,
         recipientUserId: row.recipientUserId ?? null,
         issuedToLocationName: await locationName(row.issuedToLocationId),
+        assets: await issuedAssets(ctx, access.company._id, row.assetIds),
         reason: row.reason ?? null,
         createdAt: row.createdAt,
       });
     }
+    const category = item.categoryId ? await ctx.db.get(item.categoryId) : null;
     return {
       ...summarizeItem(item, access.company),
+      /** Its category is "both", so an issue can also make assets (`move` with `asAssets`). */
+      tracksAsAssets: Boolean(
+        category && category.tenantId === access.company._id && !category.isArchived && category.kind === "both",
+      ),
+      /** The viewer may issue as assets: also holds assets.write and assets.assign. */
+      canIssueAsAssets:
+        access.permissions.includes("inventory.write") &&
+        access.permissions.includes("assets.write") &&
+        access.permissions.includes("assets.assign"),
       defaultReorderPoint: companyReorderPoint(access.company),
       balances: ownBalances,
       movements: movementRows,
@@ -669,10 +687,23 @@ export const move = mutation({
     requestReceipt: v.optional(v.boolean()),
     /** Issue only (#88): the project the stock is used on. Needs Projects turned on. */
     projectId: v.optional(v.id("projects")),
+    /**
+     * Issue only: also make one asset per unit, assigned to the recipient.
+     * The item's category must be kind "both"; needs assets.write and
+     * assets.assign as well. One row per unit, at most ISSUE_AS_ASSETS_MAX.
+     */
+    asAssets: v.optional(
+      v.array(
+        v.object({
+          assetTag: v.string(),
+          serial: v.optional(v.string()),
+        }),
+      ),
+    ),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "inventory.write");
-    const { requestReceipt, ...movement } = args;
+    const { requestReceipt, asAssets, ...movement } = args;
     if (requestReceipt && movement.movementType !== "issue") {
       throw itamError("BAD_REQUEST", "Only an issue can ask for a signed receipt.");
     }
@@ -682,8 +713,19 @@ export const move = mutation({
       ...movement,
       scope: access.scope,
     });
-    if (!requestReceipt || result.replayed) {
-      return { ...result, receiptId: null };
+    if (result.replayed) {
+      const row = await ctx.db.get(result.movementId);
+      return { ...result, receiptId: null, assetIds: row?.assetIds ?? [], assetsCreated: null };
+    }
+    // Checked after the movement so a replay is answered first; a failed
+    // check throws and rolls the movement back with it.
+    const units = asAssets ? await checkIssueAsAssets(ctx, access, movement, asAssets) : null;
+    const issued = units ? await issueUnitsAsAssets(ctx, access, result.movementId, units) : null;
+    const assetIds = issued?.assetIds ?? [];
+    /** How many of `assetIds` are new; the rest were assets the company already had. */
+    const assetsCreated = issued?.created ?? 0;
+    if (!requestReceipt) {
+      return { ...result, receiptId: null, assetIds, assetsCreated };
     }
     const row = await ctx.db.get(result.movementId);
     if (!row || (!row.recipientUserId && !row.recipientPersonId)) {
@@ -702,13 +744,283 @@ export const move = mutation({
         ctx,
         access.company._id,
         recipient,
-        { assignmentIds: [], stockMovementIds: [row._id] },
+        { assignmentIds: issued?.assignmentIds ?? [], stockMovementIds: [row._id] },
         access,
       ),
     });
-    return { ...result, receiptId: receipt.receiptId };
+    return { ...result, receiptId: receipt.receiptId, assetIds, assetsCreated };
   },
 });
+
+async function issuedAssets(ctx: QueryCtx, tenantId: Id<"tenants">, ids: Id<"assets">[] | undefined) {
+  const rows: Array<{ id: Id<"assets">; assetTag: string }> = [];
+  for (const id of ids ?? []) {
+    const asset = await ctx.db.get(id);
+    if (asset && asset.tenantId === tenantId) {
+      rows.push({ id: asset._id, assetTag: asset.assetTag });
+    }
+  }
+  return rows;
+}
+
+/** Most units one issue can turn into assets (keeps the receipt under its line cap). */
+export const ISSUE_AS_ASSETS_MAX = 25;
+
+type MoveAccess = Awaited<ReturnType<typeof requireScoped>>;
+/**
+ * One unit of an issue-as-assets: a new asset to make, or an asset the company
+ * already has (found by its tag or serial) to hand over instead.
+ */
+type IssueUnit =
+  | { kind: "new"; assetTag: string; serialRaw: string | null }
+  | { kind: "existing"; asset: Doc<"assets">; serialRaw: string | null; addSerial: boolean };
+
+/** Free asset tags to prefill when issuing a stock item as assets. */
+export const suggestAssetTags = query({
+  args: { stockItemId: v.id("stockItems"), count: v.number() },
+  handler: async (ctx, args) => {
+    const access = await requireScoped(ctx, "inventory.write");
+    const item = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Stock item was not found.",
+    );
+    const count = Math.max(0, Math.min(ISSUE_AS_ASSETS_MAX, Math.floor(args.count)));
+    return await nextFreeAssetTags(ctx, access.company._id, item.sku, count);
+  },
+});
+
+/** Every check for an issue-as-assets request, before anything is written. */
+async function checkIssueAsAssets(
+  ctx: MutationCtx,
+  access: MoveAccess,
+  movement: {
+    stockItemId: Id<"stockItems">;
+    movementType: StockMovementType;
+    quantity: number;
+    recipientUserId?: Id<"users">;
+    recipientPersonId?: Id<"directoryPeople">;
+  },
+  rows: Array<{ assetTag: string; serial?: string }>,
+): Promise<{ item: Doc<"stockItems">; categoryId: Id<"categories">; units: IssueUnit[] }> {
+  if (movement.movementType !== "issue") {
+    throw itamError("BAD_REQUEST", "Only an issue can create assets.");
+  }
+  if (!access.permissions.includes("assets.write") || !access.permissions.includes("assets.assign")) {
+    throw itamError("FORBIDDEN", "Issuing as assets needs permission to create and assign assets.");
+  }
+  if (!movement.recipientUserId && !movement.recipientPersonId) {
+    throw itamError("BAD_REQUEST", "Choose who received it to issue it as assets.");
+  }
+  if (rows.length !== movement.quantity) {
+    throw itamError("BAD_REQUEST", "Give one asset tag for each unit issued.");
+  }
+  if (rows.length < 1 || rows.length > ISSUE_AS_ASSETS_MAX) {
+    throw itamError("BAD_REQUEST", `Issue 1 to ${ISSUE_AS_ASSETS_MAX} units as assets at a time.`);
+  }
+  const item = await requireCompanyDoc(
+    await ctx.db.get(movement.stockItemId),
+    access.company._id,
+    "Stock item was not found.",
+  );
+  const category = item.categoryId ? await ctx.db.get(item.categoryId) : null;
+  if (!category || category.tenantId !== access.company._id || category.isArchived || category.kind !== "both") {
+    throw itamError("BAD_REQUEST", "This item's category isn't tracked as assets. Set its category to Asset and stock.");
+  }
+  const tags = new Set<string>();
+  const serials = new Set<string>();
+  const existingIds = new Set<string>();
+  const units: IssueUnit[] = [];
+  for (const row of rows) {
+    const tag = row.assetTag.trim().toUpperCase();
+    if (tags.has(tag)) {
+      throw itamError("BAD_REQUEST", `Asset tag ${tag} is used twice.`);
+    }
+    tags.add(tag);
+    const serialRaw = row.serial?.trim() || null;
+    const normalized = serialRaw ? normalizeSerial(serialRaw) : null;
+    if (normalized) {
+      if (serials.has(normalized)) {
+        throw itamError("BAD_REQUEST", `Serial ${serialRaw} is entered twice.`);
+      }
+      serials.add(normalized);
+    }
+    const canonical = canonicalAssetTag(row.assetTag);
+    const byTag = canonical ? (await findAssetByTag(ctx, access.company._id, canonical))?.asset ?? null : null;
+    const bySerial = normalized ? await assetsWithSerial(ctx, access.company._id, normalized) : [];
+    let existing: Doc<"assets"> | null = null;
+    let addSerial = false;
+    if (byTag) {
+      // The tag is an asset the company already has: hand that one over.
+      if (bySerial.some((asset) => asset._id !== byTag._id)) {
+        throw itamError("BAD_REQUEST", `Serial ${serialRaw} is on another asset, not ${byTag.assetTag}.`);
+      }
+      existing = byTag;
+      addSerial = Boolean(normalized) && bySerial.length === 0;
+    } else if (bySerial.length > 1) {
+      throw itamError(
+        "BAD_REQUEST",
+        `Serial ${serialRaw} is on more than one asset. Type the asset tag of the one you are handing over.`,
+      );
+    } else if (bySerial.length === 1) {
+      existing = bySerial[0] ?? null;
+    }
+    if (existing) {
+      assertIssuableAsset(existing);
+      if (existingIds.has(existing._id)) {
+        throw itamError("BAD_REQUEST", `Asset ${existing.assetTag} is in the list twice.`);
+      }
+      existingIds.add(existing._id);
+      units.push({ kind: "existing", asset: existing, serialRaw, addSerial });
+    } else {
+      units.push({ kind: "new", assetTag: row.assetTag, serialRaw });
+    }
+  }
+  return { item, categoryId: category._id, units };
+}
+
+/** Active (not archived) assets that carry this serial. */
+async function assetsWithSerial(ctx: MutationCtx, tenantId: Id<"tenants">, serialNormalized: string) {
+  const rows = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_company_and_serial", (q) => q.eq("tenantId", tenantId).eq("serialNormalized", serialNormalized))
+    .take(8);
+  const assets: Doc<"assets">[] = [];
+  for (const row of rows) {
+    const asset = await ctx.db.get(row.assetId);
+    if (asset && asset.tenantId === tenantId && !asset.isArchived && !assets.some((seen) => seen._id === asset._id)) {
+      assets.push(asset);
+    }
+  }
+  return assets;
+}
+
+/** An existing asset can be handed over when it is active, in hand, and held by nobody. */
+function assertIssuableAsset(asset: Doc<"assets">) {
+  if (asset.isArchived) {
+    throw itamError("BAD_REQUEST", `Asset ${asset.assetTag} is archived. Restore it before issuing it.`);
+  }
+  if (asset.status === "assigned" || asset.assigneeId || asset.assigneePersonId || asset.assigneeLocationId) {
+    throw itamError("BAD_REQUEST", `Asset ${asset.assetTag} is already assigned. Return it before issuing it.`);
+  }
+  if (asset.status === "retired" || asset.status === "lost") {
+    throw itamError("BAD_REQUEST", `Asset ${asset.assetTag} is ${asset.status}. Change its status before issuing it.`);
+  }
+}
+
+/** Create and assign one asset per unit, then link any device discovery already saw. */
+async function issueUnitsAsAssets(
+  ctx: MutationCtx,
+  access: MoveAccess,
+  movementId: Id<"stockMovements">,
+  plan: { item: Doc<"stockItems">; categoryId: Id<"categories">; units: IssueUnit[] },
+) {
+  const movement = await ctx.db.get(movementId);
+  if (!movement) {
+    throw itamError("NOT_FOUND", "Stock movement was not found.");
+  }
+  const { item } = plan;
+  const assetIds: Id<"assets">[] = [];
+  const assignmentIds: Id<"custodyAssignments">[] = [];
+  const now = Date.now();
+  let created = 0;
+  for (const unit of plan.units) {
+    const assetId = unit.kind === "existing" ? unit.asset._id : await createIssuedAsset(ctx, access, plan, movement, unit);
+    if (unit.kind === "existing") {
+      if (unit.addSerial && unit.serialRaw) {
+        await addPrimarySerialIfMissing(ctx, access.company._id, unit.asset._id, unit.serialRaw, now);
+      }
+    } else {
+      created += 1;
+    }
+    const assigned = await assignAsset(
+      ctx,
+      access,
+      {
+        assetId,
+        ...(movement.recipientUserId
+          ? { assigneeId: movement.recipientUserId }
+          : { assigneePersonId: movement.recipientPersonId }),
+      },
+      { inCart: true, requestReceipt: false },
+    );
+    assetIds.push(assetId);
+    assignmentIds.push(assigned.assignmentId);
+  }
+  await ctx.db.patch(movementId, { assetIds });
+  await writeAudit(ctx, {
+    tenantId: access.company._id,
+    actorUserId: access.user._id,
+    action: "stock.issued_as_assets",
+    entityTable: "stockMovements",
+    entityId: movementId,
+    afterJson: JSON.stringify({ stockItemId: item._id, assetIds, created, existing: assetIds.length - created }),
+  });
+  for (const unit of plan.units) {
+    if (unit.serialRaw) {
+      await autoLinkSerialMatches(ctx, access.company._id, normalizeSerial(unit.serialRaw));
+    }
+  }
+  return { assetIds, assignmentIds, created };
+}
+
+async function createIssuedAsset(
+  ctx: MutationCtx,
+  access: MoveAccess,
+  plan: { item: Doc<"stockItems">; categoryId: Id<"categories"> },
+  movement: Doc<"stockMovements">,
+  unit: Extract<IssueUnit, { kind: "new" }>,
+) {
+  const { item } = plan;
+  const { assetId } = await createAssetAs(ctx, access, {
+    assetTag: unit.assetTag,
+    categoryId: plan.categoryId,
+    name: item.name,
+    condition: item.condition ?? "new",
+    status: "in_stock",
+    locationId: movement.issuedToLocationId ?? movement.fromLocationId,
+    ...(item.unitCostMinor !== undefined && item.unitCurrency
+      ? { purchaseCostMinor: item.unitCostMinor, purchaseCurrency: item.unitCurrency }
+      : {}),
+    serials: unit.serialRaw ? [{ serialRaw: unit.serialRaw, isPrimary: true }] : [],
+    customFields: [],
+  });
+  return assetId;
+}
+
+/** Give an existing asset the serial typed for it, as its primary when it has none. */
+async function addPrimarySerialIfMissing(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  assetId: Id<"assets">,
+  serialRaw: string,
+  now: number,
+) {
+  const serialNormalized = normalizeSerial(serialRaw);
+  const own = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_asset", (q) => q.eq("assetId", assetId))
+    .take(8);
+  if (own.some((row) => row.serialNormalized === serialNormalized)) {
+    return;
+  }
+  await ctx.db.insert("assetSerials", {
+    tenantId,
+    assetId,
+    serialRaw,
+    serialNormalized,
+    isPrimary: !own.some((row) => row.isPrimary),
+    source: "itam",
+    createdAt: now,
+  });
+  const asset = await ctx.db.get(assetId);
+  if (asset) {
+    await ctx.db.patch(assetId, {
+      searchText: assetSearchText(asset, [...own.map((row) => row.serialRaw), serialRaw]),
+      updatedAt: now,
+    });
+  }
+}
 
 export async function applyStockMovement(
   ctx: MutationCtx,

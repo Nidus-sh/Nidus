@@ -399,8 +399,15 @@ nonisolated struct StockMovement: Decodable, Identifiable {
     let toLocationName: String?
     let actorName: String?
     let recipient: Holder?
+    /// Issues made as assets: the asset made for each unit.
+    let assets: [IssuedAsset]?
     let reason: String?
     let createdAt: Double
+}
+
+nonisolated struct IssuedAsset: Decodable, Hashable, Identifiable {
+    let id: ConvexID
+    let assetTag: String
 }
 
 nonisolated struct StockDetail: Decodable {
@@ -418,8 +425,14 @@ nonisolated struct StockDetail: Decodable {
     let effectiveReorderPoint: Double
     let balances: [StockBalance]
     let movements: [StockMovement]
+    /// The category is "Assets and stock", so an issue can make assets.
+    let tracksAsAssets: Bool?
+    /// The viewer may create and assign assets too.
+    let canIssueAsAssets: Bool?
 
     var onHand: Double { balances.reduce(0) { $0 + $1.quantity } }
+    /// Show "Create an asset for each unit" when issuing.
+    var offersIssueAsAssets: Bool { tracksAsAssets == true && canIssueAsAssets == true }
 }
 
 nonisolated enum StockMovementType: String, Codable, CaseIterable, Identifiable {
@@ -465,6 +478,18 @@ nonisolated struct StockMoveInput: Encodable {
     var projectId: ConvexID?
     /// Receipt only: the invoice the stock arrived on.
     var invoiceId: ConvexID?
+    /// Issue only: ask the recipient to sign a staff receipt.
+    var requestReceipt: Bool?
+    /// Issue only: one asset per unit, assigned to the recipient. Count must equal `quantity`.
+    var asAssets: [IssueAsAssetUnit]?
+}
+
+nonisolated struct IssueAsAssetUnit: Encodable, Hashable {
+    /// Most units one issue can turn into assets (stock.ts ISSUE_AS_ASSETS_MAX).
+    static let max = 25
+
+    let assetTag: String
+    var serial: String?
 }
 
 // MARK: - Locations and categories
@@ -891,6 +916,19 @@ extension ConvexClient {
 
     func stockItem(_ id: ConvexID) async throws -> StockDetail { try await query("stock:get", IDArgs(stockItemId: id)) }
     func moveStock(_ input: StockMoveInput) async throws { let _: Ignored = try await mutation("stock:move", input) }
+
+    /// Issue a stock item and return the assets it made (empty unless `asAssets` was sent).
+    func issueStock(_ input: StockMoveInput) async throws -> [ConvexID] {
+        struct Result: Decodable { let assetIds: [ConvexID]? }
+        let result: Result = try await mutation("stock:move", input)
+        return result.assetIds ?? []
+    }
+
+    /// Free asset tags to prefill when issuing as assets, e.g. LT-14-0001.
+    func suggestAssetTags(stockItemId: ConvexID, count: Int) async throws -> [String] {
+        struct Args: Encodable { let stockItemId: ConvexID; let count: Double }
+        return try await query("stock:suggestAssetTags", Args(stockItemId: stockItemId, count: Double(count)))
+    }
 
     // Locations and categories
     func locations() async throws -> [Location] {

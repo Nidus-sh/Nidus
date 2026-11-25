@@ -547,6 +547,22 @@ export const DOC_PAGES: readonly DocPage[] = [
         ],
       },
       {
+        id: "as-assets",
+        heading: "Issuing stock as assets",
+        blocks: [
+          p(
+            "Some things you buy in bulk but track one by one once they are handed out, like laptops. Give their category the kind **Assets and stock**. When you issue the item to a person, **Create an asset for each unit** is on: each unit becomes an asset assigned to them, with its own tag and serial.",
+          ),
+          list(
+            "Tags are suggested from the SKU (for example `LT-14-0001`). Change any of them or scan a label you already stuck on.",
+            "To hand over an asset you already have, type or scan its tag or serial in a row. That asset is assigned instead of a new one; a serial you type for it is added to it. It must not be archived, retired, lost or already assigned.",
+            "Add the serial: when Intune, Datto, Jamf, Kandji or Google reports a device with that serial, Discovery links it to the asset automatically.",
+            "Up to 25 units at a time. A signed receipt, if you ask for one, lists the issue and every asset.",
+            "You need permission to create and assign assets. The Inventory role issues stock but cannot issue it as assets.",
+          ),
+        ],
+      },
+      {
         id: "reorder",
         heading: "Reorder points and costs",
         blocks: [
@@ -770,17 +786,17 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "data",
     title: "Discovery: Intune, Datto, Jamf, Kandji and Google",
     summary:
-      "Connect Intune, Datto, Jamf, Kandji or Google Workspace, review the devices they report, and approve them as new assets or matches to existing ones.",
+      "Connect Intune, Datto, Jamf, Kandji or Google Workspace. Devices whose serial matches an asset link automatically; approve the rest as new assets or matches.",
     sections: [
       {
         id: "how",
         heading: "How Discovery works",
         blocks: [
           p(
-            "Once connected on **Administration → Integrations**, each source syncs every hour (Jamf Pro computers and mobile devices, Kandji devices, Google Workspace Chromebooks). Jamf, Kandji and Google Workspace come with the Datto add-on. They only suggest: each device lands in the **Discovery** queue, and nothing becomes an asset until someone with approval rights confirms it.",
+            "Once connected on **Administration → Integrations**, each source syncs every hour (Jamf Pro computers and mobile devices, Kandji devices, Google Workspace Chromebooks). Jamf, Kandji and Google Workspace come with the Datto add-on. Each device lands in the **Discovery** queue, and nothing becomes a new asset until someone with approval rights confirms it.",
           ),
           list(
-            "A device whose serial matches one asset is offered as a link to it.",
+            "A device whose serial matches exactly one asset is linked to it automatically on sync, even if its name, make or model differ. A make or model the asset is missing is filled in from the device.",
             "A new device can be approved as a new asset, named and tagged after its device name.",
             "Two matches, no serial, or a field that disagrees stays in the queue for a person to decide.",
             "**Ignore** hides a device you don't track.",

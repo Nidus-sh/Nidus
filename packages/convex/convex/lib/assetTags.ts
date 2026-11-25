@@ -184,3 +184,40 @@ export function suffixedTag(base: string, suffix: number) {
   const tail = `-${suffix}`;
   return `${base.slice(0, ASSET_TAG_MAX - tail.length).replace(/[-._/]+$/, "")}${tail}`;
 }
+
+/**
+ * `count` free tags for new assets made from a stock item: BASE-0001,
+ * BASE-0002… continuing after the highest BASE-n already used. BASE is the
+ * stock SKU in the tag alphabet (else ASSET). A tag still has to pass
+ * createAssetAs, so a race only fails that save.
+ */
+export async function nextFreeAssetTags(ctx: Reader, tenantId: Id<"tenants">, rawBase: string, count: number) {
+  const width = 4;
+  const base =
+    (canonicalAssetTag(rawBase.replace(/[^A-Za-z0-9._/-]+/g, "-")) ?? "")
+      .replace(/[-._/]+$/, "")
+      .slice(0, ASSET_TAG_MAX - width - 1) || "ASSET";
+  const prefix = `${base}-`;
+  const highest = await ctx.db
+    .query("assets")
+    .withIndex("by_company_and_tag", (q) =>
+      q.eq("tenantId", tenantId).gte("assetTag", prefix).lt("assetTag", `${prefix}￿`),
+    )
+    .order("desc")
+    .take(20);
+  let next = 1;
+  for (const row of highest) {
+    const tail = row.assetTag.slice(prefix.length);
+    if (/^\d+$/.test(tail)) {
+      next = Math.max(next, Number(tail) + 1);
+    }
+  }
+  const tags: string[] = [];
+  for (let guard = 0; tags.length < count && guard < count + 200; guard += 1, next += 1) {
+    const tag = `${prefix}${String(next).padStart(width, "0")}`;
+    if (tag.length <= ASSET_TAG_MAX && (await isAssetTagFree(ctx, tenantId, tag))) {
+      tags.push(tag);
+    }
+  }
+  return tags;
+}

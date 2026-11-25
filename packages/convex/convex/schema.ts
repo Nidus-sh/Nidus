@@ -603,6 +603,8 @@ export default defineSchema({
     issuedToLocationId: v.optional(v.id("locations")),
     /** Issues only: the project the stock was used on (#88). */
     projectId: v.optional(v.id("projects")),
+    /** Issues only: the assets made from this issue, one per unit, held by the recipient. */
+    assetIds: v.optional(v.array(v.id("assets"))),
     reason: v.optional(v.string()),
     idempotencyKey: v.optional(v.string()),
     createdAt: v.number(),

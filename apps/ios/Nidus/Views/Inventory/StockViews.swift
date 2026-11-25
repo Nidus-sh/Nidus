@@ -289,6 +289,14 @@ struct StockMoveSheet: View {
     /// One key per sheet, so a retried tap after a dropped reply is not applied twice.
     @State private var idempotencyKey = "ios-\(UUID().uuidString)"
     @State private var projectId: ConvexID?
+    @State private var asAssets = true
+    @State private var units: [IssueUnitDraft] = []
+    @State private var requestReceipt = false
+    @State private var scanningUnit: ScanTarget?
+
+    struct ScanTarget: Identifiable { let id: UUID; let tag: Bool }
+
+    private var issuingAsAssets: Bool { type == .issue && item.offersIssueAsAssets && asAssets }
 
     var body: some View {
         NavigationStack {
@@ -339,13 +347,55 @@ struct StockMoveSheet: View {
                         NavigationLink {
                             RecipientPicker(selection: $recipient)
                         } label: {
-                            LabeledContent("Given to", value: recipient?.displayName ?? "Optional")
+                            LabeledContent("Given to", value: recipient?.displayName ?? (issuingAsAssets ? "Required" : "Optional"))
+                        }
+                        if recipient != nil {
+                            Toggle("Ask them to sign a receipt", isOn: $requestReceipt)
                         }
                         if store.has("projects") {
                             ProjectPicker(projectId: $projectId)
                         }
                     }
                     TextField("Reason", text: $reason, axis: .vertical)
+                }
+
+                if type == .issue && item.offersIssueAsAssets {
+                    Section {
+                        Toggle("Create an asset for each unit", isOn: $asAssets)
+                        if asAssets && IssueAsAssets.isValidCount(quantity) {
+                            ForEach($units) { $unit in
+                                VStack(alignment: .leading, spacing: 6) {
+                                    HStack {
+                                        TextField("Asset tag", text: Binding(
+                                            get: { unit.assetTag },
+                                            set: { unit.assetTag = $0; unit.tagEdited = true }
+                                        ))
+                                        .textInputAutocapitalization(.characters)
+                                        .autocorrectionDisabled()
+                                        .monospaced()
+                                        Button("Scan tag", systemImage: "qrcode.viewfinder") { scanningUnit = ScanTarget(id: unit.id, tag: true) }
+                                            .labelStyle(.iconOnly)
+                                            .buttonStyle(.borderless)
+                                    }
+                                    HStack {
+                                        TextField("Serial", text: $unit.serial)
+                                            .textInputAutocapitalization(.characters)
+                                            .autocorrectionDisabled()
+                                            .monospaced()
+                                        Button("Scan serial", systemImage: "barcode.viewfinder") { scanningUnit = ScanTarget(id: unit.id, tag: false) }
+                                            .labelStyle(.iconOnly)
+                                            .buttonStyle(.borderless)
+                                    }
+                                }
+                            }
+                        }
+                    } footer: {
+                        if asAssets && !IssueAsAssets.isValidCount(quantity) {
+                            Text("Issue 1 to \(IssueAsAssetUnit.max) units at a time as assets.")
+                        } else if asAssets {
+                            Text("Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically. To hand over an asset you already have, type or scan its tag or serial in that row.")
+                        }
+                    }
                 }
 
                 ErrorSection(message: error)
@@ -373,6 +423,20 @@ struct StockMoveSheet: View {
                 if type != .adjustment, quantity < 1 { quantity = 1 }
                 idempotencyKey = "ios-\(UUID().uuidString)"
             }
+            .task(id: issuingAsAssets ? quantity : 0) { await refreshUnits() }
+            .fullScreenCover(item: $scanningUnit) { target in
+                CodeCaptureView(title: target.tag ? "Scan asset tag" : "Scan serial") { code in
+                    if let index = units.firstIndex(where: { $0.id == target.id }) {
+                        if target.tag {
+                            units[index].assetTag = code
+                            units[index].tagEdited = true
+                        } else {
+                            units[index].serial = code
+                        }
+                    }
+                    scanningUnit = nil
+                }
+            }
             .avoidsDuoKeyboard()
         }
     }
@@ -380,6 +444,14 @@ struct StockMoveSheet: View {
     private var isValid: Bool {
         (!type.needsFrom || fromId != nil) && (!type.needsTo || toId != nil) && quantity != 0
             && !(type == .transfer && fromId == toId)
+            && (!issuingAsAssets || (recipient != nil && IssueAsAssets.isComplete(units, count: quantity)))
+    }
+
+    private func refreshUnits() async {
+        guard issuingAsAssets, IssueAsAssets.isValidCount(quantity) else { return }
+        units = IssueAsAssets.resized(units, count: quantity, suggestions: [])
+        let suggestions = (try? await store.convex.suggestAssetTags(stockItemId: item.id, count: quantity)) ?? []
+        units = IssueAsAssets.resized(units, count: quantity, suggestions: suggestions)
     }
 
     private func submit() async {
@@ -411,7 +483,7 @@ struct StockMoveSheet: View {
             return
         }
         do {
-            try await store.convex.moveStock(StockMoveInput(
+            _ = try await store.convex.issueStock(StockMoveInput(
                 stockItemId: item.id,
                 movementType: type.rawValue,
                 quantity: quantity,
@@ -421,7 +493,9 @@ struct StockMoveSheet: View {
                 idempotencyKey: idempotencyKey,
                 recipientUserId: type == .issue ? recipient?.userId : nil,
                 recipientPersonId: type == .issue && recipient?.userId == nil ? recipient?.personId : nil,
-                projectId: type == .issue ? projectId : nil
+                projectId: type == .issue ? projectId : nil,
+                requestReceipt: type == .issue && recipient != nil && requestReceipt ? true : nil,
+                asAssets: issuingAsAssets ? IssueAsAssets.units(units) : nil
             ))
             done()
             dismiss()

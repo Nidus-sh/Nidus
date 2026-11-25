@@ -183,6 +183,9 @@ function CreateCategoryForm({ onCreated }: { onCreated: () => void }) {
             onValueChange={(value) => setKind(value as CategoryKind)}
             options={CATEGORY_KINDS.map((value) => ({ value, label: CATEGORY_KIND_LABELS[value] }))}
           />
+          {kind === "both" ? (
+            <p className="text-xs text-muted-foreground">Stock you can issue as assets, one per unit, like laptops.</p>
+          ) : null}
         </Field>
       </div>
       <div className="flex justify-end">

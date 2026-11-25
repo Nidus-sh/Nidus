@@ -128,7 +128,8 @@ function CategoryDetails({ category }: { category: Category }) {
             options={CATEGORY_KINDS.map((value) => ({ value, label: CATEGORY_KIND_LABELS[value] }))}
           />
           <p className="text-xs text-muted-foreground">
-            Switching to Stock is blocked while the category still has assets.
+            Assets and stock: stock you can issue as assets, one per unit, like laptops. Switching to Stock is blocked
+            while the category still has assets.
           </p>
         </Field>
         <div className="flex justify-end">
