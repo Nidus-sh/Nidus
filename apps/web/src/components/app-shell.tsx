@@ -4,6 +4,7 @@ import { Link, useCanGoBack, useRouter, useRouterState } from "@tanstack/react-r
 import { api } from "@itam/convex/api";
 import { Bug, ChevronDown, Compass, ChevronLeft, ChevronsUpDown, CircleHelp, Ellipsis, LogOut, MonitorPlay, Smartphone, UserRound } from "lucide-react";
 import { useEffect, useMemo, useState } from "react";
+import { ConnectionNotice } from "~/components/connection-notice";
 import { useScoped } from "~/components/scope-notice";
 import { ThemeMenuGroup, useThemeChoice } from "~/components/theme-toggle";
 import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
@@ -199,6 +200,7 @@ export function AppShell({
         </div>
         <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
           {isDemo ? <DemoBanner onExit={requestDemoExit} onTour={tour.step ? null : tour.start} /> : null}
+          <ConnectionNotice />
           <PaymentBanner />
           <TrialBanner />
           <CapBanner />

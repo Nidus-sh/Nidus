@@ -49,15 +49,6 @@ function useKitRuntime() {
   }, []);
 }
 
-export function Arrow() {
-  return (
-    <svg className="m-arrow" viewBox="0 0 12 12" aria-hidden="true">
-      <path className="m-arrow__stem" d="M1 6h8" />
-      <path className="m-arrow__head" d="M4.5 2.5 8 6l-3.5 3.5" />
-    </svg>
-  );
-}
-
 /** Static markup written for the kit (UI fragments, diagrams). Never visitor content. */
 export function Raw({ html, className, ...rest }: { html: string; className?: string } & Record<string, unknown>) {
   return <div className={className} {...rest} dangerouslySetInnerHTML={{ __html: html }} />;
@@ -90,6 +81,20 @@ const navWords: { key: Exclude<NavKey, null | "features">; href: string; label: 
 export function useMainAction() {
   const cta = useSignupCta();
   return { href: cta.to, label: cta.label, open: cta.open, hint: cta.hint };
+}
+
+/**
+ * While signup is closed every main button goes to the access request on /contact, so pages that lead
+ * with the Free plan say so next to the button. Renders nothing while signup is open.
+ */
+export function InviteNote({ className }: { className?: string }) {
+  const action = useMainAction();
+  if (action.open) return null;
+  return (
+    <p className={`nx-invite t-small muted${className ? ` ${className}` : ""}`}>
+      Signup is by invitation for now. Request access and we reply within a working day.
+    </p>
+  );
 }
 
 function KitNav({ current }: { current: NavKey }) {
@@ -181,10 +186,10 @@ function KitFooter({ title, line }: { title: string; line: string }) {
             <div>
               <h2 id="close-h">{title}</h2>
               <p className="t-lead">{line}</p>
+              <InviteNote />
             </div>
             <a className="btn btn--primary" href={action.href}>
               {action.label}
-              <Arrow />
             </a>
           </div>
         </div>

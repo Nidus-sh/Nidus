@@ -42,7 +42,7 @@ const KIT_PRELOAD = [
   "/kit/moments/counter-rolls/moment.js",
 ];
 
-export const kitInitScript = `(function(){var d=document.documentElement;var a=${JSON.stringify(KIT_HTML_ATTRS)};for(var k in a)d.setAttribute(k,a[k]);d.classList.remove('dark');d.style.colorScheme='light';d.classList.add('m-enter','mo-js');setTimeout(function(){d.classList.add('m-enter-done')},700);setTimeout(function(){d.classList.add('mo-safe')},2500)})();`;
+export const kitInitScript = `(function(){var d=document.documentElement;var a=${JSON.stringify(KIT_HTML_ATTRS)};for(var k in a)d.setAttribute(k,a[k]);d.classList.remove('dark');d.style.colorScheme='light';d.classList.add('mo-js');setTimeout(function(){d.classList.add('mo-safe')},2500)})();`;
 
 type Meta = JSX.IntrinsicElements["meta"] | { title: string } | Record<string, unknown>;
 type Head = { meta?: Meta[]; links?: JSX.IntrinsicElements["link"][]; scripts?: JSX.IntrinsicElements["script"][] };

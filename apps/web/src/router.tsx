@@ -18,7 +18,10 @@ export function getRouter() {
     throw new Error("VITE_CONVEX_URL is not set");
   }
 
-  const convexQueryClient = new ConvexQueryClient(convexUrl);
+  // The server render hands the browser a fresh Convex token (`initialToken` in __root.tsx). Reuse it
+  // once the server confirms it, instead of fetching another at once: that second token re-ran every
+  // authenticated query and added a round trip before pages filled in, which slow networks felt most.
+  const convexQueryClient = new ConvexQueryClient(convexUrl, { initialAuthTokenReuse: true });
   const queryClient = new QueryClient({
     defaultOptions: {
       queries: {

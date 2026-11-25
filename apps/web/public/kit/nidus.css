@@ -175,14 +175,14 @@ html[data-kit] .nx-cards .panel { background: linear-gradient(#efeff1, #e7e7ea);
 html[data-kit] .nx-cards .panel::before { display: none; }
 .grid > :is(.span-5, .span-6) > h2 + :is(p, ul) { margin-top: var(--s-5); }
 .grid > :is(.span-5, .span-6) > .rows { margin-block: var(--s-6); }
-.grid > :is(.span-5, .span-6) > .t-lead + .link { display: inline-block; margin-top: var(--s-5); }
+.grid > :is(.span-5, .span-6) > .t-lead + .link { display: inline-flex; margin-top: var(--s-5); }
 .nx-switch { flex-direction: row; flex-wrap: nowrap; align-self: end; }
 .nx-switch button { display: inline-flex; align-items: center; width: auto; }
 .nx-plans .price { margin: var(--s-4) 0 0; font: var(--display-weight) var(--t-stat)/1.1 var(--font-display); letter-spacing: var(--display-tracking); }
 .nx-plans .price .t-small { font-family: var(--font-text); letter-spacing: 0; font-weight: 400; }
 .section-head--split > .nx-switch { display: inline-flex; grid-auto-flow: column; }
 #request h2 + * { margin-top: var(--s-7); }
-#request .stack-4 > .link { display: block; width: fit-content; }
+#request .stack-4 > .link { display: flex; width: fit-content; }
 /* phones: the collage shows one piece a set, inside its frame; the handoff card drops its chip */
 .ly-collage { overflow: hidden; }
 @media (max-width: 639px) {
@@ -443,3 +443,9 @@ html[data-kit] .nx-tw {
 .nx-tw .grid > * { grid-column: revert-layer; min-width: revert-layer; }
 .nx-tw .group { display: revert-layer; flex-direction: revert-layer; min-height: revert-layer; }
 .nx-tw .muted { color: revert-layer; }
+
+/* "Signup is by invitation" under the main buttons while signup is closed (InviteNote in shell.tsx) */
+.nx-invite { margin-top: var(--s-3); max-width: 46ch; }
+.hero--centred .nx-invite { margin-inline: auto; }
+.closing .nx-invite { margin-top: var(--s-3); color: inherit; opacity: .75; }
+.nx-invite--plans { margin-block: 0 var(--s-5); max-width: none; }

@@ -1,6 +1,6 @@
 import type React from "react";
 import { formatPriceMinor, PLANS } from "@itam/shared";
-import { Arrow, KitShell, Raw, useMainAction } from "~/components/marketing/kit/shell";
+import { InviteNote, KitShell, Raw, useMainAction } from "~/components/marketing/kit/shell";
 import { homeFaq } from "~/components/marketing/kit/content";
 import { ALERT_CARD as ALERTS_CARD, DASHBOARD as HERO_WINDOW, DYMO_LABEL as LABEL_CARD, HANDOFF as HANDOFF_CARD, INVENTORY, SCAN_BOX as SCAN_CARD, TENANT } from "~/components/marketing/kit/pieces";
 
@@ -38,10 +38,10 @@ export function MarketingHome() {
     <KitShell
       close={{
         title: "Track your first 50 assets free",
-        line: action.open ? `${action.hint}. The Free plan stays free for one person.` : "Signup is by invitation. Ask and we reply within a working day.",
+        line: action.open ? `${action.hint}. The Free plan stays free for one person.` : "The Free plan is one person and 50 assets, with no end date.",
       }}
     >
-      <section className="hero hero--centred" data-enter aria-labelledby="hero-h">
+      <section className="hero hero--centred" aria-labelledby="hero-h">
         <div className="wrap">
           <div className="hero-text">
             <div className="hero__c">
@@ -59,12 +59,12 @@ export function MarketingHome() {
               <div className="btn-row">
                 <a className="btn btn--primary" href={action.href}>
                   {action.label}
-                  <Arrow />
                 </a>
                 <a className="btn btn--secondary" href="/demo">
                   Try the live demo
                 </a>
               </div>
+              <InviteNote />
             </div>
             <Raw
               className="hero__window"
