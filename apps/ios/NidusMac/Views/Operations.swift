@@ -495,16 +495,108 @@ private struct ScheduleFormSheet: View {
 
 struct AuditLogView: View {
     @Environment(SessionStore.self) private var store
+    @State private var tab = 0
+    @State private var search = ""
+    @State private var runner = ActionRunner()
+
+    /// `reporting:recoveryHistory`: posture checks against the backup targets.
+    struct Recovery: Decodable {
+        struct Check: Decodable, Identifiable {
+            let id: ConvexID
+            let checkedAt: Double
+            let posture: String
+            let activeAssets: Double
+            let archivedAssets: Double
+            let attachmentCount: Double
+            let attachmentsMissingStorage: Double
+            let latestAuditAt: Double?
+            let notes: String
+        }
+        let rpoHours: Double
+        let rtoHours: Double
+        let checks: [Check]
+    }
 
     var body: some View {
-        Loaded(load: { try await store.convex.auditLog() }) { events, _ in
-            Table(events) {
-                TableColumn("When") { Text(Fmt.dateTime($0.createdAt)) }.width(160)
-                TableColumn("Who") { Text($0.actorName) }.width(160)
-                TableColumn("Action") { Text($0.action).monospaced() }.width(200)
-                TableColumn("Record") { Text($0.entityTable) }.width(110)
-                TableColumn("Detail") { Text($0.detail).foregroundStyle(.secondary) }
+        Loaded(load: { () async throws -> ([AuditEvent], Recovery?) in
+            async let events = store.convex.auditLog()
+            async let recovery: Recovery? = try? store.convex.query("reporting:recoveryHistory")
+            return try await (events, recovery)
+        }) { data, reload in
+            let (events, recovery) = data
+            VStack(spacing: 0) {
+                HStack(spacing: 16) {
+                    Picker("", selection: $tab) {
+                        Text("Audit log").tag(0)
+                        Text("Recovery checks").tag(1)
+                    }
+                    .pickerStyle(.segmented)
+                    .labelsHidden()
+                    .frame(width: 280)
+                    if let recovery {
+                        let latest = recovery.checks.first
+                        LabeledContent("Posture") {
+                            StatusBadge(text: latest.map { Fmt.title($0.posture) } ?? "Never checked", tone: tone(latest?.posture))
+                        }
+                        LabeledContent("RPO", value: "\(recovery.rpoHours.whole)h")
+                        LabeledContent("RTO", value: "\(recovery.rtoHours.whole)h")
+                    }
+                    Spacer()
+                }
+                .padding(12)
+                .background(.bar)
+                if tab == 0 {
+                    let term = search.trimmed.lowercased()
+                    Table(term.isEmpty ? events : events.filter { "\($0.actorName) \($0.action) \($0.entityTable) \($0.detail)".lowercased().contains(term) }) {
+                        TableColumn("When") { Text(Fmt.dateTime($0.createdAt)) }.width(160)
+                        TableColumn("Who") { Text($0.actorName) }.width(160)
+                        TableColumn("Action") { Text($0.action).monospaced() }.width(200)
+                        TableColumn("Record") { Text($0.entityTable) }.width(110)
+                        TableColumn("Detail") { Text($0.detail).foregroundStyle(.secondary) }
+                    }
+                    .searchable(text: $search, prompt: "Person, action, record")
+                } else if let recovery {
+                    Table(recovery.checks) {
+                        TableColumn("Checked") { Text(Fmt.dateTime($0.checkedAt)) }.width(160)
+                        TableColumn("Posture") { StatusBadge(text: Fmt.title($0.posture), tone: tone($0.posture)) }.width(90)
+                        TableColumn("Assets") { Text("\($0.activeAssets.whole) active, \($0.archivedAssets.whole) archived").monospacedDigit() }
+                        TableColumn("Files") { Text("\($0.attachmentCount.whole)\($0.attachmentsMissingStorage > 0 ? ", \($0.attachmentsMissingStorage.whole) missing" : "")").monospacedDigit() }
+                        TableColumn("Last audit") { Text(Fmt.dateTime($0.latestAuditAt)) }.width(160)
+                        TableColumn("Notes") { Text($0.notes).foregroundStyle(.secondary) }
+                    }
+                    .overlay {
+                        if recovery.checks.isEmpty {
+                            ContentUnavailableView("No checks yet", systemImage: "externaldrive.badge.checkmark",
+                                                   description: Text("A check records posture against a provisional RPO of \(recovery.rpoHours.whole) hours and RTO of \(recovery.rtoHours.whole) hours."))
+                        }
+                    }
+                }
             }
+            .toolbar {
+                if recovery != nil {
+                    ToolbarItem {
+                        Button("Run Recovery Check", systemImage: "externaldrive.badge.checkmark") {
+                            runner.run {
+                                struct R: Decodable { let posture: String }
+                                let r: R = try await store.convex.mutation("reporting:recoveryCheck")
+                                runner.notice = "Recovery posture: \(Fmt.title(r.posture))."
+                                tab = 1
+                                await reload()
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .runnerAlerts(runner)
+    }
+
+    private func tone(_ posture: String?) -> StatusBadge.Tone {
+        switch posture {
+        case "within_rpo": .good
+        case "no_activity": .warn
+        case "gap": .bad
+        default: .neutral
         }
     }
 }
@@ -687,10 +779,16 @@ struct ExportsView: View {
                 TableColumn("Expires") { Text(Fmt.date($0.expiresAt)) }.width(110)
                 TableColumn("") { job in
                     if let url = job.downloadUrl.flatMap(URL.init(string:)) {
-                        Button("Download") { runner.run { try await MacFiles.download(url, suggestedName: job.fileName) } }
+                        HStack {
+                            Button("Download") { runner.run { try await MacFiles.download(url, suggestedName: job.fileName) } }
+                            if job.kind == "month_end", let count = job.invoiceCount, count > 0 {
+                                Button("With \(count.whole) Invoices…") { saveWithInvoices(job, report: url) }
+                                    .help("Saves the report and an invoices folder into a folder you choose")
+                            }
+                        }
                     }
                 }
-                .width(90)
+                .width(min: 90, ideal: 230)
             }
         }
         .task(id: reloader.tick) { await load() }
@@ -705,6 +803,45 @@ struct ExportsView: View {
     }
 
     private func load() async { jobs = (try? await store.convex.exportJobs()) ?? jobs }
+
+    /// A month-end report with its invoices (#72): the report and an `invoices/` folder, named as the report's `file` column says.
+    private func saveWithInvoices(_ job: ExportJob, report: URL) {
+        let panel = NSOpenPanel()
+        panel.canChooseDirectories = true
+        panel.canChooseFiles = false
+        panel.canCreateDirectories = true
+        panel.prompt = "Save Here"
+        panel.message = "Choose a folder for \(job.fileName) and its invoices."
+        guard panel.runModal() == .OK, let base = panel.url else { return }
+        let folder = base.appending(path: (job.fileName as NSString).deletingPathExtension, directoryHint: .isDirectory)
+        runner.run {
+            struct File: Decodable { let path: String; let url: String }
+            struct Links: Decodable { let files: [File]; let missing: [String] }
+            let links: Links = try await store.convex.query("dataExports:invoiceFiles", Args(values: ["jobId": AnyEncodable(job.id)]))
+            try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+            let (reportData, _) = try await URLSession.shared.data(from: report)
+            try reportData.write(to: folder.appending(path: job.fileName))
+            var missing = links.missing
+            for file in links.files {
+                // Paths come from the server; keep them inside the chosen folder.
+                let safe = file.path.split(separator: "/").filter { $0 != ".." && $0 != "." }.joined(separator: "/")
+                guard !safe.isEmpty, let url = URL(string: file.url) else { missing.append(file.path); continue }
+                do {
+                    let (data, response) = try await URLSession.shared.data(from: url)
+                    guard (response as? HTTPURLResponse).map({ (200..<300).contains($0.statusCode) }) ?? true else { throw URLError(.badServerResponse) }
+                    let target = folder.appending(path: safe)
+                    try FileManager.default.createDirectory(at: target.deletingLastPathComponent(), withIntermediateDirectories: true)
+                    try data.write(to: target)
+                } catch {
+                    missing.append(file.path)
+                }
+            }
+            NSWorkspace.shared.activateFileViewerSelecting([folder])
+            if !missing.isEmpty {
+                runner.notice = "Saved, but \(missing.count) invoice file\(missing.count == 1 ? "" : "s") couldn't be fetched: \(missing.prefix(5).joined(separator: ", "))\(missing.count > 5 ? "…" : "")."
+            }
+        }
+    }
 }
 
 // MARK: - Import
@@ -732,6 +869,8 @@ struct ImportView: View {
                     fileName = url.lastPathComponent
                     runPreview()
                 }
+                Button("Download Template…") { downloadTemplate() }
+                    .help("A header row with every column, including your category fields")
                 if !fileName.isEmpty { Text(fileName).foregroundStyle(.secondary) }
                 Spacer()
                 if let preview, preview.ok {
@@ -748,7 +887,7 @@ struct ImportView: View {
                     .buttonStyle(.borderedProminent)
                 }
             }
-            Text("Download an export to see the columns. Nothing changes until you import; the whole file is applied or none of it.").foregroundStyle(.secondary)
+            Text("Fill in the template, then choose it. Nothing changes until you import; the whole file is applied or none of it.").foregroundStyle(.secondary)
             if let preview {
                 HStack(spacing: 20) {
                     LabeledContent("Create", value: preview.created.whole)
@@ -783,6 +922,25 @@ struct ImportView: View {
         .task(id: stock) { recent = (try? await store.convex.recentImports(stock: stock)) ?? [] }
         .onAppear { if !store.can("assets.write") { stock = true } }
         .runnerAlerts(runner)
+    }
+
+    /// Same header row as the web (`importTemplateCsv` in shared `csvImport.ts`); keep the lists in step with it.
+    private static let assetColumns = ["asset_tag", "name", "category", "status", "condition", "location", "make", "model", "serial", "additional_serials", "purchase_date", "purchase_cost", "currency", "vendor", "warranty_expires", "ownership", "notes"]
+    private static let stockColumns = ["sku", "name", "unit", "description", "category", "reorder_point", "location", "quantity"]
+
+    private func downloadTemplate() {
+        let kind = stock ? "stock" : "assets"
+        runner.run {
+            var headers = stock ? Self.stockColumns : Self.assetColumns
+            if !stock {
+                struct Field: Decodable { let key: String }
+                struct R: Decodable { let fields: [Field] }
+                let r: R? = try? await store.convex.query("imports:assetTemplateFields")
+                headers += Set((r?.fields ?? []).map(\.key)).sorted().map { "field:\($0)" }
+            }
+            let line = headers.map { $0.contains(where: { ",\"\r\n".contains($0) }) ? "\"\($0.replacingOccurrences(of: "\"", with: "\"\""))\"" : $0 }.joined(separator: ",")
+            MacFiles.save(Data((line + "\r\n").utf8), suggestedName: "nidus-\(kind)-template.csv")
+        }
     }
 
     private func runPreview() {

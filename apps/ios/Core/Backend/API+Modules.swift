@@ -411,6 +411,8 @@ nonisolated struct ExportJob: Decodable, Identifiable {
     let createdAt: Double
     let expiresAt: Double
     let downloadUrl: String?
+    /// Month-end reports: how many invoice files go with it (`dataExports:invoiceFiles`).
+    let invoiceCount: Double?
 }
 
 nonisolated struct ExportJobs: Decodable { let jobs: [ExportJob] }
@@ -505,6 +507,8 @@ nonisolated struct MySecurity: Decodable {
     }
     let passwordUser: Bool
     let email: String?
+    /// When the sign-in email was confirmed; nil if never (or on older servers).
+    let emailVerifiedAt: Double?
     let passwordSetAt: Double?
     let lastSignInAt: Double?
     let totpEnabledAt: Double?
@@ -982,12 +986,43 @@ extension ConvexClient {
         return r.invoices
     }
 
-    func uploadInvoice(_ data: Data, fileName: String, contentType: String, number: String?, assetId: ConvexID?, stockItemId: ConvexID?) async throws {
+    /// Swaps the stored file of an invoice, keeping its links and details.
+    func replaceInvoiceFile(_ invoiceId: ConvexID, data: Data, fileName: String, contentType: String) async throws {
         struct Upload: Decodable { let uploadUrl: String }
-        struct A: Encodable { let storageId: String; let fileName: String; let contentType: String; let invoiceNumber: String?; let assetId: ConvexID?; let stockItemId: ConvexID? }
+        struct A: Encodable { let invoiceId: ConvexID; let storageId: String; let fileName: String; let contentType: String }
+        struct Result: Decodable { let ok: Bool; let message: String? }
         let upload: Upload = try await mutation("invoices:generateUploadUrl")
         let storageId = try await uploadToStorage(upload.uploadUrl, data: data, contentType: contentType)
-        let _: Ignored = try await mutation("invoices:save", A(storageId: storageId, fileName: fileName, contentType: contentType, invoiceNumber: number, assetId: assetId, stockItemId: stockItemId))
+        let result: Result = try await mutation("invoices:replaceFile", A(invoiceId: invoiceId, storageId: storageId, fileName: fileName, contentType: contentType))
+        guard result.ok else { throw NidusError(message: result.message ?? "The file could not be replaced.") }
+    }
+
+    /// Uploads an invoice and links it. Throws the server's message when it refuses
+    /// (for example, the file and the number are already on file as different invoices).
+    /// Returns what happened, worded like the web (`invoiceSaveMessage`).
+    @discardableResult
+    func uploadInvoice(_ data: Data, fileName: String, contentType: String, number: String?, assetId: ConvexID?, stockItemId: ConvexID?) async throws -> String {
+        struct Upload: Decodable { let uploadUrl: String }
+        struct A: Encodable { let storageId: String; let fileName: String; let contentType: String; let invoiceNumber: String?; let assetId: ConvexID?; let stockItemId: ConvexID? }
+        struct Saved: Decodable {
+            let ok: Bool
+            let message: String?
+            let reused: Bool?
+            let linked: Bool?
+            let alreadyLinked: Bool?
+            let invoiceNumber: String?
+        }
+        let upload: Upload = try await mutation("invoices:generateUploadUrl")
+        let storageId = try await uploadToStorage(upload.uploadUrl, data: data, contentType: contentType)
+        let saved: Saved = try await mutation("invoices:save", A(storageId: storageId, fileName: fileName, contentType: contentType, invoiceNumber: number, assetId: assetId, stockItemId: stockItemId))
+        guard saved.ok else { throw NidusError(message: saved.message ?? "The invoice could not be saved.") }
+        let label = saved.invoiceNumber.map { "Invoice \($0)" } ?? "That invoice"
+        let subject = stockItemId != nil ? "stock item" : "asset"
+        if saved.alreadyLinked == true { return "\(label) is already linked to this \(subject)." }
+        if saved.reused == true {
+            return saved.linked == true ? "\(label) was already on file, so it was linked instead of stored again." : "\(label) was already on file."
+        }
+        return saved.linked == true ? "\(label) was saved and linked." : "\(label) was saved."
     }
 
     /// The newest read of an invoice (cloud or on-device) with matches against what the company already has.

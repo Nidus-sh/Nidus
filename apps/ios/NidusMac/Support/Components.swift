@@ -14,12 +14,36 @@ struct LiveLocationPicker: View {
 
     var body: some View {
         Picker(title, selection: $selection) {
-            if allowNone { Text("None").tag(ConvexID?.none) }
-            ForEach(locations) { location in
+            if allowNone || selection == nil { Text(allowNone ? "None" : "Choose…").tag(ConvexID?.none) }
+            // Archived locations are hidden, except the one already chosen.
+            ForEach(locations.filter { !$0.isArchived || $0.id == selection }) { location in
                 Text(String(repeating: "   ", count: location.depth) + location.name).tag(ConvexID?.some(location.id))
             }
         }
-        .task { locations = (try? await store.convex.locations()) ?? [] }
+        .task { locations = (try? await store.convex.locations())?.sorted { $0.path.localizedStandardCompare($1.path) == .orderedAscending } ?? [] }
+    }
+}
+
+/// A date that may be left blank: "Set Date" adds it, "Clear" takes it away.
+struct OptionalDateRow: View {
+    let title: String
+    @Binding var isOn: Bool
+    @Binding var date: Date
+
+    var body: some View {
+        LabeledContent(title) {
+            HStack(spacing: 8) {
+                if isOn {
+                    DatePicker(title, selection: $date, displayedComponents: .date)
+                        .labelsHidden()
+                        .datePickerStyle(.stepperField)
+                    Button("Clear") { isOn = false }
+                        .help("Leave \(title.lowercased()) blank")
+                } else {
+                    Button("Set Date") { isOn = true }
+                }
+            }
+        }
     }
 }
 
@@ -34,8 +58,9 @@ struct CategoryPicker: View {
 
     var body: some View {
         Picker(title, selection: $selection) {
-            if allowNone || selection == nil { Text("None").tag(ConvexID?.none) }
-            ForEach(categories.filter { $0.kind == holding || $0.kind == "both" }) { category in
+            if allowNone || selection == nil { Text(allowNone ? "None" : "Choose…").tag(ConvexID?.none) }
+            // Archived categories are hidden, except the one already chosen.
+            ForEach(categories.filter { ($0.kind == holding || $0.kind == "both") && (!$0.isArchived || $0.id == selection) }) { category in
                 Text(category.name).tag(ConvexID?.some(category.id))
             }
         }

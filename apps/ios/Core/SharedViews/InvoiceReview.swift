@@ -436,6 +436,7 @@ struct InvoiceReviewSheet: View {
                 ErrorSection(message: runner.error)
             }
             .disabled(runner.busy)
+            .sheetFormOnMac(width: 680, height: 680)
             .navigationTitle(extraction == nil ? "Add invoice items" : "Review invoice")
             .inlineTitleOnPhone()
             .toolbar {
@@ -453,6 +454,7 @@ struct InvoiceReviewSheet: View {
                         }
                         pickingStock = nil
                     }
+                    .pickerSheetOnMac { pickingStock = nil }
                     .avoidsDuoKeyboard()
                 }
             }
@@ -464,6 +466,7 @@ struct InvoiceReviewSheet: View {
                         }
                         pickingAsset = nil
                     }
+                    .pickerSheetOnMac { pickingAsset = nil }
                     .avoidsDuoKeyboard()
                 }
             }
@@ -512,14 +515,29 @@ struct InvoiceReviewSheet: View {
                 }
                 switch d.action {
                 case .createAssets:
-                    TextField("Name", text: draft.name)
+                    TextField("Name", text: draft.name, prompt: Text("e.g. Dell Latitude 7440"))
                     categoryPicker(draft, assets: true)
                     ForEach(draft.units) { $unit in
-                        HStack {
-                            TextField("Asset tag", text: $unit.tag)
-                                .capitalizesCharacters().autocorrectionDisabled().monospaced()
-                            TextField("Serial", text: $unit.serial)
-                                .capitalizesCharacters().autocorrectionDisabled().monospaced()
+                        let number = (d.units.firstIndex { $0.id == unit.id } ?? 0) + 1
+                        LabeledContent(d.units.count > 1 ? "Unit \(number)" : "Unit") {
+                            HStack {
+                                TextField("Asset tag", text: $unit.tag, prompt: Text("Asset tag"))
+                                    .labelsHidden()
+                                    .capitalizesCharacters().autocorrectionDisabled().monospaced()
+                                TextField("Serial", text: $unit.serial, prompt: Text("Serial (optional)"))
+                                    .labelsHidden()
+                                    .capitalizesCharacters().autocorrectionDisabled().monospaced()
+                                #if os(macOS)
+                                if d.units.count > 1 {
+                                    Button("Remove unit", systemImage: "minus.circle") {
+                                        draft.wrappedValue.units.removeAll { $0.id == unit.id }
+                                    }
+                                    .labelStyle(.iconOnly)
+                                    .buttonStyle(.borderless)
+                                    .help("Remove this unit")
+                                }
+                                #endif
+                            }
                         }
                     }
                     .onDelete { draft.wrappedValue.units.remove(atOffsets: $0) }
@@ -528,21 +546,42 @@ struct InvoiceReviewSheet: View {
                     }
                 case .linkAssets:
                     ForEach(d.linkAssets, id: \.assetId) { asset in
-                        LabeledContent(asset.name, value: asset.assetTag)
+                        LabeledContent(asset.name) {
+                            HStack {
+                                Text(asset.assetTag).monospaced().foregroundStyle(.secondary)
+                                #if os(macOS)
+                                Button("Remove", systemImage: "minus.circle") {
+                                    draft.wrappedValue.linkAssets.removeAll { $0.assetId == asset.assetId }
+                                }
+                                .labelStyle(.iconOnly)
+                                .buttonStyle(.borderless)
+                                .help("Don't link this asset")
+                                #endif
+                            }
+                        }
                     }
                     .onDelete { draft.wrappedValue.linkAssets.remove(atOffsets: $0) }
                     Button("Choose an asset", systemImage: "magnifyingglass") { pickingAsset = AssetPick(id: d.id) }
                 case .receiveExisting:
+                    #if os(macOS)
+                    LabeledContent("Stock item") {
+                        HStack {
+                            if let item = d.stockItem { Text("\(item.name) (\(item.sku))") }
+                            Button(d.stockItem == nil ? "Choose…" : "Change…") { pickingStock = StockPick(id: d.id) }
+                        }
+                    }
+                    #else
                     Button {
                         pickingStock = StockPick(id: d.id)
                     } label: {
                         LabeledContent("Stock item", value: d.stockItem.map { "\($0.name) (\($0.sku))" } ?? "Choose…")
                     }
                     .tint(.primary)
+                    #endif
                     quantityField(draft)
                 case .receiveNew:
-                    TextField("Name", text: draft.name)
-                    TextField("SKU", text: draft.sku)
+                    TextField("Name", text: draft.name, prompt: Text("e.g. USB-C charger"))
+                    TextField("SKU", text: draft.sku, prompt: Text("e.g. CHG-USBC-65"))
                         .capitalizesCharacters().autocorrectionDisabled().monospaced()
                     categoryPicker(draft, assets: false)
                     quantityField(draft)
@@ -560,7 +599,12 @@ struct InvoiceReviewSheet: View {
                 }
             }
         } header: {
-            Text(d.line.description)
+            if d.manual {
+                let number = (drafts.firstIndex { $0.id == d.id } ?? 0) + 1
+                Text("Line \(number): \(d.action.isStock ? "stock" : d.action == .skip ? "skipped" : "asset")")
+            } else {
+                Text(d.line.description)
+            }
         } footer: {
             if !d.manual { Text(lineFooter(d.line)) }
         }
@@ -583,7 +627,7 @@ struct InvoiceReviewSheet: View {
     @ViewBuilder
     private func quantityField(_ draft: Binding<LineDraft>) -> some View {
         LabeledContent("Quantity") {
-            TextField("Quantity", text: draft.quantity).numberPadOnPhone().multilineTextAlignment(.trailing)
+            TextField("Quantity", text: draft.quantity).labelsHidden().numberPadOnPhone().multilineTextAlignment(.trailing)
         }
         if draft.wrappedValue.line.unitPriceMinor != nil, result.currency != nil {
             Toggle("Set the item's unit cost from the invoice", isOn: draft.setUnitCost)
@@ -745,19 +789,46 @@ struct AssetSearchPicker: View {
     @State private var search = ""
     @State private var assets: [AssetSummary] = []
     @State private var loaded = false
+    @State private var selected: ConvexID?
 
     var body: some View {
-        List(assets.filter { !exclude.contains($0.id) }) { asset in
-            Button { pick(asset) } label: {
-                LabeledContent {
-                    Text(asset.assetTag).monospaced()
-                } label: {
-                    Text(asset.name)
-                    Text([asset.categoryName, asset.locationName].compactMap { $0 }.joined(separator: " · "))
-                }
-            }
-            .tint(.primary)
+        #if os(macOS)
+        // A Mac list picks by selection: click a row (or use the arrow keys and Return).
+        List(assets.filter { !exclude.contains($0.id) }, selection: $selected) { asset in
+            row(asset).tag(asset.id)
         }
+        .onChange(of: selected) { _, id in
+            if let id, let asset = assets.first(where: { $0.id == id }) { pick(asset) }
+        }
+        .modifier(chrome)
+        #else
+        List(assets.filter { !exclude.contains($0.id) }) { asset in
+            Button { pick(asset) } label: { row(asset) }.tint(.primary)
+        }
+        .modifier(chrome)
+        #endif
+    }
+
+    private func row(_ asset: AssetSummary) -> some View {
+        LabeledContent {
+            Text(asset.assetTag).monospaced()
+        } label: {
+            Text(asset.name)
+            Text([asset.categoryName, asset.locationName].compactMap { $0 }.joined(separator: " · "))
+        }
+    }
+
+    private var chrome: AssetPickerChrome { AssetPickerChrome(search: $search, assets: $assets, loaded: $loaded) }
+}
+
+private struct AssetPickerChrome: ViewModifier {
+    @Environment(SessionStore.self) private var store
+    @Binding var search: String
+    @Binding var assets: [AssetSummary]
+    @Binding var loaded: Bool
+
+    func body(content: Content) -> some View {
+        content
         .overlay {
             if loaded, assets.isEmpty { ContentUnavailableView.search(text: search) }
         }

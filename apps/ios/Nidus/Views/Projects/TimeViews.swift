@@ -10,6 +10,7 @@ struct TimeListView: View {
     @State private var runner = FormRunner()
     @State private var weeksBack = 0
     @State private var logging = false
+    @State private var editing: TimeEntry?
 
     private var range: (from: String, to: String) {
         var calendar = Calendar(identifier: .iso8601)
@@ -43,11 +44,14 @@ struct TimeListView: View {
                         Text([Day.label(entry.day), entry.taskTitle, entry.billable ? "Billable" : nil, entry.notes].compactMap { $0 }.joined(separator: " · "))
                             .font(.caption).foregroundStyle(.secondary).lineLimit(2)
                     }
+                    .contentShape(.rect)
+                    .onTapGesture { if entry.editable { editing = entry } }
                     .swipeActions {
                         if entry.editable {
                             Button("Delete", role: .destructive) {
                                 Task { if await runner.run({ try await store.convex.deleteTime(entry.id) }) { await load() } }
                             }
+                            Button("Edit") { editing = entry }.tint(.blue)
                         }
                     }
                 }
@@ -72,6 +76,7 @@ struct TimeListView: View {
         .task(id: weeksBack) { await load() }
         .refreshable { await load() }
         .sheet(isPresented: $logging) { TimeFormView(projectId: nil) { Task { await load() } } }
+        .sheet(item: $editing) { entry in TimeFormView(projectId: entry.projectId, existing: entry) { Task { await load() } } }
     }
 
     private var drafts: [TimeEntry] {
@@ -93,6 +98,8 @@ struct TimeFormView: View {
     @Environment(SessionStore.self) private var store
     @Environment(\.dismiss) private var dismiss
     var projectId: ConvexID?
+    /// Set to edit this entry instead of logging a new one.
+    var existing: TimeEntry?
     var onSaved: () -> Void
 
     @State private var config: TimeConfig?
@@ -129,7 +136,7 @@ struct TimeFormView: View {
                 ErrorSection(message: runner.error)
             }
             .disabled(runner.busy)
-            .navigationTitle("Log time")
+            .navigationTitle(existing == nil ? "Log time" : "Edit time")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
@@ -150,10 +157,17 @@ struct TimeFormView: View {
             }
             .task {
                 project = projectId
+                if let existing, duration.isEmpty {
+                    day = Day.date(existing.day) ?? Date()
+                    duration = formatMinutes(existing.minutes)
+                    billable = existing.billable
+                    notes = existing.notes ?? ""
+                }
                 config = try? await store.convex.timeConfig()
             }
             .task(id: project) {
-                taskId = nil
+                // Keep the entry's own task the first time its project loads.
+                if let existing, project == existing.projectId, taskId == nil { taskId = existing.taskId } else { taskId = nil }
                 guard config?.tasks == true, let project else { tasks = []; return }
                 tasks = ((try? await store.convex.projectTasks(project))?.tasks ?? []).filter { !$0.done }
             }
@@ -163,7 +177,7 @@ struct TimeFormView: View {
 
     private func save(submit: Bool) async {
         guard let minutes = parseDuration(duration) else { return }
-        let input = TimeInput(
+        var input = TimeInput(
             day: Day.string(day),
             projectId: project,
             taskId: project == nil ? nil : taskId,
@@ -172,6 +186,16 @@ struct TimeFormView: View {
             notes: notes.nilIfBlank,
             submit: submit ? true : nil
         )
+        if let existing {
+            input.entryId = existing.id
+            input.userId = existing.userId
+            input.personId = existing.userId == nil ? existing.personId : nil
+            if await runner.run({ try await store.convex.updateTime(input) }) {
+                onSaved()
+                dismiss()
+            }
+            return
+        }
         let saved = await runner.run {
             do {
                 try await store.convex.createTime(input)

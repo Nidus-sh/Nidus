@@ -261,40 +261,6 @@ enum ModuleLabels {
     )
 }
 
-/// Sends optional fields only when set (Convex `v.optional`), so `nil` never arrives as `null`.
-nonisolated struct Args: Encodable {
-    var values: [String: AnyEncodable] = [:]
-    subscript(key: String) -> (any Encodable)? {
-        get { values[key]?.value }
-        set { values[key] = newValue.map(AnyEncodable.init) }
-    }
-    func encode(to encoder: Encoder) throws {
-        var c = encoder.container(keyedBy: Key.self)
-        for (key, value) in values { try c.encode(value, forKey: Key(stringValue: key)!) }
-    }
-    struct Key: CodingKey {
-        var stringValue: String
-        var intValue: Int? { nil }
-        init?(stringValue: String) { self.stringValue = stringValue }
-        init?(intValue: Int) { nil }
-    }
-}
-
-nonisolated struct AnyEncodable: Encodable {
-    let value: any Encodable
-    init(_ value: any Encodable) { self.value = value }
-    func encode(to encoder: Encoder) throws { try value.encode(to: encoder) }
-}
-
-extension ConvexClient {
-    func call(_ kind: String, _ path: String, _ args: Args = Args()) async throws {
-        switch kind {
-        case "action": let _: Ignored = try await action(path, args)
-        default: let _: Ignored = try await mutation(path, args)
-        }
-    }
-}
-
 // MARK: - Licenses
 
 struct LicensesView: View {
@@ -1004,6 +970,8 @@ struct DisposeSheet: View {
 
 struct LoanersView: View {
     @Environment(SessionStore.self) private var store
+    @Environment(Navigator.self) private var navigator
+    @State private var mine: [MyLoan] = []
     @State private var reserving: LoanerPool.Loaner?
     @State private var checkingOut: LoanerPool.Loaner?
     @State private var adding = false
@@ -1045,7 +1013,32 @@ struct LoanersView: View {
                 }
             }
             .overlay { if pool.loaners.isEmpty { ContentUnavailableView("No loaners", systemImage: "laptopcomputer", description: Text("Add devices to the loaner pool.")) } }
+            .safeAreaInset(edge: .top, spacing: 0) {
+                if !mine.isEmpty {
+                    VStack(alignment: .leading, spacing: 4) {
+                        Text("Your loans").font(.headline)
+                        ForEach(mine) { loan in
+                            HStack {
+                                RouteButton("\(loan.assetTag) · \(loan.assetName)", .asset(loan.assetId))
+                                Text(loan.status == "reserved" ? "reserved from \(Fmt.dateTime(loan.startAt))" : "due \(Fmt.dateTime(loan.endAt))")
+                                    .foregroundStyle(loan.overdue ? .red : .secondary)
+                                if loan.overdue { StatusBadge(text: "Overdue", tone: .bad) }
+                            }
+                        }
+                    }
+                    .frame(maxWidth: .infinity, alignment: .leading)
+                    .padding(12)
+                    .background(.bar)
+                }
+            }
+            .task(id: pool.loaners.count) {
+                struct R: Decodable { let loans: [MyLoan] }
+                mine = ((try? await store.convex.query("loaners:mine")) as R?)?.loans ?? []
+            }
             .toolbar {
+                if pool.canRunDesk {
+                    ToolbarItem { Button("Loaner Desk", systemImage: "rectangle.and.hand.point.up.left") { navigator.open(.loanerDesk) } }
+                }
                 if pool.canManagePool {
                     ToolbarItem { Button("Add to Pool", systemImage: "plus") { adding = true } }
                 }
@@ -1097,6 +1090,137 @@ private struct LoanSheet: View {
             if !checkOut { DatePicker("From", selection: $start) }
             DatePicker("Until", selection: $end)
             if !checkOut { TextField("Purpose", text: $purpose) }
+        }
+    }
+}
+
+nonisolated struct MyLoan: Decodable, Identifiable {
+    let id: ConvexID
+    let assetId: ConvexID
+    let assetTag: String
+    let assetName: String
+    let startAt: Double
+    let endAt: Double
+    let status: String
+    let overdue: Bool
+}
+
+/// Check-out and check-in at a desk (web `/loaners/desk`): type or scan a loaner's tag, then hand it over or take it back.
+struct LoanerDeskView: View {
+    @Environment(SessionStore.self) private var store
+    @State private var tag = ""
+    @State private var lookup: Lookup?
+    @State private var person: Recipient?
+    @State private var due = Date().addingTimeInterval(86_400)
+    @State private var notes = ""
+    @State private var runner = ActionRunner()
+    @FocusState private var tagFocused: Bool
+
+    struct Loan: Decodable {
+        let id: ConvexID
+        let borrowerName: String
+        let startAt: Double
+        let endAt: Double
+        let overdue: Bool
+    }
+    struct Lookup: Decodable {
+        let found: Bool
+        let assetId: ConvexID?
+        let assetTag: String?
+        let name: String?
+        let out: Loan?
+        let nextReservation: Loan?
+    }
+
+    var body: some View {
+        ScrollView {
+            VStack(alignment: .leading, spacing: 16) {
+                PageHeader(title: "Loaner desk", subtitle: "Type or scan a loaner's tag to hand it over or take it back.")
+                TextField("Asset tag", text: $tag, prompt: Text("Asset tag"))
+                    .textFieldStyle(.roundedBorder)
+                    .font(.title2.monospaced())
+                    .focused($tagFocused)
+                    .autocorrectionDisabled()
+                if !tag.trimmed.isEmpty, let lookup, !lookup.found {
+                    Text("No loaner with that tag.").foregroundStyle(.secondary)
+                }
+                if let lookup, lookup.found, let assetId = lookup.assetId {
+                    Card {
+                        Text(lookup.assetTag ?? "").font(.callout.monospaced()).foregroundStyle(.secondary)
+                        Text(lookup.name ?? "").font(.title2.weight(.semibold))
+                        if let out = lookup.out {
+                            Text("Checked out to \(out.borrowerName), due \(Fmt.dateTime(out.endAt))\(out.overdue ? " (overdue)" : "").")
+                                .foregroundStyle(out.overdue ? .red : .primary)
+                            TextField("Condition notes", text: $notes, prompt: Text("Optional"))
+                            Button {
+                                act("Checked in.") {
+                                    var args = Args()
+                                    args["assetId"] = assetId
+                                    args["notes"] = notes.blankAsNil
+                                    try await store.convex.call("mutation", "loaners:checkIn", args)
+                                }
+                            } label: { Label("Check In", systemImage: "arrow.down.to.line").frame(maxWidth: .infinity) }
+                                .controlSize(.extraLarge)
+                                .buttonStyle(.borderedProminent)
+                        } else if let next = lookup.nextReservation, next.startAt <= Date().timeIntervalSince1970 * 1000 + 3_600_000 {
+                            Text("Reserved for \(next.borrowerName) until \(Fmt.dateTime(next.endAt)).")
+                            Button {
+                                act("Handed to \(next.borrowerName).") {
+                                    try await store.convex.call("mutation", "loaners:checkOut", Args(values: ["loanId": AnyEncodable(next.id)]))
+                                }
+                            } label: { Label("Hand Over to \(next.borrowerName)", systemImage: "arrow.up.forward").frame(maxWidth: .infinity) }
+                                .controlSize(.extraLarge)
+                                .buttonStyle(.borderedProminent)
+                        } else {
+                            Form {
+                                RecipientField(title: "Who is taking it", selection: $person)
+                                DatePicker("Due back", selection: $due)
+                            }
+                            .formStyle(.columns)
+                            if let next = lookup.nextReservation {
+                                Text("Next reservation: \(next.borrowerName) from \(Fmt.dateTime(next.startAt)).").font(.caption).foregroundStyle(.secondary)
+                            }
+                            Button {
+                                guard let person else { return }
+                                act("Checked out to \(person.displayName).") {
+                                    var args = Args()
+                                    args["assetId"] = assetId
+                                    if let userId = person.userId { args["userId"] = userId } else { args["personId"] = person.personId }
+                                    args["endAt"] = due.millis
+                                    try await store.convex.call("mutation", "loaners:checkOut", args)
+                                }
+                            } label: { Label("Check Out", systemImage: "arrow.up.forward").frame(maxWidth: .infinity) }
+                                .controlSize(.extraLarge)
+                                .buttonStyle(.borderedProminent)
+                                .disabled(person == nil || runner.busy)
+                        }
+                    }
+                }
+            }
+            .padding(24)
+            .frame(maxWidth: 640)
+            .frame(maxWidth: .infinity)
+        }
+        .navigationTitle("Loaner desk")
+        .onAppear { tagFocused = true }
+        .task(id: tag) {
+            let term = tag.trimmed
+            guard !term.isEmpty else { lookup = nil; return }
+            try? await Task.sleep(for: .milliseconds(250))
+            lookup = try? await store.convex.query("loaners:deskLookup", Args(values: ["assetTag": AnyEncodable(term)]))
+        }
+        .runnerAlerts(runner)
+    }
+
+    private func act(_ done: String, _ work: @escaping () async throws -> Void) {
+        runner.run {
+            try await work()
+            runner.notice = done
+            tag = ""
+            person = nil
+            notes = ""
+            due = Date().addingTimeInterval(86_400)
+            tagFocused = true
         }
     }
 }

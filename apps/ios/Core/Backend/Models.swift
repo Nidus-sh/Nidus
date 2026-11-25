@@ -46,6 +46,10 @@ nonisolated struct MyAccess: Decodable {
         let accentColor: String
         let logoUrl: String?
         let logoBackgroundColor: String?
+        /// The browser-tab icon (Admin → Branding). Missing on older servers.
+        let faviconUrl: String?
+        let faviconBackgroundColor: String?
+        let faviconUseLogo: Bool?
     }
 
     /// The person's own color overrides; a null color follows the company.

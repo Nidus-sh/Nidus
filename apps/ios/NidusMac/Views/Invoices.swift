@@ -67,6 +67,7 @@ struct InvoiceDetailPage: View {
     let id: ConvexID
     @State private var editing = false
     @State private var linking = false
+    @State private var renaming = false
     @State private var runner = ActionRunner()
 
     var body: some View {
@@ -78,7 +79,7 @@ struct InvoiceDetailPage: View {
                 Section {
                     Field("Invoice number", invoice.invoiceNumber)
                     Field("Vendor", invoice.vendor)
-                    LabeledContent("Date", value: Fmt.date(invoice.invoiceDate))
+                    LabeledContent("Date", value: Fmt.storedDay(invoice.invoiceDate))
                     LabeledContent("Amount", value: Fmt.money(invoice.amountMinor, invoice.currency))
                     LabeledContent("File") {
                         HStack {
@@ -118,6 +119,10 @@ struct InvoiceDetailPage: View {
                 if canWrite {
                     InvoiceItemsSection(invoice: invoice) { Task { await reload() } }
                 }
+                if store.has("projects") {
+                    Section { RecordProjectsCard(kind: "invoice", targetId: id) }
+                        .listRowBackground(Color.clear)
+                }
             }
             .formStyle(.grouped)
             .navigationTitle(invoice.invoiceNumber ?? invoice.fileName)
@@ -125,9 +130,23 @@ struct InvoiceDetailPage: View {
                 if canWrite {
                     ToolbarItem { Button("Details", systemImage: "pencil") { editing = true } }
                     ToolbarItem { Button("Link", systemImage: "link") { linking = true } }
+                    ToolbarItem {
+                        Menu {
+                            Button("Rename or Renumber…") { renaming = true }
+                            Button("Replace File…") {
+                                guard let url = MacFiles.pick([.pdf, .jpeg, .png, .webP]) else { return }
+                                runner.run {
+                                    try await store.convex.replaceInvoiceFile(id, data: try Data(contentsOf: url), fileName: url.lastPathComponent, contentType: MacFiles.contentType(of: url))
+                                    runner.notice = "The file was replaced. Links and details stay as they were."
+                                    await reload()
+                                }
+                            }
+                        } label: { Label("More", systemImage: "ellipsis.circle") }
+                    }
                 }
             }
             .sheet(isPresented: $editing) { InvoiceDetailsSheet(invoice: invoice) { Task { await reload() } } }
+            .sheet(isPresented: $renaming) { InvoiceNameSheet(invoice: invoice) { Task { await reload() } } }
             .sheet(isPresented: $linking) { LinkRecordSheet(invoiceId: id) { Task { await reload() } } }
         }
         .runnerAlerts(runner)
@@ -150,22 +169,50 @@ private struct InvoiceDetailsSheet: View {
     var body: some View {
         FormSheet(title: "Invoice Details", runner: runner, submit: {
             let minor = Fmt.minor(from: amount)
-            try await store.convex.setInvoiceDetails(invoice.id, amountMinor: minor, currency: minor == nil ? nil : currency.trimmed.uppercased(), invoiceDate: hasDate ? date.millis : nil, vendor: vendor.blankAsNil)
+            try await store.convex.setInvoiceDetails(invoice.id, amountMinor: minor, currency: minor == nil ? nil : currency.trimmed.uppercased(), invoiceDate: hasDate ? Fmt.utcMidnight(date) : nil, vendor: vendor.blankAsNil)
             done()
         }) {
             HStack {
                 TextField("Amount", text: $amount)
                 TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
-            Toggle("Invoice date", isOn: $hasDate)
-            if hasDate { DatePicker("Date", selection: $date, displayedComponents: .date) }
+            OptionalDateRow(title: "Invoice date", isOn: $hasDate, date: $date)
             TextField("Vendor", text: $vendor)
         }
         .onAppear {
             amount = Fmt.major(invoice.amountMinor)
             currency = invoice.currency ?? "USD"
-            if let d = invoice.invoiceDate { hasDate = true; date = d.date }
+            if let d = invoice.invoiceDate { hasDate = true; date = Fmt.localDay(fromUTC: d) }
             vendor = invoice.vendor ?? ""
+        }
+    }
+}
+
+/// The invoice's file name and number (`invoices:update`).
+private struct InvoiceNameSheet: View {
+    @Environment(SessionStore.self) private var store
+    let invoice: Invoice
+    let done: () -> Void
+    @State private var fileName = ""
+    @State private var number = ""
+    @State private var runner = ActionRunner()
+
+    var body: some View {
+        FormSheet(title: "Rename or Renumber", disabled: fileName.trimmed.isEmpty, runner: runner, submit: {
+            var args = Args()
+            args["invoiceId"] = invoice.id
+            args["fileName"] = fileName.trimmed
+            // `null` clears the number; the server takes a string or null.
+            args.values["invoiceNumber"] = AnyEncodable(number.blankAsNil)
+            try await store.convex.call("mutation", "invoices:update", args)
+            done()
+        }) {
+            TextField("File name", text: $fileName)
+            TextField("Invoice number", text: $number, prompt: Text("None"))
+        }
+        .onAppear {
+            fileName = invoice.fileName
+            number = invoice.invoiceNumber ?? ""
         }
     }
 }

@@ -24,6 +24,8 @@ struct AssetDetailView: View {
     @State private var linkingTicket = false
     @State private var uploadingInvoice = false
     @State private var photoToRemove: Attachment?
+    /// Bumped on every reload, so the sections that load on their own refresh too.
+    @State private var refresh = 0
     @Environment(\.dismiss) private var dismissView
 
     enum AssetSheet: String, Identifiable {
@@ -116,6 +118,8 @@ struct AssetDetailView: View {
                         }
                     }
                 }
+                LeaseReturnSection(asset: asset, refresh: refresh) { await load() }
+                RecordProjectsSection(kind: "asset", targetId: asset.id, refresh: refresh)
                 if let notes = asset.notes?.nilIfBlank {
                     Section("Notes") { Text(notes) }
                 }
@@ -232,7 +236,20 @@ struct AssetDetailView: View {
                                 .frame(width: photos.count == 1 ? 320 : 200, height: 180)
                                 .clipShape(.rect(cornerRadius: 14))
                                 .contentShape(.contextMenuPreview, .rect(cornerRadius: 14))
+                                .overlay(alignment: .topLeading) {
+                                    if photo.isPreview, photos.count > 1 {
+                                        Text("Preview").font(.caption2.weight(.semibold))
+                                            .padding(.horizontal, 6).padding(.vertical, 2)
+                                            .background(.ultraThinMaterial, in: .capsule)
+                                            .padding(8)
+                                    }
+                                }
                                 .contextMenu {
+                                    if store.can("assets.write"), !photo.isPreview {
+                                        Button("Use as preview", systemImage: "star") {
+                                            Task { await perform { try await store.convex.call("mutation", "attachments:setPreview", Args(values: ["assetId": AnyEncodable(asset.id), "attachmentId": AnyEncodable(photo.id)])) } }
+                                        }
+                                    }
                                     if store.can("assets.write") {
                                         Button("Remove photo", systemImage: "trash", role: .destructive) {
                                             photoToRemove = photo
@@ -341,12 +358,12 @@ struct AssetDetailView: View {
     @ViewBuilder
     private func purchase(_ asset: AssetDetail) -> some View {
         let ownership = asset.ownershipOrOwned
-        if ownership != .owned || asset.vendor != nil || asset.purchaseDate != nil || asset.purchaseCostMinor != nil || asset.warrantyExpiresAt != nil {
+        if ownership != .owned || asset.vendor != nil || asset.purchaseDate != nil || asset.purchaseCostMinor != nil || asset.warrantyExpiresAt != nil || asset.costCenter != nil || asset.chargedCostCenter != nil {
             Section("Ownership and purchase") {
                 LabeledContent("Ownership", value: ownership.label)
                 if let vendor = asset.vendor { LabeledContent("Vendor", value: vendor) }
                 if let date = asset.purchaseDate {
-                    LabeledContent("Purchased") { Text(date.date, format: .dateTime.month().day().year()) }
+                    LabeledContent("Purchased", value: date.storedDayText)
                 }
                 if let cost = asset.purchaseCostMinor {
                     LabeledContent(ownership == .owned ? "Cost" : "Buyout value") {
@@ -360,9 +377,12 @@ struct AssetDetailView: View {
                         Text(book / 100, format: .currency(code: asset.purchaseCurrency ?? "USD"))
                     }
                 }
+                if let center = asset.costCenter ?? asset.chargedCostCenter.map({ "\($0) (holder's)" }) {
+                    LabeledContent("Cost center", value: center)
+                }
                 if let warranty = asset.warrantyExpiresAt {
                     LabeledContent("Warranty ends") {
-                        Text(warranty.date, format: .dateTime.month().day().year())
+                        Text(warranty.storedDayText)
                             .foregroundStyle(warranty.date < .now ? .red : .primary)
                     }
                 }
@@ -422,6 +442,7 @@ struct AssetDetailView: View {
     }
 
     private func load() async {
+        refresh += 1
         do {
             let asset = try await store.convex.asset(assetId)
             state = .loaded(asset)

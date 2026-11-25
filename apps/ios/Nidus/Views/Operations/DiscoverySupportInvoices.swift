@@ -537,6 +537,12 @@ struct InvoiceDetailView: View {
     @State private var runner = FormRunner()
     @State private var linkTag = ""
     @State private var linkingStock = false
+    @State private var editingDetails = false
+    @State private var renaming = false
+    @State private var replacing = false
+    @State private var refresh = 0
+
+    private var canWrite: Bool { store.can("assets.write") || store.can("inventory.write") }
 
     var body: some View {
         List {
@@ -544,6 +550,11 @@ struct InvoiceDetailView: View {
             if let invoice {
                 Section {
                     LabeledContent("Number", value: invoice.invoiceNumber ?? "—")
+                    if let vendor = invoice.vendor { LabeledContent("Vendor", value: vendor) }
+                    if let date = invoice.invoiceDate { LabeledContent("Date", value: date.storedDayText) }
+                    if let amount = invoice.amountMinor {
+                        LabeledContent("Amount") { Text(amount / 100, format: .currency(code: invoice.currency ?? "USD")) }
+                    }
                     LabeledContent("File", value: invoice.fileName)
                     LabeledContent("Added") { Text(invoice.createdAt.date, format: .dateTime.month().day().year()) }
                     if let url = invoice.url.flatMap(URL.init(string:)) {
@@ -566,6 +577,7 @@ struct InvoiceDetailView: View {
                         }
                     }
                 }
+                RecordProjectsSection(kind: "invoice", targetId: invoice.id, refresh: refresh)
                 Section("Stock") {
                     ForEach(invoice.stock) { item in
                         RouteLink(Route.stock(item.id)) { LabeledContent(item.name, value: item.sku) }
@@ -581,6 +593,31 @@ struct InvoiceDetailView: View {
         }
         .navigationTitle(invoice?.invoiceNumber ?? "Invoice")
         .navigationBarTitleDisplayMode(.inline)
+        .toolbar {
+            if canWrite, invoice != nil {
+                ToolbarItem(placement: .topBarTrailing) {
+                    Menu {
+                        Button("Edit details", systemImage: "pencil") { editingDetails = true }
+                        Button("Rename or renumber", systemImage: "character.cursor.ibeam") { renaming = true }
+                        Button("Replace file", systemImage: "doc.on.doc") { replacing = true }
+                    } label: { Label("More", systemImage: "ellipsis.circle") }
+                }
+            }
+        }
+        .sheet(isPresented: $editingDetails) {
+            if let invoice { InvoiceDetailsForm(invoice: invoice) { Task { await load() } } }
+        }
+        .sheet(isPresented: $renaming) {
+            if let invoice { InvoiceNameForm(invoice: invoice) { Task { await load() } } }
+        }
+        .fileImporter(isPresented: $replacing, allowedContentTypes: [.pdf, .jpeg, .png, .webP]) { result in
+            guard case let .success(url) = result else { return }
+            let access = url.startAccessingSecurityScopedResource()
+            defer { if access { url.stopAccessingSecurityScopedResource() } }
+            guard let data = try? Data(contentsOf: url) else { runner.error = "The file could not be read."; return }
+            let type = UTType(filenameExtension: url.pathExtension)?.preferredMIMEType ?? "application/pdf"
+            Task { await act { try await store.convex.replaceInvoiceFile(invoiceId, data: data, fileName: url.lastPathComponent, contentType: type) } }
+        }
         .task { await load() }
         .refreshable { await load() }
         .sheet(isPresented: $linkingStock) {
@@ -594,7 +631,10 @@ struct InvoiceDetailView: View {
         }
     }
 
-    private func load() async { await runner.run { invoice = try await store.convex.invoice(invoiceId) } }
+    private func load() async {
+        refresh += 1
+        await runner.run { invoice = try await store.convex.invoice(invoiceId) }
+    }
     private func act(_ action: () async throws -> Void) async { if await runner.run(action) { await load() } }
 
     private func linkByTag() async {
@@ -605,6 +645,116 @@ struct InvoiceDetailView: View {
             }
             try await store.convex.linkInvoice(invoiceId, assetId: id)
             linkTag = ""
+        }
+    }
+}
+
+/// Amount, date and vendor of an invoice (`invoices:setDetails`).
+private struct InvoiceDetailsForm: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let invoice: Invoice
+    let done: () -> Void
+    @State private var amount = ""
+    @State private var currency = ""
+    @State private var hasDate = false
+    @State private var date = Date()
+    @State private var vendor = ""
+    @State private var runner = FormRunner()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("Vendor", text: $vendor)
+                    DateRow(title: "Invoice date", isOn: $hasDate, date: $date)
+                    LabeledContent("Amount") {
+                        HStack {
+                            TextField("Amount", text: $amount, prompt: Text("0.00")).keyboardType(.decimalPad).multilineTextAlignment(.trailing)
+                            TextField("Currency", text: $currency, prompt: Text("USD")).textInputAutocapitalization(.characters).autocorrectionDisabled().frame(width: 56)
+                        }
+                    }
+                }
+                ErrorSection(message: runner.error)
+            }
+            .disabled(runner.busy)
+            .navigationTitle("Invoice details")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", role: .confirm) {
+                        Task {
+                            let ok = await runner.run {
+                                let text = amount.trimmingCharacters(in: .whitespaces).replacingOccurrences(of: ",", with: "")
+                                var minor: Double?
+                                if !text.isEmpty {
+                                    guard let value = Double(text), value >= 0 else { throw NidusError(message: "Enter the amount as a number.") }
+                                    minor = (value * 100).rounded()
+                                }
+                                let code = currency.nilIfBlank?.uppercased() ?? "USD"
+                                if minor != nil, code.count != 3 { throw NidusError(message: "Currency must be a 3-letter code, like USD.") }
+                                try await store.convex.setInvoiceDetails(invoice.id, amountMinor: minor, currency: minor == nil ? nil : code, invoiceDate: hasDate ? date.utcMidnightMillis : nil, vendor: vendor.nilIfBlank)
+                            }
+                            if ok { done(); dismiss() }
+                        }
+                    }
+                }
+            }
+            .onAppear {
+                if let minor = invoice.amountMinor { amount = String(format: "%.2f", minor / 100) }
+                currency = invoice.currency ?? ""
+                if let d = invoice.invoiceDate { hasDate = true; date = d.localDayFromUTC }
+                vendor = invoice.vendor ?? ""
+            }
+        }
+    }
+}
+
+/// The invoice's file name and number (`invoices:update`).
+private struct InvoiceNameForm: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let invoice: Invoice
+    let done: () -> Void
+    @State private var fileName = ""
+    @State private var number = ""
+    @State private var runner = FormRunner()
+
+    var body: some View {
+        NavigationStack {
+            Form {
+                Section {
+                    TextField("File name", text: $fileName)
+                    TextField("Invoice number", text: $number, prompt: Text("None")).autocorrectionDisabled()
+                }
+                ErrorSection(message: runner.error)
+            }
+            .disabled(runner.busy)
+            .navigationTitle("Rename or renumber")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } }
+                ToolbarItem(placement: .confirmationAction) {
+                    Button("Save", role: .confirm) {
+                        Task {
+                            let ok = await runner.run {
+                                var args = Args()
+                                args["invoiceId"] = invoice.id
+                                args["fileName"] = fileName.trimmingCharacters(in: .whitespaces)
+                                args.values["invoiceNumber"] = AnyEncodable(number.nilIfBlank)
+                                try await store.convex.call("mutation", "invoices:update", args)
+                            }
+                            if ok { done(); dismiss() }
+                        }
+                    }
+                    .disabled(fileName.nilIfBlank == nil)
+                }
+            }
+            .onAppear {
+                fileName = invoice.fileName
+                number = invoice.invoiceNumber ?? ""
+            }
         }
     }
 }

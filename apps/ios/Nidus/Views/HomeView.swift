@@ -113,6 +113,7 @@ struct HomeView: View {
             }
 
             MyTasksSection()
+            WorkSummarySection()
 
             if let integrations = dashboard?.openIntegrations, !integrations.isEmpty {
                 Section("Integrations") {
@@ -544,6 +545,55 @@ extension Dashboard.Task {
         case "discrepancies": .screen(.inventoryActivity)
         case "reviews": .screen(.support)
         default: nil
+        }
+    }
+}
+
+/// Approvals waiting and projects over budget (web `ProjectWorkCards`).
+struct WorkSummarySection: View {
+    @Environment(SessionStore.self) private var store
+    @State private var waiting: Double = 0
+    @State private var overBudget: [OverBudget] = []
+
+    struct OverBudget: Decodable, Identifiable {
+        let id: ConvexID
+        let name: String
+        let spentMinor: Double
+        let budgetMinor: Double
+        let currency: String
+    }
+
+    var body: some View {
+        Group {
+            if waiting > 0 {
+                Section("Waiting for your approval") {
+                    RouteLink(Route.screen(.mileage)) {
+                        LabeledContent("Trips and time submitted", value: "\(waiting.whole)\(waiting >= 100 ? "+" : "")")
+                    }
+                }
+            }
+            if !overBudget.isEmpty {
+                Section("Projects over budget") {
+                    ForEach(overBudget.prefix(8)) { project in
+                        RouteLink(Route.project(project.id)) {
+                            LabeledContent(project.name) {
+                                Text("\((project.spentMinor / 100).formatted(.currency(code: project.currency))) of \((project.budgetMinor / 100).formatted(.currency(code: project.currency)))")
+                                    .foregroundStyle(.red)
+                            }
+                        }
+                    }
+                }
+            }
+        }
+        .task {
+            if store.has("approvals") {
+                struct R: Decodable { let count: Double }
+                waiting = ((try? await store.convex.query("approvals:waiting")) as R?)?.count ?? 0
+            }
+            if store.has("projectCosts") {
+                struct R: Decodable { let projects: [OverBudget] }
+                overBudget = ((try? await store.convex.query("projects:overBudget")) as R?)?.projects ?? []
+            }
         }
     }
 }

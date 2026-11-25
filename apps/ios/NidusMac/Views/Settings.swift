@@ -51,7 +51,10 @@ private struct ProfileSettings: View {
                 Button("Check for Updates…") { openWindow(id: "updates") }
             }
             Section {
-                LabeledContent("Backend", value: store.backend.label)
+                // Which backend is only worth showing off production (Debug builds that picked dev).
+                if !store.backend.isProduction {
+                    LabeledContent("Backend", value: "\(store.backend.label) (\(store.backend.deployment))")
+                }
                 LabeledContent("App version", value: "\(Bundle.main.infoDictionary?["CFBundleShortVersionString"] as? String ?? "") (\(Bundle.main.infoDictionary?["CFBundleVersion"] as? String ?? ""))")
                 if store.isDemo {
                     Button("Leave Demo") { Task { await store.exitDemo() } }
@@ -120,6 +123,7 @@ private struct SecuritySettings: View {
     @State private var enrolling: TotpStart?
     @State private var codePrompt: String?
     @State private var changingPassword = false
+    @State private var confirmSignOut = false
     @State private var runner = ActionRunner()
 
     var body: some View {
@@ -134,6 +138,26 @@ private struct SecuritySettings: View {
                     Section("Password") {
                         LabeledContent("Last changed", value: Fmt.date(s.passwordSetAt))
                         Button("Change Password…") { changingPassword = true }
+                    }
+                    Section {
+                        if let verified = s.emailVerifiedAt {
+                            LabeledContent("Email", value: "\(s.email ?? "") · confirmed \(Fmt.date(verified))")
+                        } else {
+                            LabeledContent("Email", value: "\(s.email ?? "") · not confirmed")
+                            Button("Send Confirmation Email") {
+                                runner.run {
+                                    struct R: Decodable { let sent: Bool; let email: String? }
+                                    let r: R = try await store.convex.mutation("emails:requestEmailVerification")
+                                    runner.notice = r.sent ? "We sent a link to \(r.email ?? "your email"). Open it to confirm." : "Your email is already confirmed."
+                                    await reload()
+                                }
+                            }
+                        }
+                    } header: {
+                        Text("Email")
+                    } footer: {
+                        Text("A confirmed email lets you reset your password and receive security notices.")
+                            .font(.caption).foregroundStyle(.secondary)
                     }
                     Section("Verification app") {
                         if let enabled = s.totpEnabledAt {
@@ -159,6 +183,14 @@ private struct SecuritySettings: View {
                             }
                         }
                     }
+                }
+                Section {
+                    Button("Sign Out Other Sessions…") { confirmSignOut = true }
+                } header: {
+                    Text("Sessions")
+                } footer: {
+                    Text("Ends every other place you're signed in: other browsers, phones and Macs. This Mac stays signed in.")
+                        .font(.caption).foregroundStyle(.secondary)
                 }
                 Section("Recent activity") {
                     ForEach(activity.prefix(12)) { a in
@@ -187,6 +219,16 @@ private struct SecuritySettings: View {
                 }
             }
             .sheet(isPresented: $changingPassword) { ChangePasswordSheet() }
+            .confirmationDialog("Sign out everywhere else?", isPresented: $confirmSignOut) {
+                Button("Sign Out Other Sessions", role: .destructive) {
+                    runner.run {
+                        struct R: Decodable { let ended: Double }
+                        let r: R = try await store.convex.mutation("account:signOutOtherSessions")
+                        runner.notice = r.ended == 0 ? "You weren't signed in anywhere else." : "Signed out of \(r.ended.whole) other session\(r.ended == 1 ? "" : "s")."
+                        await reload()
+                    }
+                }
+            }
         }
         .runnerAlerts(runner)
     }

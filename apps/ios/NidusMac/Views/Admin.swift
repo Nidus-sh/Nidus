@@ -569,13 +569,17 @@ private struct ScimSettings: View {
     @State private var runner = ActionRunner()
 
     private struct Token: Decodable, Identifiable { let id: ConvexID; let prefix: String; let createdAt: Double; let lastUsedAt: Double? }
+    private struct Group: Decodable, Identifiable { let id: ConvexID; let displayName: String; let members: Double }
 
     var body: some View {
-        Loaded(load: { () async throws -> [Token] in
+        Loaded(load: { () async throws -> ([Token], [Group]) in
             struct R: Decodable { let tokens: [Token] }
-            let r: R = try await store.convex.query("scim:listTokens")
-            return r.tokens
-        }) { tokens, reload in
+            struct G: Decodable { let groups: [Group] }
+            async let r: R = store.convex.query("scim:listTokens")
+            async let g: G? = try? store.convex.query("scim:groupsOverview")
+            return try await (r.tokens, g?.groups ?? [])
+        }) { data, reload in
+            let (tokens, groups) = data
             AdminPage(subtitle: "SCIM 2.0 provisioning from Entra or Okta. Base URL: https://\(store.access?.company?.slug ?? "company").nidus.sh/scim/v2") {
                 if let newToken {
                     Section("New token (shown once)") {
@@ -599,6 +603,17 @@ private struct ScimSettings: View {
                             newToken = r.token
                             await reload()
                         }
+                    }
+                }
+                if !groups.isEmpty {
+                    Section {
+                        ForEach(groups) { group in
+                            LabeledContent(group.displayName, value: "\(group.members.whole) member\(group.members == 1 ? "" : "s")")
+                        }
+                    } header: {
+                        Text("Groups pushed")
+                    } footer: {
+                        Text("Nidus roles still come from your Entra group mappings.").font(.caption).foregroundStyle(.secondary)
                     }
                 }
             }
@@ -949,7 +964,9 @@ private struct RateSheet: View {
     @State private var rate = ""
     @State private var currency = "USD"
     @State private var from = Date()
-    @State private var fill = true
+    @State private var fill = false
+    /// Saved trips from that day with no amount (`mileage:missingRateCount`).
+    @State private var missing: (count: Double, truncated: Bool)?
     @State private var runner = ActionRunner()
 
     var body: some View {
@@ -968,7 +985,20 @@ private struct RateSheet: View {
                 TextField("Currency", text: $currency, prompt: Text("USD")).labelsHidden().frame(width: 70)
             }
             DatePicker("Starting", selection: $from, displayedComponents: .date)
-            Toggle("Fill in trips from that day that have no rate", isOn: $fill)
+            if let missing, missing.count > 0 {
+                Toggle("Give \(missing.count.whole)\(missing.truncated ? "+" : "") saved trip\(missing.count == 1 ? "" : "s") with no amount this rate", isOn: $fill)
+                Text("Only unpaid trips from that day with no amount change. Trips that already have a rate keep it.")
+                    .font(.caption).foregroundStyle(.secondary)
+            } else {
+                Text("A rate applies from its start day until the next one for the same unit. Old trips keep the rate they were saved with.")
+                    .font(.caption).foregroundStyle(.secondary)
+            }
+        }
+        .task(id: Fmt.dayString(from)) {
+            struct R: Decodable { let count: Double; let truncated: Bool }
+            let r: R? = try? await store.convex.query("mileage:missingRateCount", Args(values: ["unit": AnyEncodable(unit), "effectiveFrom": AnyEncodable(Fmt.dayString(from))]))
+            missing = r.map { ($0.count, $0.truncated) }
+            if (r?.count ?? 0) == 0 { fill = false }
         }
     }
 }
@@ -1016,6 +1046,16 @@ struct AIAdminView: View {
                             }
                         }
                         if s.keyLast4 != nil { Button("Remove Key") { runner.run { try await store.convex.call("mutation", "ai:removeKey"); await reload() } } }
+                        Spacer()
+                        Button("Test Connection") {
+                            runner.run {
+                                struct R: Decodable { let ok: Bool; let message: String }
+                                let r: R = try await store.convex.action("aiTest:testConnection")
+                                if r.ok { runner.notice = r.message } else { throw NidusError(message: r.message) }
+                            }
+                        }
+                        .disabled(!s.enabled || runner.busy)
+                        .help(s.enabled ? "Sends a tiny request with the saved key" : "Save a key and turn on invoice reading first")
                     }
                 }
                 Section {
@@ -1197,6 +1237,56 @@ struct BrandingAdminView: View {
                 }
             }
             Section {
+                HStack(spacing: 12) {
+                    faviconPreview(company)
+                    VStack(alignment: .leading, spacing: 2) {
+                        Text(company?.faviconUrl != nil ? "Your uploaded favicon" : (company?.faviconUseLogo == true && company?.logoUrl != nil) ? "Your logo (no favicon uploaded)" : "The default Nidus icon")
+                        Text("The small icon in browser tabs and bookmarks on your company address.").font(.caption).foregroundStyle(.secondary)
+                    }
+                }
+                HStack {
+                    Button("Upload…") {
+                        guard let url = MacFiles.pick([.png, .svg, .ico]) else { return }
+                        runner.run {
+                            let data = try Data(contentsOf: url)
+                            if data.count > 1_000_000 { throw NidusError(message: "A favicon must be 1 MB or smaller.") }
+                            struct Upload: Decodable { let uploadUrl: String }
+                            struct Result: Decodable { let ok: Bool; let message: String? }
+                            let upload: Upload = try await store.convex.mutation("tenants:generateLogoUploadUrl")
+                            let type = url.pathExtension.lowercased() == "ico" ? "image/x-icon" : MacFiles.contentType(of: url)
+                            let id = try await store.convex.uploadToStorage(upload.uploadUrl, data: data, contentType: type)
+                            let result: Result = try await store.convex.mutation("tenants:setFavicon", Args(values: ["storageId": AnyEncodable(id)]))
+                            guard result.ok else { throw NidusError(message: result.message ?? "The favicon could not be saved.") }
+                            await store.loadAccess()
+                        }
+                    }
+                    if company?.faviconUrl != nil {
+                        Button("Remove") { runner.run { try await store.convex.call("mutation", "tenants:removeFavicon"); await store.loadAccess() } }
+                    }
+                }
+                Toggle("Use the logo when there's no favicon", isOn: Binding(
+                    get: { company?.faviconUseLogo ?? false },
+                    set: { value in saveFavicon(background: company?.faviconBackgroundColor, useLogo: value) }
+                ))
+                Picker("Tile background", selection: Binding(
+                    get: { company?.faviconBackgroundColor ?? "" },
+                    set: { value in saveFavicon(background: value.isEmpty ? nil : value, useLogo: company?.faviconUseLogo ?? false) }
+                )) {
+                    Text("Transparent").tag("")
+                    Text("White").tag("#ffffff")
+                    Text("Light gray").tag("#f4f4f5")
+                    Text("Near black").tag("#18181b")
+                    Text("Black").tag("#000000")
+                    if let custom = company?.faviconBackgroundColor, !["#ffffff", "#f4f4f5", "#18181b", "#000000"].contains(custom) {
+                        Text(custom).tag(custom)
+                    }
+                }
+            } header: {
+                Text("Favicon")
+            } footer: {
+                Text("PNG, SVG or ICO. A square image of at least 64×64 looks sharpest.").font(.caption).foregroundStyle(.secondary)
+            }
+            Section {
                 Button("Save") {
                     runner.run {
                         try await store.convex.updateBranding(name: name.trimmed, brandName: brandName.trimmed, primary: RGB(primary).hex, accent: RGB(accent).hex)
@@ -1215,6 +1305,32 @@ struct BrandingAdminView: View {
             accent = RGB(hex: company?.accentColor)?.color ?? .orange
         }
         .runnerAlerts(runner)
+    }
+
+    private func saveFavicon(background: String?, useLogo: Bool) {
+        runner.run {
+            var args = Args()
+            args.values["backgroundColor"] = AnyEncodable(background)
+            args["useLogo"] = useLogo
+            try await store.convex.call("mutation", "tenants:setFaviconOptions", args)
+            await store.loadAccess()
+        }
+    }
+
+    @ViewBuilder private func faviconPreview(_ company: MyAccess.Company?) -> some View {
+        let source = company?.faviconUrl ?? (company?.faviconUseLogo == true ? company?.logoUrl : nil)
+        let tile = source != nil ? RGB(hex: company?.faviconBackgroundColor)?.color : nil
+        ZStack {
+            RoundedRectangle(cornerRadius: 6).fill(tile ?? Color.clear)
+            if let source, let url = URL(string: source) {
+                AsyncImage(url: url) { $0.resizable().scaledToFit() } placeholder: { ProgressView().controlSize(.small) }
+                    .padding(3)
+            } else {
+                Image(systemName: "app.dashed").font(.title2).foregroundStyle(.secondary)
+            }
+        }
+        .frame(width: 36, height: 36)
+        .overlay(RoundedRectangle(cornerRadius: 6).strokeBorder(.separator))
     }
 }
 

@@ -103,6 +103,10 @@ struct ProjectDetailView: View {
     @State private var newTask = ""
     @State private var loggingTrip = false
     @State private var loggingTime = false
+    /// "invoice" or "ticket" while that link sheet is open.
+    @State private var linkingKind: LinkKind?
+
+    enum LinkKind: String, Identifiable { case invoice, ticket; var id: String { rawValue } }
 
     var body: some View {
         List {
@@ -202,6 +206,7 @@ struct ProjectDetailView: View {
                         }
                     }
                 }
+                if let links { invoiceSection(links); ticketSection(links) }
                 if let links, !links.stock.isEmpty {
                     Section("Stock issued") {
                         ForEach(links.stock) { row in
@@ -217,6 +222,61 @@ struct ProjectDetailView: View {
         .refreshable { await load() }
         .sheet(isPresented: $loggingTrip) { TripFormView(projectId: projectId) { Task { await load() } } }
         .sheet(isPresented: $loggingTime) { TimeFormView(projectId: projectId) { Task { await load() } } }
+        .sheet(item: $linkingKind) { kind in
+            LinkToProjectView(projectId: projectId, kind: kind.rawValue) { Task { await load() } }
+        }
+    }
+
+
+    @ViewBuilder
+    private func invoiceSection(_ links: ProjectLinks) -> some View {
+                if links.can?.invoices == true, !links.invoices.isEmpty || detail?.canEdit == true {
+                    Section("Invoices") {
+                        ForEach(links.invoices) { link in
+                            RouteLink(Route.invoice(link.invoiceId)) {
+                                LabeledContent {
+                                    if let amount = link.amountMinor { Text(amount / 100, format: .currency(code: link.currency ?? "USD")) }
+                                } label: {
+                                    Text(link.invoiceNumber ?? link.fileName)
+                                    if let vendor = link.vendor { Text(vendor) }
+                                }
+                            }
+                            .swipeActions {
+                                if detail?.canEdit == true {
+                                    Button("Unlink", role: .destructive) { Task { await unlink(link.linkId) } }
+                                }
+                            }
+                        }
+                        if detail?.canEdit == true { Button("Link an invoice", systemImage: "link") { linkingKind = .invoice } }
+                    }
+                }
+    }
+
+    @ViewBuilder
+    private func ticketSection(_ links: ProjectLinks) -> some View {
+                if links.can?.tickets == true, !links.tickets.isEmpty || detail?.canEdit == true {
+                    Section("Support tickets") {
+                        ForEach(links.tickets) { link in
+                            Group {
+                                if let url = link.url.flatMap(URL.init(string:)) {
+                                    Link(destination: url) { LabeledContent("#\(link.freshdeskTicketId) \(link.subject)", value: link.status.capitalized) }
+                                } else {
+                                    LabeledContent("#\(link.freshdeskTicketId) \(link.subject)", value: link.status.capitalized)
+                                }
+                            }
+                            .swipeActions {
+                                if detail?.canEdit == true {
+                                    Button("Unlink", role: .destructive) { Task { await unlink(link.linkId) } }
+                                }
+                            }
+                        }
+                        if detail?.canEdit == true { Button("Link a ticket", systemImage: "link") { linkingKind = .ticket } }
+                    }
+                }
+    }
+
+    private func unlink(_ linkId: ConvexID) async {
+        await act { try await store.convex.call("mutation", "projects:unlink", Args(values: ["linkId": AnyEncodable(linkId)])) }
     }
 
     private func addTask() {
@@ -235,7 +295,70 @@ struct ProjectDetailView: View {
             let loaded = try await convex.project(projectId)
             detail = loaded
             if loaded.features.contains("projectTasks") { tasks = try? await convex.projectTasks(projectId) }
-            if store.can("assets.read") || store.can("inventory.read") { links = try? await convex.projectLinks(projectId) }
+            if store.can("assets.read") || store.can("inventory.read") || store.can("support.read") { links = try? await convex.projectLinks(projectId) }
+        }
+    }
+}
+
+/// Link an invoice or a support ticket to a project (`projects:link`).
+private struct LinkToProjectView: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let projectId: ConvexID
+    let kind: String
+    let done: () -> Void
+    @State private var search = ""
+    @State private var options: [Option] = []
+    @State private var runner = FormRunner()
+
+    struct Option: Identifiable { let id: ConvexID; let title: String; let detail: String }
+
+    var body: some View {
+        NavigationStack {
+            List {
+                ErrorSection(message: runner.error)
+                if options.isEmpty {
+                    Text(search.nilIfBlank == nil && kind == "invoice" ? "Search for an invoice by number or vendor." : "Nothing found.")
+                        .foregroundStyle(.secondary)
+                }
+                ForEach(options) { option in
+                    Button {
+                        Task {
+                            let ok = await runner.run {
+                                var args = Args()
+                                args["projectId"] = projectId
+                                args["kind"] = kind
+                                args["targetId"] = option.id
+                                try await store.convex.call("mutation", "projects:link", args)
+                            }
+                            if ok { done(); dismiss() }
+                        }
+                    } label: {
+                        VStack(alignment: .leading) {
+                            Text(option.title).foregroundStyle(.primary)
+                            Text(option.detail).font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
+            }
+            .searchable(text: $search, prompt: kind == "invoice" ? "Invoice number or vendor" : "Subject or ticket number")
+            .navigationTitle(kind == "invoice" ? "Link an invoice" : "Link a ticket")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar { ToolbarItem(placement: .cancellationAction) { Button("Cancel", role: .cancel) { dismiss() } } }
+            .task(id: search) {
+                try? await Task.sleep(for: .milliseconds(search.isEmpty ? 0 : 300))
+                if kind == "invoice" {
+                    guard let term = search.nilIfBlank else { options = []; return }
+                    options = ((try? await store.convex.invoices(term)) ?? []).prefix(20).map {
+                        Option(id: $0.id, title: $0.invoiceNumber ?? $0.fileName, detail: $0.vendor ?? $0.fileName)
+                    }
+                } else {
+                    struct Ticket: Decodable { let id: ConvexID; let number: String; let subject: String; let status: String }
+                    struct R: Decodable { let tickets: [Ticket] }
+                    let r: R? = try? await store.convex.query("projects:ticketOptions", Args(values: ["search": AnyEncodable(search)]))
+                    options = (r?.tickets ?? []).map { Option(id: $0.id, title: "#\($0.number)", detail: "\($0.subject) · \($0.status.capitalized)") }
+                }
+            }
         }
     }
 }
