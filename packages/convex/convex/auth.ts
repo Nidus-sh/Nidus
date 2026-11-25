@@ -7,6 +7,7 @@ import {
   authCookieDomain,
   canonicalApex,
   deploymentTrustedOrigins,
+  parseExtraTrustedOrigins,
 } from "@itam/shared";
 import { APIError, createAuthMiddleware } from "better-auth/api";
 import { betterAuth, type BetterAuthOptions } from "better-auth/minimal";
@@ -264,8 +265,13 @@ function siteUrlIsLoopback(siteUrl: string) {
   }
 }
 
-function staticTrustedOrigins(url: string) {
-  return [url];
+/**
+ * The site URL, plus `ITAM_EXTRA_TRUSTED_ORIGINS` (such as the PR preview
+ * Worker) only while the site URL is loopback, which is dev. Production's site
+ * URL is public, so the setting can never widen production sign-in.
+ */
+export function staticTrustedOrigins(url: string) {
+  return siteUrlIsLoopback(url) ? [url, ...parseExtraTrustedOrigins(process.env.ITAM_EXTRA_TRUSTED_ORIGINS)] : [url];
 }
 
 async function apexForTrustedOrigins(ctx: GenericCtx<DataModel>) {
