@@ -625,6 +625,18 @@ const ISSUE_AS_ASSETS_MAX = 25;
 
 type UnitRow = { assetTag: string; serial: string; tagEdited: boolean };
 
+/** "2 assets", or "3 assets (1 new, 2 you already had)" when some existed. */
+function issuedAssetsLabel(total: number, created: number | null) {
+  const noun = total === 1 ? "1 asset" : `${total} assets`;
+  if (created === null || created === total) {
+    return noun;
+  }
+  const existing = total - created;
+  return created === 0
+    ? `${noun} you already had`
+    : `${noun} (${created} new, ${existing} you already had)`;
+}
+
 function MoveForm({
   stockItemId,
   locations,
@@ -732,7 +744,7 @@ function MoveForm({
             if (receiptId) {
               toast.success(
                 result.assetIds.length > 0
-                  ? `Issued as ${result.assetIds.length === 1 ? "1 asset" : `${result.assetIds.length} assets`}. A receipt to sign is on its way to them.`
+                  ? `Issued as ${issuedAssetsLabel(result.assetIds.length, result.assetsCreated)}. A receipt to sign is on its way to them.`
                   : "Issued. A receipt to sign is on its way to them.",
                 {
                   action: {
@@ -744,9 +756,7 @@ function MoveForm({
               return;
             }
             if (result.assetIds.length > 0) {
-              toast.success(
-                result.assetIds.length === 1 ? "Issued as 1 asset, assigned to them." : `Issued as ${result.assetIds.length} assets, assigned to them.`,
-              );
+              toast.success(`Issued as ${issuedAssetsLabel(result.assetIds.length, result.assetsCreated)}, assigned to them.`);
               return;
             }
             toast.success("Movement recorded");
@@ -815,7 +825,8 @@ function MoveForm({
             label="Create an asset for each unit"
           />
           <p className="text-xs text-muted-foreground">
-            Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically.
+            Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically. To
+            hand over an asset you already have, type or scan its tag or serial in that row.
           </p>
           {asAssets && unitsValid ? (
             <div className="grid gap-2">

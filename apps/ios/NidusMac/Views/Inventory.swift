@@ -376,7 +376,7 @@ struct StockMoveSheet: View {
                                         .monospaced()
                                 }
                             }
-                            Text("Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically.")
+                            Text("Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically. To hand over an asset you already have, type its tag or serial in that row.")
                                 .font(.caption).foregroundStyle(.secondary)
                         } else {
                             Text("Issue 1 to \(IssueAsAssetUnit.max) units at a time as assets.")

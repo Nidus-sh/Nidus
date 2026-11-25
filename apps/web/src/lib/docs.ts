@@ -555,6 +555,7 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           list(
             "Tags are suggested from the SKU (for example `LT-14-0001`). Change any of them or scan a label you already stuck on.",
+            "To hand over an asset you already have, type or scan its tag or serial in a row. That asset is assigned instead of a new one; a serial you type for it is added to it. It must not be archived, retired, lost or already assigned.",
             "Add the serial: when Intune, Datto, Jamf, Kandji or Google reports a device with that serial, Discovery links it to the asset automatically.",
             "Up to 25 units at a time. A signed receipt, if you ask for one, lists the issue and every asset.",
             "You need permission to create and assign assets. The Inventory role issues stock but cannot issue it as assets.",

@@ -393,7 +393,7 @@ struct StockMoveSheet: View {
                         if asAssets && !IssueAsAssets.isValidCount(quantity) {
                             Text("Issue 1 to \(IssueAsAssetUnit.max) units at a time as assets.")
                         } else if asAssets {
-                            Text("Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically.")
+                            Text("Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically. To hand over an asset you already have, type or scan its tag or serial in that row.")
                         }
                     }
                 }

@@ -204,7 +204,8 @@ describe("issue stock as assets", () => {
       ]),
     ).rejects.toThrow(/entered twice/i);
     await issue(b, [{ assetTag: "X-1", serial: "SN-TAKEN" }]);
-    await expect(issue(b, [{ assetTag: "X-9", serial: "sn-taken" }])).rejects.toThrow(/already on asset X-1/i);
+    // X-1 is now with Dora, so its serial can't be issued again until it is returned.
+    await expect(issue(b, [{ assetTag: "X-9", serial: "sn-taken" }])).rejects.toThrow(/X-1 is already assigned/i);
 
     const cable = await b.admin.mutation(api.stock.create, {
       sku: "hdmi",
@@ -247,6 +248,70 @@ describe("issue stock as assets", () => {
     const ivy = b.t.withIdentity({ subject: "ba-inventory" });
     expect((await ivy.query(api.stock.get, { stockItemId: b.laptop.stockItemId })).canIssueAsAssets).toBe(false);
     await expect(issue(b, [{ assetTag: "IV-1" }], {}, ivy)).rejects.toThrow(/create and assign assets/i);
+  });
+});
+
+describe("issue assets you already have", () => {
+  async function spare(b: Boot, tag: string, serial?: string, status: "in_stock" | "retired" = "in_stock") {
+    const { categoryId } = await b.admin.mutation(api.categories.create, { name: `Spare ${tag}`, kind: "asset" });
+    const { assetId } = await b.admin.mutation(api.assets.create, {
+      assetTag: tag,
+      categoryId,
+      name: `Spare ${tag}`,
+      condition: "good",
+      status,
+      locationId: b.cage.locationId,
+      serials: serial ? [{ serialRaw: serial, isPrimary: true }] : [],
+      customFields: [],
+    });
+    return assetId;
+  }
+
+  test("a tag or serial of an existing asset hands that asset over; the rest are new", async () => {
+    const b = await boot();
+    const byTag = await spare(b, "OLD-1");
+    const bySerial = await spare(b, "OLD-2", "SN-OLD-2");
+    const result = await issue(
+      b,
+      [
+        { assetTag: "old-1", serial: "SN-ADDED" },
+        { assetTag: "LT-14-0001", serial: "sn old 2" },
+        { assetTag: "LT-14-0002", serial: "SN-FRESH" },
+      ],
+      { requestReceipt: true },
+    );
+    expect(result.assetsCreated).toBe(1);
+    expect(result.assetIds.slice(0, 2)).toEqual([byTag, bySerial]);
+    for (const assetId of result.assetIds) {
+      expect((await b.admin.query(api.assets.get, { assetId })).status).toBe("assigned");
+    }
+    // The serial typed for OLD-1 is now on it; OLD-2 kept its own tag.
+    expect((await b.admin.query(api.assets.get, { assetId: byTag })).serials.map((row) => row.serialRaw)).toContain(
+      "SN-ADDED",
+    );
+    expect((await b.admin.query(api.assets.get, { assetId: bySerial })).assetTag).toBe("OLD-2");
+    expect((await b.admin.query(api.assets.list, {})).assets).toHaveLength(3);
+    const detail = await b.admin.query(api.stock.get, { stockItemId: b.laptop.stockItemId });
+    expect(detail.balances[0]?.quantity).toBe(2);
+  });
+
+  test("refuses an existing asset that is held, retired, listed twice, or a serial on another asset", async () => {
+    const b = await boot();
+    await spare(b, "OLD-1", "SN-ONE");
+    await spare(b, "OLD-2", "SN-TWO");
+    await spare(b, "GONE-1", undefined, "retired");
+    await expect(issue(b, [{ assetTag: "GONE-1" }])).rejects.toThrow(/GONE-1 is retired/i);
+    await expect(issue(b, [{ assetTag: "OLD-1", serial: "SN-TWO" }])).rejects.toThrow(/on another asset, not OLD-1/i);
+    await expect(
+      issue(b, [
+        { assetTag: "OLD-1" },
+        { assetTag: "LT-14-0001", serial: "SN-ONE" },
+      ]),
+    ).rejects.toThrow(/OLD-1 is in the list twice/i);
+    await issue(b, [{ assetTag: "OLD-1" }]);
+    await expect(issue(b, [{ assetTag: "OLD-1" }])).rejects.toThrow(/OLD-1 is already assigned/i);
+    const detail = await b.admin.query(api.stock.get, { stockItemId: b.laptop.stockItemId });
+    expect(detail.balances[0]?.quantity).toBe(4);
   });
 });
 
