@@ -577,6 +577,7 @@ const assetsPage: PageBuilder = async (ctx, job, opts, lookup) => {
         asset.purchaseCurrency ?? "",
         asset.vendor ?? "",
         day(asset.warrantyExpiresAt),
+        asset.ownership ?? "owned",
         asset.notes ?? "",
         assignee?.displayName ?? "",
         assignee?.email ?? "",

@@ -1472,3 +1472,13 @@ The marketing pages (home, features and the four feature pages, pricing, securit
 - Product pictures are drawn as the real app (`kit/pieces.ts`: Source Sans 3, the amber sidebar accent), not stock or generic dashboards. The home hero is the dashboard itself with a 4-second loop.
 - Palette from the Nidus logo (ink `#18181b`, amber `#f59e0b`), Host Grotesk for headings.
 - Links between kit pages are plain anchors (full loads), so the kit's scripts run on a fresh page each time.
+
+## Asset ownership: owned, leased, rented, vendor-managed (2026-11-24)
+
+Ownership is a built-in asset field (`assets.ownership`, shared `ASSET_OWNERSHIP`), not a custom field, because depreciation, reports and lease returns depend on it and custom fields are per category with names each company chooses.
+
+- **Owned is stored as unset**, so existing assets need no migration and there is one way to say it. `isOwnedAsset` (shared `model.ts`) is the check. Index `by_company_and_ownership` finds the leased, rented and vendor-managed ones.
+- **Only owned assets have a book value.** `assets.get` returns `bookValueMinor: null` for the rest; the financial report shows them as "Not owned" with an Ownership column and a count in the summary, and the dashboard's financial card leaves them out of the totals (`notOwnedCount`). Purchase cost is kept (a buyout value, say) but never depreciated.
+- **Lease terms live on a contract** of kind `lease` linked through `contractAssets`, not on the asset.
+- **Older clients keep it.** `assets.update` without `ownership` leaves it as it is, so the iOS and Mac apps before the picker can't reset leased gear to owned. The public API does the same; `null` there means owned.
+- CSV import and export have an `ownership` column (values or labels, case-insensitive). The demo seed puts the shared printers on a lease and every fifth piece of network gear as vendor-managed.

@@ -36,6 +36,26 @@ export const ASSET_CONDITION_LABELS: Record<AssetCondition, string> = {
   unknown: "Unknown",
 };
 
+/**
+ * Who owns an asset. Unset means owned. Anything but owned has no book value:
+ * leased, rented and vendor-managed gear is not depreciated, and its lease
+ * terms live on a contract of kind `lease`.
+ */
+export const ASSET_OWNERSHIP = ["owned", "leased", "rented", "vendor_managed"] as const;
+export type AssetOwnership = (typeof ASSET_OWNERSHIP)[number];
+
+export const ASSET_OWNERSHIP_LABELS: Record<AssetOwnership, string> = {
+  owned: "Owned",
+  leased: "Leased",
+  rented: "Rented",
+  vendor_managed: "Vendor-managed",
+};
+
+/** Whether an asset counts toward owned book value and depreciation. Unset means owned. */
+export function isOwnedAsset(ownership?: AssetOwnership | null) {
+  return ownership == null || ownership === "owned";
+}
+
 export const CATEGORY_KINDS = ["asset", "stock", "both"] as const;
 export type CategoryKind = (typeof CATEGORY_KINDS)[number];
 

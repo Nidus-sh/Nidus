@@ -156,6 +156,7 @@ export const EXPORT_COLUMNS: Record<ExportKind, readonly string[]> = {
     "currency",
     "vendor",
     "warranty_expires",
+    "ownership",
     "notes",
     "assigned_to",
     "assigned_to_email",

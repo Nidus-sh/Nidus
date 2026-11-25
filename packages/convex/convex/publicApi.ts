@@ -17,12 +17,14 @@ import {
   API_PAGE_MAX,
   API_RATE_PER_MINUTE,
   API_SCOPES,
+  ASSET_OWNERSHIP,
   WEBHOOKS_MAX,
   WEBHOOK_EVENTS,
   bytesToBase64Url,
   sha256Hex,
   webhookRetryDelay,
   type ApiScope,
+  type AssetOwnership,
 } from "@itam/shared";
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
@@ -199,6 +201,7 @@ async function presentAsset(ctx: QueryCtx, asset: Doc<"assets">) {
     purchaseCostMinor: asset.purchaseCostMinor ?? null,
     purchaseCurrency: asset.purchaseCurrency ?? null,
     warrantyExpiresAt: asset.warrantyExpiresAt ? new Date(asset.warrantyExpiresAt).toISOString() : null,
+    ownership: asset.ownership ?? "owned",
     costCenter: asset.costCenter ?? null,
     archived: asset.isArchived,
     updatedAt: new Date(asset.updatedAt).toISOString(),
@@ -564,6 +567,12 @@ function isoToMs(value: unknown, label: string) {
   return ms;
 }
 
+function ownershipFrom(value: unknown): AssetOwnership | undefined {
+  if (value === undefined || value === null || value === "") return undefined;
+  if (typeof value === "string" && (ASSET_OWNERSHIP as readonly string[]).includes(value)) return value as AssetOwnership;
+  throw itamError("BAD_REQUEST", `ownership must be one of ${ASSET_OWNERSHIP.join(", ")}.`);
+}
+
 function optionalText(value: unknown) {
   return typeof value === "string" ? value : undefined;
 }
@@ -648,6 +657,7 @@ export const write = internalMutation({
         vendor: optionalText(body.vendor),
         costCenter: optionalText(body.costCenter),
         warrantyExpiresAt: isoToMs(body.warrantyExpires, "warrantyExpires"),
+        ownership: ownershipFrom(body.ownership),
         notes: optionalText(body.notes),
         serials: serials ?? [],
         customFields: customFieldsFrom(body.customFields) ?? [],
@@ -679,6 +689,8 @@ export const write = internalMutation({
       vendor: has("vendor") ? optionalText(body.vendor) : asset.vendor,
       ...(has("costCenter") ? { costCenter: optionalText(body.costCenter) ?? null } : {}),
       warrantyExpiresAt: has("warrantyExpires") ? isoToMs(body.warrantyExpires, "warrantyExpires") : asset.warrantyExpiresAt,
+      // Omitted keeps it; null goes back to owned.
+      ...(has("ownership") ? { ownership: ownershipFrom(body.ownership) ?? "owned" } : {}),
       notes: has("notes") ? optionalText(body.notes) : asset.notes,
       serials: serials ?? currentSerials.map((row) => ({ serialRaw: row.serialRaw, isPrimary: row.isPrimary })),
       customFields: (() => {

@@ -18,6 +18,7 @@ import {
   receiptSignedVia,
   emailDeliveryStatus,
   assetCondition,
+  assetOwnership,
   assetStatus,
   exportFormat,
   exportJobStatus,
@@ -410,6 +411,11 @@ export default defineSchema({
      */
     costCenter: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
+    /**
+     * Owned, leased, rented or vendor-managed. Unset means owned. Only owned
+     * assets have a book value; lease terms live on a `lease` contract.
+     */
+    ownership: v.optional(assetOwnership),
     customFields: v.array(customFieldValue),
     /** Free-form fields a person added to this asset, beyond its category fields. */
     extraFields: v.optional(v.array(extraField)),
@@ -442,6 +448,7 @@ export default defineSchema({
     .index("by_company_and_assignee_location", ["tenantId", "assigneeLocationId"])
     .index("by_company_and_archived", ["tenantId", "isArchived"])
     .index("by_company_archived_and_status", ["tenantId", "isArchived", "status"])
+    .index("by_company_and_ownership", ["tenantId", "ownership"])
     .searchIndex("search_text", {
       searchField: "searchText",
       filterFields: ["tenantId", "isArchived", "status"],

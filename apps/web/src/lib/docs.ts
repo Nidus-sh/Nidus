@@ -1274,7 +1274,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "`GET /api/v1/assets` and `/api/v1/assets/{tag}`: assets with status, holder, serials, cost and warranty.",
             "`GET /api/v1/people`, `/stock`, `/licenses`, `/contracts`.",
             "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
-            "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
+            "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `ownership` (`owned`, `leased`, `rented` or `vendor_managed`), `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
             "Keys are limited to 120 requests a minute. Revoke a key at any time.",
           ),
         ],

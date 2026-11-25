@@ -18,6 +18,7 @@ import {
   normalizeSerial,
   parseImportBoolean,
   parseImportCondition,
+  parseImportOwnership,
   parseImportDate,
   parseImportMoney,
   parseImportStatus,
@@ -26,6 +27,7 @@ import {
   validateCustomFields,
   validateMoney,
   type AssetCondition,
+  type AssetOwnership,
   type AssetStatus,
   type CustomFieldDraft,
   type FieldSpec,
@@ -553,6 +555,14 @@ async function planAssets(ctx: Reader, tenantId: TenantId, csv: string) {
         flag("condition", `${rawCondition} is not a condition.`);
       }
     }
+    const rawOwnership = cell(row, "ownership");
+    let ownership: AssetOwnership | undefined;
+    if (rawOwnership) {
+      ownership = parseImportOwnership(rawOwnership) ?? undefined;
+      if (!ownership) {
+        flag("ownership", `${rawOwnership} is not an ownership (owned, leased, rented, vendor_managed).`);
+      }
+    }
     let category: Doc<"categories"> | undefined;
     const rawCategory = cell(row, "category");
     if (rawCategory) {
@@ -720,6 +730,7 @@ async function planAssets(ctx: Reader, tenantId: TenantId, csv: string) {
         ...(cost !== undefined && currency ? { purchaseCostMinor: cost, purchaseCurrency: currency } : {}),
         ...(text.vendor ? { vendor: text.vendor } : {}),
         ...(dates.warrantyExpiresAt !== undefined ? { warrantyExpiresAt: dates.warrantyExpiresAt } : {}),
+        ...(ownership && ownership !== "owned" ? { ownership } : {}),
         ...(text.notes ? { notes: text.notes } : {}),
       };
       steps.push({ action: "create", row: row.row, insert, serials });
@@ -752,6 +763,14 @@ async function planAssets(ctx: Reader, tenantId: TenantId, csv: string) {
     set("notes", "notes", text.notes);
     set("purchaseDate", "purchase date", dates.purchaseDate);
     set("warrantyExpiresAt", "warranty", dates.warrantyExpiresAt);
+    if (ownership) {
+      // Owned is stored as unset, so `set` (which skips undefined) can't clear it.
+      const stored = ownership === "owned" ? undefined : ownership;
+      if (stored !== asset.ownership) {
+        patch.ownership = stored;
+        changes.push("ownership");
+      }
+    }
     if (cost !== undefined || currency !== undefined) {
       const nextCost = cost ?? asset.purchaseCostMinor;
       const nextCurrency = currency ?? asset.purchaseCurrency;

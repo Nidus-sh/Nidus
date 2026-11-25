@@ -1,5 +1,6 @@
 import {
   ASSET_CONDITION_LABELS,
+  ASSET_OWNERSHIP_LABELS,
   ASSET_STATUSES,
   ASSET_STATUS_LABELS,
   LIST_CAP,
@@ -12,6 +13,8 @@ import {
   normalizeSerial,
   validateCustomFields,
   validateMoney,
+  isOwnedAsset,
+  type AssetOwnership,
   type AssetStatus,
   type ExtraField,
   type FieldSpec,
@@ -35,7 +38,7 @@ import { costCenterResolver, depreciationLookup } from "./lib/fiscal";
 import { requireCompanyDoc } from "./lib/company";
 import { findDiscrepancyByKey, recordDiscrepancy } from "./lib/discrepancy";
 import { itamError } from "./lib/errors";
-import { assetCondition, assetStatus, customFieldValue, extraField } from "./validators";
+import { assetCondition, assetOwnership, assetStatus, customFieldValue, extraField } from "./validators";
 import { resolveAssetPreview } from "./lib/photos";
 import { deleteAssetCascade, isTooMuchHistory } from "./lib/assetDelete";
 import {
@@ -372,6 +375,8 @@ const createArgs = {
     /** Cost center charged for the asset (#70). Omit to follow the holder's. */
     costCenter: v.optional(v.string()),
     warrantyExpiresAt: v.optional(v.number()),
+    /** Omit for owned. */
+    ownership: v.optional(assetOwnership),
     notes: v.optional(v.string()),
     serials: v.array(serialInput),
     customFields: v.array(customFieldValue),
@@ -467,6 +472,7 @@ export async function createAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       ...(args.vendor?.trim() ? { vendor: args.vendor.trim() } : {}),
       ...(costCenter ? { costCenter } : {}),
       ...(args.warrantyExpiresAt !== undefined ? { warrantyExpiresAt: args.warrantyExpiresAt } : {}),
+      ...(storedOwnership(args.ownership) ? { ownership: storedOwnership(args.ownership) } : {}),
       ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}),
       ...(extra.length > 0 ? { extraFields: extra } : {}),
     });
@@ -485,7 +491,7 @@ export async function createAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       action: "catalog.asset_created",
       entityTable: "assets",
       entityId: assetId,
-      afterJson: JSON.stringify({ assetTag, name, status: args.status }),
+      afterJson: JSON.stringify({ assetTag, name, status: args.status, ownership: args.ownership ?? "owned" }),
       ...(access.via ? { metadataJson: JSON.stringify({ via: access.via }) } : {}),
     });
     await noteAssetsCreated(ctx, access.company._id);
@@ -509,6 +515,8 @@ const updateArgs = {
     /** Omit to keep the asset's cost center; null or blank clears it (#70). */
     costCenter: v.optional(v.union(v.string(), v.null())),
     warrantyExpiresAt: v.optional(v.number()),
+    /** Omit to keep the asset's ownership (older apps don't send it). */
+    ownership: v.optional(assetOwnership),
     notes: v.optional(v.string()),
     serials: v.array(serialInput),
     customFields: v.array(customFieldValue),
@@ -582,6 +590,7 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       throw itamError("BAD_REQUEST", custom.error);
     }
     const name = requireName(args.name);
+    const ownership = args.ownership === undefined ? asset.ownership : storedOwnership(args.ownership);
     const extra = args.extraFields === undefined ? (asset.extraFields ?? []) : requireExtraFields(args.extraFields);
     const now = Date.now();
     await ctx.db.patch(asset._id, {
@@ -616,6 +625,7 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       vendor: args.vendor?.trim() || undefined,
       costCenter,
       warrantyExpiresAt: args.warrantyExpiresAt,
+      ownership,
       notes: args.notes?.trim() || undefined,
       updatedAt: now,
     });
@@ -634,11 +644,23 @@ export async function updateAssetAs(ctx: MutationCtx, access: AssetActor, args: 
         name: asset.name,
         status: asset.status,
         condition: asset.condition,
+        ownership: asset.ownership ?? "owned",
       }),
-      afterJson: JSON.stringify({ assetTag, name, status: args.status, condition: args.condition }),
+      afterJson: JSON.stringify({
+        assetTag,
+        name,
+        status: args.status,
+        condition: args.condition,
+        ownership: ownership ?? "owned",
+      }),
       ...(access.via ? { metadataJson: JSON.stringify({ via: access.via }) } : {}),
     });
     return { assetId: asset._id };
+}
+
+/** Owned is stored as unset, so there is one way to say it. */
+function storedOwnership(ownership: AssetOwnership | undefined) {
+  return ownership && ownership !== "owned" ? ownership : undefined;
 }
 
 const BACKFILL_BATCH = 100;
@@ -1098,6 +1120,9 @@ export async function toListItem(ctx: QueryCtx | MutationCtx, asset: Doc<"assets
     statusLabel: ASSET_STATUS_LABELS[asset.status],
     condition: asset.condition,
     conditionLabel: ASSET_CONDITION_LABELS[asset.condition],
+    /** Owned, leased, rented or vendor-managed. Only owned assets have a book value. */
+    ownership: asset.ownership ?? "owned",
+    ownershipLabel: ASSET_OWNERSHIP_LABELS[asset.ownership ?? "owned"],
     categoryName: category && category.tenantId === asset.tenantId ? category.name : "Uncategorized",
     locationName: location && location.tenantId === asset.tenantId ? location.name : null,
     locationId: asset.locationId ?? null,
@@ -1229,8 +1254,12 @@ async function serialsChanged(
 async function depreciation(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
   const lifeOf = await depreciationLookup(ctx, asset.tenantId);
   const months = lifeOf(asset);
+  // Leased, rented and vendor-managed gear is not the company's to depreciate.
   const book =
-    asset.purchaseCostMinor !== undefined && asset.purchaseDate !== undefined && asset.purchaseCurrency
+    isOwnedAsset(asset.ownership) &&
+    asset.purchaseCostMinor !== undefined &&
+    asset.purchaseDate !== undefined &&
+    asset.purchaseCurrency
       ? bookValueMinor(asset.purchaseCostMinor, asset.purchaseDate, Date.now(), months)
       : null;
   return { depreciationMonths: months, bookValueMinor: book };

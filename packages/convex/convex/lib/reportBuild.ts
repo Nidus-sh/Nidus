@@ -3,6 +3,7 @@ import {
   DASHBOARD_CARD_LABELS,
   DASHBOARD_CARDS,
   DASHBOARD_SCAN_CAP,
+  ASSET_OWNERSHIP_LABELS,
   DEPRECIATION_USEFUL_LIFE_MONTHS,
   EXPORT_CAP,
   FORECAST_HORIZON_MONTHS,
@@ -13,6 +14,7 @@ import {
   EXTERNAL_SOURCE_LABELS,
   EXTERNAL_SOURCES,
   formatMinor,
+  isOwnedAsset,
   isoDate,
   warrantyIsExpiring,
 } from "@itam/shared";
@@ -411,6 +413,7 @@ async function financialReport(
   const totals = new Map<string, { cost: number; book: number; count: number }>();
   let missing = 0;
   let expiring = 0;
+  let notOwned = 0;
   const rows: string[][] = [];
   const forecastAt = addUtcMonths(now, FORECAST_HORIZON_MONTHS);
   for (const asset of loaded.assets) {
@@ -429,7 +432,13 @@ async function financialReport(
     let costLabel = "Missing purchase data";
     let bookLabel = "Missing purchase data";
     let forecastLabel = "Missing purchase data";
-    if (cost !== undefined && purchased !== undefined && currency) {
+    if (!isOwnedAsset(asset.ownership)) {
+      // Leased, rented and vendor-managed gear has no book value; its cost lives on the lease contract.
+      notOwned += 1;
+      costLabel = cost !== undefined && currency ? formatMinor(cost, currency) : "—";
+      bookLabel = "Not owned";
+      forecastLabel = "Not owned";
+    } else if (cost !== undefined && purchased !== undefined && currency) {
       const life = lifeOf(asset);
       lives.add(life);
       const book = bookValueMinor(cost, purchased, now, life);
@@ -455,6 +464,7 @@ async function financialReport(
       costLabel,
       purchased ? isoDate(purchased) : "—",
       asset.warrantyExpiresAt ? isoDate(asset.warrantyExpiresAt) : "—",
+      ASSET_OWNERSHIP_LABELS[asset.ownership ?? "owned"],
       bookLabel,
       forecastLabel,
       asset.isArchived ? "Yes" : "No",
@@ -463,6 +473,7 @@ async function financialReport(
   const summary = [
     `${depreciationSummary(lives)} Residual value zero. No currency conversion.`,
     `Missing purchase data: ${missing}.`,
+    `Leased, rented or vendor-managed (not depreciated): ${notOwned}.`,
     `Warranties ending within ${WARRANTY_ALERT_DAYS} days: ${expiring}.`,
   ];
   for (const [currency, bucket] of totals) {
@@ -473,7 +484,7 @@ async function financialReport(
   return {
     family: "financial",
     title: REPORT_FAMILY_LABELS.financial,
-    headers: ["Tag", "Name", "Cost", "Purchased", "Warranty", "Book value", "Book value in 12 months", "Archived"],
+    headers: ["Tag", "Name", "Cost", "Purchased", "Warranty", "Ownership", "Book value", "Book value in 12 months", "Archived"],
     rows,
     summary,
     capped: loaded.capped,
@@ -716,6 +727,7 @@ function financialSnapshot(
   const totals = new Map<string, { book: number; cost: number; count: number }>();
   let missingPurchaseData = 0;
   let warrantyExpiring30 = 0;
+  let notOwnedCount = 0;
   for (const asset of assets) {
     if (asset.isArchived) {
       continue;
@@ -725,6 +737,10 @@ function financialSnapshot(
       warrantyIsExpiring(asset.warrantyExpiresAt, now, WARRANTY_ALERT_DAYS)
     ) {
       warrantyExpiring30 += 1;
+    }
+    if (!isOwnedAsset(asset.ownership)) {
+      notOwnedCount += 1;
+      continue;
     }
     if (
       asset.purchaseCostMinor === undefined ||
@@ -754,6 +770,8 @@ function financialSnapshot(
     })),
     missingPurchaseData,
     warrantyExpiring30,
+    /** Leased, rented and vendor-managed assets, left out of the totals. */
+    notOwnedCount,
     capped,
   };
 }

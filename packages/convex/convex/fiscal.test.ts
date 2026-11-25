@@ -177,6 +177,61 @@ async function makeCategory(client: Awaited<ReturnType<typeof boot>>["admin"], n
 }
 
 describe("fiscal (#70)", () => {
+  test("leased, rented and vendor-managed assets have no book value and stay out of totals", async () => {
+    const { admin } = await boot();
+    const printers = await makeCategory(admin, "Printers");
+    const purchaseDate = addUtcMonths(Date.now(), -12);
+    const owned = await makeAsset(admin, { assetTag: "PRN-1", categoryId: printers, purchaseCostMinor: 360000, purchaseDate });
+    const leased = (
+      await admin.mutation(api.assets.create, {
+        assetTag: "PRN-2",
+        categoryId: printers,
+        name: "PRN-2",
+        condition: "good",
+        status: "in_stock",
+        serials: [],
+        customFields: [],
+        purchaseCostMinor: 500000,
+        purchaseCurrency: "USD",
+        purchaseDate,
+        ownership: "leased",
+      })
+    ).assetId;
+
+    expect((await admin.query(api.assets.get, { assetId: owned }))).toMatchObject({ ownership: "owned", bookValueMinor: 240000 });
+    let detail = await admin.query(api.assets.get, { assetId: leased });
+    expect(detail).toMatchObject({ ownership: "leased", ownershipLabel: "Leased", bookValueMinor: null });
+
+    const dash = await admin.query(api.reporting.dashboard, {});
+    expect(dash.financial?.notOwnedCount).toBe(1);
+    expect(dash.financial?.currencies).toEqual([{ currency: "USD", bookValueMinor: 240000, costMinor: 360000, assetCount: 1 }]);
+    const report = await admin.query(api.reporting.exportDocument, { family: "financial", filters: {}, format: "excel" });
+    expect(report.body).toContain("Not owned");
+    expect(report.body).toContain("Leased, rented or vendor-managed (not depreciated): 1.");
+
+    // An edit that leaves ownership out (older apps) keeps it.
+    const edit = {
+      assetId: leased,
+      assetTag: "PRN-2",
+      categoryId: printers,
+      name: "Front desk printer",
+      condition: "good" as const,
+      status: "in_stock" as const,
+      purchaseCostMinor: 500000,
+      purchaseCurrency: "USD",
+      purchaseDate,
+      serials: [],
+      customFields: [],
+    };
+    await admin.mutation(api.assets.update, edit);
+    expect((await admin.query(api.assets.get, { assetId: leased }))?.ownership).toBe("leased");
+
+    // Bought out: owned again, stored as unset, and depreciating.
+    await admin.mutation(api.assets.update, { ...edit, ownership: "owned" });
+    detail = await admin.query(api.assets.get, { assetId: leased });
+    expect(detail).toMatchObject({ ownership: "owned", bookValueMinor: 333334 });
+  });
+
   test("fiscal years and configurable straight-line life", () => {
     expect(fiscalYearRange(2027, 1)).toEqual({ start: Date.UTC(2027, 0, 1), end: Date.UTC(2028, 0, 1) });
     expect(fiscalYearRange(2027, 7)).toEqual({ start: Date.UTC(2026, 6, 1), end: Date.UTC(2027, 6, 1) });

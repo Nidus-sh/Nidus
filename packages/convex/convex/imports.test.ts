@@ -273,6 +273,29 @@ describe("asset import", () => {
     expect(after.serials).toHaveLength(3);
   });
 
+  test("ownership column: labels or values, owned clears it, bad values are flagged", async () => {
+    const { t, admin } = await boot();
+    const created = await admin.mutation(api.imports.commitAssets, {
+      csv: csv("asset_tag,name,category,ownership", "PR-1,Copier,Laptops,Leased", "SW-1,Switch,Laptops,vendor-managed", "LT-1,Laptop,Laptops,"),
+    });
+    expect(created).toMatchObject({ ok: true, created: 3 });
+    const read = () =>
+      t.run(async (ctx) =>
+        Object.fromEntries((await ctx.db.query("assets").collect()).map((row) => [row.assetTag, row.ownership ?? null])),
+      );
+    expect(await read()).toEqual({ "PR-1": "leased", "SW-1": "vendor_managed", "LT-1": null });
+
+    const preview = await admin.query(api.imports.previewAssets, {
+      csv: csv("asset_tag,ownership", "PR-1,owned", "SW-1,vendor_managed", "LT-1,borrowed"),
+    });
+    expect(preview.issues.map((issue) => [issue.row, issue.column])).toEqual([[4, "ownership"]]);
+    expect(preview.rows.filter((row) => row.action === "update")).toEqual([
+      { row: 2, key: "PR-1", action: "update", changes: ["ownership"] },
+    ]);
+    await admin.mutation(api.imports.commitAssets, { csv: csv("asset_tag,ownership", "PR-1,owned") });
+    expect((await read())["PR-1"]).toBeNull();
+  });
+
   test("assigned and archived assets are not changed by an import", async () => {
     const { t, admin } = await boot();
     await admin.mutation(api.imports.commitAssets, {
