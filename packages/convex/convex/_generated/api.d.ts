@@ -26,6 +26,7 @@ import type * as billing from "../billing.js";
 import type * as billingTax from "../billingTax.js";
 import type * as bugReports from "../bugReports.js";
 import type * as categories from "../categories.js";
+import type * as categoryTemplates from "../categoryTemplates.js";
 import type * as clientErrors from "../clientErrors.js";
 import type * as companyModules from "../companyModules.js";
 import type * as companyUsers from "../companyUsers.js";
@@ -221,6 +222,7 @@ declare const fullApi: ApiFromModules<{
   billingTax: typeof billingTax;
   bugReports: typeof bugReports;
   categories: typeof categories;
+  categoryTemplates: typeof categoryTemplates;
   clientErrors: typeof clientErrors;
   companyModules: typeof companyModules;
   companyUsers: typeof companyUsers;

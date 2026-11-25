@@ -98,6 +98,7 @@ import { Route as AppAdminUsersRouteImport } from './routes/_app/admin/users'
 import { Route as AppAssetsAssetIdRouteImport } from './routes/_app/assets.$assetId'
 import { Route as AppAssetsNewRouteImport } from './routes/_app/assets.new'
 import { Route as AppCategoriesCategoryIdRouteImport } from './routes/_app/categories.$categoryId'
+import { Route as AppCategoriesTemplatesRouteImport } from './routes/_app/categories_.templates'
 import { Route as AppContractsContractIdRouteImport } from './routes/_app/contracts_.$contractId'
 import { Route as AppInventoryItemIdRouteImport } from './routes/_app/inventory.$itemId'
 import { Route as AppInvoicesInvoiceIdRouteImport } from './routes/_app/invoices.$invoiceId'
@@ -126,6 +127,7 @@ import { Route as PlatformConsoleSettingsRouteImport } from './routes/platform/_
 import { Route as PlatformConsoleTenantsRouteImport } from './routes/platform/_console/tenants'
 import { Route as ScimV2SplatRouteImport } from './routes/scim/v2/$'
 import { Route as AppAdminUsersUserIdRouteImport } from './routes/_app/admin/users.$userId'
+import { Route as AppCategoriesTemplatesTemplateIdRouteImport } from './routes/_app/categories_.templates_.$templateId'
 import { Route as AppPeopleDirectoryPersonIdRouteImport } from './routes/_app/people.directory.$personId'
 import { Route as AppReceiptsReceiptIdSignRouteImport } from './routes/_app/receipts_.$receiptId.sign'
 import { Route as PlatformConsoleErrorsIndexRouteImport } from './routes/platform/_console/errors.index'
@@ -577,6 +579,11 @@ const AppCategoriesCategoryIdRoute = AppCategoriesCategoryIdRouteImport.update({
   path: '/$categoryId',
   getParentRoute: () => AppCategoriesRoute,
 } as any)
+const AppCategoriesTemplatesRoute = AppCategoriesTemplatesRouteImport.update({
+  id: '/categories_/templates',
+  path: '/categories/templates',
+  getParentRoute: () => AppRoute,
+} as any)
 const AppContractsContractIdRoute = AppContractsContractIdRouteImport.update({
   id: '/contracts_/$contractId',
   path: '/contracts/$contractId',
@@ -721,6 +728,12 @@ const AppAdminUsersUserIdRoute = AppAdminUsersUserIdRouteImport.update({
   path: '/$userId',
   getParentRoute: () => AppAdminUsersRoute,
 } as any)
+const AppCategoriesTemplatesTemplateIdRoute =
+  AppCategoriesTemplatesTemplateIdRouteImport.update({
+    id: '/categories_/templates_/$templateId',
+    path: '/categories/templates/$templateId',
+    getParentRoute: () => AppRoute,
+  } as any)
 const AppPeopleDirectoryPersonIdRoute =
   AppPeopleDirectoryPersonIdRouteImport.update({
     id: '/directory/$personId',
@@ -841,6 +854,7 @@ export interface FileRoutesByFullPath {
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/categories/templates': typeof AppCategoriesTemplatesRoute
   '/contracts/$contractId': typeof AppContractsContractIdRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
@@ -869,6 +883,7 @@ export interface FileRoutesByFullPath {
   '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform/': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
+  '/categories/templates/$templateId': typeof AppCategoriesTemplatesTemplateIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
   '/receipts/$receiptId/sign': typeof AppReceiptsReceiptIdSignRoute
   '/platform/errors/$code': typeof PlatformConsoleErrorsCodeRoute
@@ -963,6 +978,7 @@ export interface FileRoutesByTo {
   '/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/assets/new': typeof AppAssetsNewRoute
   '/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/categories/templates': typeof AppCategoriesTemplatesRoute
   '/contracts/$contractId': typeof AppContractsContractIdRoute
   '/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
@@ -991,6 +1007,7 @@ export interface FileRoutesByTo {
   '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform': typeof PlatformConsoleIndexRoute
   '/admin/users/$userId': typeof AppAdminUsersUserIdRoute
+  '/categories/templates/$templateId': typeof AppCategoriesTemplatesTemplateIdRoute
   '/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
   '/receipts/$receiptId/sign': typeof AppReceiptsReceiptIdSignRoute
   '/platform/errors/$code': typeof PlatformConsoleErrorsCodeRoute
@@ -1088,6 +1105,7 @@ export interface FileRoutesById {
   '/_app/assets/$assetId': typeof AppAssetsAssetIdRoute
   '/_app/assets/new': typeof AppAssetsNewRoute
   '/_app/categories/$categoryId': typeof AppCategoriesCategoryIdRoute
+  '/_app/categories_/templates': typeof AppCategoriesTemplatesRoute
   '/_app/contracts_/$contractId': typeof AppContractsContractIdRoute
   '/_app/inventory/$itemId': typeof AppInventoryItemIdRoute
   '/_app/invoices/$invoiceId': typeof AppInvoicesInvoiceIdRoute
@@ -1116,6 +1134,7 @@ export interface FileRoutesById {
   '/scim/v2/$': typeof ScimV2SplatRoute
   '/platform/_console/': typeof PlatformConsoleIndexRoute
   '/_app/admin/users/$userId': typeof AppAdminUsersUserIdRoute
+  '/_app/categories_/templates_/$templateId': typeof AppCategoriesTemplatesTemplateIdRoute
   '/_app/people/directory/$personId': typeof AppPeopleDirectoryPersonIdRoute
   '/_app/receipts_/$receiptId/sign': typeof AppReceiptsReceiptIdSignRoute
   '/platform/_console/errors/$code': typeof PlatformConsoleErrorsCodeRoute
@@ -1213,6 +1232,7 @@ export interface FileRouteTypes {
     | '/assets/$assetId'
     | '/assets/new'
     | '/categories/$categoryId'
+    | '/categories/templates'
     | '/contracts/$contractId'
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
@@ -1241,6 +1261,7 @@ export interface FileRouteTypes {
     | '/scim/v2/$'
     | '/platform/'
     | '/admin/users/$userId'
+    | '/categories/templates/$templateId'
     | '/people/directory/$personId'
     | '/receipts/$receiptId/sign'
     | '/platform/errors/$code'
@@ -1335,6 +1356,7 @@ export interface FileRouteTypes {
     | '/assets/$assetId'
     | '/assets/new'
     | '/categories/$categoryId'
+    | '/categories/templates'
     | '/contracts/$contractId'
     | '/inventory/$itemId'
     | '/invoices/$invoiceId'
@@ -1363,6 +1385,7 @@ export interface FileRouteTypes {
     | '/scim/v2/$'
     | '/platform'
     | '/admin/users/$userId'
+    | '/categories/templates/$templateId'
     | '/people/directory/$personId'
     | '/receipts/$receiptId/sign'
     | '/platform/errors/$code'
@@ -1459,6 +1482,7 @@ export interface FileRouteTypes {
     | '/_app/assets/$assetId'
     | '/_app/assets/new'
     | '/_app/categories/$categoryId'
+    | '/_app/categories_/templates'
     | '/_app/contracts_/$contractId'
     | '/_app/inventory/$itemId'
     | '/_app/invoices/$invoiceId'
@@ -1487,6 +1511,7 @@ export interface FileRouteTypes {
     | '/scim/v2/$'
     | '/platform/_console/'
     | '/_app/admin/users/$userId'
+    | '/_app/categories_/templates_/$templateId'
     | '/_app/people/directory/$personId'
     | '/_app/receipts_/$receiptId/sign'
     | '/platform/_console/errors/$code'
@@ -2168,6 +2193,13 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AppCategoriesCategoryIdRouteImport
       parentRoute: typeof AppCategoriesRoute
     }
+    '/_app/categories_/templates': {
+      id: '/_app/categories_/templates'
+      path: '/categories/templates'
+      fullPath: '/categories/templates'
+      preLoaderRoute: typeof AppCategoriesTemplatesRouteImport
+      parentRoute: typeof AppRoute
+    }
     '/_app/contracts_/$contractId': {
       id: '/_app/contracts_/$contractId'
       path: '/contracts/$contractId'
@@ -2363,6 +2395,13 @@ declare module '@tanstack/react-router' {
       fullPath: '/admin/users/$userId'
       preLoaderRoute: typeof AppAdminUsersUserIdRouteImport
       parentRoute: typeof AppAdminUsersRoute
+    }
+    '/_app/categories_/templates_/$templateId': {
+      id: '/_app/categories_/templates_/$templateId'
+      path: '/categories/templates/$templateId'
+      fullPath: '/categories/templates/$templateId'
+      preLoaderRoute: typeof AppCategoriesTemplatesTemplateIdRouteImport
+      parentRoute: typeof AppRoute
     }
     '/_app/people/directory/$personId': {
       id: '/_app/people/directory/$personId'
@@ -2571,6 +2610,7 @@ interface AppRouteChildren {
   AppSupportRoute: typeof AppSupportRoute
   AppTimeRoute: typeof AppTimeRoute
   AppVehiclesRoute: typeof AppVehiclesRoute
+  AppCategoriesTemplatesRoute: typeof AppCategoriesTemplatesRoute
   AppContractsContractIdRoute: typeof AppContractsContractIdRoute
   AppLicensesLicenseIdRoute: typeof AppLicensesLicenseIdRoute
   AppLifecycleChecklistIdRoute: typeof AppLifecycleChecklistIdRoute
@@ -2579,6 +2619,7 @@ interface AppRouteChildren {
   AppMileageStatementRoute: typeof AppMileageStatementRoute
   AppProjectsProjectIdRoute: typeof AppProjectsProjectIdRoute
   AppVehiclesVehicleIdRoute: typeof AppVehiclesVehicleIdRoute
+  AppCategoriesTemplatesTemplateIdRoute: typeof AppCategoriesTemplatesTemplateIdRoute
   AppReceiptsReceiptIdSignRoute: typeof AppReceiptsReceiptIdSignRoute
 }
 
@@ -2613,6 +2654,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppSupportRoute: AppSupportRoute,
   AppTimeRoute: AppTimeRoute,
   AppVehiclesRoute: AppVehiclesRoute,
+  AppCategoriesTemplatesRoute: AppCategoriesTemplatesRoute,
   AppContractsContractIdRoute: AppContractsContractIdRoute,
   AppLicensesLicenseIdRoute: AppLicensesLicenseIdRoute,
   AppLifecycleChecklistIdRoute: AppLifecycleChecklistIdRoute,
@@ -2621,6 +2663,7 @@ const AppRouteChildren: AppRouteChildren = {
   AppMileageStatementRoute: AppMileageStatementRoute,
   AppProjectsProjectIdRoute: AppProjectsProjectIdRoute,
   AppVehiclesVehicleIdRoute: AppVehiclesVehicleIdRoute,
+  AppCategoriesTemplatesTemplateIdRoute: AppCategoriesTemplatesTemplateIdRoute,
   AppReceiptsReceiptIdSignRoute: AppReceiptsReceiptIdSignRoute,
 }
 

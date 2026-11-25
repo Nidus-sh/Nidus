@@ -1,6 +1,7 @@
 /**
  * The getting started checklist a self-service company sees on its
- * dashboard (#99): add a location, add an asset, invite a teammate. Shown to
+ * dashboard (#99): add a location, set up categories (from a template), add
+ * an asset, invite a teammate. Shown to
  * admins while `tenants.onboardingOpen` is set, until dismissed.
  */
 import { v } from "convex/values";
@@ -9,7 +10,7 @@ import { requireActor, requirePermission } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 
 const step = v.object({
-  key: v.union(v.literal("location"), v.literal("asset"), v.literal("teammate")),
+  key: v.union(v.literal("location"), v.literal("category"), v.literal("asset"), v.literal("teammate")),
   done: v.boolean(),
 });
 
@@ -24,6 +25,10 @@ export const checklist = query({
       .query("locations")
       .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
       .first();
+    const category = await ctx.db
+      .query("categories")
+      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+      .first();
     const asset = await ctx.db
       .query("assets")
       .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
@@ -34,6 +39,7 @@ export const checklist = query({
       .take(2);
     const steps = [
       { key: "location" as const, done: Boolean(location) },
+      { key: "category" as const, done: Boolean(category) },
       { key: "asset" as const, done: Boolean(asset) },
       { key: "teammate" as const, done: people.length > 1 },
     ];

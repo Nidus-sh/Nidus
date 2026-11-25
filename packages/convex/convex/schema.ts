@@ -331,6 +331,32 @@ export default defineSchema({
     .index("by_company_and_slug", ["tenantId", "slug"])
     .index("by_company_and_archived", ["tenantId", "isArchived"]),
 
+  /**
+   * A company's own category templates (phase 4). Applying one copies it into
+   * a category; nothing stays linked. Built-in templates live in shared
+   * `categoryTemplates.ts`, not here.
+   */
+  categoryTemplates: defineTable({
+    tenantId: v.id("tenants"),
+    name: v.string(),
+    description: v.optional(v.string()),
+    kind: categoryKind,
+    depreciationMonths: v.optional(v.number()),
+    fields: v.array(
+      v.object({
+        key: v.string(),
+        label: v.string(),
+        fieldType,
+        required: v.boolean(),
+        allowedValues: v.optional(v.array(v.string())),
+      }),
+    ),
+    createdByUserId: v.id("users"),
+    isArchived: v.boolean(),
+    createdAt: v.number(),
+    updatedAt: v.number(),
+  }).index("by_company_and_archived", ["tenantId", "isArchived"]),
+
   categoryFields: defineTable({
     tenantId: v.id("tenants"),
     categoryId: v.id("categories"),

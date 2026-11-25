@@ -690,3 +690,4 @@ export {
   type ApiScope,
   type WebhookEvent,
 } from "./publicApi";
+export * from "./categoryTemplates";

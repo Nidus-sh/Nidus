@@ -5,9 +5,9 @@ import {
   readConvexError,
   type CategoryKind,
 } from "@itam/shared";
-import { createFileRoute, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
+import { createFileRoute, Link, Outlet, useMatch, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
-import { ChevronRight, Plus } from "lucide-react";
+import { ChevronRight, LayoutTemplate, Plus } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { TableSkeleton } from "~/components/loading";
@@ -62,10 +62,18 @@ function CategoriesPage() {
         title="Categories"
         description="How assets and stock are grouped, and the custom fields each asset category asks for."
         actions={
-          <Button type="button" onClick={() => setCreating(true)}>
-            <Plus />
-            New category
-          </Button>
+          <>
+            <Button asChild variant="outline">
+              <Link to="/categories/templates">
+                <LayoutTemplate />
+                From a template
+              </Link>
+            </Button>
+            <Button type="button" onClick={() => setCreating(true)}>
+              <Plus />
+              New category
+            </Button>
+          </>
         }
       />
 
@@ -94,7 +102,17 @@ function CategoriesPage() {
                 <TableSkeleton colSpan={3} label="Loading categories…" />
               ) : visible.length === 0 ? (
                 <TableMessage colSpan={3}>
-                  {rows.length === 0 ? "No categories yet." : "No category matches these filters."}
+                  {rows.length === 0 ? (
+                    <>
+                      No categories yet.{" "}
+                      <Link to="/categories/templates" className="text-primary hover:underline">
+                        Start from a template
+                      </Link>
+                      .
+                    </>
+                  ) : (
+                    "No category matches these filters."
+                  )}
                 </TableMessage>
               ) : (
                 visible.map((category) => (

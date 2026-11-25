@@ -672,6 +672,21 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
         ],
       },
+      {
+        id: "templates",
+        heading: "Category templates",
+        blocks: [
+          p(
+            "On **Categories**, choose **From a template** to start a category with the fields that kind of equipment needs. There are built-in templates for servers, switches, firewalls, access points, storage, UPSs, printers and copiers, laptops, phones, meeting-room gear, cameras, and more, each with fields such as hostname, IP address, MAC address, firmware, rack and U position, or end of support. Pick one, check the name, and choose **Create category**. When an admin applies it, the category also gets the template's depreciation life.",
+          ),
+          p(
+            "If you already have a category with that name, Nidus offers to add only the missing fields to it and leaves everything else alone. Applying copies the template: changing or deleting the template later never changes your categories.",
+          ),
+          p(
+            "Make your own with **New template**, or open a category and choose **Save as template**. Built-in templates can be copied and edited with **Copy and edit**. **Download** saves a template as a file, and **Import file** adds one, so you can reuse a setup in another company.",
+          ),
+        ],
+      },
     ],
   },
   {
