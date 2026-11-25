@@ -10,7 +10,9 @@ import {
   REPORT_FAMILY_LABELS,
   WARRANTY_ALERT_DAYS,
   addUtcMonths,
+  annualCostMinor,
   bookValueMinor,
+  contractState,
   EXTERNAL_SOURCE_LABELS,
   EXTERNAL_SOURCES,
   formatMinor,
@@ -22,6 +24,7 @@ import type { Doc, Id } from "../_generated/dataModel";
 import type { QueryCtx } from "../_generated/server";
 import { holderLabel } from "./assignees";
 import { depreciationLookup } from "./fiscal";
+import { hasFeature, loadModules } from "./features";
 import { requireCompanyDoc } from "./company";
 
 type Reader = QueryCtx;
@@ -572,7 +575,10 @@ export async function buildDashboard(
   const integrations = show("integrations") ? await integrationHealth(ctx, args.tenantId) : null;
   const financial =
     show("financial") && assetScan
-      ? financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationLookup(ctx, args.tenantId))
+      ? {
+          ...financialSnapshot(assetScan.assets, args.now, assetScan.capped, await depreciationLookup(ctx, args.tenantId)),
+          leaseMonthly: await leaseMonthlySpend(ctx, args.tenantId, args.now),
+        }
       : null;
 
   return { cards, tasks, assetKpis, alertSummary, reliability, integrations, financial };
@@ -716,6 +722,32 @@ function depreciationSummary(lives: Set<number>) {
     return `Straight-line over ${sorted[0]} months.`;
   }
   return `Straight-line over ${sorted.join(", ")} months, by category (default ${DEPRECIATION_USEFUL_LIFE_MONTHS}).`;
+}
+
+const LEASE_SCAN_CAP = 500;
+
+/**
+ * Monthly cost of lease contracts that haven't ended, per currency (yearly
+ * ones count a twelfth). Empty when the contracts module is off.
+ */
+async function leaseMonthlySpend(ctx: Reader, tenantId: Id<"tenants">, now: number) {
+  if (!hasFeature(await loadModules(ctx, tenantId), "contracts")) return [];
+  const day = new Date(now).toISOString().slice(0, 10);
+  const totals = new Map<string, { minor: number; count: number }>();
+  const rows = await ctx.db
+    .query("contracts")
+    .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId).eq("isArchived", false))
+    .take(LEASE_SCAN_CAP);
+  for (const contract of rows) {
+    if (contract.kind !== "lease" || !contract.currency || contractState(contract, day) === "ended") continue;
+    const annual = annualCostMinor(contract.costMinor, contract.billing);
+    if (annual <= 0) continue;
+    const bucket = totals.get(contract.currency) ?? { minor: 0, count: 0 };
+    bucket.minor += Math.round(annual / 12);
+    bucket.count += 1;
+    totals.set(contract.currency, bucket);
+  }
+  return [...totals].map(([currency, bucket]) => ({ currency, monthlyMinor: bucket.minor, contracts: bucket.count }));
 }
 
 function financialSnapshot(

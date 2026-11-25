@@ -186,12 +186,14 @@ export const listPage = query({
     query: v.optional(v.string()),
     includeArchived: v.optional(v.boolean()),
     status: v.optional(assetStatus),
+    ownership: v.optional(assetOwnership),
   },
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.read");
     const tenantId = access.company._id;
     const archived = args.includeArchived === true;
     const status = args.status;
+    const ownership = args.ownership;
     const term = args.query?.trim().slice(0, 200) ?? "";
     const paginationOpts = {
       ...args.paginationOpts,
@@ -199,7 +201,10 @@ export const listPage = query({
     };
     // "Include archived" means archived rows too, so it reads both halves of the index.
     const keep = (asset: Doc<"assets">) =>
-      (archived || !asset.isArchived) && (!status || asset.status === status) && inScope(access.scope, asset.locationId);
+      (archived || !asset.isArchived) &&
+      (!status || asset.status === status) &&
+      (!ownership || (asset.ownership ?? "owned") === ownership) &&
+      inScope(access.scope, asset.locationId);
 
     if (!term && !access.scope.all) {
       // A scope is read through the location index (a few locations), then
@@ -212,6 +217,25 @@ export const listPage = query({
       const page = [];
       for (const asset of rows.slice(offset, end)) page.push(await toListItem(ctx, asset));
       return { page, isDone: end >= rows.length, continueCursor: String(end) };
+    }
+
+    if (!term && ownership) {
+      // Owned is stored as unset, so the index's `undefined` is owned.
+      const result = await ctx.db
+        .query("assets")
+        .withIndex("by_company_and_ownership", (q) =>
+          q.eq("tenantId", tenantId).eq("ownership", storedOwnership(ownership)),
+        )
+        .filter((q) =>
+          q.and(
+            archived ? true : q.eq(q.field("isArchived"), false),
+            status ? q.eq(q.field("status"), status) : true,
+          ),
+        )
+        .paginate(paginationOpts);
+      const page = [];
+      for (const asset of result.page) page.push(await toListItem(ctx, asset));
+      return { ...result, page };
     }
 
     if (!term) {

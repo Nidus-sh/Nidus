@@ -129,8 +129,8 @@ function PolicyCard({
       <div className="flex flex-col gap-1">
         <h2 className="font-medium">Depreciation and fiscal year</h2>
         <p className="text-sm text-muted-foreground">
-          Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. The
-          fiscal year sets which purchases count against each year&apos;s budget.
+          Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. Only
+          owned assets depreciate: leased, rented, and vendor-managed gear has no book value. The fiscal year sets which purchases count against each year&apos;s budget.
         </p>
       </div>
       <form

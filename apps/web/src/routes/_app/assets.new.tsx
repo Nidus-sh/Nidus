@@ -7,6 +7,7 @@ import {
   cleanExtraFields,
   readConvexError,
   validateMoney,
+  type AssetOwnership,
   type ExtraField,
 } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
@@ -17,6 +18,7 @@ import { invoiceFileError, invoiceFileType, invoiceSaveMessage, postInvoiceFile,
 import { BlockSkeleton } from "~/components/loading";
 import { buildCustomFields, CustomFieldControl, minorUnits, shownValue, utcDateMs } from "~/components/category-fields";
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
+import { costLabel, OwnershipField } from "~/components/asset-edit-form";
 import { track } from "~/lib/analytics";
 import { OptionSelect } from "~/components/option-select";
 import { CategoryPicker, LocationPicker } from "~/components/catalog-pickers";
@@ -53,6 +55,7 @@ function NewAssetPage() {
   const [serial, setSerial] = useState("");
   const [condition, setCondition] = useState<(typeof ASSET_CONDITIONS)[number]>("good");
   const [status, setStatus] = useState<(typeof editableStatuses)[number]>("in_stock");
+  const [ownership, setOwnership] = useState<AssetOwnership>("owned");
   const [purchaseDate, setPurchaseDate] = useState("");
   const [purchaseCost, setPurchaseCost] = useState("");
   const [purchaseCurrency, setPurchaseCurrency] = useState("");
@@ -147,6 +150,7 @@ function NewAssetPage() {
           categoryId: categoryId as never,
           condition,
           status,
+          ...(ownership !== "owned" ? { ownership } : {}),
           serials: serial.trim() ? [{ serialRaw: serial.trim(), isPrimary: true }] : [],
           customFields: built.values,
           ...(extraFields.values.length > 0 ? { extraFields: extraFields.values } : {}),
@@ -305,11 +309,12 @@ function NewAssetPage() {
 
       <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
         <div className="flex flex-col gap-1">
-          <h2 className="font-medium">Purchase</h2>
+          <h2 className="font-medium">Ownership and purchase</h2>
           <p className="text-sm text-muted-foreground">Cost and currency are saved together. Leave both blank if you do not have them yet.</p>
         </div>
         <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <FieldGroup className="grid gap-3 md:grid-cols-2">
+            <OwnershipField id="new-ownership" value={ownership} onValueChange={setOwnership} />
             <Field>
               <FieldLabel htmlFor="new-purchased">Purchase date</FieldLabel>
               <Input id="new-purchased" type="date" value={purchaseDate} onChange={(event) => setPurchaseDate(event.target.value)} />
@@ -319,7 +324,7 @@ function NewAssetPage() {
               <Input id="new-warranty" type="date" value={warranty} onChange={(event) => setWarranty(event.target.value)} />
             </Field>
             <Field>
-              <FieldLabel htmlFor="new-cost">Purchase cost</FieldLabel>
+              <FieldLabel htmlFor="new-cost">{costLabel(ownership)}</FieldLabel>
               <Input
                 id="new-cost"
                 inputMode="decimal"

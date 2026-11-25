@@ -289,7 +289,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "everyday",
     title: "Assets",
     summary:
-      "Add tagged devices, fill in serials, costs, and custom fields, change a tag without breaking old labels, add photos, move assets between locations, and archive them.",
+      "Add tagged devices with serials, costs, and custom fields, mark leased gear, change a tag without breaking old labels, add photos, move assets, and archive them.",
     sections: [
       {
         id: "what",
@@ -315,6 +315,21 @@ export const DOC_PAGES: readonly DocPage[] = [
           ),
           p(
             "To add many at once, use **Import CSV** on the Assets page. Devices from Intune or Datto come in through [Discovery](/doc/discovery).",
+          ),
+        ],
+      },
+      {
+        id: "ownership",
+        heading: "Owned and leased assets",
+        blocks: [
+          p(
+            "Every asset has an **Ownership**: Owned, Leased, Rented, or Vendor-managed (gear your ISP or MSP owns, such as a modem or a managed switch). New assets are Owned. Set it when you add the asset or with **Edit**, or with the `ownership` column in a CSV import.",
+          ),
+          p(
+            "Only owned assets depreciate. For the rest, the cost field reads **Buyout value**, the asset has no book value, and reports, the dashboard, budgets, and the month-end report leave it out of their totals. Filter the Assets list by ownership to see everything you lease.",
+          ),
+          p(
+            "Keep the lease itself (lessor, dates, monthly cost, notice period) on a **Lease** contract in [Contracts](/doc/contracts) and add the assets it covers. The asset page then shows the lease and when it ends, and the dashboard shows your monthly lease spend. A leased asset with no lease linked says so on its page.",
           ),
         ],
       },
@@ -1010,7 +1025,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Reports** has six families: asset inventory, custody and acknowledgments, stock balances, discovery queue, reliability reviews, and financial forecast. Filter, save the view, and export to Excel or PDF.",
           ),
           p(
-            "Financial figures use straight-line depreciation to zero over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Assets missing a purchase date or cost are listed separately and left out of the totals.",
+            "Financial figures use straight-line depreciation to zero over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Assets missing a purchase date or cost are listed separately and left out of the totals. Leased, rented, and vendor-managed assets show as **Not owned** and are not depreciated.",
           ),
         ],
       },

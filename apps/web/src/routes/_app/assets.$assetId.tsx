@@ -385,17 +385,20 @@ function AssetDetailPage() {
                           <span className="font-mono">{asset.serials.map((serial) => serial.serialRaw).join(", ")}</span>
                         ),
                       ],
+                      ["Ownership", asset.ownershipLabel],
                       ["Vendor", asset.vendor],
                       ["Purchased", asset.purchaseDate ? formatUtcDate(asset.purchaseDate) : null],
                       [
-                        "Cost",
+                        asset.ownership === "owned" ? "Cost" : "Buyout value",
                         asset.purchaseCostMinor !== null && asset.purchaseCurrency
                           ? formatMinor(asset.purchaseCostMinor, asset.purchaseCurrency)
                           : null,
                       ],
                       [
                         "Book value",
-                        asset.bookValueMinor !== null && asset.purchaseCurrency ? (
+                        asset.ownership !== "owned" ? (
+                          <span className="text-muted-foreground">Not depreciated · {asset.ownershipLabel.toLowerCase()}</span>
+                        ) : asset.bookValueMinor !== null && asset.purchaseCurrency ? (
                           <span>
                             {formatMinor(asset.bookValueMinor, asset.purchaseCurrency)}
                             <span className="text-muted-foreground"> · {asset.depreciationMonths}-month straight line</span>
@@ -631,7 +634,7 @@ function AssetDetailPage() {
                   )}
                 </div>
               </Section>
-              <AssetCoverage assetId={asset.id} />
+              <AssetCoverage assetId={asset.id} ownership={asset.ownership} />
               <Section title="Label">
                 <div className="rounded-lg border p-4">
                   <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />
