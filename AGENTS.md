@@ -40,6 +40,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - The version binds `nidus-files-dev` and sets `ITAM_FILES_SET=dev`, so it reads the Worker secrets `DEV_ITAM_FILES_SECRET`/`DEV_ITAM_FILES_ENCRYPTION_KEY` (`lib/file-secrets.ts`). Never upload secrets with a preview version: secrets are shared by all versions and the next prod deploy can inherit them.
   - Merge to `main` still goes through `deploy.yml` (Convex prod, then Cloudflare).
   - Limits: no company subdomains on preview, no SSO.
+  - Password sign-in works there because dev Convex sets `ITAM_EXTRA_TRUSTED_ORIGINS=https://*.<account>.workers.dev` (`auth.ts`, `parseExtraTrustedOrigins`). Convex honours it only while `SITE_URL` is loopback, which is dev; never set it on prod. Without it Better Auth answers 403 `INVALID_ORIGIN`.
 
 - Cloudflare's own Git build integration for `nidus-web` fails at the repo root ("run in the root of a workspace"). Disconnect it (Workers & Pages → nidus-web → Settings → Builds) so only GitHub Actions deploys.
 - Manual deploy is a **fallback only**. Follow DECISIONS.md and the workflow steps: Convex first (`npx convex deploy` with the prod key), then the web build with `VITE_POSTHOG_KEY`, then `wrangler deploy` from `apps/web`.

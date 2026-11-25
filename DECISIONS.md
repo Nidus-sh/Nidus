@@ -1481,3 +1481,12 @@ The marketing pages (home, features and the four feature pages, pricing, securit
 - Product pictures are drawn as the real app (`kit/pieces.ts`: Source Sans 3, the amber sidebar accent), not stock or generic dashboards. The home hero is the dashboard itself with a 4-second loop.
 - Palette from the Nidus logo (ink `#18181b`, amber `#f59e0b`), Host Grotesk for headings.
 - Links between kit pages are plain anchors (full loads), so the kit's scripts run on a fresh page each time.
+
+## PR preview sign-in on dev (2026-11-24)
+
+PR previews (`preview-nidus-web.<account>.workers.dev`, dev Convex) could not sign in: Better Auth checks the Origin of requests that carry cookies and answered 403 `INVALID_ORIGIN`, because dev trusted only its loopback `SITE_URL` and `*.nidus.sh`. The sign-in page showed that as a wrong password.
+
+- `ITAM_EXTRA_TRUSTED_ORIGINS` (comma-separated) adds trusted origins. `parseExtraTrustedOrigins` keeps only `https://` origins with no path or port, plus `https://*.<label>.workers.dev`.
+- `auth.ts` reads it **only while `SITE_URL` is loopback**, so it can never widen production sign-in even if set there by mistake.
+- Dev (`flippant-puma-801`) sets `ITAM_EXTRA_TRUSTED_ORIGINS=https://*.dev-4ba.workers.dev`. The session cookie on dev is already host-only (loopback `SITE_URL`), so it sticks on the workers.dev host.
+- The sign-in page now says when a request was refused before the password was checked; a wrong company, email or password is still one message.

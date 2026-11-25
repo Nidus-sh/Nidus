@@ -6,6 +6,7 @@ import {
   authCookieDomain,
   companyCookieDomain,
   deploymentTrustedOrigins,
+  parseExtraTrustedOrigins,
   effectiveApexDomain,
   entraRegistrationRedirectUris,
   isCompanySlug,
@@ -246,6 +247,32 @@ describe("tenants.provision reserved slugs", () => {
       else process.env.ITAM_APEX_DOMAIN = previous.apex;
       if (previous.site === undefined) delete process.env.SITE_URL;
       else process.env.SITE_URL = previous.site;
+    }
+  });
+});
+
+describe("extra trusted origins (PR previews on dev)", () => {
+  test("keeps https origins and one workers.dev wildcard form, drops the rest", () => {
+    expect(
+      parseExtraTrustedOrigins(
+        " https://*.dev-4ba.workers.dev , https://Preview.Example.com/ ,http://insecure.example.com, https://*.example.com," +
+          " https://a.b.workers.dev/path, https://*.*.workers.dev, *, https://host:8443, https://*.dev-4ba.workers.dev",
+      ),
+    ).toEqual(["https://*.dev-4ba.workers.dev", "https://preview.example.com"]);
+    expect(parseExtraTrustedOrigins(undefined)).toEqual([]);
+    expect(parseExtraTrustedOrigins("")).toEqual([]);
+  });
+
+  test("only a loopback (dev) site URL uses the setting; production never does", async () => {
+    const { staticTrustedOrigins } = await import("./auth");
+    const before = process.env.ITAM_EXTRA_TRUSTED_ORIGINS;
+    process.env.ITAM_EXTRA_TRUSTED_ORIGINS = "https://*.dev-4ba.workers.dev";
+    try {
+      expect(staticTrustedOrigins("http://127.0.0.1:43123")).toEqual(["http://127.0.0.1:43123", "https://*.dev-4ba.workers.dev"]);
+      expect(staticTrustedOrigins("https://nidus.sh")).toEqual(["https://nidus.sh"]);
+    } finally {
+      if (before === undefined) delete process.env.ITAM_EXTRA_TRUSTED_ORIGINS;
+      else process.env.ITAM_EXTRA_TRUSTED_ORIGINS = before;
     }
   });
 });

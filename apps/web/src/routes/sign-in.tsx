@@ -25,6 +25,7 @@ import { getPasskey, passkeyErrorMessage, passkeysSupported } from "~/lib/passke
 import { setCompanySlug } from "~/lib/company-session";
 import { initialSignInCompany } from "~/lib/sign-in-company";
 import { signInMode } from "~/lib/sign-in-mode";
+import { passwordFailureMessage } from "~/lib/sign-in-errors";
 import { cn, convexIsPlaceholder } from "~/lib/utils";
 
 export const Route = createFileRoute("/sign-in")({
@@ -218,7 +219,7 @@ function SignInPage() {
           throw new Error(
             codeStep
               ? await responseMessage(response, "That verification code is not right.")
-              : "Sign-in failed. Check the company, email and password.",
+              : await passwordFailureMessage(response),
           );
         }
         const payload = (await response.json().catch(() => null)) as { secondFactorRequired?: boolean } | null;

@@ -140,6 +140,7 @@ export {
   companyCookieDomain,
   deploymentApex,
   deploymentTrustedOrigins,
+  parseExtraTrustedOrigins,
   entraRegistrationRedirectUris,
   microsoftRedirectUri,
   requestHostname,
