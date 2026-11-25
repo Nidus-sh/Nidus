@@ -290,9 +290,21 @@ struct StockMoveSheet: View {
     @State private var projects: [ProjectOption] = []
     @State private var project: ConvexID?
     @State private var runner = ActionRunner()
+    /// One key per sheet, so a retried submit after a dropped reply is not applied twice.
+    @State private var idempotencyKey = "mac-\(UUID().uuidString)"
+    @State private var asAssets = true
+    @State private var units: [IssueUnitDraft] = []
+    @State private var requestReceipt = false
+
+    private var issuingAsAssets: Bool { type == .issue && item.offersIssueAsAssets && asAssets }
+
+    private var blocked: Bool {
+        (type.needsFrom && from == nil) || (type.needsTo && to == nil) || (type == .transfer && from == to)
+            || (issuingAsAssets && (recipient == nil || !IssueAsAssets.isComplete(units, count: quantity)))
+    }
 
     var body: some View {
-        FormSheet(title: "\(type.label) \(item.sku)", action: type == .transfer ? "Confirm Transfer" : type.label, disabled: (type.needsFrom && from == nil) || (type.needsTo && to == nil) || (type == .transfer && from == to), runner: runner, submit: {
+        FormSheet(title: "\(type.label) \(item.sku)", action: type == .transfer ? "Confirm Transfer" : type.label, disabled: blocked, runner: runner, submit: {
             if type == .transfer, let from, let to {
                 struct Result: Decodable { let applied: Bool; let discrepancyId: ConvexID? }
                 var args = Args()
@@ -301,7 +313,7 @@ struct StockMoveSheet: View {
                 args["toLocationId"] = to
                 args["expectedQuantity"] = Double(quantity)
                 args["actualQuantity"] = Double(arrived)
-                args["idempotencyKey"] = "mac-\(UUID().uuidString)"
+                args["idempotencyKey"] = idempotencyKey
                 args["reason"] = reason.blankAsNil
                 let result: Result = try await store.convex.mutation("stock:confirmTransfer", args)
                 if !result.applied {
@@ -312,7 +324,7 @@ struct StockMoveSheet: View {
                 done()
                 return
             }
-            var input = StockMoveInput(stockItemId: item.id, movementType: type.rawValue, quantity: quantity, idempotencyKey: "mac-\(UUID().uuidString)")
+            var input = StockMoveInput(stockItemId: item.id, movementType: type.rawValue, quantity: quantity, idempotencyKey: idempotencyKey)
             input.fromLocationId = type.needsFrom ? from : nil
             input.toLocationId = type.needsTo ? to : nil
             input.reason = reason.blankAsNil
@@ -320,8 +332,10 @@ struct StockMoveSheet: View {
                 input.recipientUserId = recipient?.userId
                 input.recipientPersonId = recipient?.userId == nil ? recipient?.personId : nil
                 input.projectId = project
+                input.requestReceipt = recipient != nil && requestReceipt ? true : nil
+                input.asAssets = issuingAsAssets ? IssueAsAssets.units(units) : nil
             }
-            try await store.convex.moveStock(input)
+            _ = try await store.convex.issueStock(input)
             done()
         }) {
             Stepper(value: $quantity, in: (type == .adjustment ? -100_000 : 1)...100_000) {
@@ -344,6 +358,32 @@ struct StockMoveSheet: View {
             if type.needsTo { LiveLocationPicker(title: type == .adjustment ? "At" : "To", selection: $to, allowNone: false) }
             if type == .issue {
                 RecipientField(title: "Issued to", selection: $recipient)
+                if recipient != nil {
+                    Toggle("Ask them to sign a receipt", isOn: $requestReceipt)
+                }
+                if item.offersIssueAsAssets {
+                    Toggle("Create an asset for each unit", isOn: $asAssets)
+                    if asAssets {
+                        if IssueAsAssets.isValidCount(quantity) {
+                            ForEach($units) { $unit in
+                                HStack {
+                                    TextField("Asset tag", text: Binding(
+                                        get: { unit.assetTag },
+                                        set: { unit.assetTag = $0; unit.tagEdited = true }
+                                    ))
+                                    .monospaced()
+                                    TextField("Serial", text: $unit.serial)
+                                        .monospaced()
+                                }
+                            }
+                            Text("Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        } else {
+                            Text("Issue 1 to \(IssueAsAssetUnit.max) units at a time as assets.")
+                                .font(.caption).foregroundStyle(.secondary)
+                        }
+                    }
+                }
                 if store.has("projects") {
                     Picker("Project", selection: $project) {
                         Text("None").tag(ConvexID?.none)
@@ -356,6 +396,12 @@ struct StockMoveSheet: View {
         .task {
             from = item.balances.first?.locationId
             if store.has("projects") { projects = (try? await store.convex.projectOptions()) ?? [] }
+        }
+        .task(id: issuingAsAssets ? quantity : 0) {
+            guard issuingAsAssets, IssueAsAssets.isValidCount(quantity) else { return }
+            units = IssueAsAssets.resized(units, count: quantity, suggestions: [])
+            let suggestions = (try? await store.convex.suggestAssetTags(stockItemId: item.id, count: quantity)) ?? []
+            units = IssueAsAssets.resized(units, count: quantity, suggestions: suggestions)
         }
     }
 }

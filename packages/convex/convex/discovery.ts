@@ -688,7 +688,12 @@ export const applySyncBatch = internalMutation({
       devices: args.devices,
       seenAt: args.seenAt,
     });
-    const result = { ...stats, assetsCreated: stats.assetsCreated + (await autoApprovePending(ctx, args.tenantId)) };
+    const linked = await autoLinkSerialMatches(ctx, args.tenantId);
+    const result = {
+      ...stats,
+      assetsLinked: linked,
+      assetsCreated: stats.assetsCreated + (await autoApprovePending(ctx, args.tenantId)),
+    };
     await applyIntuneSuggestionsIfEnabled(ctx, args.tenantId);
     if (args.runId) {
       const run = await ctx.db.get(args.runId);
@@ -1126,6 +1131,15 @@ async function autoApprovePending(ctx: MutationCtx, tenantId: Id<"tenants">) {
     if (sourceRecord?.assetId) {
       continue;
     }
+    // A serial that is already on an asset is linked by autoLinkSerialMatches,
+    // never turned into a second asset.
+    if (
+      candidate.proposedAssetId ||
+      (candidate.serialNormalized &&
+        (await serialAssets(ctx, tenantId, candidate.serialNormalized, true)).length > 0)
+    ) {
+      continue;
+    }
     try {
       const assetId = await createFromCandidate(ctx, {
         companyId: tenantId,
@@ -1161,6 +1175,110 @@ async function autoApprovePending(ctx: MutationCtx, tenantId: Id<"tenants">) {
     }
   }
   return created;
+}
+
+const AUTO_LINK_BATCH = 50;
+const LINKABLE_STATUSES = ["pending", "conflict"] as const;
+
+/**
+ * Link discovered devices to the one asset that has the same serial, with no
+ * person in the loop. Runs on every sync (whatever discovery.requireHumanApproval
+ * says: linking creates nothing) and right after stock is issued as assets.
+ * Skipped: no serial, a serial on 2+ assets, an ignored candidate, one whose
+ * asset a person deleted (requiresReview), and devices already linked. A
+ * make/model the asset lacks is filled in from the device. See DECISIONS.md.
+ */
+export async function autoLinkSerialMatches(
+  ctx: MutationCtx,
+  tenantId: Id<"tenants">,
+  serialNormalized?: string,
+) {
+  const candidates: Doc<"discoveryCandidates">[] = [];
+  if (serialNormalized) {
+    const rows = await ctx.db
+      .query("discoveryCandidates")
+      .withIndex("by_company_and_serial", (q) => q.eq("tenantId", tenantId).eq("serialNormalized", serialNormalized))
+      .take(20);
+    candidates.push(...rows.filter((row) => (LINKABLE_STATUSES as readonly string[]).includes(row.status)));
+  } else {
+    for (const status of LINKABLE_STATUSES) {
+      const rows = await ctx.db
+        .query("discoveryCandidates")
+        .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", status))
+        .take(DEVICE_CAP);
+      candidates.push(...rows.filter((row) => row.proposedAssetId));
+    }
+  }
+  let linked = 0;
+  const now = Date.now();
+  for (const candidate of candidates) {
+    if (linked >= AUTO_LINK_BATCH) {
+      break;
+    }
+    if (candidate.tenantId !== tenantId || candidate.requiresReview || !candidate.serialNormalized) {
+      continue;
+    }
+    const matches = await serialAssets(ctx, tenantId, candidate.serialNormalized, false);
+    const asset = matches.length === 1 ? matches[0] : undefined;
+    if (!asset) {
+      continue;
+    }
+    const sourceRecord = await sourceRecordForCandidate(ctx, candidate);
+    if (sourceRecord?.assetId) {
+      continue;
+    }
+    await linkSource(ctx, tenantId, candidate, sourceRecord, asset._id, now);
+    await fillBlankMakeModel(ctx, asset, candidate, now);
+    await ctx.db.patch(candidate._id, { status: "approved", proposedAssetId: asset._id });
+    await ctx.db.insert("discoveryApprovals", {
+      tenantId,
+      candidateId: candidate._id,
+      decision: "approve_link",
+      decidedAt: now,
+      resultingAssetId: asset._id,
+      notes: "Linked automatically: the serial matches this asset.",
+    });
+    await refreshAssetAbsence(ctx, tenantId, asset._id);
+    await writeAudit(ctx, {
+      tenantId,
+      action: "discovery.auto_linked",
+      entityTable: "assets",
+      entityId: asset._id,
+      afterJson: JSON.stringify({
+        candidateId: candidate._id,
+        source: candidate.source,
+        externalId: candidate.externalId,
+        serial: candidate.serialRaw ?? candidate.serialNormalized,
+      }),
+      metadataJson: JSON.stringify({ recordKind: "external_source" }),
+    });
+    linked += 1;
+  }
+  return linked;
+}
+
+async function fillBlankMakeModel(
+  ctx: MutationCtx,
+  asset: Doc<"assets">,
+  candidate: Doc<"discoveryCandidates">,
+  now: number,
+) {
+  const make = !asset.make?.trim() && candidate.manufacturer?.trim() ? candidate.manufacturer.trim() : undefined;
+  const model = !asset.model?.trim() && candidate.model?.trim() ? candidate.model.trim() : undefined;
+  if (!make && !model) {
+    return;
+  }
+  const next = { ...asset, ...(make ? { make } : {}), ...(model ? { model } : {}) };
+  const serials = await ctx.db
+    .query("assetSerials")
+    .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+    .take(20);
+  await ctx.db.patch(asset._id, {
+    ...(make ? { make } : {}),
+    ...(model ? { model } : {}),
+    searchText: assetSearchText(next, serials.map((serial) => serial.serialRaw)),
+    updatedAt: now,
+  });
 }
 
 /** Asset name for a discovered device: its trimmed source name, max 120 chars. */

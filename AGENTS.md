@@ -66,6 +66,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `crons.ts`, `lib/assetTags.ts`, `lib/assetDelete.ts`
   - `lib/assignees.ts`: asset/stock holders that may be directory-only people (#65)
   - `lib/locationScope.ts`: per-user location scope (#66); use `requireScoped` for asset/stock endpoints
+  - `stock.ts` `move` with `asAssets`: issue stock in an "Assets and stock" category as assigned assets, one per unit; `discovery.ts` `autoLinkSerialMatches` links a device whose serial is on exactly one asset, with no review
   - `imports.ts` with shared `csvImport.ts`: asset and stock CSV import (dry-run query, all-or-nothing commit)
   - `ai.ts` + `lib/aiConfig.ts`: each company's own Anthropic/OpenAI key (Nidus supplies no AI)
   - `invoiceImport.ts` + `invoiceImportRead.ts` (Node action, Anthropic and OpenAI SDKs): read an invoice, review in `components/invoice-review.tsx`. The iOS/Mac app reads on the device with Apple Foundation Models (`apps/ios/Nidus/Invoices/OnDeviceInvoiceReader.swift`) and saves with `invoiceImport:saveDeviceRead` (no company key)

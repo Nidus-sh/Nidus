@@ -11,7 +11,7 @@ import {
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { ChevronRight, MoreHorizontal, Pencil, Trash2 } from "lucide-react";
-import { useState } from "react";
+import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { PageSkeleton } from "~/components/loading";
 import { AssetInvoices } from "~/components/asset-invoices";
@@ -258,7 +258,11 @@ function StockItemPage() {
             <div className="flex min-w-0 flex-col gap-6">
               {canWrite && !detail.isArchived ? (
                 <Section title="Record a movement">
-                  <MoveForm stockItemId={detail.id} locations={locations?.locations ?? []} />
+                  <MoveForm
+                    stockItemId={detail.id}
+                    locations={locations?.locations ?? []}
+                    canIssueAsAssets={detail.tracksAsAssets && detail.canIssueAsAssets}
+                  />
                 </Section>
               ) : null}
               <Section title="Label">
@@ -300,6 +304,23 @@ function StockItemPage() {
                         {movement.issuedToLocationName ? (
                           <span className="ml-1 text-muted-foreground">
                             · {movement.recipient ? "at" : "to"} {movement.issuedToLocationName}
+                          </span>
+                        ) : null}
+                        {movement.assets.length > 0 ? (
+                          <span className="ml-1 text-muted-foreground">
+                            · as{" "}
+                            {movement.assets.map((asset, index) => (
+                              <span key={asset.id}>
+                                {index > 0 ? ", " : ""}
+                                <Link
+                                  to="/assets/$assetId"
+                                  params={{ assetId: asset.id }}
+                                  className="font-mono text-primary hover:underline"
+                                >
+                                  {asset.assetTag}
+                                </Link>
+                              </span>
+                            ))}
                           </span>
                         ) : null}
                       </TableCell>
@@ -599,12 +620,20 @@ function RemoveStockItemDialog({
   );
 }
 
+/** Most units one issue can turn into assets (stock.ts ISSUE_AS_ASSETS_MAX). */
+const ISSUE_AS_ASSETS_MAX = 25;
+
+type UnitRow = { assetTag: string; serial: string; tagEdited: boolean };
+
 function MoveForm({
   stockItemId,
   locations,
+  canIssueAsAssets,
 }: {
   stockItemId: string;
   locations: Array<{ id: string; name: string }>;
+  /** The category is "Asset and stock" and the viewer may create and assign assets. */
+  canIssueAsAssets: boolean;
 }) {
   const move = useMutation(api.stock.move);
   const [movementType, setMovementType] = useState<(typeof STOCK_MOVEMENT_TYPES)[number]>("receipt");
@@ -617,6 +646,32 @@ function MoveForm({
   const [projectId, setProjectId] = useState("");
   const projectsOn = useFeature("projects");
   const navigate = useNavigate();
+  const [asAssets, setAsAssets] = useState(true);
+  const [units, setUnits] = useState<UnitRow[]>([]);
+  const [idempotencyKey, setIdempotencyKey] = useState(() => crypto.randomUUID());
+  const unitCount = Math.floor(Number(quantity));
+  const issuingAsAssets = canIssueAsAssets && movementType === "issue" && asAssets;
+  const unitsValid = Number.isInteger(unitCount) && unitCount >= 1 && unitCount <= ISSUE_AS_ASSETS_MAX;
+  const suggested = useQuery(
+    api.stock.suggestAssetTags,
+    issuingAsAssets && unitsValid ? { stockItemId: stockItemId as never, count: unitCount } : "skip",
+  );
+  useEffect(() => {
+    if (!issuingAsAssets || !unitsValid) {
+      return;
+    }
+    setUnits((rows) =>
+      Array.from({ length: unitCount }, (_, index) => {
+        const row = rows[index];
+        if (row?.tagEdited) {
+          return row;
+        }
+        return { assetTag: suggested?.[index] ?? row?.assetTag ?? "", serial: row?.serial ?? "", tagEdited: false };
+      }),
+    );
+  }, [issuingAsAssets, unitsValid, unitCount, suggested]);
+  const updateUnit = (index: number, patch: Partial<UnitRow>) =>
+    setUnits((rows) => rows.map((row, at) => (at === index ? { ...row, ...patch } : row)));
   const wantsReceipt = movementType === "issue" && Boolean(recipient) && requestReceipt;
   const needsFrom = movementType === "issue" || movementType === "transfer";
   const needsTo = movementType !== "issue";
@@ -627,6 +682,20 @@ function MoveForm({
       className="grid gap-3 rounded-lg border p-4"
       onSubmit={(event) => {
         event.preventDefault();
+        if (issuingAsAssets) {
+          if (!recipient) {
+            toast.error("Choose who received it to issue it as assets.");
+            return;
+          }
+          if (!unitsValid) {
+            toast.error(`Issue 1 to ${ISSUE_AS_ASSETS_MAX} units as assets at a time.`);
+            return;
+          }
+          if (units.slice(0, unitCount).some((row) => !row.assetTag.trim())) {
+            toast.error("Give each unit an asset tag.");
+            return;
+          }
+        }
         void move({
           stockItemId: stockItemId as never,
           movementType,
@@ -641,8 +710,19 @@ function MoveForm({
           ...(movementType === "issue" && issuedToLocationId ? { issuedToLocationId: issuedToLocationId as never } : {}),
           ...(wantsReceipt ? { requestReceipt: true } : {}),
           ...(movementType === "issue" && projectId ? { projectId: projectId as never } : {}),
+          ...(issuingAsAssets
+            ? {
+                asAssets: units.slice(0, unitCount).map((row) => ({
+                  assetTag: row.assetTag.trim(),
+                  ...(row.serial.trim() ? { serial: row.serial.trim() } : {}),
+                })),
+                idempotencyKey,
+              }
+            : {}),
         })
           .then((result) => {
+            setIdempotencyKey(crypto.randomUUID());
+            setUnits([]);
             setQuantity("1");
             setRecipient(null);
             setIssuedToLocationId("");
@@ -650,12 +730,23 @@ function MoveForm({
             setProjectId("");
             const receiptId = result.receiptId;
             if (receiptId) {
-              toast.success("Issued. A receipt to sign is on its way to them.", {
-                action: {
-                  label: "Open receipt",
-                  onClick: () => void navigate({ to: "/receipts/$receiptId", params: { receiptId } }),
+              toast.success(
+                result.assetIds.length > 0
+                  ? `Issued as ${result.assetIds.length === 1 ? "1 asset" : `${result.assetIds.length} assets`}. A receipt to sign is on its way to them.`
+                  : "Issued. A receipt to sign is on its way to them.",
+                {
+                  action: {
+                    label: "Open receipt",
+                    onClick: () => void navigate({ to: "/receipts/$receiptId", params: { receiptId } }),
+                  },
                 },
-              });
+              );
+              return;
+            }
+            if (result.assetIds.length > 0) {
+              toast.success(
+                result.assetIds.length === 1 ? "Issued as 1 asset, assigned to them." : `Issued as ${result.assetIds.length} assets, assigned to them.`,
+              );
               return;
             }
             toast.success("Movement recorded");
@@ -687,7 +778,7 @@ function MoveForm({
       {movementType === "issue" ? (
         <Field>
           <div className="flex items-center justify-between gap-2">
-            <FieldLabel htmlFor="move-recipient">Issued to a person (optional)</FieldLabel>
+            <FieldLabel htmlFor="move-recipient">{issuingAsAssets ? "Issued to a person" : "Issued to a person (optional)"}</FieldLabel>
             {recipient ? (
               <button
                 type="button"
@@ -712,6 +803,43 @@ function MoveForm({
               onCheckedChange={setRequestReceipt}
               label="Email them a receipt to sign"
             />
+          ) : null}
+        </Field>
+      ) : null}
+      {movementType === "issue" && canIssueAsAssets ? (
+        <Field>
+          <CheckField
+            id="move-as-assets"
+            checked={asAssets}
+            onCheckedChange={setAsAssets}
+            label="Create an asset for each unit"
+          />
+          <p className="text-xs text-muted-foreground">
+            Each unit becomes an asset assigned to them. Add the serial so discovery links the device automatically.
+          </p>
+          {asAssets && unitsValid ? (
+            <div className="grid gap-2">
+              {units.slice(0, unitCount).map((row, index) => (
+                <div key={index} className="grid grid-cols-2 gap-2">
+                  <Input
+                    aria-label={`Asset tag for unit ${index + 1}`}
+                    placeholder="Asset tag"
+                    className="font-mono"
+                    value={row.assetTag}
+                    onChange={(event) => updateUnit(index, { assetTag: event.target.value, tagEdited: true })}
+                  />
+                  <Input
+                    aria-label={`Serial for unit ${index + 1}`}
+                    placeholder="Serial"
+                    className="font-mono"
+                    value={row.serial}
+                    onChange={(event) => updateUnit(index, { serial: event.target.value })}
+                  />
+                </div>
+              ))}
+            </div>
+          ) : asAssets ? (
+            <p className="text-xs text-destructive">Issue 1 to {ISSUE_AS_ASSETS_MAX} units at a time as assets.</p>
           ) : null}
         </Field>
       ) : null}
