@@ -331,6 +331,9 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "Keep the lease itself (lessor, dates, monthly cost, notice period) on a **Lease** contract in [Contracts](/doc/contracts) and add the assets it covers. The asset page then shows the lease and when it ends, and the dashboard shows your monthly lease spend. A leased asset with no lease linked says so on its page.",
           ),
+          p(
+            "When a lease is close to its decision date, the renewals alert names the assets still on it, for example *Copier lease (return or buy out PRN-1001, PRN-1002 and 4 more by 2027-03-01)*. When gear goes back, open it and choose **Return to lessor** under **Lease return**: say when, to whom, and how its data was wiped. The asset becomes Retired and drops off the lease alert. **Undo return** puts back its earlier status. This works without the Maintenance module and needs the permission to archive assets.",
+          ),
         ],
       },
       {

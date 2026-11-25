@@ -54,6 +54,7 @@ import type * as imports from "../imports.js";
 import type * as invoiceImport from "../invoiceImport.js";
 import type * as invoiceImportRead from "../invoiceImportRead.js";
 import type * as invoices from "../invoices.js";
+import type * as leaseReturns from "../leaseReturns.js";
 import type * as lib_access from "../lib/access.js";
 import type * as lib_aiConfig from "../lib/aiConfig.js";
 import type * as lib_alertEval from "../lib/alertEval.js";
@@ -248,6 +249,7 @@ declare const fullApi: ApiFromModules<{
   invoiceImport: typeof invoiceImport;
   invoiceImportRead: typeof invoiceImportRead;
   invoices: typeof invoices;
+  leaseReturns: typeof leaseReturns;
   "lib/access": typeof lib_access;
   "lib/aiConfig": typeof lib_aiConfig;
   "lib/alertEval": typeof lib_alertEval;

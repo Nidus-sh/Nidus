@@ -61,6 +61,8 @@ export const AUDIT_TO_WEBHOOK: Record<string, WebhookEvent> = {
   "custody.intune_auto_assigned": "asset.assigned",
   "custody.returned": "asset.returned",
   "asset.disposed": "asset.disposed",
+  // Going back to the lessor is a disposal with method "returned", not a custody return.
+  "asset.returned_to_lessor": "asset.disposed",
   "stock.moved": "stock.moved",
   "license.seat_assigned": "license.seat_assigned",
   "license.seat_released": "license.seat_released",

@@ -70,6 +70,7 @@ import { Field, FieldLabel } from "~/components/ui/field";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { AssetCoverage } from "~/components/asset-coverage";
+import { LeaseReturn } from "~/components/lease-return";
 import { AssetMaintenance } from "~/components/asset-maintenance";
 import { useFeature } from "~/lib/features";
 
@@ -635,6 +636,7 @@ function AssetDetailPage() {
                 </div>
               </Section>
               <AssetCoverage assetId={asset.id} ownership={asset.ownership} />
+              <LeaseReturn assetId={asset.id} ownership={asset.ownership} />
               <Section title="Label">
                 <div className="rounded-lg border p-4">
                   <ScanLabel title="Asset label" payload={assetLabelPayload(asset.assetTag)} />

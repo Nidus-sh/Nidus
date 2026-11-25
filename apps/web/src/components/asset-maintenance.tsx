@@ -22,7 +22,7 @@ import { costToMinor } from "~/components/license-form";
 import { TableBlockSkeleton } from "~/components/loading";
 import { OptionSelect } from "~/components/option-select";
 import { DetailList, Section, TableFrame, TableMessage, formatWhen } from "~/components/page-kit";
-import { formatDay } from "~/components/projects-kit";
+import { formatDay, todayDay } from "~/components/projects-kit";
 import { ToneBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -298,7 +298,7 @@ function Dispose({ assetId, onDone }: { assetId: Id<"assets">; onDone: () => voi
   const dispose = useMutation(api.maintenance.dispose);
   const uploadUrl = useMutation(api.maintenance.generateCertificateUploadUrl);
   const [method, setMethod] = useState<DisposalMethod>("recycled");
-  const [day, setDay] = useState(new Date().toISOString().slice(0, 10));
+  const [day, setDay] = useState(todayDay);
   const [vendor, setVendor] = useState("");
   const [wipe, setWipe] = useState<WipeMethod>("nist_purge");
   const [wipeRef, setWipeRef] = useState("");
