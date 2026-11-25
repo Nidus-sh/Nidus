@@ -99,6 +99,30 @@ export function deploymentTrustedOrigins(apexDomain: string) {
   return [...patterns];
 }
 
+const EXTRA_ORIGIN_HOST = /^(?=.{1,253}$)[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?(?:\.[a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)+$/;
+const WORKERS_DEV_WILDCARD = /^\*\.([a-z0-9](?:[a-z0-9-]{0,61}[a-z0-9])?)\.workers\.dev$/;
+
+/**
+ * Extra origins a non-production deployment trusts for sign-in, from a
+ * comma-separated setting (`ITAM_EXTRA_TRUSTED_ORIGINS`), such as the PR
+ * preview Worker on dev. Only `https://` origins with no path or port are
+ * kept, plus one wildcard form, `https://*.<account>.workers.dev`, for
+ * per-branch preview links. Anything else is dropped. The caller decides
+ * whether the deployment may use the list at all.
+ */
+export function parseExtraTrustedOrigins(raw: string | null | undefined) {
+  const kept = new Set<string>();
+  for (const entry of (raw ?? "").split(",")) {
+    const value = entry.trim().toLowerCase().replace(/\/+$/, "");
+    if (!value.startsWith("https://")) continue;
+    const host = value.slice("https://".length);
+    if (EXTRA_ORIGIN_HOST.test(host) || WORKERS_DEV_WILDCARD.test(host)) {
+      kept.add(`https://${host}`);
+    }
+  }
+  return [...kept];
+}
+
 export function microsoftRedirectUri(origin: string) {
   const trimmed = origin.trim().replace(/\/+$/, "");
   if (!trimmed.startsWith("http://") && !trimmed.startsWith("https://")) {

@@ -1,24 +1,32 @@
-# PR preview: Convex DEV (flippant-puma-801) + Cloudflare Worker itam-web-preview
-# (workers.dev preview alias per branch). Never touches prod Convex
-# (tangible-hummingbird-508) or the itam-web Worker / nidus.sh routes.
+# PR preview: Convex DEV (flippant-puma-801) + a preview-only version of the
+# prod Worker nidus-web, served at the stable alias
+# https://preview-nidus-web.<account>.workers.dev. The upload is
+# `wrangler versions upload --preview-alias preview`, which never takes
+# traffic: nidus.sh and *.nidus.sh keep serving the active deployment, and the
+# job checks that the active deployment is unchanged afterwards. It never runs
+# `wrangler deploy`. Never touches prod Convex (tangible-hummingbird-508).
 # Merging the PR to main promotes to prod via deploy.yml.
 #
+# One alias for every PR: dev Convex is ONE shared deployment, so the last
+# preview push wins anyway, and a stable host lets dev Convex SITE_URL and
+# ITAM_FILES_ORIGIN point at it.
+#
+# The version carries its own bindings: dev R2 bucket nidus-files-dev, its own
+# rate-limit namespace, VITE_SITE_URL, and ITAM_FILES_SET=dev. Worker secrets
+# are shared by every version (and a secret uploaded with one version can be
+# inherited by the next prod deploy), so this job never uploads secrets. The
+# dev file secrets live on nidus-web as DEV_ITAM_FILES_SECRET and
+# DEV_ITAM_FILES_ENCRYPTION_KEY (set once with `wrangler secret put`), and
+# ITAM_FILES_SET=dev makes the preview read those (apps/web/src/lib/file-secrets.ts).
+#
 # Secrets (on the `preview` environment): CONVEX_DEV_DEPLOY_KEY
-# (dev:flippant-puma-801|…), CLOUDFLARE_PREVIEW_API_TOKEN,
-# CLOUDFLARE_PREVIEW_ACCOUNT_ID. Variable: VITE_POSTHOG_KEY (optional).
+# (dev:flippant-puma-801|…), CLOUDFLARE_PREVIEW_API_TOKEN (Workers Scripts
+# edit on the account that owns nidus-web), CLOUDFLARE_PREVIEW_ACCOUNT_ID.
 #
-# This job runs code from the PR branch (including this file as the PR changed
-# it), so anything it can read, a PR author can read. It therefore never
-# references prod secrets: not CONVEX_DEPLOY_KEY and not the prod
-# CLOUDFLARE_API_TOKEN. Cloudflare API tokens cannot be limited to one Worker
-# script, so the preview token must not be able to edit itam-web at all: put
-# itam-web-preview on a separate Cloudflare account (or at least a token
-# without access to the prod account). The "Preview token cannot reach prod"
-# step below warns when it can. Prod secrets belong on the `production`
-# environment with deployment branches limited to main (see deploy.yml).
-#
-# Dev Convex is ONE shared deployment: the last preview push wins for every
-# open PR. Concurrency serialises pushes and cancels stale ones.
+# Trade-off: this job runs code from the PR branch, and its Cloudflare token
+# can edit nidus-web, so anyone who can push a same-repo branch could deploy
+# prod with it. Fork PRs get no secrets and are skipped. The prod
+# CONVEX_DEPLOY_KEY is never referenced.
 name: Preview (dev)
 
 on:
@@ -46,6 +54,8 @@ permissions:
 env:
   NODE_VERSION: "22"
   DEV_CONVEX: flippant-puma-801
+  WORKER: nidus-web
+  PREVIEW_ALIAS: preview
 
 jobs:
   preview:
@@ -112,10 +122,9 @@ jobs:
           CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
         run: npx convex run authz:reseedRoles
 
-      # TanStack Start rewrites dist/server/wrangler.json and DROPS env.preview,
-      # so `wrangler --env preview` silently targets prod Worker itam-web.
-      # Resolve the account workers.dev subdomain, build against it, then patch
-      # the redirected config to itam-web-preview (no nidus.sh routes) before upload.
+      # TanStack Start writes the deployable config to dist/server/wrangler.json.
+      # Resolve the account workers.dev subdomain, build against the preview
+      # alias host, then patch that config's bindings for dev before upload.
       - name: Resolve workers.dev subdomain
         id: cfsub
         env:
@@ -127,18 +136,12 @@ jobs:
             echo "CLOUDFLARE_PREVIEW_API_TOKEN and CLOUDFLARE_PREVIEW_ACCOUNT_ID secrets are required on the preview environment" >&2
             exit 1
           fi
-          # The preview token must not be able to read (and so edit) prod itam-web.
-          status=$(curl -sS -o /dev/null -w "%{http_code}" \
-            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
-            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/scripts/itam-web/settings" || true)
-          if [ "$status" = "200" ]; then
-            echo "::warning title=Preview token reaches prod::The preview Cloudflare token can access the prod Worker itam-web. Move previews to a separate Cloudflare account or token without access to it."
-          fi
           sub=$(curl -fsS \
             -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
             "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain" \
             | python3 -c "import sys,json; r=json.load(sys.stdin); s=(r.get('result') or {}).get('subdomain') or ''; assert s, r; print(s)")
           echo "subdomain=$sub" >> "$GITHUB_OUTPUT"
+          echo "url=https://${PREVIEW_ALIAS}-${WORKER}.${sub}.workers.dev" >> "$GITHUB_OUTPUT"
           echo "Resolved workers.dev subdomain (${#sub} chars)"
 
       - name: Build web against dev Convex
@@ -146,104 +149,83 @@ jobs:
         env:
           VITE_CONVEX_URL: https://flippant-puma-801.convex.cloud
           VITE_CONVEX_SITE_URL: https://flippant-puma-801.convex.site
-          VITE_SITE_URL: https://itam-web-preview.${{ steps.cfsub.outputs.subdomain }}.workers.dev
+          VITE_SITE_URL: ${{ steps.cfsub.outputs.url }}
           VITE_APEX_DOMAIN: nidus.sh
           VITE_POSTHOG_HOST: https://us.i.posthog.com
           VITE_POSTHOG_KEY: ""   # keep preview traffic out of prod analytics
         run: pnpm run build
 
-      - name: Deploy preview Worker + branch alias (itam-web-preview)
+      - name: Upload preview version of nidus-web (no traffic)
         id: cf
         working-directory: apps/web
         env:
           CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
           CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
-          BRANCH: ${{ github.head_ref || github.ref_name }}
-          CF_SUBDOMAIN: ${{ steps.cfsub.outputs.subdomain }}
+          PREVIEW_URL: ${{ steps.cfsub.outputs.url }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number || 'manual' }}
         run: |
           set -euo pipefail
-          # Alias: lowercase, [a-z0-9-], <=30 chars, no leading/trailing dash.
-          slug=$(printf '%s' "$BRANCH" | tr '[:upper:]' '[:lower:]' | sed -E 's/[^a-z0-9]+/-/g; s/^-+//; s/-+$//' | cut -c1-30 | sed -E 's/-+$//')
-          [ -n "$slug" ] || slug="pr-${{ github.event.pull_request.number || 'manual' }}"
-          base="https://itam-web-preview.${CF_SUBDOMAIN}.workers.dev"
-          alias_url="https://${slug}-itam-web-preview.${CF_SUBDOMAIN}.workers.dev"
+          # The preview reads the DEV_ file secrets; refuse if they are not on the Worker.
+          names=$(npx wrangler secret list --format json | python3 -c "import sys,json; print(' '.join(s['name'] for s in json.load(sys.stdin)))")
+          for n in DEV_ITAM_FILES_SECRET DEV_ITAM_FILES_ENCRYPTION_KEY; do
+            case " $names " in *" $n "*) ;; *) echo "Secret $n is missing on ${WORKER}: run wrangler secret put $n with the dev value" >&2; exit 1 ;; esac
+          done
 
-          # Patch redirected TanStack config: force preview Worker, drop prod routes.
-          PREVIEW_BASE="$base" python3 -c '
+          # Patch the built config: dev bucket, own rate-limit namespace, preview URL.
+          PREVIEW_URL="$PREVIEW_URL" python3 -c '
           import json, os, sys
-          base = os.environ["PREVIEW_BASE"]
           path = "dist/server/wrangler.json"
           with open(path) as f:
               d = json.load(f)
-          d["name"] = "itam-web-preview"
-          d["topLevelName"] = "itam-web-preview"
-          d["routes"] = []
-          d["workers_dev"] = True
+          worker = os.environ["WORKER"]
+          name = d.get("name")
+          if name != worker or d.get("topLevelName", name) != worker:
+              print("Refusing: config targets %r, expected %r" % (name, worker), file=sys.stderr)
+              sys.exit(1)
           d["preview_urls"] = True
-          d.pop("triggers", None)
-          d.pop("domains", None)
+          d.pop("env", None)
           # Previews use dev Convex, so they must use the dev files bucket, never prod.
           d["r2_buckets"] = [{"binding": "FILES", "bucket_name": "nidus-files-dev"}]
+          for rl in d.get("ratelimits") or []:
+              if rl.get("name") == "CONTACT_RATE_LIMITER":
+                  rl["namespace_id"] = "4272"
           vars_ = d.setdefault("vars", {})
-          vars_["VITE_SITE_URL"] = base
+          vars_["VITE_SITE_URL"] = os.environ["PREVIEW_URL"]
+          vars_["ITAM_FILES_SET"] = "dev"  # read DEV_ file secrets (lib/file-secrets.ts)
           with open(path, "w") as f:
               json.dump(d, f)
-
-          # Hard assertion BEFORE any wrangler call: never touch prod itam-web.
-          with open(path) as f:
-              check = json.load(f)
-          name = check.get("name")
-          top = check.get("topLevelName")
-          routes = check.get("routes") or []
-          domains = check.get("domains") or []
-          if name != "itam-web-preview" or top != "itam-web-preview":
-              print(f"Refusing: patched name={name!r} topLevelName={top!r}", file=sys.stderr)
-              sys.exit(1)
-          if name == "itam-web" or top == "itam-web":
-              print("Refusing: patched config still targets prod itam-web", file=sys.stderr)
-              sys.exit(1)
-          if routes:
-              print(f"Refusing: routes still set: {routes!r}", file=sys.stderr)
-              sys.exit(1)
-          if domains:
-              print(f"Refusing: custom domains still set: {domains!r}", file=sys.stderr)
-              sys.exit(1)
-          buckets = [b.get("bucket_name") for b in (check.get("r2_buckets") or [])]
-          if buckets != ["nidus-files-dev"]:
-              print(f"Refusing: preview must bind only nidus-files-dev, got {buckets!r}", file=sys.stderr)
-              sys.exit(1)
-          if not check.get("workers_dev"):
-              print("Refusing: workers_dev is not true", file=sys.stderr)
-              sys.exit(1)
-          print("Asserted dist/server/wrangler.json -> itam-web-preview, routes=[], workers_dev=true")
+          buckets = [b.get("bucket_name") for b in d["r2_buckets"]]
+          assert buckets == ["nidus-files-dev"], buckets
+          print("Patched dist/server/wrangler.json: bucket nidus-files-dev, VITE_SITE_URL preview")
           '
 
-          # 1) Create/update itam-web-preview on workers.dev (deploy has no --preview-alias).
-          npx wrangler deploy | tee /tmp/deploy.log
-          if grep -E "Uploaded itam-web( |$)" /tmp/deploy.log >/dev/null; then
-            echo "Refusing: deploy targeted prod Worker itam-web" >&2
-            exit 1
-          fi
-          if ! grep -E "Uploaded itam-web-preview( |$)" /tmp/deploy.log >/dev/null; then
-            echo "Refusing: deploy log did not confirm itam-web-preview" >&2
-            cat /tmp/deploy.log >&2
-            exit 1
-          fi
-
-          # 2) Per-branch alias (requires the Worker to already exist).
-          npx wrangler versions upload --preview-alias "$slug" | tee /tmp/upload.log
-          if grep -E "Uploaded itam-web( |$)" /tmp/upload.log >/dev/null; then
-            echo "Refusing: versions upload targeted prod Worker itam-web" >&2
-            exit 1
-          fi
-          if ! grep -E "Uploaded itam-web-preview( |$)" /tmp/upload.log >/dev/null; then
-            echo "Refusing: upload log did not confirm itam-web-preview" >&2
-            cat /tmp/upload.log >&2
+          active() {
+            npx wrangler deployments status --json 2>/dev/null \
+              | python3 -c "import sys,json; d=json.load(sys.stdin); print(json.dumps(sorted((v.get('version_id'), v.get('percentage')) for v in d.get('versions', []))))"
+          }
+          before=$(active)
+          echo "Active deployment before: $before"
+          if [ -z "$before" ] || [ "$before" = "[]" ]; then
+            echo "Could not read the active nidus-web deployment; refusing to upload" >&2
             exit 1
           fi
 
-          url=$(grep -oE "https://${slug}-itam-web-preview\.[a-z0-9-]+\.workers\.dev" /tmp/upload.log | head -1 || true)
-          [ -n "$url" ] || url="$alias_url"
+          # Upload only. `versions upload` never shifts traffic; never call `wrangler deploy` here.
+          npx wrangler versions upload \
+            --preview-alias "$PREVIEW_ALIAS" \
+            --tag "pr-${PR}" \
+            --message "Preview PR ${PR} ${SHA:0:7}" | tee /tmp/upload.log
+
+          after=$(active)
+          echo "Active deployment after: $after"
+          if [ "$before" != "$after" ]; then
+            echo "::error::Active nidus-web deployment changed during the preview upload. Roll back in Cloudflare (Workers > nidus-web > Deployments) now." >&2
+            exit 1
+          fi
+
+          url=$(grep -oE "https://${PREVIEW_ALIAS}-${WORKER}\.[a-z0-9-]+\.workers\.dev" /tmp/upload.log | head -1 || true)
+          [ -n "$url" ] || url="$PREVIEW_URL"
           echo "url=$url" >> "$GITHUB_OUTPUT"
           echo "Preview URL: $url"
 
@@ -264,7 +246,7 @@ jobs:
             const marker = '<!-- nidus-preview -->';
             const body = `${marker}
             **Preview:** ${process.env.URL || '(URL not found in wrangler output, see run log)'}
-            Commit \`${context.sha.slice(0,7)}\` · Convex **dev** \`flippant-puma-801\` (shared by all previews, last push wins).
+            Commit \`${context.sha.slice(0,7)}\` · preview-only version of \`nidus-web\` (no prod traffic) · Convex **dev** \`flippant-puma-801\`. One preview URL for all PRs: the last push wins.
             Limits: workers.dev host, so company subdomains and Microsoft SSO don't work here; sign-in only with an account on dev Convex. Merge to \`main\` deploys prod.`;
             const { owner, repo } = context.repo;
             const issue_number = context.issue.number;
