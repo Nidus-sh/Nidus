@@ -340,15 +340,24 @@ struct AssetDetailView: View {
 
     @ViewBuilder
     private func purchase(_ asset: AssetDetail) -> some View {
-        if asset.vendor != nil || asset.purchaseDate != nil || asset.purchaseCostMinor != nil || asset.warrantyExpiresAt != nil {
-            Section("Purchase") {
+        let ownership = asset.ownershipOrOwned
+        if ownership != .owned || asset.vendor != nil || asset.purchaseDate != nil || asset.purchaseCostMinor != nil || asset.warrantyExpiresAt != nil {
+            Section("Ownership and purchase") {
+                LabeledContent("Ownership", value: ownership.label)
                 if let vendor = asset.vendor { LabeledContent("Vendor", value: vendor) }
                 if let date = asset.purchaseDate {
                     LabeledContent("Purchased") { Text(date.date, format: .dateTime.month().day().year()) }
                 }
                 if let cost = asset.purchaseCostMinor {
-                    LabeledContent("Cost") {
+                    LabeledContent(ownership == .owned ? "Cost" : "Buyout value") {
                         Text(cost / 100, format: .currency(code: asset.purchaseCurrency ?? "USD"))
+                    }
+                }
+                if ownership != .owned {
+                    LabeledContent("Book value") { Text("Not depreciated").foregroundStyle(.secondary) }
+                } else if let book = asset.bookValueMinor, asset.purchaseCurrency != nil {
+                    LabeledContent("Book value") {
+                        Text(book / 100, format: .currency(code: asset.purchaseCurrency ?? "USD"))
                     }
                 }
                 if let warranty = asset.warrantyExpiresAt {

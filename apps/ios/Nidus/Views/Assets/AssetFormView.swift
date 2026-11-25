@@ -19,6 +19,7 @@ struct AssetFormView: View {
     @State private var serial = ""
     @State private var vendor = ""
     @State private var cost = ""
+    @State private var ownership: AssetOwnership = .owned
     @State private var hasPurchaseDate = false
     @State private var purchaseDate = Date()
     @State private var hasWarranty = false
@@ -93,9 +94,12 @@ struct AssetFormView: View {
                     }
                 }
 
-                Section("Purchase") {
+                Section {
+                    Picker("Ownership", selection: $ownership) {
+                        ForEach(AssetOwnership.allCases) { Text($0.label).tag($0) }
+                    }
                     TextField("Vendor", text: $vendor)
-                    TextField("Cost", text: $cost)
+                    TextField(ownership == .owned ? "Cost" : "Buyout value", text: $cost)
                         .keyboardType(.decimalPad)
                     Toggle("Purchase date", isOn: $hasPurchaseDate.animation())
                     if hasPurchaseDate {
@@ -104,6 +108,12 @@ struct AssetFormView: View {
                     Toggle("Warranty", isOn: $hasWarranty.animation())
                     if hasWarranty {
                         DatePicker("Warranty ends", selection: $warranty, displayedComponents: .date)
+                    }
+                } header: {
+                    Text("Ownership and purchase")
+                } footer: {
+                    if ownership != .owned {
+                        Text("Not depreciated. Keep the lease terms on a lease contract on the web.")
                     }
                 }
 
@@ -157,6 +167,7 @@ struct AssetFormView: View {
             model = existing.model ?? ""
             serial = existing.primarySerial ?? ""
             vendor = existing.vendor ?? ""
+            ownership = existing.ownershipOrOwned
             if let minor = existing.purchaseCostMinor { cost = String(format: "%.2f", minor / 100) }
             if let date = existing.purchaseDate { hasPurchaseDate = true; purchaseDate = date.date }
             if let date = existing.warrantyExpiresAt { hasWarranty = true; warranty = date.date }
@@ -247,6 +258,8 @@ struct AssetFormView: View {
             purchaseCurrency: costMinor == nil ? nil : (existing?.purchaseCurrency ?? Locale.current.currency?.identifier ?? "USD"),
             vendor: vendor.nilIfBlank,
             warrantyExpiresAt: hasWarranty ? warranty.millis : nil,
+            // Sent only when it changed (or is not owned on create), so an older server never sees it unasked.
+            ownership: ownership == (existing?.ownershipOrOwned ?? .owned) ? nil : ownership,
             notes: notes.nilIfBlank,
             serials: serials,
             customFields: custom,

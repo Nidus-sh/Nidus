@@ -341,10 +341,16 @@ private struct AssetDetailBody: View {
     }
 
     private var purchaseCard: some View {
-        Card(title: "Purchase", systemImage: "cart") {
+        Card(title: "Ownership and purchase", systemImage: "cart") {
             Form {
+                LabeledContent("Ownership", value: asset.ownershipOrOwned.label)
                 LabeledContent("Purchased", value: Fmt.date(asset.purchaseDate))
-                LabeledContent("Cost", value: Fmt.money(asset.purchaseCostMinor, asset.purchaseCurrency))
+                LabeledContent(asset.ownershipOrOwned.costLabel, value: Fmt.money(asset.purchaseCostMinor, asset.purchaseCurrency))
+                if asset.ownershipOrOwned != .owned {
+                    LabeledContent("Book value", value: "Not depreciated")
+                } else if asset.bookValueMinor != nil {
+                    LabeledContent("Book value", value: Fmt.money(asset.bookValueMinor, asset.purchaseCurrency))
+                }
                 Field("Vendor", asset.vendor)
                 Field("Cost center", asset.costCenter ?? asset.chargedCostCenter.map { "\($0) (holder's)" })
                 LabeledContent("Warranty ends", value: Fmt.date(asset.warrantyExpiresAt))
@@ -547,6 +553,7 @@ struct AssetFormSheet: View {
     @State private var hasPurchaseDate = false
     @State private var purchaseDate = Date()
     @State private var cost = ""
+    @State private var ownership: AssetOwnership = .owned
     @State private var currency = "USD"
     @State private var vendor = ""
     @State private var hasWarranty = false
@@ -586,15 +593,25 @@ struct AssetFormSheet: View {
                     ForEach(fields) { field in fieldEditor(field) }
                 }
             }
-            Section("Purchase") {
+            Section {
+                Picker("Ownership", selection: $ownership) {
+                    ForEach(AssetOwnership.allCases) { Text($0.label).tag($0) }
+                }
                 Toggle("Purchase date", isOn: $hasPurchaseDate)
                 if hasPurchaseDate { DatePicker("Purchased", selection: $purchaseDate, displayedComponents: .date) }
-                TextField("Cost", text: $cost, prompt: Text("0.00"))
+                TextField(ownership.costLabel, text: $cost, prompt: Text("0.00"))
                 TextField("Currency", text: $currency, prompt: Text("USD"))
                 TextField("Vendor", text: $vendor)
                 TextField("Cost center", text: $costCenter, prompt: Text(costCenterPrompt))
                 Toggle("Warranty", isOn: $hasWarranty)
                 if hasWarranty { DatePicker("Warranty ends", selection: $warranty, displayedComponents: .date) }
+            } header: {
+                Text("Ownership and purchase")
+            } footer: {
+                if ownership != .owned {
+                    Text("Not depreciated. Keep the lease terms on a lease contract.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
             }
             ExtraFieldsEditor(rows: $extra)
             Section("Notes") { TextField("Notes", text: $notes, axis: .vertical).lineLimit(3...8) }
@@ -650,6 +667,7 @@ struct AssetFormSheet: View {
         cost = Fmt.major(a.purchaseCostMinor)
         currency = a.purchaseCurrency ?? "USD"
         vendor = a.vendor ?? ""
+        ownership = a.ownershipOrOwned
         if let w = a.warrantyExpiresAt { hasWarranty = true; warranty = w.date }
         notes = a.notes ?? ""
         extra = ExtraFieldsEditor.rows(a.extraFields)
@@ -699,7 +717,10 @@ struct AssetFormSheet: View {
             locationId: held ? existing?.locationId : locationId,
             purchaseDate: hasPurchaseDate ? purchaseDate.millis : nil,
             purchaseCostMinor: Fmt.minor(from: cost), purchaseCurrency: Fmt.minor(from: cost) == nil ? nil : currency.trimmed.uppercased(),
-            vendor: vendor.blankAsNil, warrantyExpiresAt: hasWarranty ? warranty.millis : nil, notes: notes.blankAsNil,
+            vendor: vendor.blankAsNil, warrantyExpiresAt: hasWarranty ? warranty.millis : nil,
+            // Sent only when it changed (or is not owned on create), so an older server never sees it unasked.
+            ownership: ownership == (existing?.ownershipOrOwned ?? .owned) ? nil : ownership,
+            notes: notes.blankAsNil,
             serials: serialList, customFields: fields.isEmpty && existing?.categoryId == categoryId ? existing?.customFields ?? [] : custom,
             extraFields: ExtraFieldsEditor.fields(extra),
             costCenter: existing == nil ? (center.isEmpty ? nil : Nullable(center)) : Nullable(center.isEmpty ? nil : center)

@@ -63,6 +63,28 @@ nonisolated enum AssetStatus: String, Codable, CaseIterable, Identifiable {
     static let editable: [AssetStatus] = [.inStock, .inRepair, .retired, .lost, .pending]
 }
 
+/// Who owns an asset. Only owned assets depreciate; lease terms live on a lease contract.
+nonisolated enum AssetOwnership: String, Codable, CaseIterable, Identifiable {
+    case owned
+    case leased
+    case rented
+    case vendorManaged = "vendor_managed"
+
+    var id: String { rawValue }
+
+    var label: String {
+        switch self {
+        case .owned: "Owned"
+        case .leased: "Leased"
+        case .rented: "Rented"
+        case .vendorManaged: "Vendor-managed"
+        }
+    }
+
+    /// Purchase cost reads as a buyout value for gear the company doesn't own.
+    var costLabel: String { self == .owned ? "Purchase cost" : "Buyout value" }
+}
+
 nonisolated enum AssetCondition: String, Codable, CaseIterable, Identifiable {
     case new, good, fair, poor, damaged, unknown
 
@@ -83,6 +105,8 @@ nonisolated struct AssetSummary: Decodable, Identifiable, Hashable {
     let statusLabel: String
     let condition: AssetCondition
     let conditionLabel: String
+    /// Unset on servers from before ownership; treat as owned.
+    let ownership: AssetOwnership?
     let categoryName: String
     let locationName: String?
     let locationId: ConvexID?
@@ -93,6 +117,8 @@ nonisolated struct AssetSummary: Decodable, Identifiable, Hashable {
     let assigneePersonId: ConvexID?
     let assigneeLocationId: ConvexID?
     let isArchived: Bool
+
+    var ownershipOrOwned: AssetOwnership { ownership ?? .owned }
 }
 
 nonisolated struct AssetSerial: Codable, Hashable {
@@ -141,6 +167,10 @@ nonisolated struct AssetDetail: Decodable, Identifiable {
     let purchaseCurrency: String?
     let vendor: String?
     let warrantyExpiresAt: Double?
+    /// Unset on servers from before ownership; treat as owned.
+    let ownership: AssetOwnership?
+    /// Straight-line book value; nil when unknown or not owned.
+    let bookValueMinor: Double?
     let costCenter: String?
     /// The cost center the asset is charged to: its own, else its holder's.
     let chargedCostCenter: String?
@@ -156,6 +186,8 @@ nonisolated struct AssetDetail: Decodable, Identifiable {
     var primarySerial: String? {
         (serials.first(where: \.isPrimary) ?? serials.first)?.serialRaw
     }
+
+    var ownershipOrOwned: AssetOwnership { ownership ?? .owned }
 }
 
 nonisolated struct AssetStatusCounts: Decodable {
@@ -179,6 +211,8 @@ nonisolated struct AssetInput: Encodable {
     var purchaseCurrency: String?
     var vendor: String?
     var warrantyExpiresAt: Double?
+    /// nil keeps what the record has (and means owned on create).
+    var ownership: AssetOwnership? = nil
     var notes: String?
     var serials: [AssetSerial]
     var customFields: [CustomFieldValue]
