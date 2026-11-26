@@ -307,6 +307,11 @@ private struct AssetDetailBody: View {
     private var details: some View {
         Card(title: "Details", systemImage: "info.circle") {
             Form {
+                if let stock = asset.stockItem {
+                    LabeledContent("Inventory item") {
+                        RouteButton("\(stock.sku) · \(stock.name)", .stock(stock.id))
+                    }
+                }
                 Field("Category", asset.categoryName)
                 Field("Make", asset.make)
                 Field("Model", asset.model)
@@ -589,6 +594,25 @@ struct AssetFormSheet: View {
     @State private var invoiceNumber = ""
     @State private var runner = ActionRunner()
 
+    // New assets pull from inventory first (or create the inventory item inline).
+    @Environment(\.dismiss) private var dismiss
+    @State private var stockItems: [StockItem] = []
+    @State private var loadedStock = false
+    @State private var allCategories: [Category] = []
+    @State private var stockSearch = ""
+    @State private var selectedStock: StockDetail?
+    @State private var pickingStock = false
+    @State private var creatingStock = false
+    @State private var stockError: String?
+    @State private var newStockSku = ""
+    @State private var newStockName = ""
+    @State private var newStockCategoryId: ConvexID?
+    @State private var newStockUnit = "each"
+    @State private var newStockReorder = ""
+    @State private var newStockCost = ""
+    @State private var newStockCurrency = ""
+    @State private var newStockRunner = ActionRunner()
+
     private var fields: [CategoryField] { category?.fields.filter { !$0.isArchived } ?? [] }
     private var missing: [String] {
         var list: [String] = []
@@ -598,7 +622,209 @@ struct AssetFormSheet: View {
         return list
     }
 
+    private var filteredStockItems: [StockItem] {
+        let term = stockSearch.trimmed.lowercased()
+        guard !term.isEmpty else { return stockItems }
+        return stockItems.filter {
+            $0.name.lowercased().contains(term)
+            || $0.sku.lowercased().contains(term)
+            || ($0.categoryName?.lowercased().contains(term) ?? false)
+        }
+    }
+
+    private var stockLocationHint: String? {
+        guard let selectedStock else { return nil }
+        if let locationId {
+            let qty = Int(selectedStock.balances.first { $0.locationId == locationId }?.quantity ?? 0)
+            return qty >= 1
+                ? "\(qty) on hand here. 1 unit will be pulled from inventory."
+                : "0 on hand here. The asset will link to this item without changing stock."
+        }
+        return selectedStock.onHand > 0
+            ? "Choose a location with stock on hand to pull 1 unit from inventory."
+            : "No stock on hand. The asset will link to this item without changing stock."
+    }
+
     var body: some View {
+        Group {
+            if existing == nil && selectedStock == nil {
+                if creatingStock {
+                    createStockStep
+                } else {
+                    pickStockStep
+                }
+            } else {
+                assetFormStep
+            }
+        }
+        .onAppear(perform: fill)
+        .task {
+            if existing == nil {
+                async let listTask = try? store.convex.stockItems()
+                async let catsTask = try? store.convex.categories()
+                stockItems = await listTask?.items ?? []
+                allCategories = await catsTask ?? []
+                loadedStock = true
+            }
+        }
+        .task(id: categoryId) { await loadFields() }
+    }
+
+    private var pickStockStep: some View {
+        VStack(alignment: .leading, spacing: 0) {
+            HStack {
+                VStack(alignment: .leading, spacing: 2) {
+                    Text("New Asset").font(.headline)
+                    Text("Pull from inventory first. If the item isn't in inventory yet, add it here and then finish the asset.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Spacer()
+                if store.can("inventory.write") {
+                    Button("New Inventory Item", systemImage: "plus") { openCreateStock() }
+                }
+            }
+            .padding()
+
+            Divider()
+
+            VStack(alignment: .leading, spacing: 10) {
+                TextField("Search inventory by SKU, name, or category…", text: $stockSearch)
+                    .textFieldStyle(.roundedBorder)
+
+                if let stockError {
+                    Text(stockError).font(.caption).foregroundStyle(.red)
+                }
+
+                if !loadedStock || pickingStock {
+                    HStack(spacing: 8) {
+                        ProgressView().controlSize(.small)
+                        Text(pickingStock ? "Loading item…" : "Loading inventory…").foregroundStyle(.secondary)
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 220)
+                } else if filteredStockItems.isEmpty {
+                    VStack(spacing: 8) {
+                        Image(systemName: "shippingbox").font(.title2).foregroundStyle(.secondary)
+                        Text(stockItems.isEmpty ? "No inventory items yet" : "No inventory item matching \"\(stockSearch.trimmed)\"")
+                            .font(.headline)
+                        Text(store.can("inventory.write")
+                             ? "Add it to inventory first, then continue creating the asset."
+                             : "Only admins and managers can add new inventory items.")
+                            .font(.caption).foregroundStyle(.secondary)
+                        if store.can("inventory.write") {
+                            Button(stockSearch.trimmed.isEmpty ? "New Inventory Item" : "Add \"\(stockSearch.trimmed)\" to Inventory", systemImage: "plus") {
+                                openCreateStock()
+                            }
+                            .buttonStyle(.borderedProminent)
+                            .padding(.top, 4)
+                        }
+                    }
+                    .frame(maxWidth: .infinity, minHeight: 220)
+                } else {
+                    List(filteredStockItems) { item in
+                        Button {
+                            Task { await pickStockItem(item.id) }
+                        } label: {
+                            HStack {
+                                VStack(alignment: .leading, spacing: 2) {
+                                    Text(item.name).fontWeight(.medium)
+                                    HStack(spacing: 6) {
+                                        Text(item.sku).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                        if let cat = item.categoryName {
+                                            Text("· \(cat)").font(.caption).foregroundStyle(.secondary)
+                                        }
+                                    }
+                                }
+                                Spacer()
+                                Text("\(Int(item.onHand ?? 0)) on hand")
+                                    .font(.caption)
+                                    .foregroundStyle((item.onHand ?? 0) > 0 ? .secondary : .tertiary)
+                                Image(systemName: "chevron.right")
+                                    .font(.caption)
+                                    .foregroundStyle(.tertiary)
+                            }
+                            .contentShape(Rectangle())
+                        }
+                        .buttonStyle(.plain)
+                    }
+                    .listStyle(.inset(alternatesRowBackgrounds: true))
+                    .frame(minHeight: 260, maxHeight: 360)
+                    .clipShape(.rect(cornerRadius: 6))
+                }
+            }
+            .padding()
+
+            Divider()
+
+            HStack {
+                Button("Cancel", role: .cancel) { dismiss() }
+                Spacer()
+            }
+            .padding()
+        }
+        .frame(width: 620)
+    }
+
+    private var createStockStep: some View {
+        VStack(spacing: 0) {
+            Text("Add to Inventory")
+                .font(.title3.weight(.semibold))
+                .frame(maxWidth: .infinity, alignment: .leading)
+                .padding([.top, .horizontal], 20)
+            Form {
+                Section {
+                    TextField("SKU", text: $newStockSku, prompt: Text("MBP-14-M4"))
+                        .autocorrectionDisabled()
+                    TextField("Name", text: $newStockName, prompt: Text("MacBook Pro 14"))
+                    CategoryPicker(title: "Category", selection: $newStockCategoryId, holding: "stock", allowNone: true)
+                } header: {
+                    Text("Inventory item")
+                } footer: {
+                    Text("An \"Assets and stock\" category will pre-fill the asset category too.")
+                        .font(.caption).foregroundStyle(.secondary)
+                }
+                Section("Stock details") {
+                    TextField("Unit", text: $newStockUnit, prompt: Text("each"))
+                    TextField("Reorder at", text: $newStockReorder, prompt: Text("Optional"))
+                    TextField("Unit cost", text: $newStockCost, prompt: Text("1299.00"))
+                    TextField("Currency", text: $newStockCurrency, prompt: Text("USD"))
+                        .autocorrectionDisabled()
+                        .onChange(of: newStockCurrency) { _, value in
+                            let code = String(value.uppercased().filter(\.isLetter).prefix(3))
+                            if code != value { newStockCurrency = code }
+                        }
+                }
+                if let stockError {
+                    Section {
+                        Text(stockError).foregroundStyle(.red)
+                    }
+                }
+            }
+            .formStyle(.grouped)
+            .frame(height: 360)
+            HStack {
+                if newStockRunner.busy { ProgressView().controlSize(.small) }
+                Button("Back") { creatingStock = false; stockError = nil }
+                Spacer()
+                Button("Cancel", role: .cancel) { dismiss() }.keyboardShortcut(.cancelAction)
+                Button("Create & Continue") {
+                    Task {
+                        stockError = nil
+                        do {
+                            try await createStockAndContinue()
+                        } catch {
+                            stockError = error.localizedDescription
+                        }
+                    }
+                }
+                .keyboardShortcut(.defaultAction)
+                .disabled(newStockSku.trimmed.isEmpty || newStockName.trimmed.isEmpty || newStockRunner.busy || pickingStock)
+            }
+            .padding([.bottom, .horizontal], 20)
+        }
+        .frame(width: 620)
+    }
+
+    private var assetFormStep: some View {
         FormSheet(
             title: existing == nil ? "New Asset" : "Edit \(existing!.assetTag)",
             action: existing == nil ? "Create Asset" : "Save",
@@ -607,6 +833,17 @@ struct AssetFormSheet: View {
             runner: runner,
             submit: submit
         ) {
+            if existing == nil, let selectedStock {
+                Section("Inventory item") {
+                    LabeledContent("\(selectedStock.sku) · \(selectedStock.name)") {
+                        HStack(spacing: 8) {
+                            Text("\(Int(selectedStock.onHand)) on hand")
+                                .font(.caption).foregroundStyle(.secondary)
+                            Button("Change") { self.selectedStock = nil }
+                        }
+                    }
+                }
+            }
             Section {
                 TextField("Asset tag", text: $tag, prompt: Text("e.g. LT-1042"))
                     .autocorrectionDisabled()
@@ -640,6 +877,9 @@ struct AssetFormSheet: View {
             } footer: {
                 if held {
                     Text("Return the asset to change its status, or move it with a transfer.")
+                        .font(.caption).foregroundStyle(.secondary)
+                } else if existing == nil, let hint = stockLocationHint {
+                    Text(hint)
                         .font(.caption).foregroundStyle(.secondary)
                 }
             }
@@ -703,8 +943,76 @@ struct AssetFormSheet: View {
                     .lineLimit(3...8)
             }
         }
-        .onAppear(perform: fill)
-        .task(id: categoryId) { await loadFields() }
+    }
+
+    private func openCreateStock() {
+        stockError = nil
+        newStockSku = ""
+        newStockName = stockSearch.trimmed
+        newStockCategoryId = nil
+        newStockUnit = "each"
+        newStockReorder = ""
+        newStockCost = ""
+        newStockCurrency = ""
+        creatingStock = true
+    }
+
+    private func createStockAndContinue() async throws {
+        var reorder: Int?
+        if !newStockReorder.trimmed.isEmpty {
+            guard let n = Int(newStockReorder.trimmed), n >= 0 else {
+                throw NidusError(message: "Reorder point must be a whole number.")
+            }
+            reorder = n
+        }
+        let minor = Fmt.minor(from: newStockCost)
+        if !newStockCost.trimmed.isEmpty && (minor == nil || minor! < 0) {
+            throw NidusError(message: "Unit cost must be a positive amount with up to two decimal places.")
+        }
+        let code = newStockCurrency.trimmed.isEmpty ? "USD" : newStockCurrency.trimmed.uppercased()
+        if minor != nil, code.count != 3 {
+            throw NidusError(message: "Currency must be a 3-letter code, like USD.")
+        }
+        let id = try await store.convex.createStockItem(
+            sku: newStockSku.trimmed,
+            name: newStockName.trimmed,
+            unit: newStockUnit.blankAsNil,
+            description: nil,
+            categoryId: newStockCategoryId,
+            reorderPoint: reorder,
+            condition: nil,
+            unitCostMinor: minor,
+            unitCurrency: minor == nil ? nil : code
+        )
+        creatingStock = false
+        if let list = try? await store.convex.stockItems() { stockItems = list.items }
+        await pickStockItem(id)
+    }
+
+    private func pickStockItem(_ id: ConvexID) async {
+        stockError = nil
+        pickingStock = true
+        defer { pickingStock = false }
+        do {
+            async let detailTask = store.convex.stockItem(id)
+            async let tagsTask = try? store.convex.suggestAssetTags(stockItemId: id, count: 1)
+            let detail = try await detailTask
+            let tags = await tagsTask ?? []
+            selectedStock = detail
+            tag = tags.first ?? ""
+            name = detail.name
+            if let catId = detail.categoryId, allCategories.contains(where: { $0.id == catId && $0.holdsAssets && !$0.isArchived }) {
+                categoryId = catId
+            } else {
+                categoryId = nil
+            }
+            condition = detail.condition ?? .good
+            cost = Fmt.major(detail.unitCostMinor)
+            currency = detail.unitCurrency ?? ""
+            locationId = detail.balances.first(where: { $0.quantity > 0 })?.locationId
+        } catch {
+            stockError = error.localizedDescription
+        }
     }
 
     /// Assigned, or held by someone: status and location follow custody.
@@ -846,7 +1154,8 @@ struct AssetFormSheet: View {
             notes: notes.blankAsNil,
             serials: serialList, customFields: fields.isEmpty && existing?.categoryId == categoryId ? existing?.customFields ?? [] : custom,
             extraFields: extraFields,
-            costCenter: existing == nil ? (center.isEmpty ? nil : Nullable(center)) : Nullable(center.isEmpty ? nil : center)
+            costCenter: existing == nil ? (center.isEmpty ? nil : Nullable(center)) : Nullable(center.isEmpty ? nil : center),
+            stockItemId: existing == nil ? selectedStock?.id : nil
         )
         if let existing {
             try await store.convex.updateAsset(input)

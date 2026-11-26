@@ -377,6 +377,18 @@ function AssetDetailPage() {
                   <DetailList
                     items={[
                       ["Tag", <span className="font-mono">{asset.assetTag}</span>],
+                      [
+                        "Inventory item",
+                        asset.stockItem ? (
+                          <Link
+                            to="/inventory/$itemId"
+                            params={{ itemId: asset.stockItem.id }}
+                            className="hover:underline"
+                          >
+                            <span className="font-mono text-xs">{asset.stockItem.sku}</span> · {asset.stockItem.name}
+                          </Link>
+                        ) : null,
+                      ],
                       ["Category", asset.categoryName],
                       ["Condition", asset.conditionLabel],
                       ["Make and model", [asset.make, asset.model].filter(Boolean).join(" ") || null],

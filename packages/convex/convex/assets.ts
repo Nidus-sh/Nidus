@@ -48,6 +48,7 @@ import {
   listAssetTagAliases,
   requireNewAssetTag,
 } from "./lib/assetTags";
+import { applyStockMovement, readOnHand } from "./stock";
 
 const EDITABLE_STATUSES = ["in_stock", "in_repair", "retired", "lost", "pending"] as const;
 
@@ -405,6 +406,8 @@ const createArgs = {
     serials: v.array(serialInput),
     customFields: v.array(customFieldValue),
     extraFields: v.optional(v.array(extraField)),
+    /** Inventory item to pull from; deducts 1 unit at `locationId` when on hand. */
+    stockItemId: v.optional(v.id("stockItems")),
   };
 export type CreateAssetArgs = Infer<ReturnType<typeof v.object<typeof createArgs>>>;
 
@@ -417,13 +420,28 @@ export const create = mutation({
 });
 
 /** Shared by the `create` mutation and the public API (where `access.user` is the admin who issued the key). */
-export async function createAssetAs(ctx: MutationCtx, access: AssetActor, args: CreateAssetArgs) {
+export async function createAssetAs(
+  ctx: MutationCtx,
+  access: AssetActor,
+  args: CreateAssetArgs,
+  options?: { skipStockPull?: boolean },
+) {
     const assetTag = requireTag(args.assetTag);
     assertEditableStatus(args.status);
     const category = await requireAssetCategory(ctx, access.company._id, args.categoryId);
     const location = await optionalLocation(ctx, access.company._id, args.locationId);
     if (!access.scope.all) {
       assertInScope(access.scope, location?._id, denialFor(access, "catalog.asset_created"), SCOPE_LOCATION_MESSAGE);
+    }
+    const stockItem = args.stockItemId
+      ? await requireCompanyDoc(
+          await ctx.db.get(args.stockItemId),
+          access.company._id,
+          "Inventory item was not found.",
+        )
+      : null;
+    if (stockItem?.isArchived) {
+      throw itamError("BAD_REQUEST", "Archived inventory items cannot be used for a new asset.");
     }
     const moneyError = validateMoney(args.purchaseCostMinor, args.purchaseCurrency);
     if (moneyError) {
@@ -499,6 +517,7 @@ export async function createAssetAs(ctx: MutationCtx, access: AssetActor, args: 
       ...(storedOwnership(args.ownership) ? { ownership: storedOwnership(args.ownership) } : {}),
       ...(args.notes?.trim() ? { notes: args.notes.trim() } : {}),
       ...(extra.length > 0 ? { extraFields: extra } : {}),
+      ...(stockItem ? { stockItemId: stockItem._id } : {}),
     });
     for (const serial of serials) {
       await ctx.db.insert("assetSerials", {
@@ -509,17 +528,41 @@ export async function createAssetAs(ctx: MutationCtx, access: AssetActor, args: 
         createdAt: now,
       });
     }
+    let stockDeducted = false;
+    if (stockItem && !options?.skipStockPull && location) {
+      const onHand = await readOnHand(ctx, access.company._id, stockItem._id, location._id);
+      if (onHand >= 1) {
+        const moved = await applyStockMovement(ctx, {
+          tenantId: access.company._id,
+          actorUserId: access.user._id,
+          stockItemId: stockItem._id,
+          movementType: "issue",
+          quantity: 1,
+          fromLocationId: location._id,
+          reason: `Created asset ${assetTag}`,
+          scope: access.scope,
+        });
+        await ctx.db.patch(moved.movementId, { assetIds: [assetId] });
+        stockDeducted = true;
+      }
+    }
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,
       action: "catalog.asset_created",
       entityTable: "assets",
       entityId: assetId,
-      afterJson: JSON.stringify({ assetTag, name, status: args.status, ownership: args.ownership ?? "owned" }),
+      afterJson: JSON.stringify({
+        assetTag,
+        name,
+        status: args.status,
+        ownership: args.ownership ?? "owned",
+        ...(stockItem ? { stockItemId: stockItem._id, stockDeducted } : {}),
+      }),
       ...(access.via ? { metadataJson: JSON.stringify({ via: access.via }) } : {}),
     });
     await noteAssetsCreated(ctx, access.company._id);
-    return { assetId };
+    return { assetId, stockDeducted };
 }
 
 const updateArgs = {
@@ -1175,8 +1218,14 @@ async function detail(ctx: QueryCtx | MutationCtx, asset: Doc<"assets">) {
     .query("assetSourceRecords")
     .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
     .take(10);
+  const stockItem = asset.stockItemId ? await ctx.db.get(asset.stockItemId) : null;
+  const linkedStockItem =
+    stockItem && stockItem.tenantId === asset.tenantId
+      ? { id: stockItem._id, sku: stockItem.sku, name: stockItem.name }
+      : null;
   return {
     ...(await toListItem(ctx, asset)),
+    stockItem: linkedStockItem,
     /** False while the platform tenet "Soft archive only" is on. */
     hardDeleteEnabled: !tenets.catalog.softArchiveOnly,
     discoverySources: [

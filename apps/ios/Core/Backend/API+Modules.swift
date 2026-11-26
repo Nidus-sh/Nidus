@@ -861,10 +861,43 @@ extension ConvexClient {
     }
 
     // Stock admin
-    func createStockItem(sku: String, name: String, unit: String?, description: String?, categoryId: ConvexID?, reorderPoint: Int?, condition: AssetCondition?) async throws -> ConvexID {
-        struct A: Encodable { let sku: String; let name: String; let unit: String?; let description: String?; let categoryId: ConvexID?; let reorderPoint: Int?; let condition: AssetCondition? }
+    func createStockItem(
+        sku: String,
+        name: String,
+        unit: String?,
+        description: String?,
+        categoryId: ConvexID?,
+        reorderPoint: Int?,
+        condition: AssetCondition?,
+        unitCostMinor: Double? = nil,
+        unitCurrency: String? = nil
+    ) async throws -> ConvexID {
+        struct A: Encodable {
+            let sku: String
+            let name: String
+            let unit: String?
+            let description: String?
+            let categoryId: ConvexID?
+            let reorderPoint: Int?
+            let condition: AssetCondition?
+            let unitCostMinor: Double?
+            let unitCurrency: String?
+        }
         struct R: Decodable { let stockItemId: ConvexID }
-        let r: R = try await mutation("stock:create", A(sku: sku, name: name, unit: unit, description: description, categoryId: categoryId, reorderPoint: reorderPoint, condition: condition))
+        let r: R = try await mutation(
+            "stock:create",
+            A(
+                sku: sku,
+                name: name,
+                unit: unit,
+                description: description,
+                categoryId: categoryId,
+                reorderPoint: reorderPoint,
+                condition: condition,
+                unitCostMinor: unitCostMinor,
+                unitCurrency: unitCurrency
+            )
+        )
         return r.stockItemId
     }
 

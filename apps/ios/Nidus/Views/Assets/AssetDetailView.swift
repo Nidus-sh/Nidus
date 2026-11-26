@@ -321,6 +321,13 @@ struct AssetDetailView: View {
     private func details(_ asset: AssetDetail) -> some View {
         Section("Details") {
             LabeledContent("Tag") { Text(asset.assetTag).monospaced().textSelection(.enabled) }
+            if let stock = asset.stockItem {
+                RouteLink(.stock(stock.id)) {
+                    LabeledContent("Inventory item") {
+                        Text("\(stock.sku) · \(stock.name)")
+                    }
+                }
+            }
             LabeledContent("Category", value: asset.categoryName)
             LabeledContent("Condition", value: asset.conditionLabel)
             if let make = asset.make { LabeledContent("Make", value: make) }

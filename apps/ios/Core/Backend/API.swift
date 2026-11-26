@@ -137,11 +137,19 @@ nonisolated struct PreviousTag: Decodable, Hashable {
     let retiredAt: Double
 }
 
+/// Linked inventory item on an asset (`assets:get`).
+nonisolated struct AssetStockItemRef: Decodable, Hashable {
+    let id: ConvexID
+    let sku: String
+    let name: String
+}
+
 /// `assets:get` / `assets:getByTag`.
 nonisolated struct AssetDetail: Decodable, Identifiable {
     let id: ConvexID
     let assetTag: String
     let name: String
+    let stockItem: AssetStockItemRef?
     let make: String?
     let model: String?
     let status: AssetStatus
@@ -220,6 +228,8 @@ nonisolated struct AssetInput: Encodable {
     var extraFields: [ExtraField]?
     /// nil leaves it alone; `Nullable(nil)` clears it (update only).
     var costCenter: Nullable<String>? = nil
+    /// Inventory item to pull from on create; deducts 1 unit at `locationId` when on hand.
+    var stockItemId: ConvexID? = nil
 }
 
 nonisolated struct AssetAssignment: Decodable, Identifiable {
@@ -423,6 +433,8 @@ nonisolated struct StockDetail: Decodable {
     let isArchived: Bool
     let reorderPoint: Double?
     let effectiveReorderPoint: Double
+    let unitCostMinor: Double?
+    let unitCurrency: String?
     let balances: [StockBalance]
     let movements: [StockMovement]
     /// The category is "Assets and stock", so an issue can make assets.
@@ -547,6 +559,7 @@ nonisolated struct Category: Decodable, Identifiable, Hashable {
     let isArchived: Bool
 
     var holdsAssets: Bool { kind == "asset" || kind == "both" }
+    var holdsStock: Bool { kind == "stock" || kind == "both" }
 }
 
 nonisolated struct CategoryList: Decodable { let categories: [Category] }

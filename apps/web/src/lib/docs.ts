@@ -309,9 +309,10 @@ export const DOC_PAGES: readonly DocPage[] = [
         blocks: [
           steps(
             "Go to **Assets** and choose **New asset**.",
-            "Enter the tag, name, category, and location. Scanning a label fills in the tag.",
-            "Add serials, purchase date, cost, warranty, and any custom fields the category has.",
-            "Save. You can print its label straight away.",
+            "Pick the inventory item to pull from. If it is not in inventory yet, choose **New inventory item** to add it first.",
+            "Review the pre-filled tag, name, category, location, and cost. Scanning a label fills in the tag.",
+            "Add serials, purchase date, warranty, and any custom fields the category has.",
+            "Save. If the chosen location has stock on hand, 1 unit is pulled from inventory automatically. You can print its label straight away.",
           ),
           p(
             "To add many at once, use **Import CSV** on the Assets page. Devices from Intune or Datto come in through [Discovery](/doc/discovery).",
