@@ -51,6 +51,7 @@ struct AssetFormView: View {
     @State private var loadedStock = false
     @State private var stockSearch = ""
     @State private var selectedStock: StockDetail?
+    @State private var standalone = false
     @State private var pickingStock = false
     @State private var creatingStock = false
     @State private var newStockSku = ""
@@ -61,30 +62,32 @@ struct AssetFormView: View {
     @State private var newStockCost = ""
     @State private var newStockCurrency = ""
 
+    private var showInventoryStep: Bool { existing == nil && selectedStock == nil && !standalone }
+
     enum ScanField: Identifiable { case tag, serial; var id: Self { self } }
 
     var body: some View {
         NavigationStack {
             Group {
-                if existing == nil && selectedStock == nil {
+                if showInventoryStep {
                     inventoryStep
                 } else {
                     assetForm
                 }
             }
             .disabled(busy || pickingStock)
-            .navigationTitle(existing == nil ? (selectedStock == nil ? (creatingStock ? "New inventory item" : "Choose inventory item") : "New asset") : "Edit asset")
+            .navigationTitle(existing == nil ? (showInventoryStep ? (creatingStock ? "New inventory item" : "Choose inventory item") : "New asset") : "Edit asset")
             .navigationBarTitleDisplayMode(.inline)
             .toolbar {
                 ToolbarItem(placement: .cancellationAction) {
-                    if existing == nil && selectedStock == nil && creatingStock {
+                    if showInventoryStep && creatingStock {
                         Button("Back") { creatingStock = false; error = nil }
                     } else {
                         Button("Cancel", role: .cancel) { dismiss() }
                     }
                 }
                 ToolbarItem(placement: .confirmationAction) {
-                    if existing == nil && selectedStock == nil {
+                    if showInventoryStep {
                         if creatingStock {
                             Button("Continue", role: .confirm) { Task { await createStockAndContinue() } }
                                 .disabled(newStockSku.nilIfBlank == nil || newStockName.nilIfBlank == nil || busy)
@@ -141,14 +144,14 @@ struct AssetFormView: View {
                     TextField("Name", text: $newStockName, prompt: Text("MacBook Pro 14"))
                     Picker("Category", selection: $newStockCategoryId) {
                         Text("None").tag(ConvexID?.none)
-                        ForEach(categories.filter { $0.holdsStock && !$0.isArchived }) { category in
+                        ForEach(categories.filter { $0.kind == "both" && !$0.isArchived }) { category in
                             Text(category.name).tag(ConvexID?.some(category.id))
                         }
                     }
                 } header: {
                     Text("Inventory item")
                 } footer: {
-                    Text("An \"Assets and stock\" category will pre-fill the asset category too.")
+                    Text("Uses an \"Assets and stock\" category so it appears here and pre-fills the asset category.")
                 }
 
                 Section("Stock details") {
@@ -184,10 +187,10 @@ struct AssetFormView: View {
                         }
                     } else if filteredStockItems.isEmpty {
                         VStack(alignment: .leading, spacing: 8) {
-                            Text(stockItems.isEmpty ? "No inventory items yet." : "No inventory item matches \"\(stockSearch.trimmingCharacters(in: .whitespaces))\".")
+                            Text(assetStockItems.isEmpty ? "No stocked asset items yet." : "No inventory item matches \"\(stockSearch.trimmingCharacters(in: .whitespaces))\".")
                                 .font(.headline)
                             Text(store.can("inventory.write")
-                                 ? "Add it to inventory first, then finish creating the asset."
+                                 ? "Add an \"Assets and stock\" item to inventory first, or create a standalone asset below."
                                  : "Only admins and managers can add new inventory items.")
                                 .font(.subheadline)
                                 .foregroundStyle(.secondary)
@@ -229,7 +232,17 @@ struct AssetFormView: View {
                 } header: {
                     Text("Pull from inventory")
                 } footer: {
-                    Text("Pick the inventory item first. If stock is on hand at the asset's location, 1 unit is pulled automatically.")
+                    Text("Shows Tagged assets and Assets and stock items. If stock is on hand at the asset's location, 1 unit is pulled automatically.")
+                }
+
+                Section {
+                    Button {
+                        startStandalone()
+                    } label: {
+                        Label("Standalone asset", systemImage: "tag")
+                    }
+                } footer: {
+                    Text("For one-off, fixed, or leased gear that isn't tracked by quantity in inventory.")
                 }
 
                 ErrorSection(message: error)
@@ -240,19 +253,34 @@ struct AssetFormView: View {
 
     private var assetForm: some View {
         Form {
-            if existing == nil, let selectedStock {
-                Section("Inventory item") {
-                    HStack {
-                        VStack(alignment: .leading, spacing: 2) {
-                            Text(selectedStock.name).fontWeight(.medium)
-                            Text("\(selectedStock.sku) · \(Int(selectedStock.onHand)) on hand")
-                                .font(.caption)
-                                .foregroundStyle(.secondary)
+            if existing == nil {
+                if let selectedStock {
+                    Section("Inventory item") {
+                        HStack {
+                            VStack(alignment: .leading, spacing: 2) {
+                                Text(selectedStock.name).fontWeight(.medium)
+                                Text("\(selectedStock.sku) · \(Int(selectedStock.onHand)) on hand")
+                                    .font(.caption)
+                                    .foregroundStyle(.secondary)
+                            }
+                            Spacer()
+                            Button("Change") {
+                                self.selectedStock = nil
+                                standalone = false
+                                error = nil
+                            }
                         }
-                        Spacer()
-                        Button("Change") {
-                            self.selectedStock = nil
-                            error = nil
+                    }
+                } else if standalone {
+                    Section("Inventory item") {
+                        HStack {
+                            Text("Standalone asset")
+                                .foregroundStyle(.secondary)
+                            Spacer()
+                            Button("Pull from inventory") {
+                                standalone = false
+                                error = nil
+                            }
                         }
                     }
                 }
@@ -395,14 +423,35 @@ struct AssetFormView: View {
         }
     }
 
+    private var assetStockItems: [StockItem] {
+        let eligibleIds = Set(categories.filter { $0.holdsAssets && !$0.isArchived }.map(\.id))
+        return stockItems.filter { item in
+            guard let catId = item.categoryId else { return false }
+            return eligibleIds.contains(catId)
+        }
+    }
+
     private var filteredStockItems: [StockItem] {
         let term = stockSearch.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
-        guard !term.isEmpty else { return stockItems }
-        return stockItems.filter {
+        guard !term.isEmpty else { return assetStockItems }
+        return assetStockItems.filter {
             $0.name.lowercased().contains(term)
             || $0.sku.lowercased().contains(term)
             || ($0.categoryName?.lowercased().contains(term) ?? false)
         }
+    }
+
+    private func startStandalone() {
+        selectedStock = nil
+        tag = ""
+        name = ""
+        categoryId = nil
+        locationId = nil
+        condition = .good
+        cost = ""
+        currency = ""
+        error = nil
+        standalone = true
     }
 
     private var stockLocationHint: String? {

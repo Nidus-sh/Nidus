@@ -378,6 +378,7 @@ nonisolated struct StockItem: Decodable, Identifiable, Hashable {
     let name: String
     let unit: String
     let description: String?
+    let categoryId: ConvexID?
     let categoryName: String?
     let conditionLabel: String?
     let isArchived: Bool
@@ -795,6 +796,29 @@ extension ConvexClient {
     func updateAsset(_ input: AssetInput) async throws { let _: Ignored = try await mutation("assets:update", input) }
     func archiveAsset(_ id: ConvexID) async throws { let _: Ignored = try await mutation("assets:archive", IDArgs(assetId: id)) }
     func restoreAsset(_ id: ConvexID) async throws { let _: Ignored = try await mutation("assets:restore", IDArgs(assetId: id)) }
+
+    func linkAssetInventory(
+        assetId: ConvexID,
+        stockItemId: ConvexID?,
+        stockAction: String = "none",
+        locationId: ConvexID? = nil,
+        markOwned: Bool = false
+    ) async throws {
+        struct Args: Encodable {
+            let assetId: ConvexID
+            let stockItemId: Nullable<ConvexID>
+            let stockAction: String?
+            let locationId: ConvexID?
+            let markOwned: Bool?
+        }
+        let _: Ignored = try await mutation("assets:linkInventory", Args(
+            assetId: assetId,
+            stockItemId: Nullable(stockItemId),
+            stockAction: stockItemId == nil ? nil : stockAction,
+            locationId: stockItemId == nil || stockAction == "none" ? nil : locationId,
+            markOwned: stockItemId != nil && markOwned ? true : nil
+        ))
+    }
 
     func moveAsset(_ id: ConvexID, to locationId: ConvexID, from current: ConvexID?, note: String?) async throws {
         struct Args: Encodable {

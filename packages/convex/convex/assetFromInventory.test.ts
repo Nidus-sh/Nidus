@@ -171,6 +171,45 @@ describe("creating an asset from inventory", () => {
     ).rejects.toThrow("Archived inventory items cannot be used for a new asset.");
   });
 
+  test("rejects quantity-stock items and allows standalone tagged assets without an inventory item", async () => {
+    const { admin, assetCategoryId } = await boot();
+    const { categoryId: stockOnlyCategoryId } = await admin.mutation(api.categories.create, {
+      name: "Cables",
+      kind: "stock",
+    });
+    const { stockItemId } = await admin.mutation(api.stock.create, {
+      sku: "CBL-USB-1M",
+      name: "USB-C cable",
+      categoryId: stockOnlyCategoryId,
+    });
+
+    await expect(
+      admin.mutation(api.assets.create, {
+        assetTag: "CBL-0001",
+        name: "USB-C cable",
+        categoryId: assetCategoryId,
+        condition: "good",
+        status: "in_stock",
+        serials: [],
+        customFields: [],
+        stockItemId,
+      }),
+    ).rejects.toThrow("Quantity stock items cannot be turned into assets");
+
+    const standalone = await admin.mutation(api.assets.create, {
+      assetTag: "PRN-0001",
+      name: "Leased Floor 2 Copier",
+      categoryId: assetCategoryId,
+      condition: "good",
+      status: "in_stock",
+      serials: [],
+      customFields: [],
+    });
+    expect(standalone.stockDeducted).toBe(false);
+    const detail = await admin.query(api.assets.get, { assetId: standalone.assetId });
+    expect(detail.stockItem).toBeNull();
+  });
+
   test("tech role can get suggested asset tags and pull from inventory", async () => {
     const { t, admin, locationId, bothCategoryId } = await boot();
     const { stockItemId } = await admin.mutation(api.stock.create, {
@@ -248,5 +287,107 @@ describe("creating an asset from inventory", () => {
     expect(stock.balances.find((b) => b.locationId === locationId)?.quantity).toBe(1);
     const detail = await admin.query(api.assets.get, { assetId: moved.assetIds[0]! });
     expect(detail.stockItem?.id).toBe(stockItemId);
+  });
+
+  test("linkInventory connects an existing asset with none, add (+1), pull (-1), lease buyout, and unlink", async () => {
+    const { admin, locationId, bothCategoryId, assetCategoryId } = await boot();
+    const { stockItemId } = await admin.mutation(api.stock.create, {
+      sku: "LT-BUYOUT",
+      name: "ThinkPad T14",
+      categoryId: bothCategoryId,
+    });
+
+    // 1. Leased standalone asset gets bought out, connected to inventory, and +1 added to stock.
+    const leased = await admin.mutation(api.assets.create, {
+      assetTag: "LT-LEASE-01",
+      name: "Leased ThinkPad",
+      categoryId: assetCategoryId,
+      condition: "good",
+      status: "in_stock",
+      ownership: "leased",
+      locationId,
+      serials: [],
+      customFields: [],
+    });
+    const added = await admin.mutation(api.assets.linkInventory, {
+      assetId: leased.assetId,
+      stockItemId,
+      stockAction: "add",
+      locationId,
+      markOwned: true,
+    });
+    expect(added).toEqual({ linked: true, stockChanged: "add", markedOwned: true });
+
+    const leasedAfter = await admin.query(api.assets.get, { assetId: leased.assetId });
+    expect(leasedAfter.ownership).toBe("owned");
+    expect(leasedAfter.stockItem?.id).toBe(stockItemId);
+    const stockAfterAdd = await admin.query(api.stock.get, { stockItemId });
+    expect(stockAfterAdd.balances.find((b) => b.locationId === locationId)?.quantity).toBe(1);
+    expect(stockAfterAdd.movements[0]?.movementType).toBe("receipt");
+    expect(stockAfterAdd.movements[0]?.assets).toEqual([{ id: leased.assetId, assetTag: "LT-LEASE-01" }]);
+
+    // 2. Standalone asset added by mistake links and pulls 1 unit from inventory.
+    const mistake = await admin.mutation(api.assets.create, {
+      assetTag: "LT-MISTAKE-01",
+      name: "Standalone ThinkPad",
+      categoryId: bothCategoryId,
+      condition: "good",
+      status: "in_stock",
+      locationId,
+      serials: [],
+      customFields: [],
+    });
+    const pulled = await admin.mutation(api.assets.linkInventory, {
+      assetId: mistake.assetId,
+      stockItemId,
+      stockAction: "pull",
+      locationId,
+    });
+    expect(pulled).toEqual({ linked: true, stockChanged: "pull", markedOwned: false });
+    const stockAfterPull = await admin.query(api.stock.get, { stockItemId });
+    expect(stockAfterPull.balances.find((b) => b.locationId === locationId)?.quantity).toBe(0);
+
+    // Pulling again when 0 on hand is refused.
+    await expect(
+      admin.mutation(api.assets.linkInventory, {
+        assetId: mistake.assetId,
+        stockItemId,
+        stockAction: "pull",
+        locationId,
+      }),
+    ).rejects.toThrow("No stock on hand at that location to pull.");
+
+    // 3. Link-only leaves stock at 0, and unlinking clears stockItemId.
+    const linkedOnly = await admin.mutation(api.assets.linkInventory, {
+      assetId: mistake.assetId,
+      stockItemId,
+      stockAction: "none",
+    });
+    expect(linkedOnly).toEqual({ linked: true, stockChanged: "none", markedOwned: false });
+
+    const unlinked = await admin.mutation(api.assets.linkInventory, {
+      assetId: mistake.assetId,
+      stockItemId: null,
+    });
+    expect(unlinked).toEqual({ linked: false, stockChanged: "none", markedOwned: false });
+    const mistakeAfter = await admin.query(api.assets.get, { assetId: mistake.assetId });
+    expect(mistakeAfter.stockItem).toBeNull();
+
+    // 4. Quantity stock items cannot be linked to assets.
+    const { categoryId: stockOnlyCategoryId } = await admin.mutation(api.categories.create, {
+      name: "Cables",
+      kind: "stock",
+    });
+    const { stockItemId: cableId } = await admin.mutation(api.stock.create, {
+      sku: "CBL-1",
+      name: "USB-C cable",
+      categoryId: stockOnlyCategoryId,
+    });
+    await expect(
+      admin.mutation(api.assets.linkInventory, {
+        assetId: mistake.assetId,
+        stockItemId: cableId,
+      }),
+    ).rejects.toThrow("Quantity stock items cannot be linked to assets");
   });
 });

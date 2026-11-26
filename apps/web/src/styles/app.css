@@ -7,6 +7,7 @@
 @custom-variant dark (&:is(.dark *));
 
 :root {
+  color-scheme: light;
   /* Nidus default: graphite + amber. Company branding overrides the brand variables (lib/brand-theme.ts). */
   --radius: 0.75rem;
   --background: oklch(0.985 0.002 286);
@@ -35,6 +36,10 @@
   --sidebar-accent-foreground: oklch(0.97 0 0);
   --sidebar-border: oklch(0.32 0.006 286);
   --sidebar-ring: oklch(0.77 0.165 70);
+  /* Scrollbar thumb clears 3:1 contrast against white cards and --background (WCAG 1.4.11). */
+  --scrollbar-thumb: oklch(0.59 0.008 286);
+  --scrollbar-thumb-hover: oklch(0.45 0.008 286);
+  --scrollbar-track: transparent;
 }
 
 @theme inline {
@@ -74,6 +79,7 @@
 }
 
 .dark {
+  color-scheme: dark;
   --background: oklch(0.17 0.004 286);
   --foreground: oklch(0.96 0.003 286);
   --card: oklch(0.21 0.005 286);
@@ -100,6 +106,9 @@
   --sidebar-accent-foreground: oklch(0.97 0 0);
   --sidebar-border: oklch(1 0 0 / 12%);
   --sidebar-ring: oklch(0.77 0.165 70);
+  --scrollbar-thumb: color-mix(in oklch, var(--foreground) 48%, var(--card));
+  --scrollbar-thumb-hover: color-mix(in oklch, var(--foreground) 64%, var(--card));
+  --scrollbar-track: transparent;
 }
 
 /*
@@ -138,9 +147,72 @@
   --muted-foreground: var(--tint-muted-foreground);
   --accent: var(--tint-accent);
   --accent-foreground: var(--tint-accent-foreground);
+  --scrollbar-thumb: color-mix(in oklch, var(--foreground) 48%, var(--card));
+  --scrollbar-thumb-hover: color-mix(in oklch, var(--foreground) 64%, var(--card));
+}
+
+[data-sidebar="sidebar"] {
+  --scrollbar-thumb: color-mix(in oklch, var(--sidebar-foreground) 48%, var(--sidebar));
+  --scrollbar-thumb-hover: color-mix(in oklch, var(--sidebar-foreground) 64%, var(--sidebar));
+  --scrollbar-track: transparent;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: var(--foreground);
+    --scrollbar-thumb-hover: var(--foreground);
+    --scrollbar-track: var(--muted);
+  }
+  .dark,
+  .dark .brand-tint,
+  .dark.brand-tint {
+    --scrollbar-thumb: var(--foreground);
+    --scrollbar-thumb-hover: var(--foreground);
+    --scrollbar-track: var(--background);
+  }
+  [data-sidebar="sidebar"] {
+    --scrollbar-thumb: var(--sidebar-foreground);
+    --scrollbar-thumb-hover: var(--sidebar-foreground);
+    --scrollbar-track: var(--sidebar);
+  }
 }
 
 @layer base {
+  html,
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  /* Legacy WebKit fallback for browsers without standard scrollbar-color (e.g. Safari < 26.2). */
+  @supports not (scrollbar-color: auto) {
+    html,
+    * {
+      scrollbar-width: auto;
+    }
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 9999px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+  }
+
   * {
     @apply border-border outline-ring/50;
   }

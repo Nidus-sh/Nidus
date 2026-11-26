@@ -309,10 +309,13 @@ export const DOC_PAGES: readonly DocPage[] = [
         blocks: [
           steps(
             "Go to **Assets** and choose **New asset**.",
-            "Pick the inventory item to pull from. If it is not in inventory yet, choose **New inventory item** to add it first.",
-            "Review the pre-filled tag, name, category, location, and cost. Scanning a label fills in the tag.",
+            "Pick an **Assets and stock** inventory item to pull from, choose **New item** to add it to inventory first, or choose **Standalone asset** for one-off, fixed, or leased **Tagged assets**.",
+            "Review the tag, name, category, location, and cost (pre-filled when pulling from inventory). Scanning a label fills in the tag.",
             "Add serials, purchase date, warranty, and any custom fields the category has.",
-            "Save. If the chosen location has stock on hand, 1 unit is pulled from inventory automatically. You can print its label straight away.",
+            "Save. When linked to an inventory item and the chosen location has stock on hand, 1 unit is pulled automatically. You can print its label straight away.",
+          ),
+          p(
+            "To link an existing asset to an inventory SKU later (for example after buying out a leased item or fixing a standalone entry), open the asset and choose **Connect to inventory** in Details. You can link without changing stock on hand, add 1 unit to inventory, pull 1 unit from inventory, or mark a leased asset as Owned at the same time.",
           ),
           p(
             "To add many at once, use **Import CSV** on the Assets page. Devices from Intune or Datto come in through [Discovery](/doc/discovery).",

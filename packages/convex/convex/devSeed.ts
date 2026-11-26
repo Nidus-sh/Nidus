@@ -18,7 +18,8 @@
  */
 import { LOCAL_DEV_ADMIN_EMAIL, LOCAL_PREVIEW_SLUG } from "@itam/shared";
 import { v } from "convex/values";
-import { internalAction, internalMutation } from "./_generated/server";
+import type { Id } from "./_generated/dataModel";
+import { internalAction, internalMutation, type MutationCtx } from "./_generated/server";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { hashPassword } from "./lib/password";
 import { provisionCompany } from "./lib/provisionCompany";
@@ -263,5 +264,138 @@ export const deleteLocalOperator = internalMutation({
     const authPurged = operator.betterAuthUserId ? await purgeAuthUser(ctx, operator.betterAuthUserId) : true;
     await ctx.db.delete(operator._id);
     return { deleted: true, authPurged };
+  },
+});
+
+const RESEED_BATCH = 200;
+
+async function deleteBatchRows(ctx: MutationCtx, rows: { _id: Id<any> }[]) {
+  for (const row of rows) {
+    await ctx.db.delete(row._id);
+  }
+  return rows.length;
+}
+
+const RESEED_STEPS: Array<{
+  table: string;
+  run: (ctx: MutationCtx, id: Id<"tenants">) => Promise<number>;
+}> = [
+  { table: "invoiceExtractions", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("invoiceExtractions").withIndex("by_company_invoice", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "invoiceAssetLinks", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("invoiceAssetLinks").withIndex("by_company_invoice_asset", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "invoiceStockLinks", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("invoiceStockLinks").withIndex("by_company_invoice_stock", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "invoices", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("invoices").withIndex("by_company", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "countLines", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("countLines").withIndex("by_company_session_line", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "countSessions", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("countSessions").withIndex("by_company_and_client_key", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "discrepancies", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("discrepancies").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "ticketAssetLinks", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("ticketAssetLinks").withIndex("by_company_ticket_asset", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "tickets", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("tickets").withIndex("by_company_and_freshdesk", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "reliabilityReviews", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("reliabilityReviews").withIndex("by_company_and_asset", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "acknowledgments", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("acknowledgments").withIndex("by_company_user_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "staffReceipts", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("staffReceipts").withIndex("by_company_and_requested", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "custodyAssignments", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("custodyAssignments").withIndex("by_company_asset_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "assetTransfers", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assetTransfers").withIndex("by_company_and_asset", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "assetTagAliases", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assetTagAliases").withIndex("by_company_and_tag", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "assetSerials", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assetSerials").withIndex("by_company_and_serial", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "assetSourceRecords", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assetSourceRecords").withIndex("by_company_source_external", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "discoveryApprovals", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("discoveryApprovals").withIndex("by_company", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "discoveryCandidates", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("discoveryCandidates").withIndex("by_company_source_external", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "assetDisposals", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assetDisposals").withIndex("by_company_and_day", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "contractAssets", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("contractAssets").withIndex("by_company_and_asset", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "contracts", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("contracts").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "costCenterBudgets", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("costCenterBudgets").withIndex("by_company_year", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "licenseSeats", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("licenseSeats").withIndex("by_company_and_user", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "softwareLicenses", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("softwareLicenses").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  {
+    table: "lifecycleChecklists",
+    run: async (ctx, id) => {
+      const lists = await ctx.db.query("lifecycleChecklists").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(25);
+      let deleted = 0;
+      for (const list of lists) {
+        const tasks = await ctx.db.query("lifecycleTasks").withIndex("by_checklist", (q) => q.eq("checklistId", list._id)).collect();
+        for (const task of tasks) {
+          await ctx.db.delete(task._id);
+          deleted += 1;
+        }
+        await ctx.db.delete(list._id);
+        deleted += 1;
+      }
+      return deleted;
+    },
+  },
+  { table: "lifecycleTemplates", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("lifecycleTemplates").withIndex("by_company_and_kind", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "loans", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("loans").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "loanerAssets", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("loanerAssets").withIndex("by_company", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "maintenanceRecords", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("maintenanceRecords").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "mileageTrips", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("mileageTrips").withIndex("by_company_and_day", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "mileageRates", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("mileageRates").withIndex("by_company_and_from", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "timeEntries", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("timeEntries").withIndex("by_company_and_day", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "vehicles", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("vehicles").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "projectLinks", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("projectLinks").withIndex("by_company_kind_target", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "projectTasks", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("projectTasks").withIndex("by_company_assignee_done", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "projects", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("projects").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "reportSchedules", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("reportSchedules").withIndex("by_company_owner", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "assets", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("assets").withIndex("by_company_and_tag", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "stockMovements", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("stockMovements").withIndex("by_company_and_item", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "stockBalances", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("stockBalances").withIndex("by_company_item_location", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "stockItems", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("stockItems").withIndex("by_company_and_sku", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "categoryFields", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("categoryFields").withIndex("by_company_category_key", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "categories", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("categories").withIndex("by_company_and_slug", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "locations", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("locations").withIndex("by_company_and_parent", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "notifications", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("notifications").withIndex("by_company_user_read", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "directoryPeople", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("directoryPeople").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  { table: "auditEvents", run: async (ctx, id) => deleteBatchRows(ctx, await ctx.db.query("auditEvents").withIndex("by_company_and_created", (q) => q.eq("tenantId", id)).take(RESEED_BATCH)) },
+  {
+    // Remove only seeded placeholder users so real sign-ins and owner credentials stay intact.
+    table: "users",
+    run: async (ctx, id) => {
+      const rows = (
+        await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", id)).collect()
+      ).filter((user) => user.betterAuthUserId.startsWith("seed:"));
+      return await deleteBatchRows(ctx, rows.slice(0, RESEED_BATCH));
+    },
+  },
+];
+
+/**
+ * Dev only: wipe a company's seeded catalog and module rows in place (keeping
+ * the company, its branding, modules, owner, and real logins intact) and
+ * re-run `devSeed:run`.
+ *
+ *   pnpm exec convex run devSeed:reseed '{"slug":"acme"}'
+ */
+export const reseed = internalMutation({
+  args: { slug: v.optional(v.string()) },
+  handler: async (ctx, args) => {
+    if (!localDevBypassEnabled()) {
+      throw new Error("devSeed:reseed only runs with ITAM_LOCAL_DEV_BYPASS=true and a localhost SITE_URL.");
+    }
+    const slug = args.slug?.trim().toLowerCase() || LOCAL_PREVIEW_SLUG;
+    const company = await ctx.db
+      .query("tenants")
+      .withIndex("by_slug", (q) => q.eq("slug", slug))
+      .unique();
+    if (!company) {
+      throw new Error(`No company "${slug}".`);
+    }
+    await ctx.scheduler.runAfter(0, internal.devSeed.reseedBatch, { tenantId: company._id, slug });
+    return { started: true, slug, tenantId: company._id };
+  },
+});
+
+export const reseedBatch = internalMutation({
+  args: { tenantId: v.id("tenants"), slug: v.string() },
+  handler: async (ctx, args) => {
+    if (!localDevBypassEnabled()) {
+      throw new Error("devSeed:reseedBatch only runs with ITAM_LOCAL_DEV_BYPASS=true and a localhost SITE_URL.");
+    }
+    for (const step of RESEED_STEPS) {
+      const deleted = await step.run(ctx, args.tenantId);
+      if (deleted > 0) {
+        await ctx.scheduler.runAfter(0, internal.devSeed.reseedBatch, args);
+        return { done: false, table: step.table, deleted };
+      }
+    }
+    await ctx.scheduler.runAfter(0, internal.devSeed.run, { slug: args.slug });
+    return { done: true, reseeded: args.slug };
   },
 });

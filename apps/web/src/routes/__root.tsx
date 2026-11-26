@@ -81,6 +81,7 @@ export const Route = createRootRouteWithContext<{
     meta: [
       { charSet: "utf-8" },
       { name: "viewport", content: "width=device-width, initial-scale=1, viewport-fit=cover" },
+      { name: "color-scheme", content: "light dark" },
       { title: `${SITE_NAME} · Built by IT, for IT` },
       {
         name: "description",

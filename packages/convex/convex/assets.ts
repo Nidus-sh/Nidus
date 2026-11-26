@@ -29,6 +29,7 @@ import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { internal } from "./_generated/api";
+import { requirePermission } from "./lib/access";
 import { assertInScope, denialFor, inScope, requireScoped, scopedAssets, type LocationScope } from "./lib/locationScope";
 import { noteAssetsCreated } from "./lib/billing";
 import { loadTenets } from "./lib/tenets";
@@ -443,6 +444,15 @@ export async function createAssetAs(
     if (stockItem?.isArchived) {
       throw itamError("BAD_REQUEST", "Archived inventory items cannot be used for a new asset.");
     }
+    if (stockItem?.categoryId) {
+      const stockCategory = await ctx.db.get(stockItem.categoryId);
+      if (stockCategory && stockCategory.tenantId === access.company._id && stockCategory.kind === "stock") {
+        throw itamError(
+          "BAD_REQUEST",
+          "Quantity stock items cannot be turned into assets. Change the item's category to Assets and stock first.",
+        );
+      }
+    }
     const moneyError = validateMoney(args.purchaseCostMinor, args.purchaseCurrency);
     if (moneyError) {
       throw itamError("BAD_REQUEST", moneyError);
@@ -597,6 +607,144 @@ export const update = mutation({
   handler: async (ctx, args) => {
     const access = await requireScoped(ctx, "assets.write");
     return await updateAssetAs(ctx, access, args);
+  },
+});
+
+/**
+ * Connects an existing asset to an inventory item (or disconnects it when
+ * `stockItemId` is null). Supports fixing a standalone asset created by
+ * mistake or bringing a bought-out leased item into inventory, with an
+ * explicit choice to leave on-hand stock alone, add 1 unit (+1 receipt),
+ * or pull 1 unit (-1 issue) at a chosen location.
+ */
+export const linkInventory = mutation({
+  args: {
+    assetId: v.id("assets"),
+    stockItemId: v.union(v.id("stockItems"), v.null()),
+    stockAction: v.optional(v.union(v.literal("none"), v.literal("add"), v.literal("pull"))),
+    locationId: v.optional(v.id("locations")),
+    markOwned: v.optional(v.boolean()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireScoped(ctx, "assets.write");
+    const asset = await requireCompanyDoc(
+      await ctx.db.get(args.assetId),
+      access.company._id,
+      "Asset was not found.",
+    );
+    guardAsset(access, asset, "catalog.asset_inventory_linked");
+    if (asset.isArchived) {
+      throw itamError("BAD_REQUEST", "Archived assets cannot change inventory links.");
+    }
+    const stockAction = args.stockAction ?? "none";
+    const now = Date.now();
+
+    if (args.stockItemId === null) {
+      if (stockAction !== "none") {
+        throw itamError("BAD_REQUEST", "Choose an inventory item before changing stock counts.");
+      }
+      await ctx.db.patch(asset._id, {
+        stockItemId: undefined,
+        updatedAt: now,
+      });
+      await writeAudit(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        action: "catalog.asset_inventory_unlinked",
+        entityTable: "assets",
+        entityId: asset._id,
+        beforeJson: JSON.stringify({ stockItemId: asset.stockItemId ?? null }),
+        afterJson: JSON.stringify({ stockItemId: null }),
+      });
+      return { linked: false, stockChanged: "none" as const, markedOwned: false };
+    }
+
+    const stockItem = await requireCompanyDoc(
+      await ctx.db.get(args.stockItemId),
+      access.company._id,
+      "Inventory item was not found.",
+    );
+    if (stockItem.isArchived) {
+      throw itamError("BAD_REQUEST", "Archived inventory items cannot be linked to an asset.");
+    }
+    if (stockItem.categoryId) {
+      const stockCategory = await ctx.db.get(stockItem.categoryId);
+      if (stockCategory && stockCategory.tenantId === access.company._id && stockCategory.kind === "stock") {
+        throw itamError(
+          "BAD_REQUEST",
+          "Quantity stock items cannot be linked to assets. Change the item's category to Assets and stock first.",
+        );
+      }
+    }
+
+    if (stockAction === "add") {
+      await requirePermission(ctx, "inventory.write");
+      const targetLocationId = args.locationId ?? asset.locationId;
+      const location = await optionalLocation(ctx, access.company._id, targetLocationId);
+      if (!location) {
+        throw itamError("BAD_REQUEST", "Choose a location to add 1 unit to inventory.");
+      }
+      if (!access.scope.all) {
+        assertInScope(access.scope, location._id, denialFor(access, "catalog.asset_inventory_linked"), SCOPE_LOCATION_MESSAGE);
+      }
+      const moved = await applyStockMovement(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        stockItemId: stockItem._id,
+        movementType: "receipt",
+        quantity: 1,
+        toLocationId: location._id,
+        reason: `Added from asset ${asset.assetTag}`,
+        scope: access.scope,
+      });
+      await ctx.db.patch(moved.movementId, { assetIds: [asset._id] });
+    } else if (stockAction === "pull") {
+      const targetLocationId = args.locationId ?? asset.locationId;
+      const location = await optionalLocation(ctx, access.company._id, targetLocationId);
+      if (!location) {
+        throw itamError("BAD_REQUEST", "Choose a location with stock on hand to pull 1 unit.");
+      }
+      if (!access.scope.all) {
+        assertInScope(access.scope, location._id, denialFor(access, "catalog.asset_inventory_linked"), SCOPE_LOCATION_MESSAGE);
+      }
+      const onHand = await readOnHand(ctx, access.company._id, stockItem._id, location._id);
+      if (onHand < 1) {
+        throw itamError("BAD_REQUEST", "No stock on hand at that location to pull.");
+      }
+      const moved = await applyStockMovement(ctx, {
+        tenantId: access.company._id,
+        actorUserId: access.user._id,
+        stockItemId: stockItem._id,
+        movementType: "issue",
+        quantity: 1,
+        fromLocationId: location._id,
+        reason: `Pulled for asset ${asset.assetTag}`,
+        scope: access.scope,
+      });
+      await ctx.db.patch(moved.movementId, { assetIds: [asset._id] });
+    }
+
+    const markedOwned = args.markOwned === true && !isOwnedAsset(asset.ownership);
+    await ctx.db.patch(asset._id, {
+      stockItemId: stockItem._id,
+      ...(markedOwned ? { ownership: undefined } : {}),
+      updatedAt: now,
+    });
+    await writeAudit(ctx, {
+      tenantId: access.company._id,
+      actorUserId: access.user._id,
+      action: "catalog.asset_inventory_linked",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({ stockItemId: asset.stockItemId ?? null, ownership: asset.ownership ?? "owned" }),
+      afterJson: JSON.stringify({
+        stockItemId: stockItem._id,
+        sku: stockItem.sku,
+        stockAction,
+        ownership: markedOwned ? "owned" : (asset.ownership ?? "owned"),
+      }),
+    });
+    return { linked: true, stockChanged: stockAction, markedOwned };
   },
 });
 

@@ -36,7 +36,7 @@ export function CategoryPicker({
 }: {
   id?: string;
   /** What a new category is for. */
-  kind: Exclude<CategoryKind, "both">;
+  kind: CategoryKind;
   value: string;
   onValueChange: (value: string) => void;
   /** Categories already filtered to the ones this form may use. */
@@ -109,7 +109,7 @@ function NewCategoryDialog({
 }: {
   open: boolean;
   onOpenChange: (open: boolean) => void;
-  kind: Exclude<CategoryKind, "both">;
+  kind: CategoryKind;
   existing: readonly Choice[];
   suggestedName: string;
   onCreated: (categoryId: string) => void;
@@ -151,7 +151,8 @@ function NewCategoryDialog({
         <DialogHeader>
           <DialogTitle>New category</DialogTitle>
           <DialogDescription>
-            {kind === "asset" ? "For assets." : "For stock items."} Add custom fields to it later under Categories.
+            {kind === "asset" ? "For tagged assets." : kind === "both" ? "For assets and stock." : "For stock items."} Add
+            custom fields to it later under Categories.
           </DialogDescription>
         </DialogHeader>
         <form className="flex flex-col gap-4" onSubmit={submit}>
@@ -161,7 +162,7 @@ function NewCategoryDialog({
               id="new-category-name"
               value={name}
               onChange={(event) => setName(event.target.value)}
-              placeholder={kind === "asset" ? "Laptops" : "Cables"}
+              placeholder={kind === "stock" ? "Cables" : "Laptops"}
               minLength={2}
               maxLength={80}
               required
