@@ -28,6 +28,7 @@ import { AssetEditForm } from "~/components/asset-edit-form";
 import { AssetSupportActions } from "~/components/asset-support-actions";
 import { extraFieldRows } from "~/components/extra-fields-editor";
 import { EditAssetTagDialog } from "~/components/edit-asset-tag-dialog";
+import { LinkAssetInventoryDialog } from "~/components/link-asset-inventory-dialog";
 import { OptionSelect } from "~/components/option-select";
 import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { AssetTransferForm } from "~/components/asset-transfer-form";
@@ -44,7 +45,7 @@ import {
   AlertDialogHeader,
   AlertDialogTitle,
 } from "~/components/ui/alert-dialog";
-import { Archive, ArchiveRestore, ChevronRight, ExternalLink, MoreHorizontal, Pencil, Tag, Trash2 } from "lucide-react";
+import { Archive, ArchiveRestore, ChevronRight, ExternalLink, MoreHorizontal, Package, Pencil, Tag, Trash2 } from "lucide-react";
 import { Initials } from "~/components/initials";
 import {
   DetailList,
@@ -126,6 +127,7 @@ function AssetDetailPage() {
   const [deleting, setDeleting] = useState(false);
   const [editingTag, setEditingTag] = useState(false);
   const [editingDetails, setEditingDetails] = useState(false);
+  const [linkingInventory, setLinkingInventory] = useState(false);
   const [tab, setTab] = useState("overview");
   const assetArgs = deleting ? "skip" : { assetId: assetId as never };
   const asset = useQuery(api.assets.get, assetArgs);
@@ -313,6 +315,12 @@ function AssetDetailPage() {
                       Edit tag
                     </DropdownMenuItem>
                   ) : null}
+                  {canTransfer && !asset.isArchived ? (
+                    <DropdownMenuItem onSelect={() => setLinkingInventory(true)}>
+                      <Package />
+                      {asset.stockItem ? "Change inventory link" : "Connect to inventory"}
+                    </DropdownMenuItem>
+                  ) : null}
                   {canDelete ? (
                     <DropdownMenuItem variant="destructive" onSelect={() => setConfirmDelete(true)}>
                       <Trash2 />
@@ -377,6 +385,37 @@ function AssetDetailPage() {
                   <DetailList
                     items={[
                       ["Tag", <span className="font-mono">{asset.assetTag}</span>],
+                      [
+                        "Inventory item",
+                        asset.stockItem ? (
+                          <span className="inline-flex flex-wrap items-center gap-2">
+                            <Link
+                              to="/inventory/$itemId"
+                              params={{ itemId: asset.stockItem.id }}
+                              className="hover:underline"
+                            >
+                              <span className="font-mono text-xs">{asset.stockItem.sku}</span> · {asset.stockItem.name}
+                            </Link>
+                            {canTransfer && !asset.isArchived ? (
+                              <button
+                                type="button"
+                                className="text-xs text-primary hover:underline"
+                                onClick={() => setLinkingInventory(true)}
+                              >
+                                Change
+                              </button>
+                            ) : null}
+                          </span>
+                        ) : canTransfer && !asset.isArchived ? (
+                          <button
+                            type="button"
+                            className="text-primary hover:underline"
+                            onClick={() => setLinkingInventory(true)}
+                          >
+                            Connect to inventory
+                          </button>
+                        ) : null,
+                      ],
                       ["Category", asset.categoryName],
                       ["Condition", asset.conditionLabel],
                       ["Make and model", [asset.make, asset.model].filter(Boolean).join(" ") || null],
@@ -789,7 +828,19 @@ function AssetDetailPage() {
       </Tabs>
 
       {canTransfer ? (
-        <EditAssetTagDialog open={editingTag} onOpenChange={setEditingTag} assetId={asset.id} currentTag={asset.assetTag} />
+        <>
+          <EditAssetTagDialog open={editingTag} onOpenChange={setEditingTag} assetId={asset.id} currentTag={asset.assetTag} />
+          <LinkAssetInventoryDialog
+            open={linkingInventory}
+            onOpenChange={setLinkingInventory}
+            assetId={asset.id}
+            assetTag={asset.assetTag}
+            assetName={asset.name}
+            assetLocationId={asset.locationId}
+            assetOwnership={asset.ownership}
+            currentStockItem={asset.stockItem}
+          />
+        </>
       ) : null}
       {canDelete ? (
         <DeleteAssetDialog

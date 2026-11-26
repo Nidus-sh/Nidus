@@ -27,57 +27,75 @@ function rng(seed: number) {
   };
 }
 
-type AssetModel = { make: string; model: string; vendor: string; costMinor: number; prefix: string; namePrefix: string };
-const ASSET_CATEGORIES: Array<{ name: string; slug: string; description: string; models: AssetModel[]; count: number; warrantyYears: number }> = [
+type AssetModel = {
+  make: string;
+  model: string;
+  vendor: string;
+  costMinor: number;
+  prefix: string;
+  namePrefix: string;
+  /** Present on "both" (Assets and stock) categories so each model also exists as a stock SKU. */
+  sku?: string;
+};
+const ASSET_CATEGORIES: Array<{
+  name: string;
+  slug: string;
+  description: string;
+  kind: "asset" | "both";
+  models: AssetModel[];
+  count: number;
+  warrantyYears: number;
+  reorderPoint?: number;
+}> = [
   {
-    name: "Laptops", slug: "laptops", description: "Company issued notebooks.", count: 85, warrantyYears: 3,
+    name: "Laptops", slug: "laptops", description: "Company issued notebooks.", kind: "both", count: 85, warrantyYears: 3, reorderPoint: 3,
     models: [
-      { make: "Dell", model: "Latitude 7440", vendor: "CDW", costMinor: 164900, prefix: "LT", namePrefix: "LT" },
-      { make: "Lenovo", model: "ThinkPad T14 Gen 4", vendor: "SHI", costMinor: 148900, prefix: "LT", namePrefix: "LT" },
-      { make: "Apple", model: "MacBook Pro 14\" M3", vendor: "Apple Business", costMinor: 199900, prefix: "LT", namePrefix: "MBP" },
-      { make: "Apple", model: "MacBook Air 13\" M2", vendor: "Apple Business", costMinor: 119900, prefix: "LT", namePrefix: "MBA" },
-      { make: "HP", model: "EliteBook 840 G10", vendor: "CDW", costMinor: 139900, prefix: "LT", namePrefix: "LT" },
+      { make: "Dell", model: "Latitude 7440", vendor: "CDW", costMinor: 164900, prefix: "LT", namePrefix: "LT", sku: "LT-DELL-7440" },
+      { make: "Lenovo", model: "ThinkPad T14 Gen 4", vendor: "SHI", costMinor: 148900, prefix: "LT", namePrefix: "LT", sku: "LT-LEN-T14G4" },
+      { make: "Apple", model: "MacBook Pro 14\" M3", vendor: "Apple Business", costMinor: 199900, prefix: "LT", namePrefix: "MBP", sku: "LT-APPL-MBP14" },
+      { make: "Apple", model: "MacBook Air 13\" M2", vendor: "Apple Business", costMinor: 119900, prefix: "LT", namePrefix: "MBA", sku: "LT-APPL-MBA13" },
+      { make: "HP", model: "EliteBook 840 G10", vendor: "CDW", costMinor: 139900, prefix: "LT", namePrefix: "LT", sku: "LT-HP-840G10" },
     ],
   },
   {
-    name: "Desktops", slug: "desktops", description: "Fixed workstations and kiosks.", count: 18, warrantyYears: 3,
+    name: "Desktops", slug: "desktops", description: "Fixed workstations and kiosks.", kind: "both", count: 18, warrantyYears: 3, reorderPoint: 2,
     models: [
-      { make: "Dell", model: "OptiPlex 7010", vendor: "CDW", costMinor: 98900, prefix: "DT", namePrefix: "DT" },
-      { make: "Apple", model: "Mac mini M2", vendor: "Apple Business", costMinor: 69900, prefix: "DT", namePrefix: "MINI" },
+      { make: "Dell", model: "OptiPlex 7010", vendor: "CDW", costMinor: 98900, prefix: "DT", namePrefix: "DT", sku: "DT-DELL-7010" },
+      { make: "Apple", model: "Mac mini M2", vendor: "Apple Business", costMinor: 69900, prefix: "DT", namePrefix: "MINI", sku: "DT-APPL-MINI" },
     ],
   },
   {
-    name: "Monitors", slug: "monitors", description: "External displays.", count: 70, warrantyYears: 3,
+    name: "Monitors", slug: "monitors", description: "External displays.", kind: "both", count: 70, warrantyYears: 3, reorderPoint: 3,
     models: [
-      { make: "Dell", model: "U2723QE 27\" 4K", vendor: "CDW", costMinor: 57900, prefix: "MON", namePrefix: "MON" },
-      { make: "LG", model: "27UP850-W", vendor: "Amazon Business", costMinor: 44900, prefix: "MON", namePrefix: "MON" },
-      { make: "Dell", model: "P2423D 24\"", vendor: "CDW", costMinor: 27900, prefix: "MON", namePrefix: "MON" },
+      { make: "Dell", model: "U2723QE 27\" 4K", vendor: "CDW", costMinor: 57900, prefix: "MON", namePrefix: "MON", sku: "MON-DELL-27Q" },
+      { make: "LG", model: "27UP850-W", vendor: "Amazon Business", costMinor: 44900, prefix: "MON", namePrefix: "MON", sku: "MON-LG-27UP" },
+      { make: "Dell", model: "P2423D 24\"", vendor: "CDW", costMinor: 27900, prefix: "MON", namePrefix: "MON", sku: "MON-DELL-24P" },
     ],
   },
   {
-    name: "Phones", slug: "phones", description: "Company mobile devices.", count: 28, warrantyYears: 1,
+    name: "Phones", slug: "phones", description: "Company mobile devices.", kind: "both", count: 28, warrantyYears: 1, reorderPoint: 2,
     models: [
-      { make: "Apple", model: "iPhone 15", vendor: "Verizon", costMinor: 79900, prefix: "PH", namePrefix: "PH" },
-      { make: "Apple", model: "iPhone 14", vendor: "Verizon", costMinor: 69900, prefix: "PH", namePrefix: "PH" },
-      { make: "Samsung", model: "Galaxy S23", vendor: "T-Mobile", costMinor: 74900, prefix: "PH", namePrefix: "PH" },
+      { make: "Apple", model: "iPhone 15", vendor: "Verizon", costMinor: 79900, prefix: "PH", namePrefix: "PH", sku: "PH-APPL-IP15" },
+      { make: "Apple", model: "iPhone 14", vendor: "Verizon", costMinor: 69900, prefix: "PH", namePrefix: "PH", sku: "PH-APPL-IP14" },
+      { make: "Samsung", model: "Galaxy S23", vendor: "T-Mobile", costMinor: 74900, prefix: "PH", namePrefix: "PH", sku: "PH-SAMS-S23" },
     ],
   },
   {
-    name: "Tablets", slug: "tablets", description: "iPads and Android tablets.", count: 12, warrantyYears: 1,
+    name: "Tablets", slug: "tablets", description: "iPads and Android tablets.", kind: "both", count: 12, warrantyYears: 1, reorderPoint: 2,
     models: [
-      { make: "Apple", model: "iPad 10th gen", vendor: "Apple Business", costMinor: 44900, prefix: "TAB", namePrefix: "TAB" },
-      { make: "Samsung", model: "Galaxy Tab S9", vendor: "Amazon Business", costMinor: 79900, prefix: "TAB", namePrefix: "TAB" },
+      { make: "Apple", model: "iPad 10th gen", vendor: "Apple Business", costMinor: 44900, prefix: "TAB", namePrefix: "TAB", sku: "TAB-APPL-IPAD" },
+      { make: "Samsung", model: "Galaxy Tab S9", vendor: "Amazon Business", costMinor: 79900, prefix: "TAB", namePrefix: "TAB", sku: "TAB-SAMS-S9" },
     ],
   },
   {
-    name: "Docking stations", slug: "docks", description: "USB-C and Thunderbolt docks.", count: 40, warrantyYears: 3,
+    name: "Docking stations", slug: "docks", description: "USB-C and Thunderbolt docks.", kind: "both", count: 40, warrantyYears: 3, reorderPoint: 3,
     models: [
-      { make: "Dell", model: "WD19S", vendor: "CDW", costMinor: 22900, prefix: "DCK", namePrefix: "DCK" },
-      { make: "CalDigit", model: "TS4", vendor: "Amazon Business", costMinor: 39999, prefix: "DCK", namePrefix: "DCK" },
+      { make: "Dell", model: "WD19S", vendor: "CDW", costMinor: 22900, prefix: "DCK", namePrefix: "DCK", sku: "DCK-DELL-WD19S" },
+      { make: "CalDigit", model: "TS4", vendor: "Amazon Business", costMinor: 39999, prefix: "DCK", namePrefix: "DCK", sku: "DCK-CAL-TS4" },
     ],
   },
   {
-    name: "Network gear", slug: "network", description: "Switches, access points, firewalls.", count: 16, warrantyYears: 5,
+    name: "Network gear", slug: "network", description: "Switches, access points, firewalls.", kind: "asset", count: 16, warrantyYears: 5,
     models: [
       { make: "Ubiquiti", model: "U6 Pro", vendor: "Ubiquiti Store", costMinor: 15900, prefix: "NET", namePrefix: "AP" },
       { make: "Cisco", model: "Catalyst 9200L-24P", vendor: "SHI", costMinor: 289900, prefix: "NET", namePrefix: "SW" },
@@ -85,14 +103,14 @@ const ASSET_CATEGORIES: Array<{ name: string; slug: string; description: string;
     ],
   },
   {
-    name: "Printers", slug: "printers", description: "Shared printers and label printers.", count: 8, warrantyYears: 2,
+    name: "Printers", slug: "printers", description: "Shared printers and label printers.", kind: "asset", count: 8, warrantyYears: 2,
     models: [
       { make: "HP", model: "LaserJet Pro M404dn", vendor: "CDW", costMinor: 37900, prefix: "PRN", namePrefix: "PRN" },
       { make: "Brother", model: "QL-820NWB", vendor: "Amazon Business", costMinor: 21900, prefix: "PRN", namePrefix: "LBL" },
     ],
   },
   {
-    name: "Conference room", slug: "av", description: "Room displays, cameras, speakerphones.", count: 10, warrantyYears: 2,
+    name: "Conference room", slug: "av", description: "Room displays, cameras, speakerphones.", kind: "asset", count: 10, warrantyYears: 2,
     models: [
       { make: "Logitech", model: "Rally Bar", vendor: "CDW", costMinor: 349900, prefix: "AV", namePrefix: "AV" },
       { make: "Jabra", model: "Speak2 75", vendor: "Amazon Business", costMinor: 29900, prefix: "AV", namePrefix: "AV" },
@@ -108,22 +126,17 @@ const STOCK: Array<{ sku: string; name: string; unit: string; category: string; 
   { sku: "CBL-DP-2M", name: "DisplayPort cable, 2 m", unit: "each", category: "cables" },
   { sku: "CBL-CAT6-3FT", name: "Cat6 patch cable, 3 ft", unit: "each", category: "cables" },
   { sku: "CBL-CAT6-7FT", name: "Cat6 patch cable, 7 ft", unit: "each", category: "cables", reorderPoint: 12 },
-  { sku: "CBL-CAT6-14FT", name: "Cat6 patch cable, 14 ft", unit: "each", category: "cables" },
-  { sku: "CBL-LTG-1M", name: "Lightning to USB-C cable, 1 m", unit: "each", category: "cables" },
   { sku: "ADP-USBC-HDMI", name: "USB-C to HDMI adapter", unit: "each", category: "adapters" },
   { sku: "ADP-USBC-ETH", name: "USB-C to Ethernet adapter", unit: "each", category: "adapters" },
-  { sku: "ADP-USBC-A", name: "USB-C to USB-A adapter", unit: "each", category: "adapters" },
   { sku: "ADP-USBC-MULTI", name: "USB-C multiport hub", unit: "each", category: "adapters" },
   { sku: "PWR-65W-USBC", name: "65 W USB-C charger", unit: "each", category: "power", reorderPoint: 5 },
   { sku: "PWR-96W-USBC", name: "96 W USB-C charger (Mac)", unit: "each", category: "power" },
   { sku: "PWR-DELL-90W", name: "Dell 90 W barrel charger", unit: "each", category: "power" },
   { sku: "PWR-STRIP-6", name: "Surge protector, 6 outlet", unit: "each", category: "power" },
   { sku: "PER-KB-LOGI-MX", name: "Logitech MX Keys keyboard", unit: "each", category: "peripherals" },
-  { sku: "PER-MS-LOGI-M720", name: "Logitech M720 mouse", unit: "each", category: "peripherals" },
   { sku: "PER-MS-LOGI-MX3", name: "Logitech MX Master 3S mouse", unit: "each", category: "peripherals" },
   { sku: "PER-KB-APPLE", name: "Apple Magic Keyboard", unit: "each", category: "peripherals" },
   { sku: "PER-HS-JABRA-EV2", name: "Jabra Evolve2 65 headset", unit: "each", category: "peripherals" },
-  { sku: "PER-HS-POLY-V4220", name: "Poly Voyager 4220 headset", unit: "each", category: "peripherals" },
   { sku: "PER-CAM-LOGI-C920", name: "Logitech C920 webcam", unit: "each", category: "peripherals" },
   { sku: "PER-STAND-LAPTOP", name: "Adjustable laptop stand", unit: "each", category: "peripherals" },
   { sku: "PER-ARM-MON-DUAL", name: "Dual monitor arm", unit: "each", category: "peripherals" },
@@ -401,7 +414,7 @@ export async function seedCompanyData(
       name: category.name,
       slug: category.slug,
       description: category.description,
-      kind: "asset",
+      kind: category.kind,
       isArchived: false,
       createdAt: ago(730),
       updatedAt: ago(400),
@@ -419,6 +432,93 @@ export async function seedCompanyData(
       updatedAt: ago(400),
     });
     bump("categories");
+  }
+
+  // Hardware stock SKUs for "both" (Assets and stock) categories so New Asset and
+  // Issue as assets have real stocked models to pull from. Uses its own PRNG so
+  // the rest of the seed stays deterministic and identical.
+  const hwRand = rng(20261125);
+  const hwInt = (min: number, max: number) => min + Math.floor(hwRand() * (max - min + 1));
+  const hwAgo = (days: number) => now - Math.floor(days * DAY) - hwInt(0, 8 * 60 * 60 * 1000);
+  const hwActor = () => actorPool[Math.floor(hwRand() * actorPool.length)]!;
+  const modelStockItemIds = new Map<string, Id<"stockItems">>();
+  let hwIndex = 0;
+  for (const category of ASSET_CATEGORIES) {
+    if (category.kind !== "both") continue;
+    for (const model of category.models) {
+      if (!model.sku) continue;
+      const created = hwAgo(hwInt(200, 650));
+      const itemName = `${model.make} ${model.model}`;
+      const stockItemId = await ctx.db.insert("stockItems", {
+        tenantId,
+        sku: model.sku,
+        name: itemName,
+        unit: "each",
+        categoryId: categoryIds[category.slug]!,
+        condition: "new",
+        unitCostMinor: model.costMinor,
+        unitCurrency: "USD",
+        searchText: buildSearchText([model.sku, itemName, category.name]),
+        isArchived: false,
+        createdAt: created,
+        updatedAt: hwAgo(hwInt(0, 20)),
+        ...(category.reorderPoint !== undefined ? { reorderPoint: category.reorderPoint } : {}),
+      });
+      modelStockItemIds.set(model.sku, stockItemId);
+      bump("stockItems");
+
+      // Seed a mix of healthy stock, low stock, and out-of-stock SKUs across IT stockrooms.
+      const outOfStock = hwIndex === 4 || hwIndex === 14;
+      const lowStock = !outOfStock && (hwIndex === 6 || hwIndex === 11 || hwIndex === 16);
+      const homes = hwIndex % 3 === 0 ? [chiShelfA, ausIt, denIt] : hwIndex % 2 === 0 ? [chiShelfA, ausIt] : [chiShelfA];
+      for (const [homeIndex, home] of homes.entries()) {
+        const received = hwInt(6, 18);
+        const targetOnHand = outOfStock
+          ? 0
+          : lowStock
+            ? homeIndex === 0
+              ? 1
+              : 0
+            : homeIndex === 0
+              ? hwInt(4, 9)
+              : hwInt(1, 4);
+        const issued = Math.max(0, received - targetOnHand);
+        await ctx.db.insert("stockMovements", {
+          tenantId,
+          stockItemId,
+          movementType: "receipt",
+          quantity: received,
+          toLocationId: home.id,
+          actorUserId: hwActor(),
+          reason: `PO ${hwInt(5100, 5999)} from ${model.vendor}`,
+          createdAt: created + DAY,
+        });
+        bump("stockMovements");
+        if (issued > 0) {
+          await ctx.db.insert("stockMovements", {
+            tenantId,
+            stockItemId,
+            movementType: "issue",
+            quantity: -issued,
+            fromLocationId: home.id,
+            actorUserId: hwActor(),
+            reason: "Issued as tagged assets",
+            createdAt: hwAgo(hwInt(2, 90)),
+          });
+          bump("stockMovements");
+        }
+        await ctx.db.insert("stockBalances", {
+          tenantId,
+          stockItemId,
+          locationId: home.id,
+          quantity: targetOnHand,
+          updatedAt: hwAgo(hwInt(0, 10)),
+        });
+        bump("stockBalances");
+      }
+      await audit("stock.created", "stockItems", stockItemId, created, hwActor(), { sku: model.sku });
+      hwIndex += 1;
+    }
   }
 
   // Assets with serials, custody history, transfers, and activity.
@@ -478,6 +578,7 @@ export async function seedCompanyData(
         category.slug === "printers" ? ("leased" as const)
         : category.slug === "network" && i % 5 === 0 ? ("vendor_managed" as const)
         : undefined;
+      const linkedStockItemId = model.sku ? modelStockItemIds.get(model.sku) : undefined;
       const assetId = await ctx.db.insert("assets", {
         tenantId,
         assetTag: tag,
@@ -501,6 +602,7 @@ export async function seedCompanyData(
         createdByUserId: actor(),
         createdAt: Math.min(created, now - DAY),
         updatedAt: ago(int(0, 90)),
+        ...(linkedStockItemId ? { stockItemId: linkedStockItemId } : {}),
         ...(assignee ? { assigneeId: assignee.userId } : {}),
         ...(ownership ? { ownership } : {}),
         ...(notes ? { notes } : {}),

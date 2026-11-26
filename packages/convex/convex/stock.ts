@@ -25,6 +25,7 @@ import {
   assertUnscoped,
   denialFor,
   inScope,
+  requireAnyScoped,
   requireScoped,
   type LocationScope,
 } from "./lib/locationScope";
@@ -779,7 +780,7 @@ type IssueUnit =
 export const suggestAssetTags = query({
   args: { stockItemId: v.id("stockItems"), count: v.number() },
   handler: async (ctx, args) => {
-    const access = await requireScoped(ctx, "inventory.write");
+    const access = await requireAnyScoped(ctx, ["inventory.write", "assets.write"]);
     const item = await requireCompanyDoc(
       await ctx.db.get(args.stockItemId),
       access.company._id,
@@ -972,19 +973,25 @@ async function createIssuedAsset(
   unit: Extract<IssueUnit, { kind: "new" }>,
 ) {
   const { item } = plan;
-  const { assetId } = await createAssetAs(ctx, access, {
-    assetTag: unit.assetTag,
-    categoryId: plan.categoryId,
-    name: item.name,
-    condition: item.condition ?? "new",
-    status: "in_stock",
-    locationId: movement.issuedToLocationId ?? movement.fromLocationId,
-    ...(item.unitCostMinor !== undefined && item.unitCurrency
-      ? { purchaseCostMinor: item.unitCostMinor, purchaseCurrency: item.unitCurrency }
-      : {}),
-    serials: unit.serialRaw ? [{ serialRaw: unit.serialRaw, isPrimary: true }] : [],
-    customFields: [],
-  });
+  const { assetId } = await createAssetAs(
+    ctx,
+    access,
+    {
+      assetTag: unit.assetTag,
+      categoryId: plan.categoryId,
+      name: item.name,
+      condition: item.condition ?? "new",
+      status: "in_stock",
+      locationId: movement.issuedToLocationId ?? movement.fromLocationId,
+      ...(item.unitCostMinor !== undefined && item.unitCurrency
+        ? { purchaseCostMinor: item.unitCostMinor, purchaseCurrency: item.unitCurrency }
+        : {}),
+      serials: unit.serialRaw ? [{ serialRaw: unit.serialRaw, isPrimary: true }] : [],
+      customFields: [],
+      stockItemId: item._id,
+    },
+    { skipStockPull: true },
+  );
   return assetId;
 }
 

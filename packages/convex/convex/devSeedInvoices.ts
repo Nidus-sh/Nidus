@@ -44,8 +44,21 @@ const VENDORS: Record<string, { legal: string; address: string[]; prefix: string
   "Ubiquiti Store": { legal: "Ubiquiti Inc.", address: ["685 Third Ave, 27th Fl", "New York, NY 10017"], prefix: "UI-", terms: "Paid by card" },
 };
 
-/** Where consumables are bought, by SKU family. */
+/** Where stock items are bought, by SKU family. */
 const STOCK_VENDOR_BY_PREFIX: Array<[string, string]> = [
+  ["LT-APPL-", "Apple Business"],
+  ["DT-APPL-", "Apple Business"],
+  ["TAB-APPL-", "Apple Business"],
+  ["LT-LEN-", "SHI"],
+  ["LT-", "CDW"],
+  ["DT-", "CDW"],
+  ["MON-LG-", "Amazon Business"],
+  ["MON-", "CDW"],
+  ["PH-SAMS-", "T-Mobile"],
+  ["PH-", "Verizon"],
+  ["TAB-", "Amazon Business"],
+  ["DCK-CAL-", "Amazon Business"],
+  ["DCK-", "CDW"],
   ["CBL-", "Amazon Business"],
   ["ADP-", "Amazon Business"],
   ["PWR-", "CDW"],

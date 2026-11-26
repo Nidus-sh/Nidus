@@ -29,7 +29,7 @@ struct AssetDetailView: View {
     @Environment(\.dismiss) private var dismissView
 
     enum AssetSheet: String, Identifiable {
-        case edit, assign, returnAsset, move, invoice, ticket, project
+        case edit, assign, returnAsset, move, invoice, ticket, project, linkInventory
         var id: String { rawValue }
     }
 
@@ -145,6 +145,7 @@ struct AssetDetailView: View {
                 case .invoice: InvoiceUploadSheet(assetId: asset.id, stockItemId: nil) { Task { await load() } }
                 case .ticket: LinkTicketSheet(assetTag: asset.assetTag) { Task { await load() } }
                 case .project: AddAssetToProjectSheet(asset: asset) {}
+                case .linkInventory: LinkAssetInventorySheet(asset: asset) { Task { await load() } }
                 }
             }
             .confirmationDialog("Archive \(asset.name)?", isPresented: $confirmArchive, titleVisibility: .visible) {
@@ -321,6 +322,17 @@ struct AssetDetailView: View {
     private func details(_ asset: AssetDetail) -> some View {
         Section("Details") {
             LabeledContent("Tag") { Text(asset.assetTag).monospaced().textSelection(.enabled) }
+            if let stock = asset.stockItem {
+                RouteLink(.stock(stock.id)) {
+                    LabeledContent("Inventory item") {
+                        Text("\(stock.sku) · \(stock.name)")
+                    }
+                }
+            } else if store.can("assets.write"), !asset.isArchived {
+                Button("Connect to inventory", systemImage: "shippingbox") {
+                    sheet = .linkInventory
+                }
+            }
             LabeledContent("Category", value: asset.categoryName)
             LabeledContent("Condition", value: asset.conditionLabel)
             if let make = asset.make { LabeledContent("Make", value: make) }
@@ -399,6 +411,11 @@ struct AssetDetailView: View {
                     Label("Share tag", systemImage: "square.and.arrow.up")
                 }
                 Button("Copy tag", systemImage: "doc.on.doc") { UIPasteboard.general.string = asset.assetTag }
+                if store.can("assets.write"), !asset.isArchived {
+                    Button(asset.stockItem == nil ? "Connect to inventory" : "Change inventory link", systemImage: "shippingbox") {
+                        sheet = .linkInventory
+                    }
+                }
                 if store.has("projects"), store.can("projects.write"), !asset.isArchived {
                     Button("Add to project", systemImage: "folder.badge.plus") { sheet = .project }
                 }
@@ -532,6 +549,285 @@ extension UIImage {
         format.scale = 1
         return UIGraphicsImageRenderer(size: target, format: format).image { _ in
             draw(in: CGRect(origin: .zero, size: target))
+        }
+    }
+}
+
+private struct LinkAssetInventorySheet: View {
+    @Environment(SessionStore.self) private var store
+    @Environment(\.dismiss) private var dismiss
+    let asset: AssetDetail
+    let saved: () -> Void
+
+    enum StockAction: String, CaseIterable, Identifiable {
+        case none, add, pull
+        var id: String { rawValue }
+        var label: String {
+            switch self {
+            case .none: "Don't change inventory count"
+            case .add: "Add 1 unit to inventory (+1)"
+            case .pull: "Pull 1 unit from inventory (-1)"
+            }
+        }
+    }
+
+    @State private var items: [StockItem] = []
+    @State private var categories: [Category] = []
+    @State private var locations: [Location] = []
+    @State private var loaded = false
+    @State private var search = ""
+    @State private var selectedId: ConvexID?
+    @State private var stockDetail: StockDetail?
+    @State private var stockAction: StockAction = .none
+    @State private var locationId: ConvexID?
+    @State private var markOwned = false
+    @State private var creatingStock = false
+    @State private var newSku = ""
+    @State private var newName = ""
+    @State private var newCategoryId: ConvexID?
+    @State private var busy = false
+    @State private var error: String?
+
+    private var eligibleItems: [StockItem] {
+        let allowedCatIds = Set(categories.filter { $0.holdsAssets && !$0.isArchived }.map(\.id))
+        let base = items.filter { item in
+            if item.id == asset.stockItem?.id { return true }
+            guard let catId = item.categoryId else { return false }
+            return allowedCatIds.contains(catId)
+        }
+        let term = search.trimmingCharacters(in: .whitespacesAndNewlines).lowercased()
+        let filtered = term.isEmpty ? base : base.filter {
+            $0.sku.lowercased().contains(term)
+            || $0.name.lowercased().contains(term)
+            || ($0.categoryName?.lowercased().contains(term) ?? false)
+        }
+        return filtered.sorted { $0.sku.localizedStandardCompare($1.sku) == .orderedAscending }
+    }
+
+    private var availableActions: [StockAction] {
+        store.can("inventory.write") ? [.none, .add, .pull] : [.none, .pull]
+    }
+
+    private var onHandAtLocation: Int {
+        guard let locationId, let stockDetail else { return 0 }
+        return Int(stockDetail.balances.first { $0.locationId == locationId }?.quantity ?? 0)
+    }
+
+    var body: some View {
+        NavigationStack {
+            Group {
+                if creatingStock {
+                    Form {
+                        Section {
+                            TextField("SKU", text: $newSku, prompt: Text("MBP-14-M4"))
+                                .textInputAutocapitalization(.characters)
+                                .autocorrectionDisabled()
+                                .monospaced()
+                            TextField("Name", text: $newName, prompt: Text(asset.name))
+                            Picker("Category", selection: $newCategoryId) {
+                                Text("None").tag(ConvexID?.none)
+                                ForEach(categories.filter { $0.kind == "both" && !$0.isArchived }) { cat in
+                                    Text(cat.name).tag(ConvexID?.some(cat.id))
+                                }
+                            }
+                        } header: {
+                            Text("New inventory item")
+                        } footer: {
+                            Text("Uses an \"Assets and stock\" category so this SKU stays available for assets.")
+                        }
+                        ErrorSection(message: error)
+                    }
+                } else {
+                    Form {
+                        Section {
+                            if !loaded {
+                                HStack {
+                                    ProgressView()
+                                    Text("Loading inventory…").foregroundStyle(.secondary)
+                                }
+                            } else {
+                                TextField("Search SKU, name, or category", text: $search)
+                                    .autocorrectionDisabled()
+                                if eligibleItems.isEmpty {
+                                    Text("No matching Assets and stock items.")
+                                        .foregroundStyle(.secondary)
+                                } else {
+                                    ForEach(eligibleItems) { item in
+                                        Button {
+                                            selectedId = item.id
+                                        } label: {
+                                            HStack {
+                                                VStack(alignment: .leading, spacing: 2) {
+                                                    Text(item.name).foregroundStyle(.primary)
+                                                    Text(item.sku).font(.caption.monospaced()).foregroundStyle(.secondary)
+                                                }
+                                                Spacer()
+                                                Text("\(Int(item.onHand ?? 0)) on hand")
+                                                    .font(.caption)
+                                                    .foregroundStyle(.secondary)
+                                                if selectedId == item.id {
+                                                    Image(systemName: "checkmark")
+                                                        .foregroundStyle(Color.accentColor)
+                                                }
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                            if store.can("inventory.write") {
+                                Button("New inventory item", systemImage: "plus") {
+                                    newSku = ""
+                                    newName = search.nilIfBlank ?? asset.name
+                                    newCategoryId = nil
+                                    error = nil
+                                    creatingStock = true
+                                }
+                            }
+                        } header: {
+                            Text("Inventory item")
+                        }
+
+                        Section {
+                            Picker("Inventory count", selection: $stockAction) {
+                                ForEach(availableActions) { action in
+                                    Text(action.label).tag(action)
+                                }
+                            }
+                            .pickerStyle(.inline)
+                            .labelsHidden()
+
+                            if stockAction != .none {
+                                Picker("Location", selection: $locationId) {
+                                    Text("Choose…").tag(ConvexID?.none)
+                                    ForEach(locations.filter { !$0.isArchived }) { loc in
+                                        Text(loc.name).tag(ConvexID?.some(loc.id))
+                                    }
+                                }
+                            }
+                        } header: {
+                            Text("Inventory count")
+                        } footer: {
+                            if stockAction == .add, locationId != nil, stockDetail != nil {
+                                Text("\(onHandAtLocation) on hand here → becomes \(onHandAtLocation + 1).")
+                            } else if stockAction == .pull, locationId != nil, stockDetail != nil {
+                                Text(onHandAtLocation >= 1
+                                     ? "\(onHandAtLocation) on hand here → becomes \(onHandAtLocation - 1)."
+                                     : "0 on hand at this location. Choose a stocked location or link without changing count.")
+                            } else {
+                                Text("Choose whether linking should add 1 to stock (e.g. a lease buyout going into stock), pull 1 (if added standalone by mistake), or leave counts unchanged.")
+                            }
+                        }
+
+                        if asset.ownershipOrOwned != .owned {
+                            Section {
+                                Toggle("Mark asset as Owned (lease buyout)", isOn: $markOwned)
+                            }
+                        }
+
+                        if asset.stockItem != nil {
+                            Section {
+                                Button("Disconnect from inventory", role: .destructive) {
+                                    Task { await disconnect() }
+                                }
+                            } footer: {
+                                Text("Unlinks the asset without changing stock counts.")
+                            }
+                        }
+
+                        ErrorSection(message: error)
+                    }
+                }
+            }
+            .disabled(busy)
+            .navigationTitle(creatingStock ? "New inventory item" : "Connect to inventory")
+            .navigationBarTitleDisplayMode(.inline)
+            .toolbar {
+                ToolbarItem(placement: .cancellationAction) {
+                    if creatingStock {
+                        Button("Back") { creatingStock = false; error = nil }
+                    } else {
+                        Button("Cancel", role: .cancel) { dismiss() }
+                    }
+                }
+                ToolbarItem(placement: .confirmationAction) {
+                    if creatingStock {
+                        Button("Create", role: .confirm) { Task { await createItem() } }
+                            .disabled(newSku.nilIfBlank == nil || newName.nilIfBlank == nil || busy)
+                    } else {
+                        Button("Save", role: .confirm) { Task { await submit() } }
+                            .disabled(selectedId == nil || (stockAction != .none && locationId == nil) || (stockAction == .pull && stockDetail != nil && onHandAtLocation < 1) || busy)
+                    }
+                }
+            }
+            .task {
+                selectedId = asset.stockItem?.id
+                locationId = asset.locationId
+                async let listTask = try? store.convex.stockItems()
+                async let catsTask = try? store.convex.categories()
+                async let locsTask = try? store.convex.locations()
+                items = await listTask?.items ?? []
+                categories = await catsTask ?? []
+                locations = await locsTask ?? []
+                loaded = true
+            }
+            .task(id: selectedId) {
+                guard let selectedId else { stockDetail = nil; return }
+                stockDetail = try? await store.convex.stockItem(selectedId)
+            }
+            .onChange(of: stockAction) { _, next in
+                if next == .pull, let detail = stockDetail, onHandAtLocation < 1,
+                   let stocked = detail.balances.first(where: { $0.quantity > 0 }) {
+                    locationId = stocked.locationId
+                }
+            }
+        }
+    }
+
+    private func createItem() async {
+        guard let sku = newSku.nilIfBlank, let name = newName.nilIfBlank else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            let id = try await store.convex.createStockItem(sku: sku, name: name, categoryId: newCategoryId, unitCostMinor: nil, unitCurrency: nil)
+            if let list = try? await store.convex.stockItems() { items = list.items }
+            selectedId = id
+            creatingStock = false
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func submit() async {
+        guard let selectedId else { return }
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            try await store.convex.linkAssetInventory(
+                assetId: asset.id,
+                stockItemId: selectedId,
+                stockAction: stockAction.rawValue,
+                locationId: stockAction == .none ? nil : locationId,
+                markOwned: markOwned
+            )
+            saved()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
+        }
+    }
+
+    private func disconnect() async {
+        busy = true
+        error = nil
+        defer { busy = false }
+        do {
+            try await store.convex.linkAssetInventory(assetId: asset.id, stockItemId: nil)
+            saved()
+            dismiss()
+        } catch {
+            self.error = error.localizedDescription
         }
     }
 }

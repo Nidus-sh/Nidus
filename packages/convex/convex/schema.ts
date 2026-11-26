@@ -458,6 +458,8 @@ export default defineSchema({
      * photo is the preview.
      */
     previewAttachmentId: v.optional(v.id("attachments")),
+    /** Inventory item this asset was pulled from, when created from stock. */
+    stockItemId: v.optional(v.id("stockItems")),
     isArchived: v.boolean(),
     archivedAt: v.optional(v.number()),
     createdByUserId: v.optional(v.id("users")),
@@ -475,6 +477,7 @@ export default defineSchema({
     .index("by_company_and_archived", ["tenantId", "isArchived"])
     .index("by_company_archived_and_status", ["tenantId", "isArchived", "status"])
     .index("by_company_and_ownership", ["tenantId", "ownership"])
+    .index("by_company_and_stock_item", ["tenantId", "stockItemId"])
     .searchIndex("search_text", {
       searchField: "searchText",
       filterFields: ["tenantId", "isArchived", "status"],

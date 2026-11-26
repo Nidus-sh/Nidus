@@ -44,12 +44,28 @@ describe("public demo company", () => {
     expect(result.seeded).toBe(true);
     const counts = await t.run(async (ctx) => {
       const assets = await ctx.db.query("assets").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId)).collect();
+      const categories = await ctx.db.query("categories").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId)).collect();
+      const stockItems = await ctx.db.query("stockItems").withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId)).collect();
       const people = await ctx.db.query("directoryPeople").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect();
       const users = await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect();
       const notifications = await ctx.db.query("notifications").collect();
-      return { assets: assets.length, people, users, notifications };
+      const bothCategoryIds = new Set(categories.filter((cat) => cat.kind === "both").map((cat) => cat._id));
+      return {
+        assets: assets.length,
+        linkedAssets: assets.filter((asset) => asset.stockItemId !== undefined).length,
+        categoryKinds: [...new Set(categories.map((cat) => cat.kind))].sort(),
+        stockItems: stockItems.length,
+        assetStockItems: stockItems.filter((item) => item.categoryId && bothCategoryIds.has(item.categoryId)).length,
+        people,
+        users,
+        notifications,
+      };
     });
     expect(counts.assets).toBe(287);
+    expect(counts.linkedAssets).toBeGreaterThan(200);
+    expect(counts.categoryKinds).toEqual(["asset", "both", "stock"]);
+    expect(counts.stockItems).toBeLessThanOrEqual(50);
+    expect(counts.assetStockItems).toBe(17);
     expect(counts.people).toHaveLength(320);
     expect(counts.people.filter((person) => person.userId)).toHaveLength(64);
     expect(counts.people.every((person) => !person.mail || person.mail.endsWith(`@${DEMO_EMAIL_DOMAIN}`) || person.mail.endsWith("@partner.example"))).toBe(true);

@@ -137,11 +137,19 @@ nonisolated struct PreviousTag: Decodable, Hashable {
     let retiredAt: Double
 }
 
+/// Linked inventory item on an asset (`assets:get`).
+nonisolated struct AssetStockItemRef: Decodable, Hashable {
+    let id: ConvexID
+    let sku: String
+    let name: String
+}
+
 /// `assets:get` / `assets:getByTag`.
 nonisolated struct AssetDetail: Decodable, Identifiable {
     let id: ConvexID
     let assetTag: String
     let name: String
+    let stockItem: AssetStockItemRef?
     let make: String?
     let model: String?
     let status: AssetStatus
@@ -220,6 +228,8 @@ nonisolated struct AssetInput: Encodable {
     var extraFields: [ExtraField]?
     /// nil leaves it alone; `Nullable(nil)` clears it (update only).
     var costCenter: Nullable<String>? = nil
+    /// Inventory item to pull from on create; deducts 1 unit at `locationId` when on hand.
+    var stockItemId: ConvexID? = nil
 }
 
 nonisolated struct AssetAssignment: Decodable, Identifiable {
@@ -368,6 +378,7 @@ nonisolated struct StockItem: Decodable, Identifiable, Hashable {
     let name: String
     let unit: String
     let description: String?
+    let categoryId: ConvexID?
     let categoryName: String?
     let conditionLabel: String?
     let isArchived: Bool
@@ -423,6 +434,8 @@ nonisolated struct StockDetail: Decodable {
     let isArchived: Bool
     let reorderPoint: Double?
     let effectiveReorderPoint: Double
+    let unitCostMinor: Double?
+    let unitCurrency: String?
     let balances: [StockBalance]
     let movements: [StockMovement]
     /// The category is "Assets and stock", so an issue can make assets.
@@ -547,6 +560,7 @@ nonisolated struct Category: Decodable, Identifiable, Hashable {
     let isArchived: Bool
 
     var holdsAssets: Bool { kind == "asset" || kind == "both" }
+    var holdsStock: Bool { kind == "stock" || kind == "both" }
 }
 
 nonisolated struct CategoryList: Decodable { let categories: [Category] }
@@ -782,6 +796,29 @@ extension ConvexClient {
     func updateAsset(_ input: AssetInput) async throws { let _: Ignored = try await mutation("assets:update", input) }
     func archiveAsset(_ id: ConvexID) async throws { let _: Ignored = try await mutation("assets:archive", IDArgs(assetId: id)) }
     func restoreAsset(_ id: ConvexID) async throws { let _: Ignored = try await mutation("assets:restore", IDArgs(assetId: id)) }
+
+    func linkAssetInventory(
+        assetId: ConvexID,
+        stockItemId: ConvexID?,
+        stockAction: String = "none",
+        locationId: ConvexID? = nil,
+        markOwned: Bool = false
+    ) async throws {
+        struct Args: Encodable {
+            let assetId: ConvexID
+            let stockItemId: Nullable<ConvexID>
+            let stockAction: String?
+            let locationId: ConvexID?
+            let markOwned: Bool?
+        }
+        let _: Ignored = try await mutation("assets:linkInventory", Args(
+            assetId: assetId,
+            stockItemId: Nullable(stockItemId),
+            stockAction: stockItemId == nil ? nil : stockAction,
+            locationId: stockItemId == nil || stockAction == "none" ? nil : locationId,
+            markOwned: stockItemId != nil && markOwned ? true : nil
+        ))
+    }
 
     func moveAsset(_ id: ConvexID, to locationId: ConvexID, from current: ConvexID?, note: String?) async throws {
         struct Args: Encodable {
