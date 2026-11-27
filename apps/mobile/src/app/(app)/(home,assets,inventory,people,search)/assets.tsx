@@ -2,22 +2,24 @@ import { api } from "@itam/convex/api";
 import { ASSET_STATUS_LABELS, ASSET_STATUSES, type AssetStatus } from "@itam/shared";
 import { Picker, Switch } from "@expo/ui";
 import { usePaginatedQuery } from "convex/react";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams } from "expo-router";
 import { useEffect, useState } from "react";
 import { Platform, View } from "react-native";
 import { AssetRow } from "~/components/rows";
 import { HeaderButton, HeaderScanButton } from "~/components/header";
-import { FormScreen, LoadMore, Message, Section } from "~/components/ui";
+import { EmptyState, FormScreen, LoadMore, Section } from "~/components/ui";
 import { useLive } from "~/lib/data";
 import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
+import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function AssetsScreen() {
   const { can } = useSession();
-  const router = useRouter();
+  const router = useListRouter();
+  const isSelected = useIsSelected();
   const params = useLocalSearchParams<{ status?: string }>();
   const [status, setStatus] = useState<AssetStatus | "">((params.status as AssetStatus) ?? "");
   const [includeArchived, setIncludeArchived] = useState(false);
@@ -37,7 +39,7 @@ export default function AssetsScreen() {
 
   return (
     <>
-      <Stack.Screen
+      <ScreenOptions
         options={{
           title: "Assets",
           headerSearchBarOptions: {
@@ -71,16 +73,18 @@ export default function AssetsScreen() {
         </Section>
         <Section>
           {results.map((asset) => (
-            <AssetRow key={asset.id} asset={asset} onPress={() => router.push(routes.asset(asset.id))} />
+            <AssetRow key={asset.id} asset={asset} onPress={() => router.push(routes.asset(asset.id))} selected={isSelected(routes.asset(asset.id))} />
           ))}
+          {pageStatus === "Exhausted" && results.length === 0 ? (
+            <EmptyState
+              icon="assets"
+              title={query ? "No matches" : "No assets"}
+              message={query ? `Nothing matches “${query}”.` : "Assets you can see will show up here."}
+            />
+          ) : null}
           <LoadMore status={pageStatus} onLoad={() => loadMore(40)} />
         </Section>
       </FormScreen>
-      {pageStatus === "Exhausted" && results.length === 0 ? (
-        <View style={{ position: "absolute", top: 260, left: 0, right: 0, bottom: 0 }} pointerEvents="none">
-          <Message icon="assets" title={query ? "No matches" : "No assets"} message={query ? `Nothing matches “${query}”.` : "Assets you can see will show up here."} />
-        </View>
-      ) : null}
     </>
   );
 }

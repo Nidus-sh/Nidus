@@ -98,7 +98,8 @@ function SignIn() {
     const result = await WebBrowser.openAuthSessionAsync(
       Auth.microsoftStartUrl(session.backend, slug, pkce.challenge),
       Auth.microsoftCallbackUrl(session.backend),
-      { preferEphemeralSession: true },
+      // The production return is an https Universal Link; without this the session waits for a URL scheme named "https".
+      { preferEphemeralSession: true, preferUniversalLinks: true },
     );
     if (result.type !== "success") return; // Closed: the Microsoft step offers a retry.
     const params = new URL(result.url).searchParams;

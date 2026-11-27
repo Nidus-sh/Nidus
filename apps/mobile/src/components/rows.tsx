@@ -1,12 +1,13 @@
 import { Column, ListItem, Row, Text } from "@expo/ui";
 import { ASSET_STATUS_LABELS, type AssetStatus } from "@itam/shared";
 import { statusColor, useTheme } from "~/lib/theme";
-import { Pill } from "./ui";
+import { Pill, selectedRowModifiers } from "./ui";
 
 /** One asset in a list: name and status, tag and category, who or where holds it. */
 export function AssetRow({
   asset,
   onPress,
+  selected,
 }: {
   asset: {
     name: string;
@@ -18,6 +19,8 @@ export function AssetRow({
     isArchived?: boolean;
   };
   onPress?: () => void;
+  /** Highlighted: shown beside the list (wide layout). */
+  selected?: boolean;
 }) {
   const theme = useTheme();
   const detail = [asset.assetTag, asset.categoryName, asset.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
@@ -25,6 +28,7 @@ export function AssetRow({
   return (
     <ListItem
       onPress={onPress}
+      modifiers={selectedRowModifiers(selected, theme.tint)}
       trailing={<Pill label={ASSET_STATUS_LABELS[asset.status as AssetStatus] ?? asset.status} color={statusColor(theme, asset.status)} />}
       supportingText={
         <Column spacing={2}>

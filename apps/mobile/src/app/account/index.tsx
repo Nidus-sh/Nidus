@@ -52,7 +52,7 @@ export default function AccountScreen() {
             changed ? (
               <HeaderTextButton label={saving ? "Saving…" : "Save"} bold disabled={saving} onPress={() => void saveName()} />
             ) : (
-              <HeaderTextButton label="Done" bold onPress={() => router.back()} />
+              <HeaderTextButton label="Done" bold onPress={() => router.dismiss()} />
             ),
         }}
       />

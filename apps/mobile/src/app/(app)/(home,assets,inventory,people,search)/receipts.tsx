@@ -1,6 +1,5 @@
 import { api } from "@itam/convex/api";
 import { Picker } from "@expo/ui";
-import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { RECEIPT_STATUSES, type ReceiptStatus, statusColorFor } from "~/components/receipt-status";
 import { FormScreen, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
@@ -8,6 +7,7 @@ import { useLive } from "~/lib/data";
 import { formatDate, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
+import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -15,7 +15,8 @@ const key = (value: string) => value.toLowerCase().replace(/[\s-]/g, "");
 
 /** Staff receipts: everyone's (people.read) or your own. */
 export default function ReceiptsScreen() {
-  const router = useRouter();
+  const router = useListRouter();
+  const isSelected = useIsSelected();
   const { can } = useSession();
   const canCompany = can("people.read");
   const canMine = can("acknowledgments.respond");
@@ -38,7 +39,7 @@ export default function ReceiptsScreen() {
 
   return (
     <>
-      <Stack.Screen
+      <ScreenOptions
         options={{
           title: "Receipts",
           headerSearchBarOptions: {
@@ -78,7 +79,7 @@ export default function ReceiptsScreen() {
                   .filter(Boolean)
                   .join(" · ")}
                 value={(row as { itemsChanged?: boolean }).itemsChanged ? "Items changed" : statusColorFor(row.status).filter}
-                onPress={() => router.push(routes.receipt(row.id))}
+                onPress={() => router.push(routes.receipt(row.id))} selected={isSelected(routes.receipt(row.id))}
               />
             ))}
             {capped ? (

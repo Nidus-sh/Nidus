@@ -4,15 +4,23 @@ import { useConvex } from "convex/react";
 import { useRouter } from "expo-router";
 import { useEffect, useRef } from "react";
 import { syncDrafts } from "~/lib/drafts";
+import { useOpenLink } from "~/lib/links";
+import { listenForPushTaps, registerPushDevice } from "~/lib/push";
+import { claimUnfinishedTransactions, listenForStoreTransactions } from "~/lib/purchases";
+import { linkTarget, routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { listenForTripButtons } from "~/lib/trip-activity";
 import { restore, trips, useTrips } from "~/lib/trips";
 
-/** Signed-in background work: GPS trip wiring, offline drafts sync. Renders nothing. */
+/**
+ * Signed-in background work: GPS trip wiring, offline drafts sync, push
+ * registration and tap routing, and StoreKit transaction claiming.
+ */
 export function AppEffects() {
   const convex = useConvex();
   const router = useRouter();
-  const { has, draftAccount, access } = useSession();
+  const openLink = useOpenLink();
+  const { can, has, draftAccount, access, isDemo, pushToken } = useSession();
   const trip = useTrips();
   const opened = useRef(false);
 
@@ -43,6 +51,28 @@ export function AppEffects() {
       if (state.isConnected && state.isInternetReachable !== false) void syncDrafts(convex, draftAccount);
     });
   }, [convex, draftAccount]);
+
+  // Register this device for APNs / FCM push notifications and route notification taps.
+  useEffect(() => {
+    if (access?.status !== "allowed" || isDemo) return;
+    void registerPushDevice(convex, pushToken);
+    return listenForPushTaps((tap) => {
+      const target = linkTarget(tap.href);
+      if (target) openLink(target);
+      else router.push(routes.inbox);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [convex, access?.user?.id, access?.status, isDemo]);
+
+  // Claim any unfinished or out-of-band StoreKit 2 transactions for admins.
+  useEffect(() => {
+    if (access?.status !== "allowed" || !can("admin.access") || isDemo) return;
+    const claim = (signedTransaction: string) => convex.action(api.appStore.claim, { signedTransaction });
+    void claimUnfinishedTransactions(claim);
+    const sub = listenForStoreTransactions(claim);
+    return () => sub?.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [convex, access?.user?.id, access?.status, isDemo]);
 
   return null;
 }

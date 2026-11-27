@@ -1,6 +1,7 @@
 import { api } from "@itam/convex/api";
 import { Text } from "@expo/ui";
 import { Stack, useRouter } from "expo-router";
+import { BillingBanner } from "~/components/billing-banner";
 import { HeaderAccountButton, HeaderScanButton } from "~/components/header";
 import { FormScreen, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive } from "~/lib/data";
@@ -9,6 +10,9 @@ import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 import { useTrips } from "~/lib/trips";
+import { useWide } from "~/lib/wide";
+import { DashboardCard, DashboardRow, KpiTile, WideDashboard } from "~/components/wide-home";
+import { RECENT_ICONS, recentHref, useRecents } from "~/lib/recents";
 
 /** Signed-in landing screen: what needs you, your equipment, and company numbers. */
 export default function HomeScreen() {
@@ -33,16 +37,132 @@ export default function HomeScreen() {
   const taskHref = (key: string) =>
     key === "discovery" ? routes.discovery() : key === "discrepancies" ? routes.inventoryActivity : key === "reviews" ? routes.support : null;
 
+  const wide = useWide();
+  const sidebarShown = wide?.sidebarPinned ?? false;
+  const recents = useRecents();
+
   return (
     <>
       <Stack.Screen
         options={{
           title: access?.company?.brandName ?? "Nidus",
-          headerLeft: () => <HeaderAccountButton />,
-          headerRight: () => <HeaderScanButton />,
+          // With the wide layout's sidebar showing, the account and Scan buttons live there.
+          headerLeft: sidebarShown ? undefined : () => <HeaderAccountButton />,
+          headerRight: sidebarShown ? undefined : () => <HeaderScanButton />,
         }}
       />
+      {wide ? (
+        <WideDashboard
+          kpis={
+            kpis ? (
+              <>
+                <KpiTile title="Active" value={whole(kpis.active)} icon="assets" tint={theme.highlight} onPress={() => router.navigate({ pathname: "/assets", params: { status: "" } })} />
+                <KpiTile title="Assigned" value={whole(kpis.assigned)} icon="personCheck" tint={theme.highlight} onPress={() => router.navigate({ pathname: "/assets", params: { status: "assigned" } })} />
+                <KpiTile title="In stock" value={whole(kpis.inStock)} icon="boxFill" tint={theme.highlight} onPress={() => router.navigate({ pathname: "/assets", params: { status: "in_stock" } })} />
+                <KpiTile
+                  title="Missing from source"
+                  value={whole(kpis.sourceAbsent)}
+                  icon="help"
+                  tint={theme.warning}
+                  onPress={() => (can("discovery.read") ? router.push(routes.discovery("absent")) : router.navigate("/assets"))}
+                />
+              </>
+            ) : undefined
+          }
+        >
+          {session.accessError ? (
+            <DashboardCard title="Access" icon="warning" tint={theme.warning}>
+              <DashboardRow title={session.accessError} />
+            </DashboardCard>
+          ) : null}
+          {access && !allowed ? (
+            <DashboardCard title={access.status === "pending" ? "Checking your access" : "No access yet"} icon="lock">
+              <DashboardRow title="Ask your Nidus administrator to give you a role." />
+            </DashboardCard>
+          ) : null}
+          {acks.data && acks.data.acknowledgments.length > 0 ? (
+            <DashboardCard title="Waiting for your signature" icon="signature" count={acks.data.acknowledgments.length}>
+              {acks.data.acknowledgments.map((ack) => (
+                <DashboardRow
+                  key={ack.acknowledgmentId}
+                  icon="signature"
+                  title={ack.name}
+                  subtitle={`${ack.assetTag} · requested ${relativeTime(ack.requestedAt)}`}
+                  onPress={() => router.push({ pathname: "/acknowledge/[id]", params: { id: ack.acknowledgmentId, name: ack.name, tag: ack.assetTag } })}
+                />
+              ))}
+            </DashboardCard>
+          ) : null}
+          {todo.length > 0 ? (
+            <DashboardCard title="To do" icon="checklist">
+              {todo.map((task) => {
+                const href = taskHref(task.key);
+                return <DashboardRow key={task.key} title={task.title} value={whole(task.count)} onPress={href ? () => router.push(href) : undefined} />;
+              })}
+            </DashboardCard>
+          ) : null}
+          {tasks.data && tasks.data.tasks.length > 0 ? (
+            <DashboardCard title="My tasks" icon="checkCircleOutline" count={tasks.data.tasks.length}>
+              {tasks.data.tasks.slice(0, 8).map((task) => (
+                <DashboardRow
+                  key={task.id}
+                  title={task.title}
+                  subtitle={[task.projectName, task.dueDay].filter(Boolean).join(" · ")}
+                  onPress={() => router.push(routes.project(task.projectId))}
+                />
+              ))}
+            </DashboardCard>
+          ) : null}
+          {mine.data && mine.data.assignments.length > 0 ? (
+            <DashboardCard title="Assigned to you" icon="personSquare" count={mine.data.assignments.length}>
+              {mine.data.assignments.slice(0, 8).map((item) => (
+                <DashboardRow key={item.assetId} title={item.name} subtitle={item.assetTag} monospacedSubtitle onPress={() => router.push(routes.asset(item.assetId))} />
+              ))}
+            </DashboardCard>
+          ) : null}
+          {recents.viewed.length > 0 ? (
+            <DashboardCard title="Recently viewed" icon="history">
+              {recents.viewed.slice(0, 6).map((item) => (
+                <DashboardRow
+                  key={`${item.kind}-${item.id}`}
+                  title={item.title}
+                  subtitle={item.subtitle}
+                  monospacedSubtitle
+                  icon={RECENT_ICONS[item.kind]}
+                  onPress={() => router.push(recentHref(item))}
+                />
+              ))}
+            </DashboardCard>
+          ) : null}
+          {openIntegrations.length > 0 ? (
+            <DashboardCard title="Integrations" icon="puzzle">
+              {openIntegrations.map((item) => (
+                <DashboardRow
+                  key={item.provider}
+                  title={item.label}
+                  subtitle={item.lastStatus === "failed" ? item.lastError : undefined}
+                  value={item.lastStatus == null ? "No run yet" : item.lastStatus === "succeeded" ? "Synced" : item.lastStatus.charAt(0).toUpperCase() + item.lastStatus.slice(1)}
+                  onPress={item.provider !== "freshdesk" && can("discovery.read") ? () => router.push(routes.discovery()) : undefined}
+                />
+              ))}
+            </DashboardCard>
+          ) : null}
+          <DashboardCard title="Quick actions" icon="bolt">
+            <DashboardRow title="Scan a label" icon="scan" onPress={() => router.push(routes.scan)} />
+            {can("notifications.read") ? (
+              <DashboardRow title="Inbox" icon="inbox" value={unread > 0 ? whole(unread) : undefined} onPress={() => router.push(routes.inbox)} />
+            ) : null}
+            {can("inventory.write") || can("assets.write") ? (
+              <DashboardRow title="Count stock" icon="number" onPress={() => router.push(routes.counts)} />
+            ) : null}
+            {can("discovery.read") ? (
+              <DashboardRow title="Review discovered devices" icon="discovery" onPress={() => router.push(routes.discovery())} />
+            ) : null}
+          </DashboardCard>
+        </WideDashboard>
+      ) : (
       <FormScreen>
+        <BillingBanner />
         {session.accessError ? (
           <Section>
             <NavRow icon="warning" iconColor={theme.warning} title={session.accessError} />
@@ -220,6 +340,7 @@ export default function HomeScreen() {
           </Section>
         ) : null}
       </FormScreen>
+      )}
     </>
   );
 }

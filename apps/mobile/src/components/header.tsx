@@ -6,6 +6,7 @@ import { useSession } from "~/lib/session";
 import { foregroundOn, parseHex, toHex, useTheme } from "~/lib/theme";
 import { Glyph } from "./ui";
 import { Host } from "@expo/ui";
+import { SidebarButton, useWide } from "~/lib/wide";
 
 /** Header buttons are plain React Native views: the native header hosts them directly. */
 
@@ -35,6 +36,9 @@ export function HeaderButton({ icon, label, onPress }: { icon: Parameters<typeof
 /** The company logo, else its initials on the brand color. Opens the account sheet. */
 export function HeaderAccountButton() {
   const router = useRouter();
+  const wide = useWide();
+  // The wide layout's sidebar holds the account button; when it is hidden, this opens it.
+  if (wide) return <SidebarButton />;
   return (
     <Pressable accessibilityRole="button" accessibilityLabel="Account" hitSlop={10} onPress={() => router.push(routes.account)}>
       <BrandMark size={30} />

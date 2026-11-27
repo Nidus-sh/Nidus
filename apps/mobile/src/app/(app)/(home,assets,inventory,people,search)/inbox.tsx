@@ -2,7 +2,7 @@ import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { Picker } from "@expo/ui";
 import { usePaginatedQuery } from "convex/react";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { useState } from "react";
 import { Alert } from "react-native";
 import { toolbarIcons } from "~/components/toolbar";
@@ -12,11 +12,12 @@ import { relativeTime } from "~/lib/format";
 import { linkTarget } from "~/lib/routes";
 import { useTheme } from "~/lib/theme";
 import { useOpenLink } from "~/lib/links";
+import { ScreenOptions, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function InboxScreen() {
-  const router = useRouter();
+  const router = useListRouter();
   const theme = useTheme();
   const openLink = useOpenLink();
   const { run } = useRun();
@@ -62,7 +63,7 @@ export default function InboxScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Inbox", headerLargeTitle: false }} />
+      <ScreenOptions options={{ title: "Inbox", headerLargeTitle: false }} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button icon={toolbarIcons.settings()} accessibilityLabel="Notification settings" onPress={() => router.push("/notification-settings")} />
         <Stack.Toolbar.Button icon={toolbarIcons.check()} accessibilityLabel="Mark all read" onPress={() => void run(() => markAllRead({}))} />

@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import { Switch } from "@expo/ui";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
@@ -9,13 +9,15 @@ import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
+import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function InventoryScreen() {
   const { can } = useSession();
   const theme = useTheme();
-  const router = useRouter();
+  const router = useListRouter();
+  const isSelected = useIsSelected();
   const params = useLocalSearchParams<{ low?: string }>();
   const [lowOnly, setLowOnly] = useState(params.low === "1");
   const [query, setQuery] = useState("");
@@ -31,7 +33,7 @@ export default function InventoryScreen() {
 
   return (
     <>
-      <Stack.Screen
+      <ScreenOptions
         options={{
           title: "Inventory",
           headerSearchBarOptions: { placeholder: "SKU, name or category", onChangeText: (event) => setQuery(event.nativeEvent.text) },
@@ -63,7 +65,7 @@ export default function InventoryScreen() {
                   value={item.onHand == null ? undefined : `${whole(item.onHand)} ${item.unit}`}
                   iconColor={low ? theme.warning : undefined}
                   icon={low ? "warning" : undefined}
-                  onPress={() => router.push(routes.stock(item.id))}
+                  onPress={() => router.push(routes.stock(item.id))} selected={isSelected(routes.stock(item.id))}
                 />
               );
             })}

@@ -1,18 +1,19 @@
 import { api } from "@itam/convex/api";
 import { Switch } from "@expo/ui";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { FormScreen, InfoRow, Loading, Message, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { useLive } from "~/lib/data";
 import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
+import { ScreenOptions, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function PeopleScreen() {
   const { has } = useSession();
-  const router = useRouter();
+  const router = useListRouter();
   const [showHidden, setShowHidden] = useState(false);
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -25,7 +26,7 @@ export default function PeopleScreen() {
 
   return (
     <>
-      <Stack.Screen
+      <ScreenOptions
         options={{
           title: "People",
           headerSearchBarOptions: { placeholder: "Name or email", onChangeText: (event) => setQuery(event.nativeEvent.text) },

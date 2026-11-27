@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { EXTERNAL_SOURCE_LABELS } from "@itam/shared";
 import { Picker } from "@expo/ui";
-import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useLocalSearchParams, Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { Alert } from "react-native";
 import { toolbarIcons } from "~/components/toolbar";
@@ -10,6 +10,7 @@ import { useLive, useMutation, useRun } from "~/lib/data";
 import { relativeTime } from "~/lib/format";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
+import { ScreenOptions, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -28,7 +29,7 @@ export const sourceLabel = (source: string) =>
 /** Devices Intune, Datto, Jamf, Kandji and Google report, waiting to be approved, linked or ignored. */
 export default function DiscoveryScreen() {
   const params = useLocalSearchParams<{ bucket?: Bucket }>();
-  const router = useRouter();
+  const router = useListRouter();
   const theme = useTheme();
   const { can } = useSession();
   const { run } = useRun();
@@ -53,7 +54,7 @@ export default function DiscoveryScreen() {
 
   return (
     <>
-      <Stack.Screen
+      <ScreenOptions
         options={{
           title: "Discovery",
           headerSearchBarOptions: { placeholder: "Name, serial, make or model", onChangeText: (event) => setQuery(event.nativeEvent.text) },

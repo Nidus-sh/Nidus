@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { Alert } from "react-native";
 import { TicketRow } from "~/components/tickets";
 import { toolbarIcons } from "~/components/toolbar";
@@ -10,12 +10,14 @@ import { whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
+import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 /** Freshdesk tickets linked to assets, five-in-90 replacement reviews and recurring issues. */
 export default function SupportScreen() {
-  const router = useRouter();
+  const router = useListRouter();
+  const isSelected = useIsSelected();
   const theme = useTheme();
   const { can } = useSession();
   const { run } = useRun();
@@ -28,7 +30,7 @@ export default function SupportScreen() {
   const open = o.reviews.filter((review) => review.status === "open");
   return (
     <>
-      <Stack.Screen options={{ title: "Support" }} />
+      <ScreenOptions options={{ title: "Support" }} />
       {can("support.write") ? (
         <Stack.Toolbar placement="right">
           <Stack.Toolbar.Button icon={toolbarIcons.link()} accessibilityLabel="Link ticket" onPress={() => router.push("/link-ticket")} />
@@ -72,7 +74,7 @@ export default function SupportScreen() {
                 key={signal.assetId}
                 title={`${signal.assetTag} · ${signal.assetName}`}
                 value={`${whole(signal.recurringIncidentCount)} ${signal.recurringClassification ?? ""}`.trim()}
-                onPress={() => router.push(routes.asset(signal.assetId))}
+                onPress={() => router.push(routes.asset(signal.assetId))} selected={isSelected(routes.asset(signal.assetId))}
               />
             ))}
           </Section>

@@ -7,10 +7,12 @@ export default function AccountLayout() {
   return (
     <Stack
       screenOptions={{
+        headerLargeTitle: false,
+        headerShadowVisible: false,
         headerTintColor: theme.tint,
         headerTitleStyle: { color: theme.text },
-        headerStyle: { backgroundColor: theme.groupedBackground },
-        contentStyle: { backgroundColor: theme.groupedBackground },
+        headerStyle: { backgroundColor: theme.sheetBackground },
+        contentStyle: { backgroundColor: theme.sheetBackground },
         headerBackButtonDisplayMode: "minimal",
       }}
     />

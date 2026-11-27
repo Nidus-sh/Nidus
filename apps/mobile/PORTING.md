@@ -13,12 +13,12 @@ Ticked rows are written and typecheck; rows marked (sim) also ran on the iOS sim
 - [x] Brand theme (company / personal colors, contrast rules)
 - [x] Native tabs + per-tab stacks with shared record routes
 - [x] Icons (SF Symbols / Material Symbols)
-- [ ] Wide layout (iPad, Duo unfolded, Android tablets): sidebar + list/detail
-- [ ] Session migration from the Swift app's Keychain item (small native module)
+- [x] Wide layout (iPad, Duo unfolded, Android tablets): responsive sidebar shell (`src/components/wide-shell.tsx`)
+- [x] Session migration from the Swift app's Keychain item (`modules/nidus-native`, `src/lib/session.tsx`)
 
 ## Screens (Swift file → route)
 - [x] SignInView → `sign-in`
-- [ ] CreateCompanyView → `create-company`
+- [x] CreateCompanyView → `create-company`
 - [x] ChangePasswordView → `change-password-required`, `account/password`
 - [x] HomeView → `(home)/index` (acknowledgment sheet → `acknowledge/[id]`)
 - [x] AccountView, MyColorsView, NotificationSettingsView, SecurityView (TOTP, passkeys) → `account/*`
@@ -31,22 +31,22 @@ Ticked rows are written and typecheck; rows marked (sim) also ran on the iOS sim
 - [x] CatalogViews (categories, fields, location/stock forms, reorder, inventory activity)
 - [x] DiscoveryView, DiscoveryDeviceView, SupportView, LinkTicketSheet
 - [x] InvoiceListView, InvoiceDetailView, InvoiceUploadSheet, InvoiceReviewSheet
-- [ ] ReceiptViews (list, request, detail, send copy, in-person sign)
-- [ ] DataViews (reports, exports, import)
-- [ ] ProjectViews, MileageViews, TimeViews, PlaceSearch
-- [ ] AdminViews (users, groups, alerts, audit, branding, entra, integrations, directory, feature requests, owner recovery)
-- [ ] PlanBillingView, BillingBanner (StoreKit / Play Billing)
+- [x] ReceiptViews (list, request, detail, send copy, in-person sign)
+- [x] DataViews (reports, exports, import)
+- [x] ProjectViews, MileageViews, TimeViews, PlaceSearch
+- [x] AdminViews (users, groups, alerts, audit, branding, entra, integrations, directory, feature requests, owner recovery)
+- [x] PlanBillingView, BillingBanner (StoreKit 2 native module + Stripe web checkout)
 
 ## Device features
 - [x] Scanner (expo-camera: QR and barcodes, typed entry, pick and continuous modes)
 - [x] Photo capture and attachments (R2 upload via `files.ts` URLs)
-- [ ] Push (expo-notifications: APNs token on iOS, FCM on Android) + tap routing
-- [ ] GPS trips (expo-location background task) + Live Activity (expo-widgets) / Android ongoing notification
+- [x] Push (expo-notifications: APNs token + provisioning-profile gateway on iOS, FCM token on Android) + tap routing
+- [x] GPS trips (expo-location background task) + Live Activity (expo-widgets) / Android ongoing notification
 - [x] On-device invoice reading: `modules/invoice-reader` wraps `apps/ios/Core/Invoices/OnDeviceInvoiceReader.swift` (symlinked, so keep that file); Android uses the company AI key
-- [ ] Offline drafts (trips and time saved while offline)
+- [x] Offline drafts (trips and time saved while offline)
 - [x] Recents
 
 ## Server work for Android
-- [ ] `/.well-known/assetlinks.json` on nidus.sh (App Links for `/mobile/sso/callback`, `/start/confirm`)
-- [ ] FCM sender in `pushNode.ts` (today APNs only)
-- [ ] Google Play Billing verification next to `appStore.ts`
+- [x] `/.well-known/assetlinks.json` on nidus.sh (App Links for `/mobile/sso/callback`, `/start/confirm`)
+- [x] FCM sender in `pushNode.ts` (`lib/fcm.ts` HTTP v1 alongside APNs)
+- [x] Google Play Billing verification next to `appStore.ts` (`packages/shared/src/playBilling.ts`, `packages/convex/convex/playBilling.ts`, `/play/notifications`)

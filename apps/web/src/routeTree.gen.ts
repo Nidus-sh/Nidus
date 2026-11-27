@@ -35,6 +35,7 @@ import { Route as TermsRouteImport } from './routes/terms'
 import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as DotwellKnownAppleAppSiteAssociationRouteImport } from './routes/[.]well-known.apple-app-site-association'
+import { Route as DotwellKnownAssetlinksDotjsonRouteImport } from './routes/[.]well-known.assetlinks[.]json'
 import { Route as AppAdminRouteRouteImport } from './routes/_app/admin/route'
 import { Route as AppApprovalsRouteImport } from './routes/_app/approvals'
 import { Route as AppAssetsRouteImport } from './routes/_app/assets'
@@ -262,6 +263,12 @@ const DotwellKnownAppleAppSiteAssociationRoute =
   DotwellKnownAppleAppSiteAssociationRouteImport.update({
     id: '/.well-known/apple-app-site-association',
     path: '/.well-known/apple-app-site-association',
+    getParentRoute: () => rootRouteImport,
+  } as any)
+const DotwellKnownAssetlinksDotjsonRoute =
+  DotwellKnownAssetlinksDotjsonRouteImport.update({
+    id: '/.well-known/assetlinks.json',
+    path: '/.well-known/assetlinks.json',
     getParentRoute: () => rootRouteImport,
   } as any)
 const AppAdminRouteRoute = AppAdminRouteRouteImport.update({
@@ -792,6 +799,7 @@ export interface FileRoutesByFullPath {
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
+  '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
@@ -917,6 +925,7 @@ export interface FileRoutesByTo {
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
+  '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/approvals': typeof AppApprovalsRoute
   '/assets': typeof AppAssetsRouteWithChildren
   '/budgets': typeof AppBudgetsRoute
@@ -1043,6 +1052,7 @@ export interface FileRoutesById {
   '/verify-email': typeof VerifyEmailRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
   '/.well-known/apple-app-site-association': typeof DotwellKnownAppleAppSiteAssociationRoute
+  '/.well-known/assetlinks.json': typeof DotwellKnownAssetlinksDotjsonRoute
   '/_app/approvals': typeof AppApprovalsRoute
   '/_app/assets': typeof AppAssetsRouteWithChildren
   '/_app/budgets': typeof AppBudgetsRoute
@@ -1170,6 +1180,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin'
     | '/.well-known/apple-app-site-association'
+    | '/.well-known/assetlinks.json'
     | '/approvals'
     | '/assets'
     | '/budgets'
@@ -1295,6 +1306,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/admin'
     | '/.well-known/apple-app-site-association'
+    | '/.well-known/assetlinks.json'
     | '/approvals'
     | '/assets'
     | '/budgets'
@@ -1420,6 +1432,7 @@ export interface FileRouteTypes {
     | '/verify-email'
     | '/_app/admin'
     | '/.well-known/apple-app-site-association'
+    | '/.well-known/assetlinks.json'
     | '/_app/approvals'
     | '/_app/assets'
     | '/_app/budgets'
@@ -1546,6 +1559,7 @@ export interface RootRouteChildren {
   UnsubscribeRoute: typeof UnsubscribeRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
   DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
+  DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiContactRoute: typeof ApiContactRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
   DocSlugRoute: typeof DocSlugRoute
@@ -1750,6 +1764,13 @@ declare module '@tanstack/react-router' {
       path: '/.well-known/apple-app-site-association'
       fullPath: '/.well-known/apple-app-site-association'
       preLoaderRoute: typeof DotwellKnownAppleAppSiteAssociationRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/.well-known/assetlinks.json': {
+      id: '/.well-known/assetlinks.json'
+      path: '/.well-known/assetlinks.json'
+      fullPath: '/.well-known/assetlinks.json'
+      preLoaderRoute: typeof DotwellKnownAssetlinksDotjsonRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/_app/admin': {
@@ -2745,6 +2766,7 @@ const rootRouteChildren: RootRouteChildren = {
   VerifyEmailRoute: VerifyEmailRoute,
   DotwellKnownAppleAppSiteAssociationRoute:
     DotwellKnownAppleAppSiteAssociationRoute,
+  DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiContactRoute: ApiContactRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
   DocSlugRoute: DocSlugRoute,

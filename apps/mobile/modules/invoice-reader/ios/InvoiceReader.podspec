@@ -6,7 +6,7 @@ Pod::Spec.new do |s|
   s.author         = 'Nidus'
   s.homepage       = 'https://nidus.sh'
   s.license        = { :type => 'UNLICENSED' }
-  s.platforms      = { :ios => '26.0' }
+  s.platforms      = { :ios => '27.0' }
   s.source         = { :git => '' }
   s.static_framework = true
   s.dependency 'ExpoModulesCore'

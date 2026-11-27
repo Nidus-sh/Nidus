@@ -1,13 +1,17 @@
 import { api } from "@itam/convex/api";
 import { Switch } from "@expo/ui";
 import { Stack } from "expo-router";
-import { FormScreen, Loading, Message, Note, Section, SectionFooter } from "~/components/ui";
-import { useLive, useMutation, useRun } from "~/lib/data";
+import { useState } from "react";
+import { ActionRow, FormScreen, Loading, Message, Note, Section, SectionFooter } from "~/components/ui";
+import { errorMessage, useAction, useLive, useMutation, useRun } from "~/lib/data";
 
 /** How alerts reach this person, and which company alerts they get. */
 export default function NotificationSettingsScreen() {
   const prefs = useLive(api.notifications.myPreferences, {});
   const update = useMutation(api.notifications.updateMyPreferences);
+  const sendTest = useAction(api.pushNode.sendTest);
+  const [testing, setTesting] = useState(false);
+  const [testNote, setTestNote] = useState<string | null>(null);
   const { run } = useRun();
   if (prefs.status === "loading") return <Loading />;
   if (prefs.status === "error") return <Message icon="warning" title="Couldn't load" message={prefs.error} />;
@@ -62,6 +66,40 @@ export default function NotificationSettingsScreen() {
             <Switch label="Trial and plan reminders" value={data.billingEmails} onValueChange={(billingEmails) => save({ billingEmails })} />
           </Section>
         ) : null}
+        <Section>
+          <ActionRow
+            icon="bell"
+            label={testing ? "Sending test notification…" : "Send test notification"}
+            disabled={testing}
+            onPress={() =>
+              void (async () => {
+                setTesting(true);
+                setTestNote(null);
+                try {
+                  const res = await sendTest({});
+                  setTestNote(
+                    res.status === "sent"
+                      ? `Sent (${res.detail}).`
+                      : res.status === "skipped"
+                        ? "No push device registered on this account yet."
+                        : res.status === "not_configured"
+                          ? "Push notifications are not configured on this server."
+                          : `Could not send (${res.detail}).`,
+                  );
+                } catch (caught) {
+                  setTestNote(errorMessage(caught));
+                } finally {
+                  setTesting(false);
+                }
+              })()
+            }
+          />
+          {testNote ? (
+            <SectionFooter>
+              <Note>{testNote}</Note>
+            </SectionFooter>
+          ) : null}
+        </Section>
       </FormScreen>
     </>
   );

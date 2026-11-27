@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { useEffect, useState } from "react";
 import { toolbarIcons } from "~/components/toolbar";
 import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
@@ -7,11 +7,13 @@ import { useLive } from "~/lib/data";
 import { formatDate, formatMoney } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
+import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function InvoicesScreen() {
-  const router = useRouter();
+  const router = useListRouter();
+  const isSelected = useIsSelected();
   const { can } = useSession();
   const [query, setQuery] = useState("");
   const [debounced, setDebounced] = useState("");
@@ -22,7 +24,7 @@ export default function InvoicesScreen() {
   const invoices = useLive(api.invoices.search, { query: debounced });
   return (
     <>
-      <Stack.Screen
+      <ScreenOptions
         options={{
           title: "Invoices",
           headerSearchBarOptions: { placeholder: "Vendor, number or file", onChangeText: (event) => setQuery(event.nativeEvent.text) },
@@ -48,7 +50,7 @@ export default function InvoicesScreen() {
                 title={invoice.vendor ?? invoice.fileName}
                 subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ") || undefined}
                 value={invoice.amountMinor != null ? formatMoney(invoice.amountMinor, invoice.currency ?? "USD") : undefined}
-                onPress={() => router.push(routes.invoice(invoice.id))}
+                onPress={() => router.push(routes.invoice(invoice.id))} selected={isSelected(routes.invoice(invoice.id))}
               />
             ))}
           </Section>

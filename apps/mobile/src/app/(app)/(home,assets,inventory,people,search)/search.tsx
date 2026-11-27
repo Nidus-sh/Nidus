@@ -1,6 +1,5 @@
 import { api } from "@itam/convex/api";
 import { useConvex } from "convex/react";
-import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
 import { AssetRow } from "~/components/rows";
 import { ActionRow, FormScreen, Message, NavRow, Section } from "~/components/ui";
@@ -9,6 +8,7 @@ import { formatMoney } from "~/lib/format";
 import { RECENT_ICONS, recentHref, useRecents } from "~/lib/recents";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
+import { ScreenOptions, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
@@ -22,7 +22,7 @@ type Results = {
 /** One search over assets, stock, people, locations and invoices; recents and suggestions while idle. */
 export default function SearchScreen() {
   const { can, has } = useSession();
-  const router = useRouter();
+  const router = useListRouter();
   const convex = useConvex();
   const recents = useRecents();
   const [text, setText] = useState("");
@@ -72,7 +72,7 @@ export default function SearchScreen() {
 
   return (
     <>
-      <Stack.Screen
+      <ScreenOptions
         options={{
           title: "Search",
           headerSearchBarOptions: {

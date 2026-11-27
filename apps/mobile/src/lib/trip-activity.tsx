@@ -1,9 +1,14 @@
 import { Button as ComposeButton, Column as ComposeColumn, Row as ComposeRow, Text as ComposeText } from "@expo/ui/jetpack-compose";
 import { Button, HStack, Image, Spacer, Text, VStack } from "@expo/ui/swift-ui";
 import { font, foregroundStyle, monospacedDigit } from "@expo/ui/swift-ui/modifiers";
-import { addUserInteractionListener, createCustomNotification, createLiveActivity, type LiveActivity } from "expo-widgets";
+import { requireOptionalNativeModule } from "expo-modules-core";
+import type { LiveActivity } from "expo-widgets";
 import type { ReactNode } from "react";
 import { Platform } from "react-native";
+
+const widgets = requireOptionalNativeModule("ExpoWidgets")
+  ? (require("expo-widgets") as typeof import("expo-widgets"))
+  : null;
 
 /** Compose buttons in a notification take a `target` (the native side reads it; the types don't list it yet). */
 const NotificationButton = ComposeButton as unknown as (props: { target: string; children: ReactNode }) => ReactNode;
@@ -24,7 +29,7 @@ export type TripActivityProps = {
   lastStop: string | null;
 };
 
-const TripLiveActivity = createLiveActivity<TripActivityProps>("TripActivity", (props) => {
+const TripLiveActivity = widgets?.createLiveActivity<TripActivityProps>("TripActivity", (props) => {
   "widget";
   const paused = props.phase === "paused";
   const ended = props.phase === "stopped";
@@ -67,7 +72,7 @@ const TripLiveActivity = createLiveActivity<TripActivityProps>("TripActivity", (
   };
 });
 
-const TripNotification = createCustomNotification<TripActivityProps>("TripNotification", (props) => {
+const TripNotification = widgets?.createCustomNotification<TripActivityProps>("TripNotification", (props) => {
   "widget";
   const paused = props.phase === "paused";
   return {
@@ -108,10 +113,10 @@ export async function showTripActivity(props: TripActivityProps) {
   if (!significant && props.distance === lastShown.distance && Date.now() - lastShown.at < 120_000) return;
   lastShown = { distance: props.distance, at: Date.now(), phase: props.phase, stops: props.stops };
   try {
-    if (Platform.OS === "ios") {
+    if (Platform.OS === "ios" && TripLiveActivity) {
       if (!current) current = TripLiveActivity.getInstances()[0] ?? TripLiveActivity.start(props, "nidus://mileage");
       else await current.update(props);
-    } else if (Platform.OS === "android") {
+    } else if (Platform.OS === "android" && TripNotification) {
       await TripNotification.post(props, { id: NOTIFICATION_ID, ongoing: true, alertOnlyOnce: true });
     }
   } catch {
@@ -123,11 +128,11 @@ export async function showTripActivity(props: TripActivityProps) {
 export async function endTripActivity(props: TripActivityProps | null) {
   lastShown = { distance: -1, at: 0, phase: "", stops: -1 };
   try {
-    if (Platform.OS === "ios") {
+    if (Platform.OS === "ios" && TripLiveActivity) {
       const all = current ? [current] : TripLiveActivity.getInstances();
       current = null;
       for (const activity of all) await activity.end(props ? "default" : "immediate", props ?? undefined);
-    } else if (Platform.OS === "android") {
+    } else if (Platform.OS === "android" && TripNotification) {
       await TripNotification.cancelAll();
     }
   } catch {
@@ -137,7 +142,8 @@ export async function endTripActivity(props: TripActivityProps | null) {
 
 /** Routes Live Activity / notification button presses to the tracker. Call once at launch. */
 export function listenForTripButtons(perform: (action: "pause" | "resume" | "addStop" | "end") => void) {
-  return addUserInteractionListener((event) => {
+  if (!widgets) return { remove: () => undefined };
+  return widgets.addUserInteractionListener((event) => {
     if (event.target === "pause" || event.target === "resume" || event.target === "addStop" || event.target === "end") perform(event.target);
   });
 }

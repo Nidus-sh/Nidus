@@ -2,7 +2,6 @@ import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
 import { DISCREPANCY_SOURCE_LABELS } from "@itam/shared";
 import { Picker } from "@expo/ui";
-import { Stack, useRouter } from "expo-router";
 import { useState } from "react";
 import { Alert } from "react-native";
 import { FormScreen, NavRow, Section } from "~/components/ui";
@@ -11,12 +10,14 @@ import { formatDate, formatDateTime, whole } from "~/lib/format";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
+import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 /** Open discrepancies, count history, and recent transfers and adjustments. */
 export default function InventoryActivityScreen() {
-  const router = useRouter();
+  const router = useListRouter();
+  const isSelected = useIsSelected();
   const theme = useTheme();
   const { can } = useSession();
   const { run } = useRun();
@@ -46,7 +47,7 @@ export default function InventoryActivityScreen() {
 
   return (
     <>
-      <Stack.Screen options={{ title: "Counts and discrepancies", headerLargeTitle: false }} />
+      <ScreenOptions options={{ title: "Counts and discrepancies", headerLargeTitle: false }} />
       <FormScreen>
         <Section>
           <Picker selectedValue={tab} onValueChange={(value) => setTab(value as typeof tab)}>
@@ -142,7 +143,7 @@ export default function InventoryActivityScreen() {
                   iconColor={row.discrepancy ? theme.warning : undefined}
                   title={row.assetTag ?? "Asset"}
                   subtitle={`${row.fromPath ?? "—"} → ${row.toPath ?? "—"}`}
-                  onPress={() => router.push(routes.asset(row.assetId))}
+                  onPress={() => router.push(routes.asset(row.assetId))} selected={isSelected(routes.asset(row.assetId))}
                 />
               ))}
             </Section>

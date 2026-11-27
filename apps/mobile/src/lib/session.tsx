@@ -15,6 +15,7 @@ import {
 } from "react";
 import * as Auth from "./auth";
 import { type Backend, saveBackend, savedBackend } from "./backend";
+import { clearLegacySession, readLegacySession } from "../../modules/nidus-native/src";
 
 export type MyAccess = FunctionReturnType<typeof api.authz.getMyAccess>;
 export type CompanyModules = FunctionReturnType<typeof api.companyModules.mine>;
@@ -89,11 +90,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [pendingSignupToken, setPendingSignupToken] = useState<string | null>(null);
   const pushToken = useRef<string | null>(null);
 
-  // Restore the saved backend and its session.
+  // Restore the saved backend and its session (migrating once from the Swift app's Keychain item on iOS).
   useEffect(() => {
     void (async () => {
       const saved = await savedBackend();
-      const stored = await SecureStore.getItemAsync(tokenKey(saved), KEYCHAIN).catch(() => null);
+      let stored = await SecureStore.getItemAsync(tokenKey(saved), KEYCHAIN).catch(() => null);
+      if (!stored) {
+        const legacy = readLegacySession(saved.id);
+        if (legacy) {
+          stored = legacy;
+          await SecureStore.setItemAsync(tokenKey(saved), legacy, KEYCHAIN)
+            .then(() => clearLegacySession(saved.id))
+            .catch(() => undefined);
+        }
+      }
       setBackend(saved);
       setToken(stored);
       setRestored(true);

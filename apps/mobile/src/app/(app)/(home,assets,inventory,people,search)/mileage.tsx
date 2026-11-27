@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { ENTRY_STATUS_LABELS, type EntryStatus, tripRoute } from "@itam/shared";
 import { Picker } from "@expo/ui";
-import { Stack, useRouter } from "expo-router";
+import { Stack } from "expo-router";
 import { useState } from "react";
 import { GpsTripSection } from "~/components/gps-trip";
 import { DraftsSection } from "~/components/drafts";
@@ -12,11 +12,13 @@ import { formatDay, formatMoney, whole } from "~/lib/format";
 import { monthRange } from "~/lib/months";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
+import { ScreenOptions, useIsSelected, useListRouter } from "~/lib/wide";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
 export default function MileageScreen() {
-  const router = useRouter();
+  const router = useListRouter();
+  const isSelected = useIsSelected();
   const { modules } = useSession();
   const [back, setBack] = useState(0);
   const range = monthRange(back);
@@ -25,7 +27,7 @@ export default function MileageScreen() {
   const totals = list.data?.totals;
   return (
     <>
-      <Stack.Screen options={{ title: "Mileage" }} />
+      <ScreenOptions options={{ title: "Mileage" }} />
       <Stack.Toolbar placement="right">
         <Stack.Toolbar.Button icon={toolbarIcons.add()} accessibilityLabel="Log trip" onPress={() => router.push("/trip-form")} />
       </Stack.Toolbar>
@@ -57,7 +59,7 @@ export default function MileageScreen() {
               title={trip.purpose}
               subtitle={[formatDay(trip.day), `${Math.round(trip.distance * 10) / 10} ${trip.unit}`, tripRoute(trip.from, trip.stops, trip.to) || null, trip.projectName].filter(Boolean).join(" · ")}
               value={ENTRY_STATUS_LABELS[trip.status as EntryStatus]}
-              onPress={() => router.push(routes.trip(trip.id))}
+              onPress={() => router.push(routes.trip(trip.id))} selected={isSelected(routes.trip(trip.id))}
             />
           ))}
         </Section>

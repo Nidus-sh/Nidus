@@ -81,6 +81,7 @@ export type Palette = {
   onPrimary: string;
   background: string;
   groupedBackground: string;
+  sheetBackground: string;
   card: string;
   elevated: string;
   text: string;
@@ -109,6 +110,8 @@ function palette(dark: boolean, primaryHex: string, accentHex: string): Palette 
     onPrimary: toHex(foregroundOn(primary)),
     background: dark ? "#000000" : "#ffffff",
     groupedBackground: dark ? "#000000" : ios ? "#f2f2f7" : "#f4f4f5",
+    /** A sheet's grouped background: iOS lifts sheet contents a shade in dark mode. */
+    sheetBackground: dark ? (ios ? "#1c1c1e" : "#18181b") : ios ? "#f2f2f7" : "#f4f4f5",
     card: dark ? "#1c1c1e" : "#ffffff",
     elevated: dark ? "#2c2c2e" : "#ffffff",
     text: dark ? "#ffffff" : "#18181b",

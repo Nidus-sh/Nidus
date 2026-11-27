@@ -1551,6 +1551,13 @@ export default defineSchema({
     appleAutoRenew: v.optional(v.boolean()),
     appleEnvironment: v.optional(v.union(v.literal("Production"), v.literal("Sandbox"))),
     appleSyncedAt: v.optional(v.number()),
+    /** Google Play Billing (`playBilling.ts`), mirroring Apple in-app purchase for Android. */
+    playAccountToken: v.optional(v.string()),
+    playPurchaseToken: v.optional(v.string()),
+    playProductId: v.optional(v.string()),
+    playStatus: v.optional(v.string()),
+    playAutoRenew: v.optional(v.boolean()),
+    playSyncedAt: v.optional(v.number()),
     /**
      * Pay-per-asset overage (2026-11-22, `stripe.reportOverage`). Stripe-billed
      * Starter, Team and Business pay for active assets over the plan's
@@ -1573,6 +1580,8 @@ export default defineSchema({
     .index("by_stripe_customer", ["stripeCustomerId"])
     .index("by_apple_original_transaction", ["appleOriginalTransactionId"])
     .index("by_apple_account_token", ["appleAccountToken"])
+    .index("by_play_purchase_token", ["playPurchaseToken"])
+    .index("by_play_account_token", ["playAccountToken"])
     .index("by_status_and_trial", ["status", "trialEndsAt"])
     .index("by_tax_exempt_expires", ["taxExempt.expiresAt"]),
 
@@ -2380,8 +2389,9 @@ export default defineSchema({
   pushDevices: defineTable({
     tenantId: v.id("tenants"),
     userId: v.id("users"),
-    /** APNs device token, lowercase hex. */
+    /** APNs device token (lowercase hex) on iOS, or FCM registration token on Android. */
     token: v.string(),
+    platform: v.optional(v.union(v.literal("ios"), v.literal("android"))),
     environment: v.union(v.literal("production"), v.literal("sandbox")),
     /** The app's bundle id (Debug and Release builds differ); the APNs topic. Unset on older apps. */
     bundleId: v.optional(v.string()),

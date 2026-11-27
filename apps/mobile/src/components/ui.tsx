@@ -16,6 +16,7 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { useTheme } from "~/lib/theme";
 import { type IconKey, icons } from "./icons";
+import { listRowBackground } from "@expo/ui/swift-ui/modifiers";
 
 /**
  * Screen building blocks on Expo UI's universal components: SwiftUI on iOS
@@ -67,6 +68,12 @@ export function Glyph({ name, color, size = 20 }: { name: IconKey; color?: strin
   return <Icon name={icons[name]} size={size} color={color ?? theme.tint} />;
 }
 
+/** The brand-tinted background of a list row whose record is shown beside the list. */
+export function selectedRowModifiers(selected: boolean | undefined, tint: string) {
+  if (!selected || !ios) return undefined;
+  return [listRowBackground(`${tint}38`)];
+}
+
 /** A tappable row that opens something. */
 export function NavRow({
   icon,
@@ -76,6 +83,7 @@ export function NavRow({
   value,
   onPress,
   destructive,
+  selected,
 }: {
   icon?: IconKey;
   iconColor?: string;
@@ -84,6 +92,8 @@ export function NavRow({
   value?: string;
   onPress?: () => void;
   destructive?: boolean;
+  /** Highlighted: its record is shown beside the list (wide layout). */
+  selected?: boolean;
 }) {
   const theme = useTheme();
   const trailing =
@@ -100,6 +110,7 @@ export function NavRow({
   return (
     <ListItem
       onPress={onPress}
+      modifiers={selectedRowModifiers(selected, theme.tint)}
       leading={icon ? <Icon name={icons[icon]} size={20} color={iconColor ?? theme.tint} style={{ width: 28 }} /> : undefined}
       trailing={trailing}
       supportingText={subtitle}
@@ -226,6 +237,18 @@ export function Message({
         <Spacer />
       </Column>
     </Screen>
+  );
+}
+
+/** An empty list's message, drawn inside its section so it never covers the controls above it. */
+export function EmptyState({ icon = "info", title, message }: { icon?: IconKey; title: string; message?: string }) {
+  const theme = useTheme();
+  return (
+    <Column alignment="center" spacing={8} style={{ paddingVertical: 24, paddingHorizontal: 16 }}>
+      <Icon name={icons[icon]} size={36} color={theme.secondaryText} />
+      <Text textStyle={{ fontSize: 17, fontWeight: "600", color: theme.text, textAlign: "center" }}>{title}</Text>
+      {message ? <Text textStyle={{ color: theme.secondaryText, textAlign: "center" }}>{message}</Text> : null}
+    </Column>
   );
 }
 
