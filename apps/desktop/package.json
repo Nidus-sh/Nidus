@@ -12,7 +12,7 @@
     "postinstall": "install-electron && node scripts/dev-bundle.mjs",
     "start": "electron .",
     "dev:local": "node scripts/dev-local.mjs",
-    "test": "node --test test/",
+    "test": "node --test \"test/*.test.js\"",
     "native:mac": "sh native/invoice-reader/build.sh",
     "dist:mac": "sh scripts/dist-mac.sh",
     "dist:linux": "electron-builder --linux --publish never",
