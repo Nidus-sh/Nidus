@@ -1,0 +1,59 @@
+import { api } from "@itam/convex/api";
+import { Stack, useRouter } from "expo-router";
+import { useEffect, useState } from "react";
+import { toolbarIcons } from "~/components/toolbar";
+import { FormScreen, Loading, Message, NavRow, Section } from "~/components/ui";
+import { useLive } from "~/lib/data";
+import { formatDate, formatMoney } from "~/lib/format";
+import { routes } from "~/lib/routes";
+import { useSession } from "~/lib/session";
+
+export { RouteError as ErrorBoundary } from "~/components/ui";
+
+export default function InvoicesScreen() {
+  const router = useRouter();
+  const { can } = useSession();
+  const [query, setQuery] = useState("");
+  const [debounced, setDebounced] = useState("");
+  useEffect(() => {
+    const timer = setTimeout(() => setDebounced(query.trim()), 250);
+    return () => clearTimeout(timer);
+  }, [query]);
+  const invoices = useLive(api.invoices.search, { query: debounced });
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: "Invoices",
+          headerSearchBarOptions: { placeholder: "Vendor, number or file", onChangeText: (event) => setQuery(event.nativeEvent.text) },
+        }}
+      />
+      {can("assets.write") || can("inventory.write") ? (
+        <Stack.Toolbar placement="right">
+          <Stack.Toolbar.Button icon={toolbarIcons.add()} accessibilityLabel="Upload invoice" onPress={() => router.push("/invoice-upload")} />
+        </Stack.Toolbar>
+      ) : null}
+      {invoices.status === "loading" && !invoices.data ? (
+        <Loading />
+      ) : invoices.status === "error" ? (
+        <Message icon="warning" title="Couldn't load" message={invoices.error} />
+      ) : (
+        <FormScreen>
+          <Section>
+            {invoices.data.invoices.length === 0 ? <NavRow title="No invoices" /> : null}
+            {invoices.data.invoices.map((invoice) => (
+              <NavRow
+                key={invoice.id}
+                icon="document"
+                title={invoice.vendor ?? invoice.fileName}
+                subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ") || undefined}
+                value={invoice.amountMinor != null ? formatMoney(invoice.amountMinor, invoice.currency ?? "USD") : undefined}
+                onPress={() => router.push(routes.invoice(invoice.id))}
+              />
+            ))}
+          </Section>
+        </FormScreen>
+      )}
+    </>
+  );
+}

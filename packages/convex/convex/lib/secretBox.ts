@@ -31,7 +31,7 @@ function secretsKey(): Uint8Array | null {
   if (!raw) {
     return null;
   }
-  if (cached?.raw === raw) {
+  if (cached && cached.raw === raw) {
     return cached.key;
   }
   let key: Uint8Array;
