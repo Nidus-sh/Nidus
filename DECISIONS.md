@@ -1555,8 +1555,9 @@ Creating a new asset on web, iOS, and Mac now starts on an inventory picker (sty
 - **Secrets (Worker only, never Convex).** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, plus `DEV_`-prefixed copies read by a preview version (`directUploadCredentials` in `lib/file-secrets.ts`). The bucket follows the binding: `nidus-files`, or `nidus-files-dev` on a preview. Until all three are set, `/files/direct` answers 503 and the console falls back to the Worker upload for installers up to 80 MB. The Worker path still holds to 80 MB (`FILE_PURPOSE_MAX_BYTES.app`) whatever the ticket says.
 - **Setup (one time).**
   1. Create an R2 API token with Object Read & Write on `nidus-files` (and `nidus-files-dev` for previews).
-  2. Set a CORS policy on the bucket allowing `PUT` from the console hosts `https://platform.nidus.sh` and `https://admin.nidus.sh` with the `content-type` header (exact origins; the console is the only page that uploads directly).
+  2. Set a CORS policy on the bucket allowing `PUT` from the console hosts `https://nidus.sh`, `https://platform.nidus.sh` and `https://admin.nidus.sh` with the `content-type` header (exact origins; the console is the only page that uploads directly).
   3. Set the three Worker secrets with `wrangler secret put`.
+- **Old-installer cleanup.** Publishing a newer release (`appDownloads.publish` or `publishLink`) clears `fileKey` on earlier releases for that platform and schedules `internal.files.deleteObjects` 24 hours later (matching the 12–24 h signed read-link window so in-flight downloads finish cleanly). History rows stay for auditing. `appDownloads:pruneOldFiles` removes any already-superseded installer files across all platforms immediately.
 - Installers stay unencrypted in R2, as before (public builds, `isPlainStoredPurpose`), and downloads still stream through the Worker.
 
 ## The Mac app is Electron too; on-device invoices and iPhone camera (2026-11-26)

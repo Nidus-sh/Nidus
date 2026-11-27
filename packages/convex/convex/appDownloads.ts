@@ -19,9 +19,10 @@ import {
   type DownloadPlatform,
 } from "@itam/shared";
 import { v } from "convex/values";
-import type { Doc } from "./_generated/dataModel";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { mutation, query } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
 import { requireActor } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
@@ -40,8 +41,37 @@ const PLATFORM_PREFIX = "platform";
 const APP_KEY_PREFIX = `t/${PLATFORM_PREFIX}/app/`;
 const NOTES_MAX = 1000;
 const HISTORY_PER_PLATFORM = 20;
+/** Wait 24 hours before deleting superseded installers so in-flight signed links finish cleanly. */
+const SUPERSEDED_DELETE_DELAY_MS = 24 * 60 * 60 * 1000;
 
 type ReleaseRow = Doc<"appReleases">;
+
+/**
+ * Clears `fileKey` on every older release for a platform and schedules R2 deletion
+ * of those objects. Version history rows stay for auditing; only the old files go.
+ */
+async function pruneSupersededFiles(
+  ctx: MutationCtx,
+  platform: DownloadPlatform,
+  keepId: Id<"appReleases">,
+  delayMs: number,
+): Promise<string[]> {
+  const rows = await ctx.db
+    .query("appReleases")
+    .withIndex("by_platform", (q) => q.eq("platform", platform))
+    .collect();
+  const keys: string[] = [];
+  for (const row of rows) {
+    if (row._id !== keepId && row.fileKey) {
+      keys.push(row.fileKey);
+      await ctx.db.patch(row._id, { fileKey: undefined });
+    }
+  }
+  if (keys.length > 0) {
+    await ctx.scheduler.runAfter(delayMs, internal.files.deleteObjects, { keys, prefixes: [] });
+  }
+  return keys;
+}
 
 async function appStoreLink(ctx: QueryCtx | MutationCtx): Promise<string | null> {
   const row = await ctx.db
@@ -207,6 +237,7 @@ export const publishLink = mutation({
       publishedAt: now,
       publishedBy: operator.email,
     });
+    await pruneSupersededFiles(ctx, args.platform, id, SUPERSEDED_DELETE_DELAY_MS);
     await writeAudit(ctx, {
       actorOperatorId: operator._id,
       action: "platform.app_linked",
@@ -432,8 +463,7 @@ export const publish = mutation({
     const already = await ctx.db
       .query("appReleases")
       .withIndex("by_platform", (q) => q.eq("platform", args.platform))
-      .order("desc")
-      .take(HISTORY_PER_PLATFORM);
+      .collect();
     if (already.some((row) => row.fileKey === receipt.key)) {
       throw itamError("CONFLICT", "That file is already published.");
     }
@@ -450,6 +480,7 @@ export const publish = mutation({
       publishedAt: now,
       publishedBy: operator.email,
     });
+    await pruneSupersededFiles(ctx, args.platform, id, SUPERSEDED_DELETE_DELAY_MS);
     await writeAudit(ctx, {
       actorOperatorId: operator._id,
       action: "platform.app_published",
@@ -458,5 +489,23 @@ export const publish = mutation({
       afterJson: JSON.stringify({ platform: args.platform, version, fileName, size: receipt.size, sha256: receipt.sha256 }),
     });
     return { id, version };
+  },
+});
+
+/**
+ * Deletes R2 files for any already-superseded releases across every platform,
+ * keeping each platform's latest build intact. Run manually via Convex CLI if needed.
+ */
+export const pruneOldFiles = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    let deleted = 0;
+    for (const platform of DOWNLOAD_PLATFORMS) {
+      const latest = await latestRelease(ctx, platform);
+      if (!latest) continue;
+      const keys = await pruneSupersededFiles(ctx, platform, latest._id, 0);
+      deleted += keys.length;
+    }
+    return { deleted };
   },
 });

@@ -36,7 +36,7 @@ function AppsPage() {
           <AppStoreSection current={view.appStoreUrl} />
           <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
           <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled }} />
-          <Section title="Installers" description="Each upload becomes the current download for its platform. Earlier builds stay in the history below.">
+          <Section title="Installers" description="Each upload becomes the current download for its platform. Older installer files are removed from storage after 24 hours; version history stays below.">
             {view.uploadsEnabled ? null : (
               <p className="text-sm text-destructive">File uploads are not set up on this deployment (ITAM_FILES_ORIGIN and ITAM_FILES_SECRET).</p>
             )}
