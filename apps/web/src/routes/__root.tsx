@@ -31,6 +31,7 @@ import { SITE_NAME, shouldIndex } from "~/lib/seo";
 import { securityHeaders } from "~/lib/security-headers";
 import appCss from "~/styles/app.css?url";
 import { desktopInitScript } from "~/lib/desktop";
+import { prefetchSignupOpen } from "~/lib/signup-cta";
 
 const getAuth = createServerFn({ method: "GET" }).handler(async () => {
   return await getToken();
@@ -124,6 +125,13 @@ export const Route = createRootRouteWithContext<{
       token,
       hostResolution,
     };
+  },
+  // The marketing site's CTAs depend on whether signup is open; fetch it on
+  // the server so they don't swap from "Request access" after hydration.
+  loader: async ({ context }) => {
+    if (context.hostResolution.kind === "apex") {
+      await prefetchSignupOpen(context.queryClient);
+    }
   },
   component: RootComponent,
 });

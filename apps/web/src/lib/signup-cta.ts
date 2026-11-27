@@ -1,7 +1,7 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { api } from "@itam/convex/api";
 import { SIGNUP_TRIAL_DAYS } from "@itam/shared";
-import { useQuery } from "@tanstack/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
 import { convexIsPlaceholder } from "~/lib/utils";
 
 /**
@@ -12,6 +12,21 @@ import { convexIsPlaceholder } from "~/lib/utils";
 export function useSignupOpen() {
   const { data } = useQuery(convexQuery(api.system.signupAvailable, convexIsPlaceholder() ? "skip" : {}));
   return data?.enabled === true;
+}
+
+/**
+ * Warm `useSignupOpen` before render. The server render awaits it so the first
+ * paint already shows the right button ("Start free trial" or "Request
+ * access") instead of swapping it after hydration and shifting the layout.
+ */
+export async function prefetchSignupOpen(queryClient: QueryClient) {
+  if (convexIsPlaceholder()) {
+    return;
+  }
+  const pending = queryClient.ensureQueryData(convexQuery(api.system.signupAvailable, {})).catch(() => undefined);
+  if (typeof window === "undefined") {
+    await pending;
+  }
 }
 
 /**
