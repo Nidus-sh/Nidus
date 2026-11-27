@@ -53,7 +53,7 @@ function AlertsPage() {
         title="Run a check"
         description={settings.sampleAllowed ? "Local preview records deliveries as a dry run and does not call email or Teams." : "Live delivery still needs the email or Teams credentials. In-app alerts are stored either way."}
       >
-        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+        <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
           <Button
             type="button"
             onClick={() => {
@@ -105,7 +105,7 @@ function RuleCard({
 
   return (
     <SettingsSection title={rule.label} description={rule.description}>
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
         <SwitchField id={`${rule.key}-enabled`} label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Field className="max-w-xs">
           <FieldLabel htmlFor={`${rule.key}-severity`}>Severity</FieldLabel>
@@ -153,7 +153,7 @@ function ReorderDefaultCard({ defaultReorderPoint }: { defaultReorderPoint: numb
       description="Stock items without their own reorder point show as low, and join the low-stock alert, at or below this many units. Set a single item&apos;s value from its page in Inventory."
     >
       <form
-        className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
+        className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
         onSubmit={(event) => {
           event.preventDefault();
           if (invalid) return;
@@ -205,7 +205,7 @@ function TeamsCard({
       title="Teams webhook"
       description={<>Write-only https URL for this company. {teams.configured && teams.last4 ? `Saved URL ends in ${teams.last4}.` : "No URL is stored yet."}{" "} Source: {teams.source}. Leave the field blank to keep the saved URL. In Teams, add the Workflows template &ldquo;Post to a channel when a webhook request is received&rdquo; to the channel and paste its URL here.</>}
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
         <SwitchField id="teams-enabled" label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Input
           type="password"

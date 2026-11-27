@@ -96,7 +96,7 @@ function EntraSettingsForm({
         </Alert>
       ) : null}
       <SettingsSection title="Status" description={sourceDescription(settings.source)}>
-        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col text-sm">
+        <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={settings.source === "database" ? "secondary" : "outline"}>
               {sourceLabel(settings.source)}
@@ -141,7 +141,7 @@ function EntraSettingsForm({
         title="Application"
         description="Changing the tenant rejects tokens from the previous tenant on the next access refresh. Group mappings stay on the tenant they were saved with."
       >
-        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+        <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
           <form
             onSubmit={(event) => {
               event.preventDefault();

@@ -127,7 +127,7 @@ function PolicyCard({
       description="Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. Only owned assets depreciate: leased, rented, and vendor-managed gear has no book value. The fiscal year sets which purchases count against each year&apos;s budget."
     >
       <form
-        className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
+        className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
         onSubmit={(event) => {
           event.preventDefault();
           if (!read.ok) return;
@@ -205,7 +205,7 @@ function TimeZoneCard({ timeZone, timeZoneSet }: { timeZone: string; timeZoneSet
       description={<>Where a month starts and ends for the month-end report, and the day and hour scheduled reports run. {timeZoneSet ? null : " Not set yet, so UTC is used."}</>}
     >
       <form
-        className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
+        className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
         onSubmit={(event) => {
           event.preventDefault();
           submit(value);

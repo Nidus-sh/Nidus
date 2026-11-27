@@ -8,7 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
-import { SettingsSection } from "~/components/settings-section";
+import { SettingsRow, SettingsSection } from "~/components/settings-section";
 
 type SettingKey = "syncEnabled" | "includeGuests" | "hideUnlicensed" | "syncCostCenter" | "allowEditing";
 
@@ -63,7 +63,9 @@ export function DirectorySyncCard() {
   return (
     <SettingsSection
       data-testid="directory-sync-card"
-      title={<span className="flex flex-wrap items-center gap-2">Directory people sync
+      title={
+        <span className="flex flex-wrap items-center gap-2">
+          Directory people sync
           {!settings.syncEnabled ? (
             <Badge variant="outline">Off</Badge>
           ) : running ? (
@@ -74,10 +76,12 @@ export function DirectorySyncCard() {
             <Badge variant="secondary">Up to date</Badge>
           ) : (
             <Badge variant="outline">Not synced yet</Badge>
-          )}</span>}
+          )}
+        </span>
+      }
       description="Imports everyone in your Entra directory into People every hour, using the sign-in app registration with the Microsoft Graph application permission User.Read.All. Sign-in does not depend on it."
+      card
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         {blocker ? (
           <Alert>
             <AlertTitle>Sync can't run yet</AlertTitle>
@@ -109,7 +113,7 @@ export function DirectorySyncCard() {
             ["Departed with assets", counts.departedWithAssets],
             ["Last success", when(lastSuccess?.finishedAt)],
           ].map(([label, value]) => (
-            <div key={label as string} className="rounded-md border p-2">
+            <div key={label as string} className="rounded-lg bg-muted/60 px-3 py-2">
               <dt className="text-xs text-muted-foreground">{label}</dt>
               <dd className="font-medium">{value}</dd>
             </div>
@@ -128,22 +132,23 @@ export function DirectorySyncCard() {
           </Button>
         </div>
 
-        <div className="flex flex-col divide-y rounded-md border">
+        <div className="-mx-5 -mb-5 flex flex-col divide-y border-t">
           {TOGGLES.map((toggle) => (
-            <label key={toggle.key} className="flex items-start justify-between gap-4 p-3">
-              <span className="flex flex-col gap-0.5">
-                <span className="text-sm font-medium">{toggle.label}</span>
-                <span className="text-xs text-muted-foreground">{toggle.help}</span>
-              </span>
-              <Switch
-                aria-label={toggle.label}
-                checked={settings[toggle.key]}
-                onCheckedChange={(value) => void onToggle(toggle.key, value)}
-              />
-            </label>
+            <SettingsRow
+              key={toggle.key}
+              htmlFor={`directory-${toggle.key}`}
+              title={toggle.label}
+              description={toggle.help}
+              control={
+                <Switch
+                  id={`directory-${toggle.key}`}
+                  checked={settings[toggle.key]}
+                  onCheckedChange={(value) => void onToggle(toggle.key, value)}
+                />
+              }
+            />
           ))}
         </div>
-      </div>
     </SettingsSection>
   );
 }

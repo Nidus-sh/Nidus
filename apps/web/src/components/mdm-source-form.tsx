@@ -69,7 +69,7 @@ export function MdmSourceForm({ settings }: { settings: Settings }) {
           {!settings.entitled ? <Badge variant="secondary">Needs the Datto add-on</Badge> : null}</span>}
       description={copy.intro}
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
         <p className="text-sm text-muted-foreground">
           {settings.problem ??
             (settings.secretConfigured

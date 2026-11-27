@@ -14,6 +14,7 @@ For any AI agent picking up work here. Read `AGENTS.md` first (stack, rules, whe
 - `apps/ios/scripts/make-dmg.sh`, `apps/ios/README.md`, `package.json`: new `pnpm mac:dmg` flow. It exports the newest NidusMac archive with Developer ID, builds the branded DMG on the Desktop, signs and notarizes it (`--archive`, `--out`, `--no-notarize`, `--no-open`, `--help`). Notarizing needs the keychain profile `nidus-notary`.
 - Untracked: `.agents/`, `.claude/`, `.github/hooks/`, `.grok/`, `apps/web/public/favicon-16.png`, `favicon-48.png`, `apps/web/scripts/`, `marketing-ads/`, `nidus-appstore-header-1920x1080.png`, `skills-lock.json`.
 - Leave all of this alone unless Jonathen asks. Don't commit it as part of an unrelated change.
+- Settings layout redo (2026-11-26, uncommitted, Jonathen disliked the old look): the old left-label-column + card + bordered-list-inside-the-card layout is gone. Every settings group now uses `components/settings-section.tsx` (`SettingsSection`: title and description above, controls in one card; `flush` + `SettingsRow` for switch lists with the switch on the right). Converted: Profile (all tabs, plus `dashboard-cards-editor.tsx` and `notification-preferences.tsx`), admin AI, alerts, API, branding, Entra (plus `directory-sync-card.tsx`), features, finance, integrations, owner recovery, the new-asset form, `mdm-source-form.tsx`, `favicon-settings.tsx`. Use it for any new settings page. Desktop shows the web app, so it changes too.
 
 ## Branches and worktrees
 

@@ -470,7 +470,7 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
           <Tooltip>
             <TooltipTrigger asChild>
               <CollapsibleTrigger
-                className="mx-auto flex h-6 w-10 items-center justify-center rounded-md text-sidebar-foreground/55 outline-hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:cursor-default"
+                className="mx-auto mb-1 flex h-6 w-10 items-center justify-center rounded-md text-sidebar-foreground/55 outline-hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:cursor-default"
                 disabled={containsActive}
                 aria-label={`${section.label} section${shown ? "" : ", folded"}`}
               >
@@ -489,7 +489,7 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
           // over the marker above, where it would swallow the marker's hover.
           <SidebarGroupLabel asChild>
             <CollapsibleTrigger
-              className="w-full gap-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              className="mb-1 w-full gap-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground disabled:cursor-default disabled:hover:bg-transparent disabled:hover:text-sidebar-foreground/70"
               disabled={containsActive}
               aria-label={`${section.label} section`}
             >

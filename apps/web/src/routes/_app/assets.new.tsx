@@ -637,7 +637,7 @@ function NewAssetPage() {
         ) : null}
 
         <SettingsSection title="Identity" description="The tag is what a label and a scan look up. The name is what people read.">
-          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
             <FieldGroup className="grid gap-3 md:grid-cols-2">
               <Field>
                 <FieldLabel htmlFor="new-tag">Asset tag</FieldLabel>
@@ -736,7 +736,7 @@ function NewAssetPage() {
               title="Ownership and purchase"
               description="Cost and currency are saved together. Leave both blank if you do not have them yet."
             >
-              <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+              <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
                 <FieldGroup className="grid gap-3 md:grid-cols-2">
                   <OwnershipField id="new-ownership" value={ownership} onValueChange={setOwnership} />
                   <Field>
@@ -796,7 +796,7 @@ function NewAssetPage() {
             ) : null}
             {fields.length > 0 ? (
               <SettingsSection title="Category fields" description={<>These belong to {category?.name ?? "the category"}.</>}>
-                <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+                <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
                   <FieldGroup className="grid gap-3 md:grid-cols-2">
                     {fields.map((field) => (
                       <CustomFieldControl
@@ -815,7 +815,7 @@ function NewAssetPage() {
               title="Custom fields"
               description="Anything else worth keeping on this asset, such as the exact desk or drawer it lives in."
             >
-              <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+              <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
                 <ExtraFieldsEditor idPrefix="new-extra" value={extra} onChange={setExtra} />
               </div>
             </SettingsSection>
@@ -824,7 +824,7 @@ function NewAssetPage() {
               title="Invoice"
               description="Optional. The same file or invoice number is stored once and can also be linked to other assets and stock."
             >
-              <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+              <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
                 <FieldGroup className="grid gap-3 md:grid-cols-2">
                   <Field>
                     <FieldLabel htmlFor="new-invoice-file">Invoice file</FieldLabel>
@@ -852,7 +852,7 @@ function NewAssetPage() {
             </SettingsSection>
 
             <SettingsSection title="Notes">
-              <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+              <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
                 <Field>
                   <FieldLabel htmlFor="new-notes">Notes</FieldLabel>
                   <Textarea id="new-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />

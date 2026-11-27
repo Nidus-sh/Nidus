@@ -3,10 +3,11 @@ import type { Id } from "@itam/convex/dataModel";
 import { readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { Copy, Download, KeyRound, Laptop, LogOut, Smartphone, Trash2 } from "lucide-react";
-import { useCallback, useEffect, useState, type ReactNode } from "react";
+import { useCallback, useEffect, useState, type ComponentProps, type ReactNode } from "react";
 import { toast } from "sonner";
 import { renderSVG } from "uqr";
 import { BlockSkeleton } from "~/components/loading";
+import { SettingsSection as BaseSettingsSection } from "~/components/settings-section";
 import { EditNameDialog } from "~/components/edit-name-dialog";
 import { formatWhen } from "~/components/page-kit";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -28,27 +29,9 @@ import { authClient } from "~/lib/auth-client";
 import { localPasswordProblem } from "~/lib/password-policy";
 import { createPasskey, passkeyErrorMessage, passkeysSupported } from "~/lib/passkey-browser";
 
-/** Left: what the setting is. Right: the controls, in a card. */
-export function SettingsSection({
-  id,
-  title,
-  description,
-  children,
-}: {
-  id?: string;
-  title: ReactNode;
-  description: ReactNode;
-  children: ReactNode;
-}) {
-  return (
-    <section id={id} className="grid scroll-mt-6 gap-4 border-t pt-6 first:border-t-0 first:pt-0 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">{title}</h2>
-        <p className="text-sm text-muted-foreground">{description}</p>
-      </div>
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">{children}</div>
-    </section>
-  );
+/** A profile settings group: title and description above, the controls in one card. */
+export function SettingsSection(props: ComponentProps<typeof BaseSettingsSection>) {
+  return <BaseSettingsSection card {...props} />;
 }
 
 type CodeResult = { status: "ok" | "mismatch" | "locked"; retryAt: number | null; recoveryCodes: string[] };
@@ -683,9 +666,9 @@ export function PasskeysSection({ passkeys }: { passkeys: PasskeyRow[] }) {
       {passkeys.length === 0 ? (
         <p className="text-sm text-muted-foreground">No passkeys yet.</p>
       ) : (
-        <ul className="flex flex-col divide-y rounded-md border">
+        <ul className="flex flex-col divide-y">
           {passkeys.map((passkey) => (
-            <li key={passkey.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+            <li key={passkey.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
               <KeyRound className="size-4 shrink-0 text-muted-foreground" />
               <div className="min-w-0 flex-1">
                 {editing?.id === passkey.id ? (
@@ -861,12 +844,12 @@ export function SessionsSection() {
       {error ? <p className="text-sm text-destructive">{error}</p> : null}
       {sessions === null && !error ? <BlockSkeleton lines={2} label="Loading sessions…" /> : null}
       {rows.length > 0 ? (
-        <ul className="flex flex-col divide-y rounded-md border">
+        <ul className="flex flex-col divide-y">
           {rows.map((row) => {
             const agent = describeAgent(row.userAgent);
             const current = row.token === currentToken;
             return (
-              <li key={row.id} className="flex flex-wrap items-center gap-3 px-3 py-2.5">
+              <li key={row.id} className="flex flex-wrap items-center gap-3 py-3 first:pt-0 last:pb-0">
                 {agent.mobile ? (
                   <Smartphone className="size-4 shrink-0 text-muted-foreground" />
                 ) : (

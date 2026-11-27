@@ -124,7 +124,7 @@ function BrandingForm({
         }}
       >
         <SettingsSection title="Names" description="The brand name is what users see in the sidebar and on sign-in.">
-          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="company-name">Company name</FieldLabel>
@@ -139,7 +139,7 @@ function BrandingForm({
         </SettingsSection>
 
         <SettingsSection title="Colors" description="Pick a swatch, use the color picker, or type a hex value. The preview updates as you type.">
-          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
+          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
             <FieldGroup>
               <ColorField
                 id="primary"
@@ -205,7 +205,7 @@ function BrandingForm({
           logoBackground={logoBgNormalized}
         />
         <SettingsSection title="Logo" description="Replaces the default mark in the sidebar and on sign-in.">
-          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
             {logoUrl ? (
               <div className="flex items-start justify-between gap-3">
                 <div className="flex items-center gap-2" data-testid="logo-preview">

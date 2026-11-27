@@ -14,6 +14,7 @@ import { DashboardCardsEditor } from "~/components/dashboard-cards-editor";
 import { MyColorsForm } from "~/components/my-colors-form";
 import { NotificationPreferences } from "~/components/notification-preferences";
 import { Page, PageHeader } from "~/components/page-kit";
+import { SettingsSection as FlushSettingsSection } from "~/components/settings-section";
 import { Skeleton } from "~/components/ui/skeleton";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 import { useMyColors } from "~/lib/my-colors";
@@ -100,20 +101,21 @@ function ProfilePage() {
         ) : null}
 
         <TabsContent value="dashboard">
-          <SettingsSection
+          <FlushSettingsSection
             id="dashboard"
+            flush
             title="Dashboard"
             description={<>Choose which sections appear on your dashboard. Saved for you in {access.company?.name ?? "this company"}.</>}
           >
             <DashboardCardsEditor />
-          </SettingsSection>
+          </FlushSettingsSection>
         </TabsContent>
 
         <TabsContent value="notifications">
           <NotificationPreferences />
         </TabsContent>
 
-        <TabsContent value="security" className="flex flex-col gap-6">
+        <TabsContent value="security" className="flex flex-col gap-8">
           {security.passwordUser ? (
             <>
               <PasswordSection email={security.email} passwordSetAt={security.passwordSetAt} emailVerifiedAt={security.emailVerifiedAt} />
@@ -131,7 +133,7 @@ function ProfilePage() {
           )}
         </TabsContent>
 
-        <TabsContent value="sessions" className="flex flex-col gap-6">
+        <TabsContent value="sessions" className="flex flex-col gap-8">
           <SessionsSection />
           <ActivitySection />
         </TabsContent>

@@ -86,7 +86,7 @@ function SettingsForm({ settings }: { settings: Settings }) {
         description={<><p className="text-sm text-muted-foreground"> Nidus does not include an AI service. Invoices are sent to the provider you choose, under your account and its terms, and usage is billed to that account. </p> <p className="text-sm"> {settings.enabled ? ( <> Reading with <span className="font-mono">{settings.readBy}</span>. </> ) : ( <span className="text-muted-foreground">{settings.disabledReason}</span> )} </p></>}
       >
         <form
-          className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
+          className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5"
           onSubmit={(event) => {
             event.preventDefault();
             setBusy(true);

@@ -137,7 +137,7 @@ function OwnerRecoveryPanel({
         title="Owner"
         description={<>{status.owner ? `${status.owner.displayName}${status.owner.email ? ` · ${status.owner.email}` : ""}` : "No owner is designated yet."}</>}
       >
-        <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col text-sm">
+        <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5 text-sm">
           <div className="flex flex-wrap gap-2">
             <Badge variant={status.recovery.ready ? "secondary" : "outline"}>
               {status.recovery.ready ? "Recovery enrolled" : "Recovery not enrolled"}
@@ -166,7 +166,7 @@ function OwnerRecoveryPanel({
           title="Password and verification app"
           description={<>{status.recovery.email ? `Recovery email: ${status.recovery.email}. The secret is shown once and is not stored in the browser after you leave.` : "Set a password, then confirm a code from an authenticator app. The secret is shown once."}</>}
         >
-          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
             <FieldGroup>
               <Field>
                 <FieldLabel htmlFor="owner-password">
@@ -299,7 +299,7 @@ function OwnerRecoveryPanel({
           title="Transfer ownership"
           description="The next owner must already be an Admin. Their recovery enrollment starts over, and this password stops working."
         >
-          <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+          <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
             {status.transferCandidates.length === 0 ? (
               <p className="text-sm text-muted-foreground">Add another Admin before ownership can move.</p>
             ) : (

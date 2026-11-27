@@ -92,7 +92,7 @@ function IntuneForm({
       title="Intune"
       description="Microsoft Graph managed devices. Use this company’s Entra app when that app has DeviceManagementManagedDevices.Read.All, or save a separate application."
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
         <StatusLine
           source={settings.source}
           problem={settings.problem}
@@ -207,7 +207,7 @@ function DattoForm({
       title="Datto RMM"
       description="In Datto RMM, open Setup → Users, choose a user with API access, and generate API keys. Paste the API URL, API key and API secret key from that user's API details. Both keys stay write-only."
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
         <StatusLine
           source={settings.source}
           problem={settings.problem}
@@ -299,7 +299,7 @@ function FreshdeskForm({
       title="Freshdesk"
       description="Domain, API key, and webhook secret for this company. Import keeps tickets created after the connector is enabled and links a recognized asset tag. Historical tickets stay untouched, and a ticket never creates an asset."
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
         <StatusLine
           source={settings.source}
           problem={settings.problem}

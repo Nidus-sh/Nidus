@@ -189,7 +189,7 @@ export function FaviconSettings({
       title="Favicon"
       description="The small icon in browser tabs and bookmarks on your company address."
     >
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
         <div className="flex flex-col gap-2" data-testid="favicon-preview">
           <TabPreview src={src} background={tile} title={brandName || "Nidus"} dark={false} />
           <TabPreview src={src} background={tile} title={brandName || "Nidus"} dark />
