@@ -30,6 +30,7 @@ import { THEME_COLOR_META_ID } from "~/lib/pwa-client";
 import { SITE_NAME, shouldIndex } from "~/lib/seo";
 import { securityHeaders } from "~/lib/security-headers";
 import appCss from "~/styles/app.css?url";
+import { desktopInitScript } from "~/lib/desktop";
 
 const getAuth = createServerFn({ method: "GET" }).handler(async () => {
   return await getToken();
@@ -147,10 +148,12 @@ function RootComponent() {
       <html lang="en" suppressHydrationWarning>
         <head>
           <meta id={THEME_COLOR_META_ID} name="theme-color" content={PWA_BACKGROUND_LIGHT} suppressHydrationWarning />
-          <script dangerouslySetInnerHTML={{ __html: themeInitScript() + themeColorInitScript() }} />
+          <script dangerouslySetInnerHTML={{ __html: themeInitScript() + themeColorInitScript() + desktopInitScript() }} />
           <HeadContent />
         </head>
         <body>
+          {/* The desktop app's window-drag strip (hidden in a browser; see app.css). */}
+          <div aria-hidden className="desktop-titlebar" />
           <TooltipProvider>
             <Outlet />
             <Toaster />

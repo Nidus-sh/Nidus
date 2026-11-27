@@ -1,8 +1,0 @@
-[Desktop Entry]
-Type=Application
-Name=Nidus for IT
-Comment=IT asset and inventory management
-Exec=nidus-desktop %u
-Terminal=false
-Categories=Office;
-MimeType=x-scheme-handler/nidus;

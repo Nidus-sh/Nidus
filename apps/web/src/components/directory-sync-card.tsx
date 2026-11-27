@@ -8,6 +8,7 @@ import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Badge } from "~/components/ui/badge";
 import { Button } from "~/components/ui/button";
 import { Switch } from "~/components/ui/switch";
+import { SettingsSection } from "~/components/settings-section";
 
 type SettingKey = "syncEnabled" | "includeGuests" | "hideUnlicensed" | "syncCostCenter" | "allowEditing";
 
@@ -60,10 +61,9 @@ export function DirectorySyncCard() {
   };
 
   return (
-    <section data-testid="directory-sync-card" className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="flex flex-wrap items-center gap-2 font-medium">
-          Directory people sync
+    <SettingsSection
+      data-testid="directory-sync-card"
+      title={<span className="flex flex-wrap items-center gap-2">Directory people sync
           {!settings.syncEnabled ? (
             <Badge variant="outline">Off</Badge>
           ) : running ? (
@@ -74,13 +74,9 @@ export function DirectorySyncCard() {
             <Badge variant="secondary">Up to date</Badge>
           ) : (
             <Badge variant="outline">Not synced yet</Badge>
-          )}
-        </h2>
-        <p className="text-sm text-muted-foreground">
-          Imports everyone in your Entra directory into People every hour, using the sign-in app registration with
-          the Microsoft Graph application permission User.Read.All. Sign-in does not depend on it.
-        </p>
-      </div>
+          )}</span>}
+      description="Imports everyone in your Entra directory into People every hour, using the sign-in app registration with the Microsoft Graph application permission User.Read.All. Sign-in does not depend on it."
+    >
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         {blocker ? (
           <Alert>
@@ -148,6 +144,6 @@ export function DirectorySyncCard() {
           ))}
         </div>
       </div>
-    </section>
+    </SettingsSection>
   );
 }

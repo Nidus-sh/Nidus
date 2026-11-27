@@ -8,7 +8,7 @@ import {
   DOWNLOAD_PLATFORMS,
   downloadExtensionOk,
   DOWNLOAD_VERSION_PATTERN,
-  FILE_PURPOSE_MAX_BYTES,
+  APP_DIRECT_MAX_BYTES,
   FILE_UPLOAD_TTL_MS,
   isAppStoreUrl,
   newFileKey,
@@ -379,7 +379,7 @@ export const setPlatformEnabled = mutation({
   },
 });
 
-/** A one-time upload link for an installer. The publish step checks the file's name and type. */
+/** A one-time upload ticket for an installer (Worker upload up to 80 MB, direct to R2 up to 500 MB). The publish step checks the file's name and type. */
 export const uploadUrl = mutation({
   args: {},
   handler: async (ctx) => {
@@ -388,7 +388,9 @@ export const uploadUrl = mutation({
     return {
       uploadUrl: await signedUploadUrl(config.origin, config.secret, {
         key: newFileKey(PLATFORM_PREFIX, "app"),
-        maxBytes: FILE_PURPOSE_MAX_BYTES.app,
+        // Up to 80 MB can go through the Worker; larger installers use the same
+        // ticket for a presigned upload straight to R2 (/files/direct).
+        maxBytes: APP_DIRECT_MAX_BYTES,
         expiresAt: Date.now() + FILE_UPLOAD_TTL_MS,
       }),
     };

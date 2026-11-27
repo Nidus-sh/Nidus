@@ -34,6 +34,9 @@ import {
   SidebarTrigger,
   useSidebar,
 } from "~/components/ui/sidebar";
+import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbPage, BreadcrumbSeparator } from "~/components/ui/breadcrumb";
+import { Separator } from "~/components/ui/separator";
+import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { authClient } from "~/lib/auth-client";
 import { CompanyLogo } from "~/components/company-logo";
 import { MyColorsContext, type MyColorsValue } from "~/lib/my-colors";
@@ -57,6 +60,8 @@ import { DemoTourCard, useDemoTour } from "~/components/demo-tour";
 import { InstallAppMenuItem, IosInstallDialog, useInstallAction } from "~/components/pwa";
 import { apexFromEnv, marketingHomeUrl, resolveBrowserHost } from "~/lib/company-host";
 import { CapBanner, PaymentBanner, TrialBanner } from "~/components/cap-banner";
+import { DesktopUpdateBanner } from "~/components/desktop-update";
+import { DesktopIntegration, useDesktopKind } from "~/components/desktop-integration";
 import { docSlugForAppPath, docsHref } from "~/lib/docs";
 
 export function AppShell({
@@ -131,6 +136,10 @@ export function AppShell({
   const tour = useDemoTour(isDemo, visiblePaths);
   // The sidebar item for the page the tour is showing gets a ring.
   const tourPath = tour.step && tour.index > 0 && tour.index < tour.steps.length - 1 ? tour.step.path : null;
+  // In the desktop app the sidebar is flush with the window and the page is an inset card.
+  const desktopKind = useDesktopKind();
+  const pageTitle =
+    pathname === "/profile" ? "Profile" : pathname === "/get-apps" ? "Get apps" : pathname === "/bug-reports" ? "Report a bug" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus");
 
   // iOS reads this when "Add to Home Screen" is tapped, so the icon label is the company brand.
   useEffect(() => {
@@ -146,7 +155,8 @@ export function AppShell({
   return (
     <SidebarProvider className={brand ? "brand-tint" : undefined} style={brand ? (brand as CSSProperties) : undefined}>
       <GlobalSearchProvider sections={sections} permissions={permissions}>
-      <Sidebar collapsible="icon" variant="floating">
+      <DesktopIntegration canReadAlerts={permissions.includes("notifications.read")} />
+      <Sidebar collapsible="icon" variant={desktopKind ? "inset" : "floating"}>
         <SidebarHeader>
           <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
             <SidebarMenu className="min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
@@ -170,7 +180,8 @@ export function AppShell({
               </SidebarMenuButton>
             </SidebarMenuItem>
             </SidebarMenu>
-            <SidebarTrigger className="shrink-0 max-md:size-10" aria-label="Toggle navigation" />
+            {/* In the desktop app the toggle sits in the page header instead, as in shadcn's inset layout. */}
+            {desktopKind ? null : <SidebarTrigger className="shrink-0 max-md:size-10" aria-label="Toggle navigation" />}
           </div>
           <SidebarSearch />
         </SidebarHeader>
@@ -190,17 +201,38 @@ export function AppShell({
         <MobileTopBar
           backTo={mobileBackTarget(pathname, visible)}
           showInbox={permissions.includes("notifications.read")}
-          title={pathname === "/profile" ? "Profile" : pathname === "/get-apps" ? "Get apps" : pathname === "/bug-reports" ? "Report a bug" : (activeNavLabel(pathname, visible) ?? company?.brandName ?? "Nidus")}
+          title={pageTitle}
           companyName={company ? company.name : "Organization sign-in"}
         />
-        <div className="hidden px-4 pt-4 md:block md:px-6">
-          <p className="truncate text-xs text-muted-foreground">
-            {company ? company.name : "Organization sign-in"}
-          </p>
-        </div>
+        {desktopKind ? (
+          <header className="desktop-page-header hidden h-12 shrink-0 items-center gap-2 border-b px-4 md:flex">
+            <SidebarTrigger className="-ml-1" aria-label="Toggle navigation" />
+            <Separator orientation="vertical" className="mr-2 data-[orientation=vertical]:h-4" />
+            <Breadcrumb>
+              <BreadcrumbList>
+                <BreadcrumbItem>
+                  <BreadcrumbLink asChild>
+                    <Link to="/dashboard">{company?.name ?? "Nidus"}</Link>
+                  </BreadcrumbLink>
+                </BreadcrumbItem>
+                <BreadcrumbSeparator />
+                <BreadcrumbItem>
+                  <BreadcrumbPage>{pageTitle}</BreadcrumbPage>
+                </BreadcrumbItem>
+              </BreadcrumbList>
+            </Breadcrumb>
+          </header>
+        ) : (
+          <div className="hidden px-4 pt-4 md:block md:px-6">
+            <p className="truncate text-xs text-muted-foreground">
+              {company ? company.name : "Organization sign-in"}
+            </p>
+          </div>
+        )}
         <div className="flex-1 px-4 pt-3 pb-6 max-md:pr-[max(1rem,env(safe-area-inset-right))] max-md:pb-[calc(5.5rem+env(safe-area-inset-bottom))] max-md:pl-[max(1rem,env(safe-area-inset-left))] md:px-6">
           {isDemo ? <DemoBanner onExit={requestDemoExit} onTour={tour.step ? null : tour.start} /> : null}
           <ConnectionNotice />
+          <DesktopUpdateBanner />
           <PaymentBanner />
           <TrialBanner />
           <CapBanner />
@@ -349,18 +381,31 @@ function pathIsActive(pathname: string, to: string) {
   return pathname === to || pathname.startsWith(`${to}/`);
 }
 
-function NavLeaf({ item, pathname, tourPath }: { item: NavItem; pathname: string; tourPath?: string | null }) {
+function NavLeaf({ item, pathname, tourPath, sectionLabel }: { item: NavItem; pathname: string; tourPath?: string | null; sectionLabel?: string }) {
   const active = pathIsActive(pathname, item.to);
   const toured = tourPath === item.to;
   const Icon = item.icon;
   // Scan stays on the phone tab bar and in the phone sheet. The persistent
-  // sidebar (md and up) is for desk work, so the camera entry is hidden there.
+  // sidebar (md and up) is for desk work, so the camera entry is hidden there,
+  // except in the desktop app, where it can use an iPhone (app.css, .nav-scan).
   return (
-    <SidebarMenuItem className={item.to === "/scan" ? "md:hidden" : undefined}>
+    <SidebarMenuItem className={item.to === "/scan" ? "nav-scan md:hidden" : undefined}>
       <SidebarMenuButton
         asChild
         isActive={active}
-        tooltip={item.label}
+        tooltip={
+          sectionLabel
+            ? {
+                // The icon-only sidebar: the page and, under it, its section.
+                children: (
+                  <span className="grid leading-tight">
+                    <span>{item.label}</span>
+                    <span className="text-[11px] opacity-70">{sectionLabel}</span>
+                  </span>
+                ),
+              }
+            : item.label
+        }
         className={`max-md:h-11 ${toured ? "ring-2 ring-primary ring-offset-1 ring-offset-sidebar" : ""}`}
       >
         <Link to={item.to} aria-current={active ? "page" : undefined}>
@@ -406,7 +451,7 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
     setOpen(!readClosedSections().includes(section.key));
   }, [section.key]);
   const iconOnly = state === "collapsed" && !isMobile;
-  const shown = iconOnly || containsActive || open;
+  const shown = containsActive || open;
   const toggle = (next: boolean) => {
     setOpen(next);
     const closed = new Set(readClosedSections());
@@ -417,23 +462,49 @@ function NavSectionGroup({ section, pathname, tourPath }: { section: NavSection;
   return (
     <Collapsible open={shown} onOpenChange={toggle} className="group/section">
       <SidebarGroup className="py-1">
-        <SidebarGroupLabel asChild>
-          <CollapsibleTrigger
-            className="w-full gap-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
-            disabled={containsActive}
-            aria-label={`${section.label} section`}
-          >
-            {section.label}
-            <ChevronDown
-              className={`ml-auto transition-transform duration-200 ${shown ? "" : "-rotate-90"} ${containsActive ? "opacity-40" : ""}`}
-            />
-          </CollapsibleTrigger>
-        </SidebarGroupLabel>
+        {iconOnly ? (
+          // The icon-only sidebar has no room for section names: a marker
+          // starts each section and shows its name beside it when hovered or
+          // focused. Clicking folds the section, like its label in the full
+          // sidebar; a folded section's marker shows three dots.
+          <Tooltip>
+            <TooltipTrigger asChild>
+              <CollapsibleTrigger
+                className="mx-auto flex h-6 w-10 items-center justify-center rounded-md text-sidebar-foreground/55 outline-hidden hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-2 focus-visible:ring-sidebar-ring disabled:cursor-default"
+                disabled={containsActive}
+                aria-label={`${section.label} section${shown ? "" : ", folded"}`}
+              >
+                {shown ? <span aria-hidden className="h-0.5 w-6 rounded-full bg-current" /> : <Ellipsis aria-hidden className="size-4" />}
+              </CollapsibleTrigger>
+            </TooltipTrigger>
+            <TooltipContent side="right" align="center">
+              <span className="grid leading-tight">
+                <span className="font-medium">{section.label}</span>
+                {containsActive ? null : <span className="text-[11px] opacity-70">{shown ? "Click to fold" : "Click to show"}</span>}
+              </span>
+            </TooltipContent>
+          </Tooltip>
+        ) : (
+          // The full sidebar's label. In the icon-only sidebar shadcn keeps it, invisible,
+          // over the marker above, where it would swallow the marker's hover.
+          <SidebarGroupLabel asChild>
+            <CollapsibleTrigger
+              className="w-full gap-1 hover:bg-sidebar-accent hover:text-sidebar-accent-foreground"
+              disabled={containsActive}
+              aria-label={`${section.label} section`}
+            >
+              {section.label}
+              <ChevronDown
+                className={`ml-auto transition-transform duration-200 ${shown ? "" : "-rotate-90"} ${containsActive ? "opacity-40" : ""}`}
+              />
+            </CollapsibleTrigger>
+          </SidebarGroupLabel>
+        )}
         <CollapsibleContent>
           <SidebarGroupContent>
             <SidebarMenu>
               {section.items.map((item) => (
-                <NavLeaf key={item.to} item={item} pathname={pathname} tourPath={tourPath} />
+                <NavLeaf key={item.to} item={item} pathname={pathname} tourPath={tourPath} sectionLabel={section.label} />
               ))}
             </SidebarMenu>
           </SidebarGroupContent>
@@ -462,7 +533,7 @@ function SearchIconButton() {
   return (
     <SearchTrigger
       compact
-      className="size-8 rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring [&_svg]:size-4"
+      className="mx-auto size-8 rounded-md text-sidebar-foreground hover:bg-sidebar-accent hover:text-sidebar-accent-foreground focus-visible:ring-sidebar-ring [&_svg]:size-4"
     />
   );
 }
@@ -492,7 +563,7 @@ function UserMenu({
       <SidebarMenuItem>
         <DropdownMenu>
           <DropdownMenuTrigger asChild>
-            <SidebarMenuButton size="lg" tooltip={displayName}>
+            <SidebarMenuButton size="lg" tooltip={displayName} className="group-data-[collapsible=icon]:mx-auto">
               <Avatar className="size-8 rounded-md">
                 <AvatarFallback className="rounded-md bg-sidebar-primary text-sidebar-primary-foreground">
                   {displayName.slice(0, 2).toUpperCase()}

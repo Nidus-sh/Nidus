@@ -47,6 +47,7 @@ import {
   Toolbar,
   clickableRow,
 } from "~/components/page-kit";
+import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/assets/new")({
   head: () => ({ meta: [{ title: "New asset · Nidus" }] }),
@@ -607,13 +608,7 @@ function NewAssetPage() {
         />
 
         {selectedStockItemId ? (
-          <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-            <div className="flex flex-col gap-1">
-              <h2 className="font-medium">Inventory</h2>
-              <p className="text-sm text-muted-foreground">
-                If the chosen location has stock on hand, 1 unit is pulled from inventory automatically.
-              </p>
-            </div>
+          <SettingsSection title="Inventory" description="If the chosen location has stock on hand, 1 unit is pulled from inventory automatically.">
             <div className="flex min-w-0 flex-wrap items-center justify-between gap-3 rounded-lg border bg-card p-4">
               <div className="min-w-0 flex-1">
                 <div className="flex flex-wrap items-center gap-2">
@@ -638,14 +633,10 @@ function NewAssetPage() {
                 Change
               </Button>
             </div>
-          </section>
+          </SettingsSection>
         ) : null}
 
-        <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Identity</h2>
-            <p className="text-sm text-muted-foreground">The tag is what a label and a scan look up. The name is what people read.</p>
-          </div>
+        <SettingsSection title="Identity" description="The tag is what a label and a scan look up. The name is what people read.">
           <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
             <FieldGroup className="grid gap-3 md:grid-cols-2">
               <Field>
@@ -739,13 +730,12 @@ function NewAssetPage() {
                   </Field>
                 </FieldGroup>
               </div>
-            </section>
+            </SettingsSection>
 
-            <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-              <div className="flex flex-col gap-1">
-                <h2 className="font-medium">Ownership and purchase</h2>
-                <p className="text-sm text-muted-foreground">Cost and currency are saved together. Leave both blank if you do not have them yet.</p>
-              </div>
+            <SettingsSection
+              title="Ownership and purchase"
+              description="Cost and currency are saved together. Leave both blank if you do not have them yet."
+            >
               <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
                 <FieldGroup className="grid gap-3 md:grid-cols-2">
                   <OwnershipField id="new-ownership" value={ownership} onValueChange={setOwnership} />
@@ -799,17 +789,13 @@ function NewAssetPage() {
                   </Field>
                 </FieldGroup>
               </div>
-            </section>
+            </SettingsSection>
 
             {categoryId && category === undefined ? (
               <BlockSkeleton lines={2} label="Loading category fields…" />
             ) : null}
             {fields.length > 0 ? (
-              <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-                <div className="flex flex-col gap-1">
-                  <h2 className="font-medium">Category fields</h2>
-                  <p className="text-sm text-muted-foreground">These belong to {category?.name ?? "the category"}.</p>
-                </div>
+              <SettingsSection title="Category fields" description={<>These belong to {category?.name ?? "the category"}.</>}>
                 <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
                   <FieldGroup className="grid gap-3 md:grid-cols-2">
                     {fields.map((field) => (
@@ -822,28 +808,22 @@ function NewAssetPage() {
                     ))}
                   </FieldGroup>
                 </div>
-              </section>
+              </SettingsSection>
             ) : null}
 
-            <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-              <div className="flex flex-col gap-1">
-                <h2 className="font-medium">Custom fields</h2>
-                <p className="text-sm text-muted-foreground">
-                  Anything else worth keeping on this asset, such as the exact desk or drawer it lives in.
-                </p>
-              </div>
+            <SettingsSection
+              title="Custom fields"
+              description="Anything else worth keeping on this asset, such as the exact desk or drawer it lives in."
+            >
               <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
                 <ExtraFieldsEditor idPrefix="new-extra" value={extra} onChange={setExtra} />
               </div>
-            </section>
+            </SettingsSection>
 
-            <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-              <div className="flex flex-col gap-1">
-                <h2 className="font-medium">Invoice</h2>
-                <p className="text-sm text-muted-foreground">
-                  Optional. The same file or invoice number is stored once and can also be linked to other assets and stock.
-                </p>
-              </div>
+            <SettingsSection
+              title="Invoice"
+              description="Optional. The same file or invoice number is stored once and can also be linked to other assets and stock."
+            >
               <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
                 <FieldGroup className="grid gap-3 md:grid-cols-2">
                   <Field>
@@ -869,19 +849,16 @@ function NewAssetPage() {
                   </Field>
                 </FieldGroup>
               </div>
-            </section>
+            </SettingsSection>
 
-            <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-              <div className="flex flex-col gap-1">
-                <h2 className="font-medium">Notes</h2>
-              </div>
+            <SettingsSection title="Notes">
               <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
                 <Field>
                   <FieldLabel htmlFor="new-notes">Notes</FieldLabel>
                   <Textarea id="new-notes" value={notes} onChange={(event) => setNotes(event.target.value)} />
                 </Field>
               </div>
-            </section>
+            </SettingsSection>
 
         <div className="flex flex-wrap gap-2">
           <Button type="submit" disabled={pending}>

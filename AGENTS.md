@@ -1,6 +1,6 @@
 # Agent notes (Nidus)
 
-Read this first. Notable decisions live in `DECISIONS.md`; add to it when you make one.
+Read this first. Notable decisions live in `DECISIONS.md`; add to it when you make one. Current state, open loose ends and the owner's preferences are in `AI_HANDOFF.md`; update it when you finish a chunk of work.
 
 ## Product and stack
 - **Nidus** (https://nidus.sh): multi-tenant, white-label IT asset/inventory SaaS ("Built by IT, for IT").
@@ -20,6 +20,8 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 - GPS trips (`Views/Projects/TripTracker.swift`): one app-wide `TripTracker.shared` with a Live Activity (widget target `NidusWidgets/`, shared types and button intents in `Shared/TripActivity.swift`). Stops snap to a company location within about 200 ft unless the person turns off Account → GPS trips → Use company locations.
 - iOS signs in with a Better Auth bearer token (`bearer` plugin plus `lib/mobileAuthPlugin.ts` for Microsoft). Release builds can reach only prod Convex; Debug builds can pick dev.
 - Push alerts go to iOS through APNs (`push.ts`, `pushNode.ts` over HTTP/2, `lib/apns.ts`). Without `APNS_KEY_ID`, `APNS_TEAM_ID`, `APNS_PRIVATE_KEY` and `APNS_BUNDLE_ID` on Convex, the `push` channel records `not_configured`. The app registers its token after sign-in (`Push/PushRegistration.swift`), with its APNs gateway read from the signed provisioning profile (never from `DEBUG`) and its bundle id, which is the push topic when it is a sibling of `APNS_BUNDLE_ID`.
+- **Desktop (Mac, Windows, Linux) is `apps/desktop`**, an **Electron** app (version 2.0.0+) that shows the web app (nidus.sh and company subdomains) in its own window. It has the bundle id `sh.nidus.app.prod` so the Swift Mac app's updater installs it over itself. Navigation rules are in `src/urls.js` (`npm test`). On a Mac it reads invoices with Apple Intelligence through `native/invoice-reader` (it compiles `apps/ios/Core/Invoices/OnDeviceInvoiceReader.swift` unchanged). It installs its own updates (`src/updater.js`, offered by the web's `DesktopUpdateBanner`). The page reaches both through `window.nidusDesktop` (`src/preload.js`, typed in `apps/web/src/lib/desktop.ts`). It is outside the pnpm workspace with its own `package-lock.json`. `.github/workflows/desktop.yml` builds Windows and Linux; the Mac build is local: `npm run dist:mac` (Developer ID team 5NGS826ZP7, notary profile `nidus-notary`). The Rust + GPUI app was removed on 2026-11-26; do not reintroduce it.
+- The Swift Mac app (`NidusMac`) is **retired** from 2.0.0: it stays only so its last copies can update to the Electron app. Add Mac features to the web app, not to `NidusMac`.
 - Platform-operator features are **web only**.
 
 ## Deployments
@@ -48,7 +50,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
 ## Rules
 - Never push, open a PR, merge or deploy without Jonathen's explicit approval. Merge with `gh pr merge N --squash --delete-branch`.
 - Deploy Convex before web.
-- Never print or commit secrets: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `ITAM_FILES_SECRET`, `ITAM_FILES_ENCRYPTION_KEY`, deploy keys, APNs keys, App Store keys (`APPSTORE_PRIVATE_KEY`), API tokens, Entra client secrets, company AI keys (`aiSettings.apiKey`).
+- Never print or commit secrets: `STRIPE_SECRET_KEY`, `STRIPE_WEBHOOK_SECRET`, `BETTER_AUTH_SECRET`, `ITAM_FILES_SECRET`, `ITAM_FILES_ENCRYPTION_KEY`, deploy keys, APNs keys, App Store keys (`APPSTORE_PRIVATE_KEY`), R2 API tokens (`R2_ACCESS_KEY_ID`, `R2_SECRET_ACCESS_KEY`), API tokens, Entra client secrets, company AI keys (`aiSettings.apiKey`).
 - Never store uploaded images or invoices in Convex file storage (`ctx.storage.generateUploadUrl`/`store`). Use `lib/files.ts` (R2).
 - Do not set `ITAM_SIGNUP_ENABLED` on prod. Company signup is closed.
 - Keep the operator session on the shared cookie, as it works today.
@@ -74,7 +76,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `dataExports.ts` with shared `dataExport.ts` and `xlsx.ts`: export center (background CSV or XLSX jobs in file storage, 7-day retention)
   - `reportSchedules.ts` with `lib/reportSchedules.ts`: scheduled reports (#71), run by the 15-minute cron as the owner
   - `monthEndReport.ts` with shared `monthEnd.ts`: month-end report (#72), an export kind with a `period`; scheduled monthly it covers the previous month
-  - `lib/files.ts` + `files.ts`: uploaded photos/invoices/logos/favicons live in Cloudflare R2 (Worker `/files/*`, binding `FILES`), never Convex storage. See DECISIONS.md.
+  - `lib/files.ts` + `files.ts`: uploaded photos/invoices/logos/favicons live in Cloudflare R2 (Worker `/files/*`, binding `FILES`), never Convex storage. See DECISIONS.md. Installers over 80 MB go straight to R2 with a presigned PUT (`/files/direct`, shared `r2Presign.ts`).
   - `receipts.ts` with `lib/receipts.ts` and shared `receipt.ts`: staff receipts (#74), recipient-signed (signed in, or from an emailed link with no sign-in at public `/sign-receipt`), hash-verified; page `/receipts`
   - `clientErrors.ts` with shared `errors.ts`: UI error codes (NX-…) reported by the browser; operator console Errors page
   - `bugReports.ts`: bug reports from any signed-in person (`/bug-reports`, user menu → Report a bug) with recent error codes and an R2 screenshot; operator console Bug reports page. `ITAM_BUG_REPORT_EMAIL` gets an email per report

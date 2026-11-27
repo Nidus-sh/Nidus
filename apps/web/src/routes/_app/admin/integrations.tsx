@@ -14,6 +14,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { PageHeader } from "~/components/page-kit";
+import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/integrations")({
   component: IntegrationsPage,
@@ -87,14 +88,10 @@ function IntuneForm({
   const [pending, setPending] = useState(false);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Intune</h2>
-        <p className="text-sm text-muted-foreground">
-          Microsoft Graph managed devices. Use this company’s Entra app when that app has
-          DeviceManagementManagedDevices.Read.All, or save a separate application.
-        </p>
-      </div>
+    <SettingsSection
+      title="Intune"
+      description="Microsoft Graph managed devices. Use this company’s Entra app when that app has DeviceManagementManagedDevices.Read.All, or save a separate application."
+    >
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <StatusLine
           source={settings.source}
@@ -179,7 +176,7 @@ function IntuneForm({
           </FieldGroup>
         </form>
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -206,15 +203,10 @@ function DattoForm({
   const [pending, setPending] = useState(false);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Datto RMM</h2>
-        <p className="text-sm text-muted-foreground">
-          In Datto RMM, open Setup → Users, choose a user with API access, and generate API keys.
-          Paste the API URL, API key and API secret key from that user's API details. Both keys
-          stay write-only.
-        </p>
-      </div>
+    <SettingsSection
+      title="Datto RMM"
+      description="In Datto RMM, open Setup → Users, choose a user with API access, and generate API keys. Paste the API URL, API key and API secret key from that user's API details. Both keys stay write-only."
+    >
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <StatusLine
           source={settings.source}
@@ -264,7 +256,7 @@ function DattoForm({
           </FieldGroup>
         </form>
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -303,15 +295,10 @@ function FreshdeskForm({
   const [pending, setPending] = useState(false);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Freshdesk</h2>
-        <p className="text-sm text-muted-foreground">
-          Domain, API key, and webhook secret for this company. Import keeps tickets created after the
-          connector is enabled and links a recognized asset tag. Historical tickets stay untouched, and a
-          ticket never creates an asset.
-        </p>
-      </div>
+    <SettingsSection
+      title="Freshdesk"
+      description="Domain, API key, and webhook secret for this company. Import keeps tickets created after the connector is enabled and links a recognized asset tag. Historical tickets stay untouched, and a ticket never creates an asset."
+    >
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <StatusLine
           source={settings.source}
@@ -461,7 +448,7 @@ function FreshdeskForm({
           </p>
         ) : null}
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 

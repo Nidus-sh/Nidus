@@ -1445,6 +1445,8 @@ The marketing site's "Try the live demo" buttons (hero, header, mobile menu, bot
 
 ## Windows and Linux desktop app 0.2 (2026-11-22)
 
+_Superseded on 2026-11-26: the GPUI app was removed and replaced by an Electron app (see "Desktop app is Electron" below)._
+
 - `apps/desktop` (Rust + GPUI) now has every Mac section except platform-operator pages. Sections are data in `src/sections.rs` (query, rows, columns, record page, actions) and forms in `src/forms.rs`, rendered by `shell.rs`, `record.rs` and `form_view.rs`. Argument names follow the Convex validators; `NIDUS_LIVE=1 cargo test live` signs in to the dev demo and runs every list and record query plus two writes.
 - **Production or Development** is picked on the sign-in screen in every build, because Jonathen asked for it (unlike iOS, whose Release builds reach prod only). Each deployment keeps its own keyring entry; production keeps the 0.1 account name so the saved session survives the update. The choice and last company are in `<config dir>/Nidus/desktop.json`.
 - **Sign-in**: the company field accepts `acme`, `acme.nidus.sh` or a URL, and `companyUsers:signInOptions` decides which buttons show. Password sign-in asks for the two-step code when the server answers `secondFactorRequired`. Microsoft runs in the default browser through `/api/auth/mobile/sso/start` and returns to `nidus://sso?code=…` like the Mac app; the code is useless without this window's PKCE verifier. The app registers `nidus://` for the user (HKCU\Software\Classes\nidus on Windows, a hidden .desktop entry on Linux) and a second copy started with the link hands it to the running one over a local socket (Unix socket, or a per-user loopback port on Windows). If the browser does not open the app, the person can paste the link. The public demo needs no account and saves nothing.
@@ -1530,3 +1532,96 @@ Creating a new asset on web, iOS, and Mac now starts on an inventory picker (sty
 - **Connecting existing assets (`assets.linkInventory`)**: any active asset can be connected to an eligible inventory item (or changed/disconnected) from its detail page on web (`LinkAssetInventoryDialog`), iOS, and Mac. Connecting offers an explicit stock choice: **Don't change inventory count** (default), **Add 1 unit to inventory** (`+1` receipt, requires `inventory.write`), or **Pull 1 unit from inventory** (`-1` issue when stock is on hand at the chosen location), plus an optional **Mark asset as Owned** checkbox for lease buyouts.
 - **Seed parity**: `lib/demoSeed.ts` sets personal/desk hardware categories (Laptops, Desktops, Monitors, Phones, Tablets, Docking stations) to `kind: "both"` with 17 stocked hardware SKUs (keeping total seeded stock items at 50, within `LIST_CAP`) and links their seeded assets via `stockItemId`, while fixed/leased gear stays `kind: "asset"` and consumables stay `kind: "stock"`. `devSeed:reseed` wipes and re-seeds a dev company's catalog/module data in place without touching its login or branding.
 - **Files**: `packages/convex/convex/schema.ts`, `assets.ts`, `stock.ts`, `devSeed.ts`, `devSeedInvoices.ts`, `lib/demoSeed.ts`, `assetFromInventory.test.ts`, `demo.test.ts`; `apps/web/src/routes/_app/assets.new.tsx`, `assets.$assetId.tsx`, `components/link-asset-inventory-dialog.tsx`, `components/catalog-pickers.tsx`, `lib/docs.ts`; `apps/ios/Core/Backend/API.swift`, `API+Modules.swift`, `Nidus/Views/Assets/AssetFormView.swift`, `AssetDetailView.swift`, `NidusMac/Views/Assets.swift`, `Nidus.xcodeproj/project.xcproj`.
+
+## Desktop app is Electron (2026-11-26)
+
+- **The Rust + GPUI app is gone.** Jonathen asked for it to be replaced completely. Porting every Mac feature to GPUI meant about 200 more backend calls plus custom widgets (signature pad, photo grids, QR labels, two-step setup), and every later web feature would have needed a second build. `apps/desktop` is now an Electron app that shows the web app, so Windows and Linux have every web feature the day it ships. The Swift Mac app (`apps/ios/NidusMac`) is unchanged.
+- **What it is.** `src/main.js` opens one window on the last Nidus page, or `https://nidus.sh/sign-in`, which finds the company. The session is the web's own `.nidus.sh` cookie, kept in Electron's persistent profile. `src/urls.js` holds the navigation rules (tested with `npm test`): nidus.sh and company subdomains (https only) and Microsoft sign-in stay in the window. While the window is off Nidus (a sign-in in progress, including a company's own identity provider behind Entra), https pages and server redirects stay in it too. Links clicked on Nidus pages to other sites, and new-window links, open in the default browser. Only http, https and mailto ever go to the browser.
+- **Locked down.** `contextIsolation`, `sandbox` and no Node in the page. The preload only exposes `window.nidusDesktop = { platform, version }`. The user agent ends in `NidusDesktop/<version>`. Camera (scanning), notifications, clipboard and full screen are allowed for Nidus pages only. Webviews are refused. DevTools exist only in unpackaged runs.
+- **Extras.** One instance only (a second launch focuses the window). Window size and position are remembered in `<userData>/desktop.json`. There's an offline page with Try Again, a spell-check and copy/paste context menu, and downloads ask where to save, starting in Downloads. There's a hidden menu bar (Alt): Go to Dashboard, Assets, Inventory, People and Scan (Ctrl+1–5), Back and Forward, Report a Bug, User Guide, and Check for Updates (opens Get apps). `NIDUS_URL=http://acme.nidus.localhost:3000 npm start` points it at local dev.
+- **Not in the pnpm workspace** (`!apps/desktop` in `pnpm-workspace.yaml`). It has its own `package-lock.json`, so web and Convex installs, the lockfile path filter in `deploy.yml`, and `pnpm audit` never pull Electron. Electron 45 installs its binary in `postinstall` (`install-electron`).
+- **Builds.** `.github/workflows/desktop.yml` runs `npm test`, `npm audit --omit=dev`, then electron-builder on Blacksmith: Windows NSIS `.exe` plus `.zip`, Linux AppImage, `.deb` and `.tar.gz` (x64). A `desktop-v*` tag publishes a GitHub release. Version 0.3.0 continues the desktop numbering. No code signing yet, so Windows SmartScreen warns on the first run.
+- **Upload size.** The installers are about 115–120 MB, more than a Worker request body can carry. Installers now upload straight to R2 (see "Direct installer uploads to R2" below).
+- **No auto-update.** Builds reach people through operator uploads, so Check for Updates opens Get apps.
+
+## Direct installer uploads to R2 (2026-11-26)
+
+- **Why.** Uploads go through the Worker's `/files/upload`, and Cloudflare caps a request body by the nidus.sh zone plan (100 MB on Free and Pro; Workers Paid doesn't change it). The Electron installers are about 120 MB.
+- **How.** The installer ticket from `appDownloads.uploadUrl` now allows `APP_DIRECT_MAX_BYTES` (500 MB). Platform console → Apps (`postInstaller` in `apps/web/src/lib/app-installers.ts`) works in three steps:
+  1. It POSTs `{ contentType, size }` to `/files/direct?<ticket>`. The Worker checks the ticket (installers only), the type and size, and that the key is unused, then returns a presigned R2 PUT, valid 15 minutes, with the content type signed in.
+  2. The browser PUTs the file to `<account>.r2.cloudflarestorage.com` with progress.
+  3. It POSTs `/files/direct/complete?<ticket>`. The Worker reads the stored object, streams its SHA-256 (`crypto.DigestStream`), takes size and type from R2 (never from the client), deletes a wrong or oversized file, and returns the usual signed receipt. `appDownloads.publish` is unchanged.
+- **Signing.** `packages/shared/src/r2Presign.ts` implements Signature Version 4 with WebCrypto, with no SDK. It's tested against AWS's published example.
+- **Secrets (Worker only, never Convex).** `R2_ACCOUNT_ID`, `R2_ACCESS_KEY_ID` and `R2_SECRET_ACCESS_KEY`, plus `DEV_`-prefixed copies read by a preview version (`directUploadCredentials` in `lib/file-secrets.ts`). The bucket follows the binding: `nidus-files`, or `nidus-files-dev` on a preview. Until all three are set, `/files/direct` answers 503 and the console falls back to the Worker upload for installers up to 80 MB. The Worker path still holds to 80 MB (`FILE_PURPOSE_MAX_BYTES.app`) whatever the ticket says.
+- **Setup (one time).**
+  1. Create an R2 API token with Object Read & Write on `nidus-files` (and `nidus-files-dev` for previews).
+  2. Set a CORS policy on the bucket allowing `PUT` from the console hosts `https://platform.nidus.sh` and `https://admin.nidus.sh` with the `content-type` header (exact origins; the console is the only page that uploads directly).
+  3. Set the three Worker secrets with `wrangler secret put`.
+- Installers stay unencrypted in R2, as before (public builds, `isPlainStoredPurpose`), and downloads still stream through the Worker.
+
+## The Mac app is Electron too; on-device invoices and iPhone camera (2026-11-26)
+
+- **One desktop app.** Jonathen asked for the Mac app to use Electron. `apps/desktop` now builds for the Mac as well (dmg and zip, Apple silicon, macOS 27+, hardened runtime, notarized). It uses the Swift app's bundle id `sh.nidus.app.prod`, and is version **2.0.0** on every platform. The Swift `NidusMac` is retired.
+- **How Swift Mac users move.** Publish the Electron Mac `.zip` (or `.dmg`) as the Mac app on Platform console → Apps. The Swift app's updater (`MacUpdater.swift`) sees 2.0.0 > 1.25, checks the SHA-256, the same bundle id and the same Developer ID team, swaps the app and reopens it. No Swift release is needed. Everyone signs in once more, because the Electron app uses the web's cookie session, not the Swift app's bearer token.
+- **Updates from 2.0.0 on.** In the desktop app, `DesktopUpdateBanner` (web) reads `appDownloads:downloads` for this OS. When a newer version is published, it offers **Update and restart**, gets `downloadLink`, and hands it to `src/updater.js`. The updater only accepts Nidus `/files/` links, streams the file and checks the published SHA-256, then installs:
+  - **Mac:** the `.zip` or `.dmg`, after `codesign --verify --deep --strict`, the same team and the same bundle id. The copy is swapped after the app quits, with rollback, then reopened.
+  - **Windows:** the NSIS `.exe`, run silently with `/S --force-run`.
+  - **Linux:** replaces the running AppImage. A `.deb` or `.tar.gz` is saved to Downloads instead.
+  - Publish the `.exe` for Windows and the `.AppImage` for Linux, so updates install by themselves.
+- **Reading invoices on a Mac.** `native/invoice-reader` is a command-line helper that compiles the iOS app's `OnDeviceInvoiceReader.swift` unchanged (same concurrency settings as the iOS project), bundled at `Resources/native/nidus-invoice-reader`. The web's `InvoiceReview` asks `window.nidusDesktop.invoiceReader.status()`. When Apple Intelligence is available, **Read invoice** shows even without a company AI key. It downloads the invoice's signed `/files/` URL in the main process, reads it on the Mac, and saves with `invoiceImport:saveDeviceRead` (`readBy: "apple:on-device"`, as iOS does). The company's own categories are offered for the read to choose from. Windows, Linux and browsers keep the company-key read.
+- **iPhone as the camera.** The web scanner (`/scan`) lists cameras once one is open. It prefers a phone camera (`lib/camera-choice.ts`: an iPhone via Continuity Camera, or a Phone Link camera on Windows) unless the person picked one; the pick is remembered in localStorage. On a Mac with no iPhone listed, it explains Continuity Camera. The Electron Mac build has `NSCameraUsageDescription` and the camera entitlement, and asks macOS for camera access (`systemPreferences.askForMediaAccess`) when a Nidus page wants video.
+- **Security.** IPC handlers answer only Nidus pages (`event.senderFrame.url`). The preload exposes only `platform`, `version`, `updates` and, on the Mac, `invoiceReader`.
+- **Not done yet.** No Developer ID Application certificate is in this Mac's keychain, so `npm run dist:mac` stops until one is added (Xcode → Settings → Accounts → Manage Certificates). Unsigned packaging was checked. The Windows build is not code-signed, so SmartScreen warns. Nothing has been run in a window yet.
+
+
+## Desktop app feels like a desktop app (2026-11-26)
+
+- Jonathen chose desktop polish on the web app over a separate desktop UI, so there is still one interface and every web feature reaches the desktop the same day.
+- **Window.** The page draws its own title strip:
+  - `desktopInitScript` in `__root.tsx` sets `<html data-desktop="mac|windows|linux">` before first paint, from `window.nidusDesktop.platform`.
+  - `app.css` reserves `--desktop-titlebar` (28px on Mac, `env(titlebar-area-height)` on Windows, 0 on Linux, which keeps its native frame) and adds a `.desktop-titlebar` drag strip.
+  - **Mac:** `titleBarStyle: "hidden"`, with the traffic lights at 14,7 and `vibrancy: "sidebar"`. Inside the app shell (`desktop-shell` class, from `DesktopIntegration`) the page background goes transparent, so the sidebar and strip show the material.
+  - **Windows:** `titleBarOverlay` with transparent caption buttons whose symbol color follows light or dark.
+- **Layout.** In the desktop app the sidebar uses shadcn's `inset` variant (flush sidebar, page in a rounded card) instead of `floating`.
+- **Windows and tabs.**
+  - File → New Window (⌘/Ctrl+Shift+N).
+  - On a Mac, File → New Tab (⌘T): native window tabs via `tabbingIdentifier: "nidus"`.
+  - A Nidus link opened in a new tab (⌘-click, `target=_blank`) opens a new app window. Files and other sites still go to the browser. Right-click a Nidus link for Open Link in New Window, or New Tab on a Mac.
+- **Alerts.** `DesktopIntegration` keeps the Dock or launcher badge at `notifications.unreadCount` (`app.setBadgeCount`; Windows has no taskbar badge yet). It shows a native notification for each alert that arrives while the app is open, never for ones already unread at launch. Clicking it opens the Inbox in that window. Both go over IPC (`badge:set`, `notify`), and only from Nidus pages.
+- `NIDUS_FILES_ORIGIN` (unpackaged runs only) lets local development read invoice files that dev Convex signs for the preview Worker's host.
+
+## Desktop: no marketing pages, sign-in fits, dev servers, icon (2026-11-26)
+
+- **No marketing site in the app.** `urls.marketingTarget` covers full loads, redirects and in-app (router) navigations.
+  - The public home (nidus.sh `/`, where exiting the demo lands) becomes `/sign-in`.
+  - The guide, pricing, legal, help and feature pages open in the browser instead.
+  - A company host's `/` is the app and is left alone.
+- **Sign-in never scrolls.** In the desktop app `AuthLayout` is exactly the window's height below the title strip. If the window is very short, only the form column scrolls, and the side panel shrinks. The minimum window height is 600.
+- **The old desktop app was also replaced, and the redesign changed the web's sidebar.**
+  - The desktop sidebar is solid and neutral, not translucent: the Mac vibrancy washed out the text.
+  - The page header is shadcn's inset layout (sidebar toggle, divider, breadcrumb).
+  - The window chrome follows the page's light or dark (`theme:set` from `desktopInitScript`) without changing the system theme, so Nidus's "System" setting keeps working.
+  - Scan shows in the desktop sidebar (the web hides it on wide screens).
+- **Development runs** (`npm start`, unpackaged):
+  - They keep their own profile (`Nidus for IT (Development)`).
+  - A **Developer → Server** menu restarts on one of three servers: Production (nidus.sh); Development via the hosted preview Worker on dev Convex; or Development via this checkout on 127.0.0.1:43123 on dev Convex, whose file links are signed for the preview host.
+  - `npm run dev:local` starts `pnpm --filter web dev` when it isn't running, then opens the app on it. `NIDUS_URL` still overrides everything.
+- **Icon.** `build/icon.png` comes from the Mac app's icon art (`apps/ios/NidusMac/Assets.xcassets/AppIcon.appiconset`, the nest mark): Apple's rounded icon shape on a transparent 1024 canvas, made by `npm run icon` (`scripts/make-icon.swift`). Dev runs set it as the Dock icon.
+- **Mac icon follows the system's icon style** (2026-11-26, later). `apps/desktop/build/Nidus.icon` is an Icon Composer document: a dark solid fill and the nest mark as four SVG layers (roof, nest, inner arc, egg), using the logo.svg geometry and the app icon's colors. electron-builder compiles it with `actool` (Xcode 26+) into `Assets.car` with `CFBundleIconName`, so macOS can show it in default, dark, clear or tinted. `build/icon.png` (`npm run icon`) stays the fallback `.icns` and the Windows and Linux icon.
+- **Traffic lights** sit at 20,20, as in Apple's sidebar apps. The Mac sidebar header leaves 2.75rem for them, and sign-in pages keep a 44px top strip. The collapsed (icon) sidebar is 4.5rem wide on a Mac so the lights fit; its icons are centered and it scrolls (shadcn hides its overflow).
+- **Mac menus match the Swift Mac app** (`NidusCommands` on SwiftUI's standard menus):
+  - **Nidus for IT:** About (the standard About panel), Check for Updates…, Settings… (⌘,), Services, Hide, Quit.
+  - **File:** New Window (⌘N), New Tab (⌘T), Close.
+  - **Edit**
+  - **View:** Toggle Sidebar (⌃⌘S), Reload (⌘R), zoom, Full Screen.
+  - **Go:** Dashboard, Inbox, Assets, Inventory, People, Locations, Reports, Projects and Scan on ⌘1–⌘9, then Back (⌘[) and Forward.
+  - **Window**
+  - **Help:** Nidus User Guide, Report a Bug….
+  - Windows and Linux get the same menus under Alt.
+- **Dev runs say "Nidus for IT".** `scripts/dev-bundle.mjs` (after install and before `npm start` / `dev:local`) renames `node_modules/electron`'s app bundle, compiles `build/Nidus.icon` into it (Assets.car, `CFBundleIconName`), re-signs it ad hoc, and refreshes Launch Services. So the menu bar, the Dock and the icon styles match the packaged app.
+- **Collapsed sidebar.** Search and the profile button are centered. Each section starts with a thin rule and a chevron whose tooltip names it, and clicking folds the section like its label does in the full sidebar. The section with the current page can't be folded, and sections are no longer forced open in icon mode.
+- **Icon layers are filled outlines.** Icon Composer's glass closes an open stroked path with a straight edge, which drew a line across the mark. `scripts/make-icon-layers.swift` writes each arc as a filled outline (CoreGraphics stroke-to-path of the logo.svg geometry). `npm run icon` rebuilds the layers and the flat `icon.png`.
+- **Dev bundle file name.** The Dock's hover label is the bundle's file name, so `dev-bundle.mjs` also renames `Electron.app` to `Nidus for IT.app` and points `node_modules/electron/path.txt` at it.
+- **Collapsed sidebar sections.** Each section starts with a short rule that becomes the section's name on hover or keyboard focus (and has a `title`). A folded section shows three dots; clicking folds or unfolds.
+- **Collapsed sidebar, again.** Each section's marker is a short bar (three dots when folded) with a tooltip naming the section. Each page icon's tooltip names its page with its section under it.
+- **Sidebar tint.** In the desktop app the sidebar mixes in 7% of the company accent (`--sidebar-primary`), 14% on hover and selection. In dark mode it is a shade below the page's company-tinted `--background`, so the sidebar and page read as one palette.

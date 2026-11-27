@@ -13,6 +13,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/finance")({
   head: () => ({ meta: [{ title: "Finance · Nidus" }] }),
@@ -67,14 +68,10 @@ function FinancePage() {
         fiscalYearStartMonth={policy.fiscalYearStartMonth}
       />
       <TimeZoneCard key={policy.timeZone} timeZone={policy.timeZone} timeZoneSet={policy.timeZoneSet} />
-      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">By category</h2>
-          <p className="text-sm text-muted-foreground">
-            Give a category its own life, for example 60 months for servers. Blank follows the company ({policy.effectiveMonths}{" "}
-            months).
-          </p>
-        </div>
+      <SettingsSection
+        title="By category"
+        description={<>Give a category its own life, for example 60 months for servers. Blank follows the company ({policy.effectiveMonths}{" "} months).</>}
+      >
         <TableFrame>
           <Table>
             <TableHeader>
@@ -102,7 +99,7 @@ function FinancePage() {
             </TableBody>
           </Table>
         </TableFrame>
-      </section>
+      </SettingsSection>
     </div>
   );
 }
@@ -125,14 +122,10 @@ function PolicyCard({
   const read = readMonths(months, maxMonths);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Depreciation and fiscal year</h2>
-        <p className="text-sm text-muted-foreground">
-          Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. Only
-          owned assets depreciate: leased, rented, and vendor-managed gear has no book value. The fiscal year sets which purchases count against each year&apos;s budget.
-        </p>
-      </div>
+    <SettingsSection
+      title="Depreciation and fiscal year"
+      description="Book value is straight-line from the purchase date to zero. Reports, the dashboard, and asset pages use it. Only owned assets depreciate: leased, rented, and vendor-managed gear has no book value. The fiscal year sets which purchases count against each year&apos;s budget."
+    >
       <form
         className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
         onSubmit={(event) => {
@@ -174,7 +167,7 @@ function PolicyCard({
           Save
         </Button>
       </form>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -207,14 +200,10 @@ function TimeZoneCard({ timeZone, timeZoneSet }: { timeZone: string; timeZoneSet
   }
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Time zone</h2>
-        <p className="text-sm text-muted-foreground">
-          Where a month starts and ends for the month-end report, and the day and hour scheduled reports run.
-          {timeZoneSet ? null : " Not set yet, so UTC is used."}
-        </p>
-      </div>
+    <SettingsSection
+      title="Time zone"
+      description={<>Where a month starts and ends for the month-end report, and the day and hour scheduled reports run. {timeZoneSet ? null : " Not set yet, so UTC is used."}</>}
+    >
       <form
         className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
         onSubmit={(event) => {
@@ -241,7 +230,7 @@ function TimeZoneCard({ timeZone, timeZoneSet }: { timeZone: string; timeZoneSet
           Save
         </Button>
       </form>
-    </section>
+    </SettingsSection>
   );
 }
 

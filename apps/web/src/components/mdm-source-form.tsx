@@ -9,6 +9,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Textarea } from "~/components/ui/textarea";
+import { SettingsSection } from "~/components/settings-section";
 
 type Settings = {
   provider: MdmSource;
@@ -63,14 +64,11 @@ export function MdmSourceForm({ settings }: { settings: Settings }) {
   const id = (key: string) => `${settings.provider}-${key}`;
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="flex items-center gap-2 font-medium">
-          {settings.label}
-          {!settings.entitled ? <Badge variant="secondary">Needs the Datto add-on</Badge> : null}
-        </h2>
-        <p className="text-sm text-muted-foreground">{copy.intro}</p>
-      </div>
+    <SettingsSection
+      title={<span className="flex items-center gap-2">{settings.label}
+          {!settings.entitled ? <Badge variant="secondary">Needs the Datto add-on</Badge> : null}</span>}
+      description={copy.intro}
+    >
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
         <p className="text-sm text-muted-foreground">
           {settings.problem ??
@@ -126,6 +124,6 @@ export function MdmSourceForm({ settings }: { settings: Settings }) {
           </FieldGroup>
         </form>
       </div>
-    </section>
+    </SettingsSection>
   );
 }

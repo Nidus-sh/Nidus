@@ -1,0 +1,1225 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nidus — iOS App Store Headers</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #d4d4d8;
+    font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    color: #18181b;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* Shared Nidus canvas aesthetic (matches marketing-ads/src/ads.html) */
+  .banner {
+    position: relative;
+    overflow: hidden;
+    background: #fafafa;
+    margin-bottom: 48px;
+  }
+  .banner::before {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(64rem 34rem at 78% -8rem, rgba(245, 158, 11, 0.18), transparent 68%),
+      radial-gradient(48rem 28rem at 6% 8rem, rgba(251, 191, 36, 0.14), transparent 70%),
+      radial-gradient(44rem 24rem at 62% 108%, rgba(31, 138, 123, 0.10), transparent 70%);
+  }
+  .banner::after {
+    content: "";
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(24, 24, 27, 0.055) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(24, 24, 27, 0.055) 1px, transparent 1px);
+    background-size: 48px 48px;
+    -webkit-mask-image: radial-gradient(ellipse 92% 78% at 50% 10%, #000 35%, transparent 88%);
+    mask-image: radial-gradient(ellipse 92% 78% at 50% 10%, #000 35%, transparent 88%);
+  }
+  .banner > * { position: relative; z-index: 1; }
+
+  /* Brand lockup */
+  .brand-row {
+    display: flex;
+    align-items: center;
+    gap: 18px;
+  }
+  .app-icon {
+    width: 72px;
+    height: 72px;
+    border-radius: 17px;
+    box-shadow: 0 12px 28px -6px rgba(24, 24, 27, 0.28), 0 0 0 1px rgba(24, 24, 27, 0.08);
+    display: block;
+    flex: none;
+  }
+  .brand-text {
+    display: flex;
+    flex-direction: column;
+    gap: 2px;
+  }
+  .brand-name {
+    font-size: 36px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    line-height: 1.05;
+    color: #18181b;
+  }
+  .brand-tag {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 13px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #71717a;
+  }
+
+  .pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    border: 1.5px solid rgba(24, 24, 27, 0.16);
+    background: rgba(255, 255, 255, 0.78);
+    backdrop-filter: blur(8px);
+    border-radius: 999px;
+    padding: 9px 18px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 14px;
+    font-weight: 600;
+    letter-spacing: 0.14em;
+    text-transform: uppercase;
+    color: #27272a;
+  }
+  .pill i {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #f59e0b;
+    box-shadow: 0 0 0 3px rgba(245, 158, 11, 0.22);
+  }
+
+  h1 {
+    font-weight: 700;
+    letter-spacing: -0.032em;
+    line-height: 1.03;
+    color: #18181b;
+  }
+  .sub {
+    color: #52525b;
+    font-weight: 400;
+    line-height: 1.38;
+  }
+
+  .chips {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 12px;
+  }
+  .chip {
+    display: inline-flex;
+    align-items: center;
+    gap: 9px;
+    padding: 11px 18px;
+    border-radius: 12px;
+    background: #ffffff;
+    border: 1px solid #e4e4e7;
+    box-shadow: 0 2px 6px rgba(24, 24, 27, 0.04);
+    font-size: 18px;
+    font-weight: 600;
+    color: #27272a;
+  }
+  .chip svg {
+    width: 19px;
+    height: 19px;
+    stroke: #18181b;
+    flex: none;
+  }
+  .chip.accent svg { stroke: #d97706; }
+
+  /* Native iPhone Hardware Frame */
+  .iphone {
+    width: 392px;
+    height: 836px;
+    border-radius: 58px;
+    background: #18181b;
+    padding: 12px;
+    box-shadow:
+      0 50px 100px -24px rgba(24, 24, 27, 0.34),
+      0 18px 36px -14px rgba(24, 24, 27, 0.22),
+      inset 0 0 0 2px rgba(255, 255, 255, 0.18);
+    position: relative;
+  }
+  .iphone-screen {
+    width: 100%;
+    height: 100%;
+    border-radius: 47px;
+    overflow: hidden;
+    background: #f4f4f6;
+    display: flex;
+    flex-direction: column;
+    position: relative;
+  }
+  .iphone-screen.dark {
+    background: #121215;
+    color: #fafafa;
+  }
+
+  /* Status bar + Dynamic Island */
+  .status-bar {
+    height: 52px;
+    padding: 15px 28px 0;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+    position: relative;
+    z-index: 5;
+    flex: none;
+  }
+  .island {
+    position: absolute;
+    left: 50%;
+    top: 12px;
+    transform: translateX(-50%);
+    width: 112px;
+    height: 31px;
+    border-radius: 999px;
+    background: #09090b;
+  }
+  .status-icons {
+    display: flex;
+    align-items: center;
+    gap: 6px;
+  }
+  .battery {
+    width: 24px;
+    height: 11px;
+    border: 1.5px solid currentColor;
+    border-radius: 3.5px;
+    padding: 1.5px;
+    display: flex;
+    align-items: center;
+  }
+  .battery::before {
+    content: "";
+    display: block;
+    width: 100%;
+    height: 100%;
+    background: currentColor;
+    border-radius: 1.5px;
+  }
+
+  /* Home Screen UI inside Front iPhone */
+  .ios-body {
+    padding: 10px 18px 0;
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    gap: 13px;
+  }
+  .ios-nav {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .ios-nav-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .tenant-badge {
+    width: 34px;
+    height: 34px;
+    border-radius: 10px;
+    background: #143531;
+    color: #fafafa;
+    font-size: 13px;
+    font-weight: 700;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    letter-spacing: 0.02em;
+  }
+  .ios-title {
+    font-size: 21px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #18181b;
+    line-height: 1.1;
+  }
+  .ios-subtitle {
+    font-size: 12px;
+    color: #71717a;
+    font-weight: 500;
+  }
+  .scan-cta {
+    display: inline-flex;
+    align-items: center;
+    gap: 6px;
+    background: #18181b;
+    color: #fafafa;
+    border-radius: 999px;
+    padding: 8px 13px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+
+  .kpi-grid {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 10px;
+  }
+  .kpi-card {
+    background: #ffffff;
+    border-radius: 16px;
+    padding: 12px 14px;
+    box-shadow: 0 1px 3px rgba(24, 24, 27, 0.05);
+    border: 1px solid rgba(24, 24, 27, 0.05);
+  }
+  .kpi-label {
+    font-size: 11.5px;
+    font-weight: 600;
+    color: #71717a;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .kpi-dot {
+    width: 7px;
+    height: 7px;
+    border-radius: 50%;
+  }
+  .kpi-val {
+    font-size: 26px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: #18181b;
+    margin-top: 3px;
+    line-height: 1.1;
+  }
+  .kpi-meta {
+    font-size: 11px;
+    color: #71717a;
+    margin-top: 2px;
+  }
+
+  .section-label {
+    font-size: 11.5px;
+    font-weight: 700;
+    letter-spacing: 0.08em;
+    text-transform: uppercase;
+    color: #71717a;
+    padding: 2px 2px 0;
+  }
+
+  .asset-hero {
+    background: #ffffff;
+    border-radius: 18px;
+    padding: 14px;
+    border: 1px solid rgba(24, 24, 27, 0.07);
+    box-shadow: 0 6px 18px -6px rgba(24, 24, 27, 0.08);
+    display: flex;
+    flex-direction: column;
+    gap: 10px;
+  }
+  .asset-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 10px;
+  }
+  .asset-tag {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    font-weight: 600;
+    background: #f4f4f5;
+    color: #27272a;
+    padding: 4px 9px;
+    border-radius: 7px;
+    border: 1px solid #e4e4e7;
+  }
+  .status-pill {
+    font-size: 11.5px;
+    font-weight: 600;
+    padding: 4px 10px;
+    border-radius: 999px;
+    background: #ecfdf5;
+    color: #047857;
+    border: 1px solid #a7f3d0;
+  }
+  .asset-name {
+    font-size: 16.5px;
+    font-weight: 700;
+    color: #18181b;
+    letter-spacing: -0.015em;
+  }
+  .asset-sub {
+    font-size: 12.5px;
+    color: #52525b;
+    margin-top: 2px;
+  }
+  .asset-footer {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding-top: 9px;
+    border-top: 1px solid #f4f4f5;
+    font-size: 12px;
+    color: #52525b;
+  }
+  .signed-ok {
+    display: inline-flex;
+    align-items: center;
+    gap: 5px;
+    color: #0f766e;
+    font-weight: 600;
+  }
+
+  .list-card {
+    background: #ffffff;
+    border-radius: 16px;
+    border: 1px solid rgba(24, 24, 27, 0.05);
+    overflow: hidden;
+  }
+  .list-row {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    padding: 11px 14px;
+    border-bottom: 1px solid #f4f4f5;
+    gap: 10px;
+  }
+  .list-row:last-child { border-bottom: none; }
+  .row-left {
+    display: flex;
+    align-items: center;
+    gap: 10px;
+  }
+  .row-badge {
+    width: 28px;
+    height: 28px;
+    border-radius: 8px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    font-size: 12px;
+    font-weight: 700;
+    flex: none;
+  }
+  .row-title {
+    font-size: 13px;
+    font-weight: 600;
+    color: #18181b;
+    line-height: 1.2;
+  }
+  .row-sub {
+    font-size: 11.5px;
+    color: #71717a;
+    margin-top: 1px;
+  }
+  .chev { color: #a1a1aa; font-size: 14px; font-weight: 600; }
+
+  /* Floating iOS Tab Bar */
+  .tab-bar {
+    margin: auto 14px 14px;
+    background: rgba(255, 255, 255, 0.92);
+    border: 1px solid rgba(24, 24, 27, 0.08);
+    box-shadow: 0 10px 24px -8px rgba(24, 24, 27, 0.16);
+    border-radius: 26px;
+    padding: 9px 10px;
+    display: grid;
+    grid-template-columns: repeat(5, 1fr);
+    text-align: center;
+  }
+  .tab-item {
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: 3px;
+    font-size: 9.5px;
+    font-weight: 600;
+    color: #71717a;
+  }
+  .tab-item.active { color: #143531; }
+  .tab-item svg { width: 18px; height: 18px; }
+
+  /* Scanner Screen UI inside Secondary iPhone */
+  .scanner-body {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    padding: 14px 20px 22px;
+    background:
+      radial-gradient(circle at 50% 36%, rgba(245, 158, 11, 0.16), transparent 56%),
+      linear-gradient(180deg, #16161a 0%, #0e0e11 100%);
+  }
+  .scanner-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    font-size: 14px;
+    font-weight: 600;
+    color: #e4e4e7;
+  }
+  .scanner-pill {
+    background: rgba(255, 255, 255, 0.12);
+    border: 1px solid rgba(255, 255, 255, 0.14);
+    border-radius: 999px;
+    padding: 5px 12px;
+    font-size: 12px;
+    color: #fafafa;
+  }
+  .reticle-wrap {
+    flex: 1;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    gap: 18px;
+  }
+  .reticle {
+    width: 214px;
+    height: 214px;
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    background: rgba(255, 255, 255, 0.04);
+    border-radius: 24px;
+  }
+  .corner {
+    position: absolute;
+    width: 34px;
+    height: 34px;
+    border-color: #f59e0b;
+    border-style: solid;
+  }
+  .c-tl { top: 0; left: 0; border-width: 4px 0 0 4px; border-top-left-radius: 18px; }
+  .c-tr { top: 0; right: 0; border-width: 4px 4px 0 0; border-top-right-radius: 18px; }
+  .c-bl { bottom: 0; left: 0; border-width: 0 0 4px 4px; border-bottom-left-radius: 18px; }
+  .c-br { bottom: 0; right: 0; border-width: 0 4px 4px 0; border-bottom-right-radius: 18px; }
+
+  .qr-card {
+    width: 144px;
+    height: 144px;
+    background: #ffffff;
+    border-radius: 14px;
+    padding: 12px;
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    justify-content: space-between;
+    box-shadow: 0 14px 30px rgba(0, 0, 0, 0.45);
+  }
+  .qr-label {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 11px;
+    font-weight: 700;
+    color: #18181b;
+    letter-spacing: 0.08em;
+  }
+  .scan-line {
+    position: absolute;
+    left: 16px;
+    right: 16px;
+    top: 50%;
+    height: 2px;
+    background: linear-gradient(90deg, transparent, #f59e0b, transparent);
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.9);
+  }
+  .scan-hint {
+    font-size: 13px;
+    color: #a1a1aa;
+    font-weight: 500;
+  }
+  .scan-sheet {
+    background: rgba(30, 30, 35, 0.95);
+    border: 1px solid rgba(255, 255, 255, 0.12);
+    border-radius: 22px;
+    padding: 16px;
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sheet-head {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .sheet-tag {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 12px;
+    font-weight: 600;
+    color: #fbbf24;
+  }
+  .sheet-title {
+    font-size: 16px;
+    font-weight: 700;
+    color: #fafafa;
+  }
+  .sheet-sub {
+    font-size: 12.5px;
+    color: #a1a1aa;
+  }
+  .sheet-btns {
+    display: grid;
+    grid-template-columns: 1fr 1fr;
+    gap: 8px;
+  }
+  .s-btn {
+    text-align: center;
+    padding: 10px;
+    border-radius: 12px;
+    font-size: 13px;
+    font-weight: 600;
+  }
+  .s-btn.primary { background: #f59e0b; color: #18181b; }
+  .s-btn.ghost { background: rgba(255, 255, 255, 0.1); color: #fafafa; }
+
+  /* Receipt Screen UI inside Third iPhone (4320x1080 wide banner) */
+  .receipt-card {
+    background: #ffffff;
+    border-radius: 18px;
+    padding: 16px;
+    border: 1px solid rgba(24, 24, 27, 0.06);
+    box-shadow: 0 4px 14px rgba(24, 24, 27, 0.05);
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  .sig-box {
+    height: 112px;
+    border-radius: 14px;
+    background: #fafafa;
+    border: 1.5px dashed #d4d4d8;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    position: relative;
+  }
+  .sig-hash {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 10.5px;
+    color: #71717a;
+    background: #f4f4f5;
+    padding: 6px 10px;
+    border-radius: 8px;
+    text-align: center;
+  }
+
+  /* ============================================================
+     1) 1920 x 1080 — App Store Connect Promotional / Hero Banner
+     ============================================================ */
+  #appstore-16x9 {
+    width: 1920px;
+    height: 1080px;
+    padding: 88px 104px;
+    display: flex;
+    align-items: center;
+  }
+  #appstore-16x9 .copy {
+    width: 820px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  #appstore-16x9 .pill { margin-top: 52px; }
+  #appstore-16x9 h1 {
+    font-size: 86px;
+    margin-top: 26px;
+    max-width: 780px;
+  }
+  #appstore-16x9 .sub {
+    font-size: 31px;
+    margin-top: 26px;
+    max-width: 680px;
+  }
+  #appstore-16x9 .chips {
+    margin-top: 40px;
+    display: grid;
+    grid-template-columns: max-content max-content;
+    gap: 12px;
+  }
+  #appstore-16x9 .phone-stage {
+    position: absolute;
+    right: 92px;
+    top: 96px;
+    width: 820px;
+    height: 920px;
+  }
+  #appstore-16x9 .phone-back {
+    position: absolute;
+    right: 12px;
+    top: 58px;
+    transform: rotate(3.2deg) scale(0.95);
+  }
+  #appstore-16x9 .phone-front {
+    position: absolute;
+    left: 36px;
+    top: 8px;
+    transform: rotate(-1.5deg);
+  }
+
+  /* ============================================================
+     2) 4320 x 1080 — App Store Connect Featured Ultrawide Banner
+     ============================================================ */
+  #appstore-wide {
+    width: 4320px;
+    height: 1080px;
+    padding: 0 360px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    gap: 160px;
+  }
+  #appstore-wide .copy {
+    width: 1440px;
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  #appstore-wide .app-icon { width: 88px; height: 88px; border-radius: 21px; }
+  #appstore-wide .brand-name { font-size: 46px; }
+  #appstore-wide .brand-tag { font-size: 16px; }
+  #appstore-wide .pill { margin-top: 44px; font-size: 16px; padding: 11px 22px; }
+  #appstore-wide h1 {
+    font-size: 108px;
+    margin-top: 24px;
+    max-width: 1460px;
+  }
+  #appstore-wide .sub {
+    font-size: 36px;
+    margin-top: 24px;
+    max-width: 1180px;
+  }
+  #appstore-wide .chips { margin-top: 42px; gap: 16px; }
+  #appstore-wide .chip { font-size: 21px; padding: 13px 22px; border-radius: 14px; }
+
+  #appstore-wide .wide-stage {
+    position: relative;
+    width: 1760px;
+    height: 1080px;
+    flex: none;
+  }
+  #appstore-wide .w-phone-1 {
+    position: absolute;
+    left: 20px;
+    top: 130px;
+    transform: rotate(-3deg) scale(1.02);
+  }
+  #appstore-wide .w-phone-2 {
+    position: absolute;
+    left: 470px;
+    top: 76px;
+    transform: rotate(0deg) scale(1.08);
+    z-index: 3;
+  }
+  #appstore-wide .w-phone-3 {
+    position: absolute;
+    left: 950px;
+    top: 140px;
+    transform: rotate(3deg) scale(1.02);
+    z-index: 2;
+  }
+</style>
+</head>
+<body>
+
+<!-- =================================================================
+     1) 1920 x 1080 — App Store Connect Promotional / Hero Banner
+     ================================================================= -->
+<div class="banner" id="appstore-16x9">
+  <div class="copy">
+    <div class="brand-row">
+      <img class="app-icon" src="../../apps/ios/Nidus/Assets.xcassets/AppIcon.appiconset/AppIcon.png" alt="Nidus App Icon">
+      <div class="brand-text">
+        <div class="brand-name">Nidus</div>
+        <div class="brand-tag">IT Asset &amp; Inventory</div>
+      </div>
+    </div>
+
+    <div class="pill"><i></i>Built by IT, for IT</div>
+
+    <h1>Every device, right in your pocket.</h1>
+    <p class="sub">Scan QR labels, hand off gear with a signature, and track live stock across every location.</p>
+
+    <div class="chips">
+      <span class="chip accent">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+        Instant QR Scan
+      </span>
+      <span class="chip">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+        Signed Handoffs
+      </span>
+      <span class="chip">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        Live Stock Counts
+      </span>
+      <span class="chip">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M12 22s8-4 8-10V5l-8-3-8 3v7c0 6 8 10 8 10"/><path d="m9 12 2 2 4-4"/></svg>
+        Entra &amp; Intune Sync
+      </span>
+    </div>
+  </div>
+
+  <div class="phone-stage">
+    <!-- Secondary iPhone: QR Scanner -->
+    <div class="iphone phone-back">
+      <div class="iphone-screen dark">
+        <div class="status-bar">
+          <span>9:41</span>
+          <div class="island"></div>
+          <div class="status-icons"><div class="battery"></div></div>
+        </div>
+        <div class="scanner-body">
+          <div class="scanner-top">
+            <span>Scan Asset</span>
+            <span class="scanner-pill">Torch Off</span>
+          </div>
+          <div class="reticle-wrap">
+            <div class="reticle">
+              <div class="corner c-tl"></div>
+              <div class="corner c-tr"></div>
+              <div class="corner c-bl"></div>
+              <div class="corner c-br"></div>
+              <div class="qr-card">
+                <svg width="96" height="96" viewBox="0 0 21 21" fill="#18181b">
+                  <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2zm12-2h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2zM0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z"/>
+                  <rect x="9" y="1" width="2" height="2"/><rect x="11" y="3" width="2" height="2"/><rect x="9" y="5" width="2" height="2"/>
+                  <rect x="1" y="9" width="2" height="2"/><rect x="5" y="9" width="2" height="2"/><rect x="9" y="9" width="3" height="3"/>
+                  <rect x="14" y="9" width="2" height="2"/><rect x="18" y="9" width="2" height="2"/><rect x="9" y="14" width="2" height="2"/>
+                  <rect x="12" y="13" width="2" height="3"/><rect x="16" y="13" width="2" height="2"/><rect x="19" y="14" width="2" height="3"/>
+                  <rect x="10" y="18" width="3" height="2"/><rect x="15" y="17" width="3" height="3"/>
+                </svg>
+                <div class="qr-label">AST-0412</div>
+              </div>
+              <div class="scan-line"></div>
+            </div>
+            <div class="scan-hint">Point camera at any Nidus QR label</div>
+          </div>
+          <div class="scan-sheet">
+            <div class="sheet-head">
+              <span class="sheet-tag">AST-0412 · MATCHED</span>
+              <span style="font-size:11px;color:#34d399;font-weight:600;">In Stock</span>
+            </div>
+            <div>
+              <div class="sheet-title">MacBook Pro 14" (M4)</div>
+              <div class="sheet-sub">HQ Stockroom · Shelf B2 · Serial C02Z4K</div>
+            </div>
+            <div class="sheet-btns">
+              <div class="s-btn primary">Assign &amp; Sign</div>
+              <div class="s-btn ghost">Inspect</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Front iPhone: Nidus iOS Home / Live Asset -->
+    <div class="iphone phone-front">
+      <div class="iphone-screen">
+        <div class="status-bar">
+          <span>9:41</span>
+          <div class="island"></div>
+          <div class="status-icons"><div class="battery"></div></div>
+        </div>
+        <div class="ios-body">
+          <div class="ios-nav">
+            <div class="ios-nav-left">
+              <div class="tenant-badge">AC</div>
+              <div>
+                <div class="ios-title">Acme Corp</div>
+                <div class="ios-subtitle">Good morning, Priya</div>
+              </div>
+            </div>
+            <div class="scan-cta">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>
+              Scan
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Active assets <span class="kpi-dot" style="background:#1f8a7b"></span></div>
+              <div class="kpi-val">287</div>
+              <div class="kpi-meta">Synced via Intune</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Assigned <span class="kpi-dot" style="background:#18181b"></span></div>
+              <div class="kpi-val">154</div>
+              <div class="kpi-meta">98% signed receipts</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">In stock <span class="kpi-dot" style="background:#059669"></span></div>
+              <div class="kpi-val">91</div>
+              <div class="kpi-meta">Across 4 locations</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Low stock <span class="kpi-dot" style="background:#f59e0b"></span></div>
+              <div class="kpi-val">3</div>
+              <div class="kpi-meta">Reorder alerts active</div>
+            </div>
+          </div>
+
+          <div class="section-label">Last Scanned</div>
+          <div class="asset-hero">
+            <div class="asset-top">
+              <span class="asset-tag">AST-0412</span>
+              <span class="status-pill">Assigned</span>
+            </div>
+            <div>
+              <div class="asset-name">MacBook Pro 14" (M4 Pro)</div>
+              <div class="asset-sub">Held by Priya Hughes · Engineering</div>
+            </div>
+            <div class="asset-footer">
+              <span>HQ · Floor 3</span>
+              <span class="signed-ok">✓ Receipt signed</span>
+            </div>
+          </div>
+
+          <div class="section-label">Needs Attention</div>
+          <div class="list-card">
+            <div class="list-row">
+              <div class="row-left">
+                <div class="row-badge" style="background:#fef3c7;color:#b45309">8</div>
+                <div>
+                  <div class="row-title">Devices waiting for approval</div>
+                  <div class="row-sub">Discovered from Intune &amp; Jamf</div>
+                </div>
+              </div>
+              <span class="chev">›</span>
+            </div>
+            <div class="list-row">
+              <div class="row-left">
+                <div class="row-badge" style="background:#e0f2fe;color:#0369a1">4</div>
+                <div>
+                  <div class="row-title">Pending handoff receipts</div>
+                  <div class="row-sub">Waiting for staff signature</div>
+                </div>
+              </div>
+              <span class="chev">›</span>
+            </div>
+            <div class="list-row">
+              <div class="row-left">
+                <div class="row-badge" style="background:#fee2e2;color:#b91c1c">3</div>
+                <div>
+                  <div class="row-title">USB-C Docks below reorder point</div>
+                  <div class="row-sub">2 remaining in HQ Stockroom</div>
+                </div>
+              </div>
+              <span class="chev">›</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-bar">
+          <div class="tab-item active">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            Home
+          </div>
+          <div class="tab-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+            Assets
+          </div>
+          <div class="tab-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+            Inventory
+          </div>
+          <div class="tab-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+            People
+          </div>
+          <div class="tab-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            Search
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- =================================================================
+     2) 4320 x 1080 — App Store Connect Featured Ultrawide Banner
+     ================================================================= -->
+<div class="banner" id="appstore-wide">
+  <div class="copy">
+    <div class="brand-row">
+      <img class="app-icon" src="../../apps/ios/Nidus/Assets.xcassets/AppIcon.appiconset/AppIcon.png" alt="Nidus App Icon">
+      <div class="brand-text">
+        <div class="brand-name">Nidus</div>
+        <div class="brand-tag">IT Asset &amp; Inventory for iPhone &amp; iPad</div>
+      </div>
+    </div>
+
+    <div class="pill"><i></i>Built by IT, for IT</div>
+
+    <h1>Every device, right in your pocket.</h1>
+    <p class="sub">Scan QR labels, collect signed handoff receipts, and keep live stock counts across every location — synced with Intune, Datto, Jamf, and Entra.</p>
+
+    <div class="chips">
+      <span class="chip accent">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/><rect x="7" y="7" width="10" height="10" rx="1"/></svg>
+        Instant QR &amp; Barcode Scan
+      </span>
+      <span class="chip">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="M17 3a2.85 2.83 0 1 1 4 4L7.5 20.5 2 22l1.5-5.5Z"/></svg>
+        Signed Handoff Receipts
+      </span>
+      <span class="chip">
+        <svg viewBox="0 0 24 24" fill="none" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/><path d="m3.3 7 8.7 5 8.7-5"/><path d="M12 22V12"/></svg>
+        Live Stock &amp; Reorder Alerts
+      </span>
+    </div>
+  </div>
+
+  <div class="wide-stage">
+    <!-- Left Phone: QR Scanner -->
+    <div class="iphone w-phone-1">
+      <div class="iphone-screen dark">
+        <div class="status-bar">
+          <span>9:41</span>
+          <div class="island"></div>
+          <div class="status-icons"><div class="battery"></div></div>
+        </div>
+        <div class="scanner-body">
+          <div class="scanner-top">
+            <span>Scan Asset</span>
+            <span class="scanner-pill">Torch Off</span>
+          </div>
+          <div class="reticle-wrap">
+            <div class="reticle">
+              <div class="corner c-tl"></div>
+              <div class="corner c-tr"></div>
+              <div class="corner c-bl"></div>
+              <div class="corner c-br"></div>
+              <div class="qr-card">
+                <svg width="96" height="96" viewBox="0 0 21 21" fill="#18181b">
+                  <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2zm12-2h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2zM0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z"/>
+                  <rect x="9" y="1" width="2" height="2"/><rect x="11" y="3" width="2" height="2"/><rect x="9" y="5" width="2" height="2"/>
+                  <rect x="1" y="9" width="2" height="2"/><rect x="5" y="9" width="2" height="2"/><rect x="9" y="9" width="3" height="3"/>
+                  <rect x="14" y="9" width="2" height="2"/><rect x="18" y="9" width="2" height="2"/><rect x="9" y="14" width="2" height="2"/>
+                  <rect x="12" y="13" width="2" height="3"/><rect x="16" y="13" width="2" height="2"/><rect x="19" y="14" width="2" height="3"/>
+                  <rect x="10" y="18" width="3" height="2"/><rect x="15" y="17" width="3" height="3"/>
+                </svg>
+                <div class="qr-label">AST-0412</div>
+              </div>
+              <div class="scan-line"></div>
+            </div>
+            <div class="scan-hint">Point camera at any Nidus QR label</div>
+          </div>
+          <div class="scan-sheet">
+            <div class="sheet-head">
+              <span class="sheet-tag">AST-0412 · MATCHED</span>
+              <span style="font-size:11px;color:#34d399;font-weight:600;">In Stock</span>
+            </div>
+            <div>
+              <div class="sheet-title">MacBook Pro 14" (M4)</div>
+              <div class="sheet-sub">HQ Stockroom · Shelf B2</div>
+            </div>
+            <div class="sheet-btns">
+              <div class="s-btn primary">Assign &amp; Sign</div>
+              <div class="s-btn ghost">Inspect</div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Center Phone: Dashboard -->
+    <div class="iphone w-phone-2">
+      <div class="iphone-screen">
+        <div class="status-bar">
+          <span>9:41</span>
+          <div class="island"></div>
+          <div class="status-icons"><div class="battery"></div></div>
+        </div>
+        <div class="ios-body">
+          <div class="ios-nav">
+            <div class="ios-nav-left">
+              <div class="tenant-badge">AC</div>
+              <div>
+                <div class="ios-title">Acme Corp</div>
+                <div class="ios-subtitle">Good morning, Priya</div>
+              </div>
+            </div>
+            <div class="scan-cta">
+              <svg width="14" height="14" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.4" stroke-linecap="round"><path d="M3 7V5a2 2 0 0 1 2-2h2"/><path d="M17 3h2a2 2 0 0 1 2 2v2"/><path d="M21 17v2a2 2 0 0 1-2 2h-2"/><path d="M7 21H5a2 2 0 0 1-2-2v-2"/></svg>
+              Scan
+            </div>
+          </div>
+
+          <div class="kpi-grid">
+            <div class="kpi-card">
+              <div class="kpi-label">Active assets <span class="kpi-dot" style="background:#1f8a7b"></span></div>
+              <div class="kpi-val">287</div>
+              <div class="kpi-meta">Synced via Intune</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Assigned <span class="kpi-dot" style="background:#18181b"></span></div>
+              <div class="kpi-val">154</div>
+              <div class="kpi-meta">98% signed receipts</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">In stock <span class="kpi-dot" style="background:#059669"></span></div>
+              <div class="kpi-val">91</div>
+              <div class="kpi-meta">Across 4 locations</div>
+            </div>
+            <div class="kpi-card">
+              <div class="kpi-label">Low stock <span class="kpi-dot" style="background:#f59e0b"></span></div>
+              <div class="kpi-val">3</div>
+              <div class="kpi-meta">Reorder alerts active</div>
+            </div>
+          </div>
+
+          <div class="section-label">Last Scanned</div>
+          <div class="asset-hero">
+            <div class="asset-top">
+              <span class="asset-tag">AST-0412</span>
+              <span class="status-pill">Assigned</span>
+            </div>
+            <div>
+              <div class="asset-name">MacBook Pro 14" (M4 Pro)</div>
+              <div class="asset-sub">Held by Priya Hughes · Engineering</div>
+            </div>
+            <div class="asset-footer">
+              <span>HQ · Floor 3</span>
+              <span class="signed-ok">✓ Receipt signed</span>
+            </div>
+          </div>
+
+          <div class="section-label">Needs Attention</div>
+          <div class="list-card">
+            <div class="list-row">
+              <div class="row-left">
+                <div class="row-badge" style="background:#fef3c7;color:#b45309">8</div>
+                <div>
+                  <div class="row-title">Devices waiting for approval</div>
+                  <div class="row-sub">Discovered from Intune &amp; Jamf</div>
+                </div>
+              </div>
+              <span class="chev">›</span>
+            </div>
+            <div class="list-row">
+              <div class="row-left">
+                <div class="row-badge" style="background:#e0f2fe;color:#0369a1">4</div>
+                <div>
+                  <div class="row-title">Pending handoff receipts</div>
+                  <div class="row-sub">Waiting for staff signature</div>
+                </div>
+              </div>
+              <span class="chev">›</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="tab-bar">
+          <div class="tab-item active">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2.2"><path d="m3 9 9-7 9 7v11a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2z"/></svg>
+            Home
+          </div>
+          <div class="tab-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><rect x="2" y="3" width="20" height="14" rx="2"/><path d="M8 21h8"/><path d="M12 17v4"/></svg>
+            Assets
+          </div>
+          <div class="tab-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="m7.5 4.27 9 5.15"/><path d="M21 8a2 2 0 0 0-1-1.73l-7-4a2 2 0 0 0-2 0l-7 4A2 2 0 0 0 3 8v8a2 2 0 0 0 1 1.73l7 4a2 2 0 0 0 2 0l7-4A2 2 0 0 0 21 16Z"/></svg>
+            Inventory
+          </div>
+          <div class="tab-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><path d="M16 21v-2a4 4 0 0 0-4-4H6a4 4 0 0 0-4 4v2"/><circle cx="9" cy="7" r="4"/></svg>
+            People
+          </div>
+          <div class="tab-item">
+            <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2"><circle cx="11" cy="11" r="8"/><path d="m21 21-4.3-4.3"/></svg>
+            Search
+          </div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Right Phone: Signed Handoff Receipt -->
+    <div class="iphone w-phone-3">
+      <div class="iphone-screen">
+        <div class="status-bar">
+          <span>9:41</span>
+          <div class="island"></div>
+          <div class="status-icons"><div class="battery"></div></div>
+        </div>
+        <div class="ios-body">
+          <div class="ios-nav">
+            <div>
+              <div class="ios-title">Handoff Receipt</div>
+              <div class="ios-subtitle">Hash-verified audit trail</div>
+            </div>
+            <span class="status-pill">Signed</span>
+          </div>
+
+          <div class="receipt-card">
+            <div class="asset-top">
+              <span class="asset-tag">AST-0412</span>
+              <span style="font-size:12px;color:#71717a;">Today · 9:38 AM</span>
+            </div>
+            <div>
+              <div class="asset-name">MacBook Pro 14" (M4 Pro)</div>
+              <div class="asset-sub">Assigned to Priya Hughes</div>
+            </div>
+            <div class="list-card" style="box-shadow:none;background:#fafafa;">
+              <div class="list-row" style="padding:9px 12px;">
+                <span style="font-size:12px;color:#71717a;">Serial</span>
+                <span style="font-family:ui-monospace,monospace;font-size:12px;font-weight:600;">C02Z4K89Q05D</span>
+              </div>
+              <div class="list-row" style="padding:9px 12px;">
+                <span style="font-size:12px;color:#71717a;">Location</span>
+                <span style="font-size:12px;font-weight:600;">HQ · Floor 3</span>
+              </div>
+              <div class="list-row" style="padding:9px 12px;">
+                <span style="font-size:12px;color:#71717a;">Issued by</span>
+                <span style="font-size:12px;font-weight:600;">Alex Rivera (IT)</span>
+              </div>
+            </div>
+          </div>
+
+          <div class="section-label">Recipient Signature</div>
+          <div class="receipt-card">
+            <div class="sig-box">
+              <svg width="210" height="68" viewBox="0 0 220 72" fill="none">
+                <path d="M18 52 C 26 20, 44 12, 48 28 C 52 44, 34 54, 58 46 C 72 41, 82 28, 92 34 C 98 38, 92 52, 108 46 C 122 40, 134 24, 140 36 C 145 46, 158 46, 174 38 C 186 32, 198 36, 206 34" stroke="#18181b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"/>
+              </svg>
+            </div>
+            <div class="sig-hash">SHA-256 · 8f4c…91e2 · Verified</div>
+          </div>
+
+          <div class="section-label">Audit Log</div>
+          <div class="list-card">
+            <div class="list-row">
+              <div class="row-left">
+                <div class="row-badge" style="background:#ecfdf5;color:#047857">✓</div>
+                <div>
+                  <div class="row-title">Signed on iPhone</div>
+                  <div class="row-sub">Priya Hughes · 9:38 AM</div>
+                </div>
+              </div>
+            </div>
+            <div class="list-row">
+              <div class="row-left">
+                <div class="row-badge" style="background:#f4f4f5;color:#27272a">✉</div>
+                <div>
+                  <div class="row-title">PDF copy emailed</div>
+                  <div class="row-sub">priya@acme.example</div>
+                </div>
+              </div>
+            </div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

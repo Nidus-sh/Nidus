@@ -19,6 +19,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { PageHeader } from "~/components/page-kit";
+import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/alerts")({
   component: AlertsPage,
@@ -48,15 +49,10 @@ function AlertsPage() {
         title="Alerts"
         description={<>Rules fan out only to people in this company. Info mail waits for the 07:15 UTC digest during quiet hours (20:00–07:00 UTC). Urgent alerts, including acknowledgment reminders, still go out. A missing device is flagged and is not retired.</>}
       />
-      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">Run a check</h2>
-          <p className="text-sm text-muted-foreground">
-            {settings.sampleAllowed
-              ? "Local preview records deliveries as a dry run and does not call email or Teams."
-              : "Live delivery still needs the email or Teams credentials. In-app alerts are stored either way."}
-          </p>
-        </div>
+      <SettingsSection
+        title="Run a check"
+        description={settings.sampleAllowed ? "Local preview records deliveries as a dry run and does not call email or Teams." : "Live delivery still needs the email or Teams credentials. In-app alerts are stored either way."}
+      >
         <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <Button
             type="button"
@@ -69,7 +65,7 @@ function AlertsPage() {
             Run alert check
           </Button>
         </div>
-      </section>
+      </SettingsSection>
       {settings.rules.map((rule) => (
         <RuleCard key={`${rule.key}:${rule.updatedAt ?? "default"}`} rule={rule} />
       ))}
@@ -108,11 +104,7 @@ function RuleCard({
   const [pending, setPending] = useState(false);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">{rule.label}</h2>
-        <p className="text-sm text-muted-foreground">{rule.description}</p>
-      </div>
+    <SettingsSection title={rule.label} description={rule.description}>
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <SwitchField id={`${rule.key}-enabled`} label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Field className="max-w-xs">
@@ -143,7 +135,7 @@ function RuleCard({
           Save rule
         </Button>
       </div>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -156,14 +148,10 @@ function ReorderDefaultCard({ defaultReorderPoint }: { defaultReorderPoint: numb
   const invalid = trimmed !== "" && (parsed === null || parsed > MAX_REORDER_POINT);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Default reorder point</h2>
-        <p className="text-sm text-muted-foreground">
-          Stock items without their own reorder point show as low, and join the low-stock alert, at or below this many
-          units. Set a single item&apos;s value from its page in Inventory.
-        </p>
-      </div>
+    <SettingsSection
+      title="Default reorder point"
+      description="Stock items without their own reorder point show as low, and join the low-stock alert, at or below this many units. Set a single item&apos;s value from its page in Inventory."
+    >
       <form
         className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4"
         onSubmit={(event) => {
@@ -192,7 +180,7 @@ function ReorderDefaultCard({ defaultReorderPoint }: { defaultReorderPoint: numb
           Save default
         </Button>
       </form>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -213,15 +201,10 @@ function TeamsCard({
   const [pending, setPending] = useState(false);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Teams webhook</h2>
-        <p className="text-sm text-muted-foreground">
-          Write-only https URL for this company. {teams.configured && teams.last4 ? `Saved URL ends in ${teams.last4}.` : "No URL is stored yet."}{" "}
-          Source: {teams.source}. Leave the field blank to keep the saved URL. In Teams, add the Workflows template
-          &ldquo;Post to a channel when a webhook request is received&rdquo; to the channel and paste its URL here.
-        </p>
-      </div>
+    <SettingsSection
+      title="Teams webhook"
+      description={<>Write-only https URL for this company. {teams.configured && teams.last4 ? `Saved URL ends in ${teams.last4}.` : "No URL is stored yet."}{" "} Source: {teams.source}. Leave the field blank to keep the saved URL. In Teams, add the Workflows template &ldquo;Post to a channel when a webhook request is received&rdquo; to the channel and paste its URL here.</>}
+    >
       <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
         <SwitchField id="teams-enabled" label="Enabled" checked={enabled} onCheckedChange={setEnabled} />
         <Input
@@ -248,6 +231,6 @@ function TeamsCard({
           Save webhook
         </Button>
       </div>
-    </section>
+    </SettingsSection>
   );
 }

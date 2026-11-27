@@ -25,6 +25,7 @@ import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldGroup, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { PageHeader } from "~/components/page-kit";
+import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/owner-recovery")({
   component: OwnerRecoveryPage,
@@ -132,15 +133,10 @@ function OwnerRecoveryPanel({
           <AlertDescription>{error}</AlertDescription>
         </Alert>
       ) : null}
-      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">Owner</h2>
-          <p className="text-sm text-muted-foreground">
-            {status.owner
-              ? `${status.owner.displayName}${status.owner.email ? ` · ${status.owner.email}` : ""}`
-              : "No owner is designated yet."}
-          </p>
-        </div>
+      <SettingsSection
+        title="Owner"
+        description={<>{status.owner ? `${status.owner.displayName}${status.owner.email ? ` · ${status.owner.email}` : ""}` : "No owner is designated yet."}</>}
+      >
         <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col text-sm">
           <div className="flex flex-wrap gap-2">
             <Badge variant={status.recovery.ready ? "secondary" : "outline"}>
@@ -164,17 +160,12 @@ function OwnerRecoveryPanel({
             </p>
           ) : null}
         </div>
-      </section>
+      </SettingsSection>
       {status.isOwner ? (
-        <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Password and verification app</h2>
-            <p className="text-sm text-muted-foreground">
-              {status.recovery.email
-                ? `Recovery email: ${status.recovery.email}. The secret is shown once and is not stored in the browser after you leave.`
-                : "Set a password, then confirm a code from an authenticator app. The secret is shown once."}
-            </p>
-          </div>
+        <SettingsSection
+          title="Password and verification app"
+          description={<>{status.recovery.email ? `Recovery email: ${status.recovery.email}. The secret is shown once and is not stored in the browser after you leave.` : "Set a password, then confirm a code from an authenticator app. The secret is shown once."}</>}
+        >
           <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
             <FieldGroup>
               <Field>
@@ -301,17 +292,13 @@ function OwnerRecoveryPanel({
               </AlertDialog>
             ) : null}
           </div>
-        </section>
+        </SettingsSection>
       ) : null}
       {status.isOwner ? (
-        <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Transfer ownership</h2>
-            <p className="text-sm text-muted-foreground">
-              The next owner must already be an Admin. Their recovery enrollment starts over, and this
-              password stops working.
-            </p>
-          </div>
+        <SettingsSection
+          title="Transfer ownership"
+          description="The next owner must already be an Admin. Their recovery enrollment starts over, and this password stops working."
+        >
           <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
             {status.transferCandidates.length === 0 ? (
               <p className="text-sm text-muted-foreground">Add another Admin before ownership can move.</p>
@@ -344,7 +331,7 @@ function OwnerRecoveryPanel({
               </>
             )}
           </div>
-        </section>
+        </SettingsSection>
       ) : null}
     </div>
   );

@@ -27,6 +27,7 @@ import { FilePicker } from "~/components/file-picker";
 import { compressImage } from "~/lib/image-compress";
 import { Input } from "~/components/ui/input";
 import { PageHeader } from "~/components/page-kit";
+import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/branding")({
   component: BrandingPage,
@@ -122,11 +123,7 @@ function BrandingForm({
             .catch((error: unknown) => toast.error(readConvexError(error, "Could not save branding.")));
         }}
       >
-        <section className="grid gap-4 border-t pt-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Names</h2>
-            <p className="text-sm text-muted-foreground">The brand name is what users see in the sidebar and on sign-in.</p>
-          </div>
+        <SettingsSection title="Names" description="The brand name is what users see in the sidebar and on sign-in.">
           <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
             <FieldGroup>
               <Field>
@@ -139,15 +136,9 @@ function BrandingForm({
               </Field>
             </FieldGroup>
           </div>
-        </section>
+        </SettingsSection>
 
-        <section className="grid gap-4 border-t pt-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Colors</h2>
-            <p className="text-sm text-muted-foreground">
-              Pick a swatch, use the color picker, or type a hex value. The preview updates as you type.
-            </p>
-          </div>
+        <SettingsSection title="Colors" description="Pick a swatch, use the color picker, or type a hex value. The preview updates as you type.">
           <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
             <FieldGroup>
               <ColorField
@@ -170,7 +161,7 @@ function BrandingForm({
               />
             </FieldGroup>
           </div>
-        </section>
+        </SettingsSection>
 
         <LogoColorSuggestions
           logoUrl={logoUrl}
@@ -213,11 +204,7 @@ function BrandingForm({
           logoUrl={logoUrl}
           logoBackground={logoBgNormalized}
         />
-        <section className="grid gap-4 border-t pt-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
-          <div className="flex flex-col gap-1">
-            <h2 className="font-medium">Logo</h2>
-            <p className="text-sm text-muted-foreground">Replaces the default mark in the sidebar and on sign-in.</p>
-          </div>
+        <SettingsSection title="Logo" description="Replaces the default mark in the sidebar and on sign-in.">
           <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
             {logoUrl ? (
               <div className="flex items-start justify-between gap-3">
@@ -378,7 +365,7 @@ function BrandingForm({
               />
             </Field>
           </div>
-        </section>
+        </SettingsSection>
         <FaviconSettings
           key={`${favicon.faviconUrl ?? ""}:${favicon.faviconBackgroundColor ?? ""}:${favicon.faviconUseLogo}`}
           brandName={brandName}

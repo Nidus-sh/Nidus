@@ -1,7 +1,17 @@
 /// <reference types="vite/client" />
 import { convexTest } from "convex-test";
 import { afterEach, describe, expect, test } from "vitest";
-import { handleFileRequest, readFileReceipt, type FileBucket, type FileObject } from "@itam/shared";
+import {
+  APP_DIRECT_MAX_BYTES,
+  handleFileRequest,
+  newFileKey,
+  presignS3Url,
+  readFileReceipt,
+  sha256Hex,
+  signedUploadUrl,
+  type FileBucket,
+  type FileObject,
+} from "@itam/shared";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
@@ -324,3 +334,80 @@ describe("R2 file uploads", () => {
     await expect(admin.mutation(api.attachments.generateUploadUrl, {})).rejects.toThrow(/not set up/);
   });
 });
+
+describe("direct installer uploads to R2", () => {
+  const R2 = { accountId: "acct123", bucket: "nidus-files", accessKeyId: "AKID", secretAccessKey: "r2-secret" };
+  const direct = (bucket: FileBucket, withR2 = true) => (url: string, init?: RequestInit) =>
+    handleFileRequest(new Request(url, init), { bucket, secret: SECRET, encryptionKey: ENCRYPTION_KEY, direct: withR2 ? R2 : null });
+  const ticketFor = async (purpose: "app" | "photo") =>
+    signedUploadUrl(ORIGIN, SECRET, { key: newFileKey("platform", purpose), maxBytes: APP_DIRECT_MAX_BYTES, expiresAt: Date.now() + 60_000 });
+  const step = (uploadUrl: string, path: string) => uploadUrl.replace("/files/upload?", `${path}?`);
+  const presignBody = (size: number, contentType = "application/x-msdownload") => ({
+    method: "POST",
+    headers: { "content-type": "application/json" },
+    body: JSON.stringify({ size, contentType }),
+  });
+
+  test("the signer matches AWS's published Signature Version 4 example", async () => {
+    const url = await presignS3Url({
+      method: "GET",
+      host: "examplebucket.s3.amazonaws.com",
+      path: "/test.txt",
+      region: "us-east-1",
+      accessKeyId: "AKIAIOSFODNN7EXAMPLE",
+      secretAccessKey: "wJalrXUtnFEMI/K7MDENG/bPxRfiCYEXAMPLEKEY",
+      expiresSeconds: 86400,
+      now: Date.UTC(2013, 4, 24),
+    });
+    expect(url).toMatch(/X-Amz-Signature=aeeed9bbccd4d02ee5c0109b86d86835f995330da4c265957d157751f604d404$/);
+  });
+
+  test("a large installer gets a presigned PUT for its ticket's key, with the type signed in", async () => {
+    const { bucket } = fakeBucket();
+    const uploadUrl = await ticketFor("app");
+    const key = new URL(uploadUrl).searchParams.get("k")!;
+    const response = await direct(bucket)(step(uploadUrl, "/files/direct"), presignBody(120 * 1024 * 1024));
+    expect(response.status).toBe(200);
+    const { url, headers } = (await response.json()) as { url: string; headers: Record<string, string> };
+    const put = new URL(url);
+    expect(put.host).toBe("acct123.r2.cloudflarestorage.com");
+    expect(decodeURIComponent(put.pathname)).toBe(`/nidus-files/${key}`);
+    expect(put.searchParams.get("X-Amz-SignedHeaders")).toBe("content-type;host");
+    expect(headers).toEqual({ "content-type": "application/x-msdownload" });
+  });
+
+  test("presigning refuses other files, oversized or wrong types, and runs only when set up", async () => {
+    const { bucket } = fakeBucket();
+    const app = await ticketFor("app");
+    expect((await direct(bucket, false)(step(app, "/files/direct"), presignBody(10))).status).toBe(503);
+    expect((await direct(bucket)(step(await ticketFor("photo"), "/files/direct"), presignBody(10, "image/png"))).status).toBe(400);
+    expect((await direct(bucket)(step(app, "/files/direct"), presignBody(APP_DIRECT_MAX_BYTES + 1))).status).toBe(413);
+    expect((await direct(bucket)(step(app, "/files/direct"), presignBody(10, "text/html"))).status).toBe(415);
+  });
+
+  test("completing hashes what arrived in the bucket and returns the usual receipt", async () => {
+    const { bucket, objects } = fakeBucket();
+    const uploadUrl = await ticketFor("app");
+    const key = new URL(uploadUrl).searchParams.get("k")!;
+    const call = direct(bucket);
+    expect((await call(step(uploadUrl, "/files/direct/complete"), { method: "POST" })).status).toBe(404);
+    const bytes = new TextEncoder().encode("MZ fake installer").buffer as ArrayBuffer;
+    objects.set(key, { bytes, contentType: "application/x-msdownload" });
+    const response = await call(step(uploadUrl, "/files/direct/complete"), { method: "POST" });
+    expect(response.status).toBe(200);
+    const { storageId } = (await response.json()) as { storageId: string };
+    expect(await readFileReceipt(SECRET, storageId)).toEqual({ key, size: bytes.byteLength, sha256: await sha256Hex(bytes), contentType: "application/x-msdownload" });
+    // A presign for a key that already holds a file is refused.
+    expect((await call(step(uploadUrl, "/files/direct"), presignBody(10))).status).toBe(409);
+  });
+
+  test("a file that arrived with the wrong type is deleted", async () => {
+    const { bucket, objects } = fakeBucket();
+    const uploadUrl = await ticketFor("app");
+    const key = new URL(uploadUrl).searchParams.get("k")!;
+    objects.set(key, { bytes: new TextEncoder().encode("<html>").buffer as ArrayBuffer, contentType: "text/html" });
+    expect((await direct(bucket)(step(uploadUrl, "/files/direct/complete"), { method: "POST" })).status).toBe(413);
+    expect(objects.has(key)).toBe(false);
+  });
+});
+

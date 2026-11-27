@@ -1,0 +1,622 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<title>Nidus — Apple App Store Creative Assets</title>
+<style>
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body {
+    background: #09090b;
+    font-family: "SF Pro Display", -apple-system, BlinkMacSystemFont, "Helvetica Neue", sans-serif;
+    color: #fafafa;
+    -webkit-font-smoothing: antialiased;
+  }
+
+  /* ==============================================================
+     Shared Nidus Dark Architectural Canvas (Apple 4+, no URLs/prices)
+     ============================================================== */
+  .canvas {
+    position: relative;
+    overflow: hidden;
+    background: #101114;
+    margin-bottom: 64px;
+  }
+
+  /* Warm amber + deep Nidus teal atmospheric lighting in auxiliary area */
+  .bg-glow {
+    position: absolute;
+    inset: 0;
+    background:
+      radial-gradient(60% 75% at 50% 42%, rgba(245, 158, 11, 0.22), transparent 68%),
+      radial-gradient(45% 60% at 22% 20%, rgba(251, 191, 36, 0.12), transparent 65%),
+      radial-gradient(48% 65% at 78% 72%, rgba(31, 138, 123, 0.22), transparent 68%),
+      linear-gradient(180deg, #131418 0%, #0d0e11 100%);
+  }
+
+  /* Crisp architectural grid fading softly toward the edges */
+  .bg-grid {
+    position: absolute;
+    inset: 0;
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.045) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.045) 1px, transparent 1px);
+    background-size: 72px 72px;
+    -webkit-mask-image: radial-gradient(ellipse 78% 75% at 50% 48%, #000 35%, transparent 92%);
+    mask-image: radial-gradient(ellipse 78% 75% at 50% 48%, #000 35%, transparent 92%);
+  }
+
+  /* Subtle ambient concentric nest rings behind focal area */
+  .nest-rings {
+    position: absolute;
+    left: 50%;
+    top: 50%;
+    transform: translate(-50%, -50%);
+    pointer-events: none;
+    opacity: 0.28;
+  }
+
+  /* Soft peripheral auxiliary cards (pure atmosphere, safe to crop on narrow screens) */
+  .aux-card {
+    position: absolute;
+    background: rgba(24, 25, 30, 0.72);
+    border: 1px solid rgba(255, 255, 255, 0.08);
+    border-radius: 26px;
+    padding: 26px 30px;
+    box-shadow: 0 32px 70px rgba(0, 0, 0, 0.45);
+    opacity: 0.58;
+  }
+  .aux-label {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 16px;
+    font-weight: 600;
+    letter-spacing: 0.1em;
+    text-transform: uppercase;
+    color: #a1a1aa;
+  }
+  .aux-val {
+    font-size: 46px;
+    font-weight: 700;
+    letter-spacing: -0.03em;
+    color: #fafafa;
+    margin-top: 6px;
+    line-height: 1.05;
+  }
+  .aux-sub {
+    font-size: 18px;
+    color: #71717a;
+    margin-top: 6px;
+  }
+  .aux-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 8px;
+    margin-top: 14px;
+    padding: 7px 14px;
+    border-radius: 999px;
+    font-size: 15px;
+    font-weight: 600;
+    background: rgba(31, 138, 123, 0.18);
+    color: #5eead4;
+    border: 1px solid rgba(94, 234, 212, 0.25);
+  }
+  .aux-pill.amber {
+    background: rgba(245, 158, 11, 0.16);
+    color: #fcd34d;
+    border-color: rgba(251, 191, 36, 0.28);
+  }
+
+  /* ==============================================================
+     Core Focal Artwork (strictly bounded inside Apple's Art Safe Area)
+     ============================================================== */
+  .safe-zone {
+    position: absolute;
+    z-index: 5;
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+
+  /* Optional debug guide (hidden during final export) */
+  body.show-guides .safe-zone {
+    outline: 3px dashed rgba(245, 158, 11, 0.9);
+    background: rgba(245, 158, 11, 0.05);
+  }
+
+  /* Left: Iconic Brand + Short Headline (No device frames, no URLs) */
+  .hero-brand {
+    display: flex;
+    flex-direction: column;
+    align-items: flex-start;
+  }
+  .mark-row {
+    display: flex;
+    align-items: center;
+    gap: 20px;
+  }
+  .nest-badge {
+    width: 78px;
+    height: 78px;
+    border-radius: 20px;
+    background: #18181b;
+    border: 1.5px solid rgba(255, 255, 255, 0.14);
+    box-shadow: 0 18px 40px rgba(0, 0, 0, 0.5), 0 0 0 1px rgba(245, 158, 11, 0.22);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+  }
+  .kicker {
+    display: inline-flex;
+    align-items: center;
+    gap: 10px;
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 18px;
+    font-weight: 600;
+    letter-spacing: 0.16em;
+    text-transform: uppercase;
+    color: #fbbf24;
+  }
+  .kicker i {
+    width: 9px;
+    height: 9px;
+    border-radius: 50%;
+    background: #f59e0b;
+    box-shadow: 0 0 12px rgba(245, 158, 11, 0.85);
+  }
+  .hero-title {
+    font-weight: 700;
+    letter-spacing: -0.032em;
+    line-height: 1.04;
+    color: #fafafa;
+  }
+  .hero-sub {
+    color: #a1a1aa;
+    font-weight: 400;
+    line-height: 1.35;
+  }
+
+  /* Right: Clean Floating Frameless UI Composition (no hardware bezel) */
+  .ui-cluster {
+    position: relative;
+    flex: none;
+  }
+
+  /* Primary floating card: QR Asset Scan & Live Record */
+  .card-main {
+    background: #18191e;
+    border: 1.5px solid rgba(255, 255, 255, 0.12);
+    border-radius: 32px;
+    padding: 28px;
+    box-shadow:
+      0 36px 80px rgba(0, 0, 0, 0.62),
+      0 0 0 1px rgba(245, 158, 11, 0.14);
+    display: flex;
+    flex-direction: column;
+    gap: 20px;
+  }
+  .card-top {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+  }
+  .tag-chip {
+    font-family: ui-monospace, "SF Mono", Menlo, monospace;
+    font-size: 17px;
+    font-weight: 700;
+    letter-spacing: 0.06em;
+    color: #fbbf24;
+    background: rgba(245, 158, 11, 0.14);
+    border: 1px solid rgba(251, 191, 36, 0.3);
+    padding: 7px 14px;
+    border-radius: 10px;
+  }
+  .live-pill {
+    display: inline-flex;
+    align-items: center;
+    gap: 7px;
+    font-size: 16px;
+    font-weight: 600;
+    color: #34d399;
+    background: rgba(16, 185, 129, 0.14);
+    border: 1px solid rgba(52, 211, 153, 0.28);
+    padding: 7px 14px;
+    border-radius: 999px;
+  }
+  .live-pill span {
+    width: 8px;
+    height: 8px;
+    border-radius: 50%;
+    background: #34d399;
+  }
+
+  .scan-row {
+    display: flex;
+    align-items: center;
+    gap: 22px;
+  }
+  .qr-box {
+    width: 146px;
+    height: 146px;
+    border-radius: 22px;
+    background: #0d0e11;
+    border: 1.5px solid rgba(245, 158, 11, 0.45);
+    position: relative;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    flex: none;
+    box-shadow: 0 0 36px rgba(245, 158, 11, 0.18);
+  }
+  .qr-inner {
+    width: 104px;
+    height: 104px;
+    background: #fafafa;
+    border-radius: 12px;
+    padding: 10px;
+    display: flex;
+    align-items: center;
+    justify-content: center;
+  }
+  .qr-laser {
+    position: absolute;
+    left: 10px;
+    right: 10px;
+    top: 50%;
+    height: 2.5px;
+    background: linear-gradient(90deg, transparent, #f59e0b, transparent);
+    box-shadow: 0 0 14px rgba(245, 158, 11, 1);
+  }
+
+  .asset-info {
+    display: flex;
+    flex-direction: column;
+    gap: 6px;
+  }
+  .asset-title {
+    font-size: 27px;
+    font-weight: 700;
+    letter-spacing: -0.02em;
+    color: #fafafa;
+    line-height: 1.15;
+  }
+  .asset-meta {
+    font-size: 18px;
+    color: #a1a1aa;
+  }
+  .asset-checks {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 10px;
+    margin-top: 6px;
+  }
+  .mini-pill {
+    font-size: 14.5px;
+    font-weight: 600;
+    color: #e4e4e7;
+    background: rgba(255, 255, 255, 0.07);
+    border: 1px solid rgba(255, 255, 255, 0.1);
+    padding: 6px 12px;
+    border-radius: 9px;
+  }
+
+  .metrics-strip {
+    display: grid;
+    grid-template-columns: repeat(3, 1fr);
+    gap: 12px;
+    padding-top: 18px;
+    border-top: 1px solid rgba(255, 255, 255, 0.08);
+  }
+  .m-item {
+    background: rgba(255, 255, 255, 0.04);
+    border: 1px solid rgba(255, 255, 255, 0.06);
+    border-radius: 16px;
+    padding: 13px 16px;
+  }
+  .m-label {
+    font-size: 13.5px;
+    font-weight: 600;
+    color: #a1a1aa;
+  }
+  .m-val {
+    font-size: 30px;
+    font-weight: 700;
+    letter-spacing: -0.025em;
+    color: #fafafa;
+    margin-top: 2px;
+  }
+
+  /* ==============================================================
+     1) PRODUCT PAGE HEADER: 3840 x 1646 (21:9)
+        Official Art Safe Area: 1646 x 661 at x: 1097, y: 493
+     ============================================================== */
+  #header-21x9 {
+    width: 3840px;
+    height: 1646px;
+  }
+  #header-21x9 .safe-zone {
+    left: 1097px;
+    top: 493px;
+    width: 1646px;
+    height: 661px;
+    padding: 18px 20px;
+    gap: 64px;
+  }
+  #header-21x9 .hero-brand {
+    width: 780px;
+    gap: 24px;
+  }
+  #header-21x9 .hero-title {
+    font-size: 92px;
+  }
+  #header-21x9 .hero-sub {
+    font-size: 32px;
+    max-width: 700px;
+  }
+  #header-21x9 .ui-cluster {
+    width: 720px;
+  }
+
+  /* ==============================================================
+     2) UNIVERSAL CREATIVE ASSET: 5244 x 2950 (16:9)
+        Official Art Safe Area: 1402 x 962 at x: 1921, y: 660
+     ============================================================== */
+  #universal-16x9 {
+    width: 5244px;
+    height: 2950px;
+  }
+  #universal-16x9 .safe-zone {
+    left: 1921px;
+    top: 660px;
+    width: 1402px;
+    height: 962px;
+    flex-direction: column;
+    align-items: center;
+    justify-content: center;
+    text-align: center;
+    gap: 44px;
+    padding: 20px;
+  }
+  #universal-16x9 .hero-brand {
+    align-items: center;
+    gap: 20px;
+  }
+  #universal-16x9 .hero-title {
+    font-size: 86px;
+    max-width: 1220px;
+  }
+  #universal-16x9 .hero-sub {
+    font-size: 31px;
+    max-width: 980px;
+  }
+  #universal-16x9 .ui-cluster {
+    width: 820px;
+    text-align: left;
+  }
+</style>
+</head>
+<body>
+
+<!-- =================================================================
+     1) PRODUCT PAGE HEADER — 3840 x 1646 (21:9)
+        Art Safe Area: 1646 x 661 at (1097, 493)
+     ================================================================= -->
+<div class="canvas" id="header-21x9">
+  <div class="bg-glow"></div>
+  <div class="bg-grid"></div>
+
+  <!-- Concentric Nidus ambient rings -->
+  <svg class="nest-rings" width="2400" height="1646" viewBox="0 0 2400 1646" fill="none">
+    <circle cx="1200" cy="823" r="460" stroke="#f59e0b" stroke-width="1.5" stroke-dasharray="10 14"/>
+    <circle cx="1200" cy="823" r="680" stroke="#ffffff" stroke-width="1" stroke-opacity="0.35"/>
+    <circle cx="1200" cy="823" r="920" stroke="#1f8a7b" stroke-width="1.5" stroke-opacity="0.5"/>
+  </svg>
+
+  <!-- Auxiliary peripheral cards (outside safe area — pure ambient depth on wide displays) -->
+  <div class="aux-card" style="left: 260px; top: 340px; width: 420px; transform: rotate(-4deg);">
+    <div class="aux-label">Directory Sync</div>
+    <div class="aux-val">Entra ID</div>
+    <div class="aux-sub">Hourly people &amp; department sync</div>
+    <div class="aux-pill">● Live</div>
+  </div>
+  <div class="aux-card" style="left: 340px; bottom: 260px; width: 400px; transform: rotate(3deg);">
+    <div class="aux-label">Stock Alert</div>
+    <div class="aux-val">USB-C Docks</div>
+    <div class="aux-sub">2 remaining · HQ Stockroom</div>
+    <div class="aux-pill amber">Reorder point</div>
+  </div>
+  <div class="aux-card" style="right: 260px; top: 310px; width: 430px; transform: rotate(4deg);">
+    <div class="aux-label">Device Discovery</div>
+    <div class="aux-val">Intune &amp; Jamf</div>
+    <div class="aux-sub">287 managed endpoints matched</div>
+    <div class="aux-pill">✓ Synced</div>
+  </div>
+  <div class="aux-card" style="right: 320px; bottom: 250px; width: 410px; transform: rotate(-3deg);">
+    <div class="aux-label">Signed Receipt</div>
+    <div class="aux-val">SHA-256</div>
+    <div class="aux-sub">Hash-verified handoff audit trail</div>
+    <div class="aux-pill">✓ Verified</div>
+  </div>
+
+  <!-- OFFICIAL ART SAFE AREA: 1646 x 661 at (1097, 493) -->
+  <div class="safe-zone">
+    <div class="hero-brand">
+      <div class="mark-row">
+        <div class="nest-badge">
+          <svg width="48" height="48" viewBox="0 0 32 32" fill="none">
+            <path d="M6.2 14.4c1.9-5 5.4-7.8 9.8-7.8s7.9 2.8 9.8 7.8" stroke="#f59e0b" stroke-width="2.1" stroke-linecap="round"/>
+            <path d="M7.8 18.4c1.6 3.4 4.5 5.4 8.2 5.4s6.6-2 8.2-5.4" stroke="#fafafa" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M11 19.7c1.1 1.8 2.8 2.8 5 2.8s3.9-1 5-2.8" stroke="#fbbf24" stroke-width="1.9" stroke-linecap="round"/>
+            <circle cx="16" cy="14.2" r="2.4" fill="#fafafa"/>
+          </svg>
+        </div>
+        <div class="kicker"><i></i>Built by IT, for IT</div>
+      </div>
+
+      <h1 class="hero-title">Every device, accounted for.</h1>
+      <p class="hero-sub">Scan QR labels, collect signed handoffs, and track live IT stock from anywhere.</p>
+    </div>
+
+    <div class="ui-cluster">
+      <div class="card-main">
+        <div class="card-top">
+          <span class="tag-chip">AST-0412</span>
+          <span class="live-pill"><span></span>Receipt Signed</span>
+        </div>
+
+        <div class="scan-row">
+          <div class="qr-box">
+            <div class="qr-inner">
+              <svg width="84" height="84" viewBox="0 0 21 21" fill="#18181b">
+                <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2zm12-2h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2zM0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z"/>
+                <rect x="9" y="1" width="2" height="2"/><rect x="11" y="3" width="2" height="2"/><rect x="9" y="5" width="2" height="2"/>
+                <rect x="1" y="9" width="2" height="2"/><rect x="5" y="9" width="2" height="2"/><rect x="9" y="9" width="3" height="3"/>
+                <rect x="14" y="9" width="2" height="2"/><rect x="18" y="9" width="2" height="2"/><rect x="9" y="14" width="2" height="2"/>
+                <rect x="12" y="13" width="2" height="3"/><rect x="16" y="13" width="2" height="2"/><rect x="19" y="14" width="2" height="3"/>
+                <rect x="10" y="18" width="3" height="2"/><rect x="15" y="17" width="3" height="3"/>
+              </svg>
+            </div>
+            <div class="qr-laser"></div>
+          </div>
+
+          <div class="asset-info">
+            <div class="asset-title">MacBook Pro 14" (M4)</div>
+            <div class="asset-meta">Priya Hughes · HQ Floor 3</div>
+            <div class="asset-checks">
+              <span class="mini-pill">Intune Synced</span>
+              <span class="mini-pill">QR Verified</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="m-item">
+            <div class="m-label">Active Assets</div>
+            <div class="m-val">287</div>
+          </div>
+          <div class="m-item">
+            <div class="m-label">Assigned</div>
+            <div class="m-val">154</div>
+          </div>
+          <div class="m-item">
+            <div class="m-label">In Stock</div>
+            <div class="m-val">91</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+<!-- =================================================================
+     2) UNIVERSAL CREATIVE ASSET — 5244 x 2950 (16:9)
+        Art Safe Area: 1402 x 962 at (1921, 660)
+     ================================================================= -->
+<div class="canvas" id="universal-16x9">
+  <div class="bg-glow"></div>
+  <div class="bg-grid" style="background-size: 92px 92px;"></div>
+
+  <svg class="nest-rings" width="3400" height="2950" viewBox="0 0 3400 2950" fill="none">
+    <circle cx="1700" cy="1140" r="680" stroke="#f59e0b" stroke-width="2" stroke-dasharray="14 18"/>
+    <circle cx="1700" cy="1140" r="1020" stroke="#ffffff" stroke-width="1.2" stroke-opacity="0.3"/>
+    <circle cx="1700" cy="1140" r="1380" stroke="#1f8a7b" stroke-width="2" stroke-opacity="0.45"/>
+  </svg>
+
+  <!-- Auxiliary peripheral cards outside the central 1402 x 962 safe area -->
+  <div class="aux-card" style="left: 960px; top: 680px; width: 480px; transform: rotate(-5deg);">
+    <div class="aux-label">Directory Sync</div>
+    <div class="aux-val">Entra ID</div>
+    <div class="aux-sub">People &amp; locations synced automatically</div>
+    <div class="aux-pill">● Live</div>
+  </div>
+  <div class="aux-card" style="left: 1080px; top: 1580px; width: 460px; transform: rotate(3.5deg);">
+    <div class="aux-label">Stock Alert</div>
+    <div class="aux-val">USB-C Docks</div>
+    <div class="aux-sub">2 remaining in HQ Stockroom</div>
+    <div class="aux-pill amber">Reorder point</div>
+  </div>
+  <div class="aux-card" style="right: 960px; top: 660px; width: 490px; transform: rotate(4.5deg);">
+    <div class="aux-label">Device Discovery</div>
+    <div class="aux-val">Intune &amp; Jamf</div>
+    <div class="aux-sub">287 managed devices matched</div>
+    <div class="aux-pill">✓ Synced</div>
+  </div>
+  <div class="aux-card" style="right: 1080px; top: 1580px; width: 470px; transform: rotate(-3.5deg);">
+    <div class="aux-label">Handoff Audit</div>
+    <div class="aux-val">SHA-256</div>
+    <div class="aux-sub">Recipient-signed staff receipts</div>
+    <div class="aux-pill">✓ Verified</div>
+  </div>
+
+  <!-- OFFICIAL ART SAFE AREA: 1402 x 962 at (1921, 660) -->
+  <div class="safe-zone">
+    <div class="hero-brand">
+      <div class="mark-row">
+        <div class="nest-badge">
+          <svg width="48" height="48" viewBox="0 0 32 32" fill="none">
+            <path d="M6.2 14.4c1.9-5 5.4-7.8 9.8-7.8s7.9 2.8 9.8 7.8" stroke="#f59e0b" stroke-width="2.1" stroke-linecap="round"/>
+            <path d="M7.8 18.4c1.6 3.4 4.5 5.4 8.2 5.4s6.6-2 8.2-5.4" stroke="#fafafa" stroke-width="2.2" stroke-linecap="round"/>
+            <path d="M11 19.7c1.1 1.8 2.8 2.8 5 2.8s3.9-1 5-2.8" stroke="#fbbf24" stroke-width="1.9" stroke-linecap="round"/>
+            <circle cx="16" cy="14.2" r="2.4" fill="#fafafa"/>
+          </svg>
+        </div>
+        <div class="kicker"><i></i>Built by IT, for IT</div>
+      </div>
+
+      <h1 class="hero-title">Every device, accounted for.</h1>
+      <p class="hero-sub">Scan QR labels, collect signed handoffs, and track live IT stock.</p>
+    </div>
+
+    <div class="ui-cluster">
+      <div class="card-main">
+        <div class="card-top">
+          <span class="tag-chip">AST-0412</span>
+          <span class="live-pill"><span></span>Receipt Signed</span>
+        </div>
+
+        <div class="scan-row">
+          <div class="qr-box">
+            <div class="qr-inner">
+              <svg width="84" height="84" viewBox="0 0 21 21" fill="#18181b">
+                <path d="M0 0h7v7H0V0zm1 1v5h5V1H1zm1 1h3v3H2V2zm12-2h7v7h-7V0zm1 1v5h5V1h-5zm1 1h3v3h-3V2zM0 14h7v7H0v-7zm1 1v5h5v-5H1zm1 1h3v3H2v-3z"/>
+                <rect x="9" y="1" width="2" height="2"/><rect x="11" y="3" width="2" height="2"/><rect x="9" y="5" width="2" height="2"/>
+                <rect x="1" y="9" width="2" height="2"/><rect x="5" y="9" width="2" height="2"/><rect x="9" y="9" width="3" height="3"/>
+                <rect x="14" y="9" width="2" height="2"/><rect x="18" y="9" width="2" height="2"/><rect x="9" y="14" width="2" height="2"/>
+                <rect x="12" y="13" width="2" height="3"/><rect x="16" y="13" width="2" height="2"/><rect x="19" y="14" width="2" height="3"/>
+                <rect x="10" y="18" width="3" height="2"/><rect x="15" y="17" width="3" height="3"/>
+              </svg>
+            </div>
+            <div class="qr-laser"></div>
+          </div>
+
+          <div class="asset-info">
+            <div class="asset-title">MacBook Pro 14" (M4)</div>
+            <div class="asset-meta">Priya Hughes · HQ Floor 3</div>
+            <div class="asset-checks">
+              <span class="mini-pill">Intune Synced</span>
+              <span class="mini-pill">QR Verified</span>
+              <span class="mini-pill">Audit Trail</span>
+            </div>
+          </div>
+        </div>
+
+        <div class="metrics-strip">
+          <div class="m-item">
+            <div class="m-label">Active Assets</div>
+            <div class="m-val">287</div>
+          </div>
+          <div class="m-item">
+            <div class="m-label">Assigned</div>
+            <div class="m-val">154</div>
+          </div>
+          <div class="m-item">
+            <div class="m-label">In Stock</div>
+            <div class="m-val">91</div>
+          </div>
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+
+</body>
+</html>

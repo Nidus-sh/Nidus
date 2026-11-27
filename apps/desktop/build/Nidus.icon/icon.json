@@ -1,0 +1,41 @@
+{
+  "fill" : {
+    "solid" : "srgb:0.10588,0.10588,0.11373,1.00000"
+  },
+  "groups" : [
+    {
+      "layers" : [
+        {
+          "image-name" : "egg.svg",
+          "name" : "egg"
+        },
+        {
+          "image-name" : "roof.svg",
+          "name" : "roof"
+        },
+        {
+          "image-name" : "nest.svg",
+          "name" : "nest"
+        },
+        {
+          "image-name" : "inner.svg",
+          "name" : "inner"
+        }
+      ],
+      "shadow" : {
+        "kind" : "neutral",
+        "opacity" : 0.5
+      },
+      "translucency" : {
+        "enabled" : true,
+        "value" : 0.4
+      }
+    }
+  ],
+  "supported-platforms" : {
+    "circles" : [
+      "watchOS"
+    ],
+    "squares" : "shared"
+  }
+}

@@ -25,13 +25,13 @@ xcodebuild -project apps/ios/Nidus.xcodeproj -scheme NidusMac -destination 'plat
 
 Every web page except platform-operator pages. See DECISIONS.md, "Native Mac app".
 
-Release (outside the Mac App Store): Product → Archive with the `NidusMac` scheme, then Distribute App → Direct Distribution, then package the exported app:
+Release (outside the Mac App Store): Product → Archive with the `NidusMac` scheme in Xcode, then from the repo root:
 
 ```bash
-NIDUS_SIGN_ID="Developer ID Application: Your Name (5NGS826ZP7)" NIDUS_NOTARY_PROFILE=nidus-notary apps/ios/scripts/make-dmg.sh "/path/to/Nidus for IT.app" ~/Desktop
+pnpm mac:dmg
 ```
 
-It needs `brew install create-dmg`. Then publish the DMG in the platform console (Get apps → Mac) with the app's version (`MARKETING_VERSION`, e.g. `1.16`). Installed copies find it within three hours (and notify the person), or at once from Nidus for IT → Check for Updates…, and update themselves. The window background is `scripts/dmg/background.tiff`; change it in `scripts/render-dmg-background.swift` and regenerate (see the script's header), keeping the icon positions in `make-dmg.sh` in step with the arrow.
+It exports the newest NidusMac archive with Developer ID, builds the branded DMG on the Desktop, signs and notarizes it, and shows it in Finder. `pnpm mac:dmg --archive` archives first (no Xcode clicks); `--help` lists the rest. Notarizing needs a keychain profile made once with `xcrun notarytool store-credentials nidus-notary --apple-id YOUR_APPLE_ID_EMAIL --team-id 5NGS826ZP7`; without it the DMG is made but not notarized. It needs `brew install create-dmg`. Then publish the DMG in the platform console (Get apps → Mac) with the app's version (`MARKETING_VERSION`, e.g. `1.16`). Installed copies find it within three hours (and notify the person), or at once from Nidus for IT → Check for Updates…, and update themselves. The window background is `scripts/dmg/background.tiff`; change it in `scripts/render-dmg-background.swift` and regenerate (see the script's header), keeping the icon positions in `make-dmg.sh` in step with the arrow.
 
 ## Screens
 

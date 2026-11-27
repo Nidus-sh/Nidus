@@ -14,6 +14,7 @@ import { DirectorySyncCard } from "~/components/directory-sync-card";
 import { SsoAddonNotice } from "~/components/sso-addon-notice";
 import { Textarea } from "~/components/ui/textarea";
 import { PageHeader } from "~/components/page-kit";
+import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/entra")({
   component: EntraSettingsPage,
@@ -94,11 +95,7 @@ function EntraSettingsForm({
           <AlertDescription>{settings.problem}</AlertDescription>
         </Alert>
       ) : null}
-      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">Status</h2>
-          <p className="text-sm text-muted-foreground">{sourceDescription(settings.source)}</p>
-        </div>
+      <SettingsSection title="Status" description={sourceDescription(settings.source)}>
         <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col text-sm">
           <div className="flex flex-wrap items-center gap-2">
             <Badge variant={settings.source === "database" ? "secondary" : "outline"}>
@@ -139,15 +136,11 @@ function EntraSettingsForm({
             .
           </p>
         </div>
-      </section>
-      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">Application</h2>
-          <p className="text-sm text-muted-foreground">
-            Changing the tenant rejects tokens from the previous tenant on the next access
-            refresh. Group mappings stay on the tenant they were saved with.
-          </p>
-        </div>
+      </SettingsSection>
+      <SettingsSection
+        title="Application"
+        description="Changing the tenant rejects tokens from the previous tenant on the next access refresh. Group mappings stay on the tenant they were saved with."
+      >
         <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4">
           <form
             onSubmit={(event) => {
@@ -264,7 +257,7 @@ function EntraSettingsForm({
             </FieldGroup>
           </form>
         </div>
-      </section>
+      </SettingsSection>
     </div>
   );
 }
