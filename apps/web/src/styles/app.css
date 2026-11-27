@@ -448,7 +448,7 @@
  * Desktop app (apps/desktop). <html data-desktop="mac|windows|linux"> is set
  * before first paint. The window has no separate title bar: a strip at the
  * top drags the window and holds the Mac traffic lights or the Windows
- * controls. Inside the app shell (.desktop-shell) the layout is shadcn's inset
+ * controls. Inside the app shell (its provider has .desktop-shell) the layout is shadcn's inset
  * sidebar: a neutral sidebar flush with the window that follows light and
  * dark, and the page in a rounded card. The company color stays on the active
  * item, the focus ring and the logo (--sidebar-primary, --sidebar-ring).
@@ -493,7 +493,7 @@ html[data-desktop] [data-slot="sidebar-inner"] {
   user-select: none;
 }
 /* The title strip takes the sidebar's color, so the window reads as one surface. */
-html[data-desktop].desktop-shell body {
+html[data-desktop]:has(.desktop-shell) body {
   background: var(--desktop-sidebar);
 }
 /* Neutral sidebar surfaces (the company's own colors are inline on the provider, hence !important). */
@@ -516,18 +516,18 @@ html[data-desktop].dark {
  * set inline on the provider), so it sits with the page beside it. In dark
  * mode it is a shade below the page's own (company-tinted) background.
  */
-html[data-desktop].desktop-shell [data-slot="sidebar-wrapper"] {
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-wrapper"] {
   --sidebar: color-mix(in oklch, var(--sidebar-primary) 7%, var(--desktop-sidebar)) !important;
   --sidebar-foreground: var(--desktop-sidebar-foreground) !important;
   --sidebar-accent: color-mix(in oklch, var(--sidebar-primary) 14%, var(--desktop-sidebar-accent)) !important;
   --sidebar-accent-foreground: var(--desktop-sidebar-foreground) !important;
   --sidebar-border: color-mix(in oklch, var(--sidebar-primary) 12%, var(--desktop-sidebar-border)) !important;
 }
-html[data-desktop].dark.desktop-shell [data-slot="sidebar-wrapper"] {
+html[data-desktop].dark:has(.desktop-shell) [data-slot="sidebar-wrapper"] {
   --sidebar: color-mix(in oklch, var(--sidebar-primary) 5%, color-mix(in oklch, var(--background) 72%, black)) !important;
   --sidebar-accent: color-mix(in oklch, var(--sidebar-primary) 14%, color-mix(in oklch, var(--background) 90%, white)) !important;
 }
-html[data-desktop].desktop-shell [data-sidebar="group-label"] {
+html[data-desktop]:has(.desktop-shell) [data-sidebar="group-label"] {
   color: var(--desktop-sidebar-muted);
 }
 /*
@@ -536,23 +536,23 @@ html[data-desktop].desktop-shell [data-sidebar="group-label"] {
  * sidebar (its header leaves room for them), and the window drags by the
  * sidebar's top, the page header, and the 8px edge above the card.
  */
-html[data-desktop].desktop-shell body {
+html[data-desktop]:has(.desktop-shell) body {
   padding-top: 0;
 }
-html[data-desktop].desktop-shell .desktop-titlebar {
+html[data-desktop]:has(.desktop-shell) .desktop-titlebar {
   height: 0.5rem;
 }
-html[data-desktop].desktop-shell [data-slot="sidebar-container"] {
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-container"] {
   top: 0;
   height: 100svh;
 }
-html[data-desktop].desktop-shell [data-slot="sidebar-wrapper"] {
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-wrapper"] {
   min-height: 100svh;
 }
-html[data-desktop].desktop-shell [data-slot="sidebar-inset"] {
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-inset"] {
   min-height: calc(100svh - 1rem);
 }
-html[data-desktop="mac"].desktop-shell [data-slot="sidebar-header"] {
+html[data-desktop="mac"]:has(.desktop-shell) [data-slot="sidebar-header"] {
   padding-top: 2.75rem;
 }
 /*
@@ -561,28 +561,28 @@ html[data-desktop="mac"].desktop-shell [data-slot="sidebar-header"] {
  * window is short (shadcn hides the overflow in icon mode).
  */
 /* 4.75rem + the inset's 1rem padding + 2px = a 94px rail, centered at 47px: under the yellow light (lights at x 17, apps/desktop/src/main.js). */
-html[data-desktop="mac"].desktop-shell [data-slot="sidebar-wrapper"] {
+html[data-desktop="mac"]:has(.desktop-shell) [data-slot="sidebar-wrapper"] {
   --sidebar-width-icon: 4.75rem !important;
 }
-html[data-desktop].desktop-shell [data-collapsible="icon"] [data-slot="sidebar-content"] {
+html[data-desktop]:has(.desktop-shell) [data-collapsible="icon"] [data-slot="sidebar-content"] {
   overflow-y: auto !important;
   scrollbar-width: none;
 }
-html[data-desktop].desktop-shell [data-collapsible="icon"] :is([data-slot="sidebar-menu-button"], [data-slot="sidebar-header"] [data-slot="sidebar-menu-button"]) {
+html[data-desktop]:has(.desktop-shell) [data-collapsible="icon"] :is([data-slot="sidebar-menu-button"], [data-slot="sidebar-header"] [data-slot="sidebar-menu-button"]) {
   margin-inline: auto;
 }
-html[data-desktop].desktop-shell [data-slot="sidebar-header"],
-html[data-desktop].desktop-shell .desktop-page-header {
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-header"],
+html[data-desktop]:has(.desktop-shell) .desktop-page-header {
   -webkit-app-region: drag;
   app-region: drag;
 }
-html[data-desktop].desktop-shell [data-slot="sidebar-header"] :is(a, button, input, [role="button"], kbd),
-html[data-desktop].desktop-shell .desktop-page-header :is(a, button, input, [role="button"]) {
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-header"] :is(a, button, input, [role="button"], kbd),
+html[data-desktop]:has(.desktop-shell) .desktop-page-header :is(a, button, input, [role="button"]) {
   -webkit-app-region: no-drag;
   app-region: no-drag;
 }
 /* Windows: keep the header clear of the minimize, maximize and close buttons. */
-html[data-desktop="windows"].desktop-shell .desktop-page-header {
+html[data-desktop="windows"]:has(.desktop-shell) .desktop-page-header {
   padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 1rem);
 }
 /* Scan is for phones on the web; in the desktop app it can use an iPhone (Continuity Camera). */

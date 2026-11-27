@@ -15,7 +15,7 @@ import {
 } from "@tanstack/react-router";
 import { useEffect } from "react";
 import { companyCookieDomain, type HostResolution } from "@itam/shared";
-import { createServerFn } from "@tanstack/react-start";
+import { createIsomorphicFn, createServerFn } from "@tanstack/react-start";
 import { themeInitScript } from "~/components/theme-toggle";
 import { Toaster } from "~/components/ui/sonner";
 import { TooltipProvider } from "~/components/ui/tooltip";
@@ -30,7 +30,7 @@ import { THEME_COLOR_META_ID } from "~/lib/pwa-client";
 import { SITE_NAME, shouldIndex } from "~/lib/seo";
 import { securityHeaders } from "~/lib/security-headers";
 import appCss from "~/styles/app.css?url";
-import { desktopInitScript } from "~/lib/desktop";
+import { desktopInitScript, desktopKindFromUserAgent } from "~/lib/desktop";
 import { prefetchSignupOpen } from "~/lib/signup-cta";
 
 const getAuth = createServerFn({ method: "GET" }).handler(async () => {
@@ -68,6 +68,14 @@ const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<Hos
   }
   return resolved;
 });
+
+/** The request's user agent on the server, the browser's own in the browser (the same string). */
+const readUserAgent = createIsomorphicFn()
+  .server(async () => {
+    const { getRequestHeader } = await import("@tanstack/react-start/server");
+    return getRequestHeader("user-agent") ?? "";
+  })
+  .client(async () => navigator.userAgent);
 
 function iconLinksFor(host: HostResolution | undefined) {
   return host?.kind === "company" ? companyIconLinks(host.slug) : DEFAULT_ICON_LINKS.map((link) => ({ ...link }));
@@ -119,11 +127,12 @@ export const Route = createRootRouteWithContext<{
     if (token) {
       context.convexQueryClient.serverHttpClient?.setAuth(token);
     }
-    const hostResolution = await readHost();
+    const [hostResolution, userAgent] = await Promise.all([readHost(), readUserAgent()]);
     return {
       isAuthenticated: !!token,
       token,
       hostResolution,
+      desktopKind: desktopKindFromUserAgent(userAgent),
     };
   },
   // The marketing site's CTAs depend on whether signup is open; fetch it on
@@ -153,7 +162,7 @@ function RootComponent() {
       authClient={authClient as unknown as AuthClient}
       initialToken={context.token}
     >
-      <html lang="en" suppressHydrationWarning>
+      <html lang="en" data-desktop={context.desktopKind ?? undefined} suppressHydrationWarning>
         <head>
           <meta id={THEME_COLOR_META_ID} name="theme-color" content={PWA_BACKGROUND_LIGHT} suppressHydrationWarning />
           <script dangerouslySetInnerHTML={{ __html: themeInitScript() + themeColorInitScript() + desktopInitScript() }} />

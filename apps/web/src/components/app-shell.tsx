@@ -62,6 +62,7 @@ import { apexFromEnv, marketingHomeUrl, resolveBrowserHost } from "~/lib/company
 import { CapBanner, PaymentBanner, TrialBanner } from "~/components/cap-banner";
 import { DesktopUpdateBanner } from "~/components/desktop-update";
 import { DesktopIntegration, useDesktopKind } from "~/components/desktop-integration";
+import { cn } from "~/lib/utils";
 import { docSlugForAppPath, docsHref } from "~/lib/docs";
 
 export function AppShell({
@@ -153,7 +154,7 @@ export function AppShell({
   }, [onRefreshAccess]);
 
   return (
-    <SidebarProvider className={brand ? "brand-tint" : undefined} style={brand ? (brand as CSSProperties) : undefined}>
+    <SidebarProvider className={cn(brand && "brand-tint", desktopKind && "desktop-shell")} style={brand ? (brand as CSSProperties) : undefined}>
       <GlobalSearchProvider sections={sections} permissions={permissions}>
       <DesktopIntegration canReadAlerts={permissions.includes("notifications.read")} />
       <Sidebar collapsible="icon" variant={desktopKind ? "inset" : "floating"}>

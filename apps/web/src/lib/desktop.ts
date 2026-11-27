@@ -85,6 +85,19 @@ export function isNewerVersion(candidate: string, current: string | null): boole
 export type DesktopChromeKind = "mac" | "windows" | "linux";
 
 /**
+ * The desktop app's OS from a user agent, or null outside it. The Electron app
+ * adds `NidusDesktop/<version>` to its user agent (apps/desktop/src/main.js),
+ * so the server render already knows it is in the app and draws the desktop
+ * layout on the first paint, with no switch after hydration.
+ */
+export function desktopKindFromUserAgent(userAgent: string | null | undefined): DesktopChromeKind | null {
+  if (!userAgent || !/\bNidusDesktop\//.test(userAgent)) return null;
+  if (/Macintosh|Mac OS X/.test(userAgent)) return "mac";
+  if (/Windows/.test(userAgent)) return "windows";
+  return "linux";
+}
+
+/**
  * Inline <head> script: marks <html> with the desktop OS so the title bar
  * space and window styling apply on the first paint (see app.css), and tells
  * the app whenever the page switches between light and dark.

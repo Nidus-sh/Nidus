@@ -1,21 +1,19 @@
 import { api } from "@itam/convex/api";
 import { usePaginatedQuery, useQuery } from "convex/react";
-import { useEffect, useRef, useState } from "react";
+import { useRouteContext } from "@tanstack/react-router";
+import { useEffect, useRef } from "react";
 import { desktop, type DesktopChromeKind } from "~/lib/desktop";
 
-/** The desktop OS when running in the desktop app, else null (always null on the server and first render). */
+/**
+ * The desktop OS when running in the desktop app, else null. Known from the
+ * user agent on the server too, so the first paint already has the desktop layout.
+ */
 export function useDesktopKind(): DesktopChromeKind | null {
-  const [kind, setKind] = useState<DesktopChromeKind | null>(null);
-  useEffect(() => {
-    const value = document.documentElement.getAttribute("data-desktop");
-    setKind(value === "mac" || value === "windows" || value === "linux" ? value : null);
-  }, []);
-  return kind;
+  return useRouteContext({ from: "__root__", select: (context) => context.desktopKind });
 }
 
 /**
- * Inside the app shell, in the desktop app only: styles the window as a
- * desktop app (`desktop-shell` on <html>, see app.css), keeps the Dock or
+ * Inside the app shell, in the desktop app only: keeps the Dock or
  * launcher badge at the unread alert count, and shows a native notification
  * for each new alert while the app is open. Clicking one opens the Inbox.
  */
@@ -28,9 +26,7 @@ export function DesktopIntegration({ canReadAlerts }: { canReadAlerts: boolean }
 
   useEffect(() => {
     if (!kind) return;
-    document.documentElement.classList.add("desktop-shell");
     return () => {
-      document.documentElement.classList.remove("desktop-shell");
       desktop()?.setBadge?.(0);
     };
   }, [kind]);
