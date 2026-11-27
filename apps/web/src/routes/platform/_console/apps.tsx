@@ -13,7 +13,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/com
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
-import { installerAccept, installerProblem, postInstaller } from "~/lib/app-installers";
+import { INSTALLER_MAX_BYTES, installerAccept, installerProblem, postInstaller } from "~/lib/app-installers";
 
 export const Route = createFileRoute("/platform/_console/apps")({
   component: AppsPage,
@@ -36,7 +36,7 @@ function AppsPage() {
           <AppStoreSection current={view.appStoreUrl} />
           <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
           <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled }} />
-          <Section title="Installers" description="Each upload becomes the current download for its platform. Earlier builds stay in the history below.">
+          <Section title="Installers" description="Each upload becomes the current download for its platform. Older installer files are removed from storage after 24 hours; version history stays below.">
             {view.uploadsEnabled ? null : (
               <p className="text-sm text-destructive">File uploads are not set up on this deployment (ITAM_FILES_ORIGIN and ITAM_FILES_SECRET).</p>
             )}
@@ -328,7 +328,7 @@ function InstallerCard({ platform, current, disabled }: { platform: DownloadPlat
     try {
       setStatus("Uploading…");
       const { uploadUrl: url } = await uploadUrl({});
-      const upload = await postInstaller(platform, file, url);
+      const upload = await postInstaller(platform, file, url, (fraction) => setStatus(`Uploading… ${Math.round(fraction * 100)}%`));
       setStatus("Publishing…");
       await publish({ platform, version: version.trim(), fileName: file.name, upload, notes: notes.trim() || undefined });
       toast.success(`${label} ${version.trim()} is now the download.`);
@@ -380,7 +380,7 @@ function InstallerCard({ platform, current, disabled }: { platform: DownloadPlat
           <Input id={`${platform}-notes`} value={notes} onChange={(event) => setNotes(event.target.value)} />
         </Field>
         <div className="flex items-center justify-between gap-3">
-          <span className="text-sm text-muted-foreground">{status ?? (file ? `${file.name} · ${formatInstallerSize(file.size)}` : "Up to 80 MB.")}</span>
+          <span className="text-sm text-muted-foreground">{status ?? (file ? `${file.name} · ${formatInstallerSize(file.size)}` : `Up to ${formatInstallerSize(INSTALLER_MAX_BYTES)}.`)}</span>
           <Button type="button" disabled={disabled || pending || !file} onClick={() => void submit()}>
             {pending ? "Working…" : "Upload and publish"}
           </Button>

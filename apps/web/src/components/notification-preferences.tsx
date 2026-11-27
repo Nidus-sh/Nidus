@@ -4,10 +4,10 @@ import { useMutation, useQuery } from "convex/react";
 import type { FunctionReturnType } from "convex/server";
 import { useState } from "react";
 import { toast } from "sonner";
-import { SettingsSection } from "~/components/account-settings";
-import { SwitchField } from "~/components/switch-field";
+import { SettingsRow, SettingsSection } from "~/components/settings-section";
 import { Badge } from "~/components/ui/badge";
 import { Skeleton } from "~/components/ui/skeleton";
+import { Switch } from "~/components/ui/switch";
 
 type Prefs = { digest: boolean; email: boolean; push: boolean; mutedRules: string[]; billingEmails: boolean };
 
@@ -52,72 +52,87 @@ function PreferencesForm({
   };
 
   return (
-    <div className="flex flex-col gap-6">
+    <div className="flex flex-col gap-8">
       <SettingsSection
         id="notifications"
+        flush
         title="Daily digest"
         description={`One email each morning (after ${data.digestTimeUtc} UTC) that rolls up informational alerts held overnight. Turn it off and those alerts stay in your inbox only.`}
       >
-        <SwitchField
-          id="pref-digest"
-          label="Send me the daily digest"
-          checked={prefs.digest}
-          onCheckedChange={(digest) => save({ ...prefs, digest })}
+        <SettingsRow
+          htmlFor="pref-digest"
+          title="Send me the daily digest"
+          control={<Switch id="pref-digest" checked={prefs.digest} onCheckedChange={(digest) => save({ ...prefs, digest })} />}
         />
       </SettingsSection>
 
       <SettingsSection
+        flush
         title="How alerts reach you"
         description="Applies to the company alerts below. Everything still shows in your inbox. Approvals, scheduled reports, and service notices are not affected."
       >
-        <SwitchField id="pref-email" label="Email" checked={prefs.email} onCheckedChange={(email) => save({ ...prefs, email })} />
-        <SwitchField
-          id="pref-push"
-          label="Push to the Nidus app"
-          checked={prefs.push}
-          onCheckedChange={(push) => save({ ...prefs, push })}
+        <SettingsRow
+          htmlFor="pref-email"
+          title="Email"
+          control={<Switch id="pref-email" checked={prefs.email} onCheckedChange={(email) => save({ ...prefs, email })} />}
+        />
+        <SettingsRow
+          htmlFor="pref-push"
+          title="Push to the Nidus app"
+          control={<Switch id="pref-push" checked={prefs.push} onCheckedChange={(push) => save({ ...prefs, push })} />}
         />
       </SettingsSection>
 
       {data.billingOwner ? (
         <SettingsSection
+          flush
           title="Billing reminders"
           description="As the workspace owner you get an email before a trial or a free add-on ends. Billing receipts from Stripe are separate."
         >
-          <SwitchField
-            id="pref-billing"
-            label="Email me before a trial or free add-on ends"
-            checked={prefs.billingEmails}
-            onCheckedChange={(billingEmails) => save({ ...prefs, billingEmails })}
+          <SettingsRow
+            htmlFor="pref-billing"
+            title="Email me before a trial or free add-on ends"
+            control={
+              <Switch
+                id="pref-billing"
+                checked={prefs.billingEmails}
+                onCheckedChange={(billingEmails) => save({ ...prefs, billingEmails })}
+              />
+            }
           />
         </SettingsSection>
       ) : null}
 
       <SettingsSection
+        flush
         title="Alerts you receive"
         description="Turn off an alert to stop getting it at all, in your inbox and everywhere else. Admins choose which alerts the company sends."
       >
         {data.rules.length === 0 ? (
-          <p className="text-sm text-muted-foreground">Your role doesn't receive any company alerts.</p>
+          <p className="p-5 text-sm text-muted-foreground">Your role doesn't receive any company alerts.</p>
         ) : (
-          <ul className="flex flex-col divide-y">
-            {data.rules.map((rule) => (
-              <li key={rule.key} className="flex flex-col gap-1 py-3 first:pt-0 last:pb-0">
-                <div className="flex flex-wrap items-center gap-2">
-                  <SwitchField
-                    id={`pref-rule-${rule.key}`}
-                    label={rule.label}
-                    checked={!prefs.mutedRules.includes(rule.key)}
-                    disabled={!rule.companyEnabled}
-                    onCheckedChange={(on) => toggleRule(rule.key, on)}
-                  />
+          data.rules.map((rule) => (
+            <SettingsRow
+              key={rule.key}
+              htmlFor={`pref-rule-${rule.key}`}
+              title={
+                <span className="flex flex-wrap items-center gap-2">
+                  {rule.label}
                   {rule.severity === "urgent" ? <Badge variant="secondary">Urgent</Badge> : null}
                   {rule.companyEnabled ? null : <Badge variant="outline">Off for the company</Badge>}
-                </div>
-                <p className="text-sm text-muted-foreground">{rule.description}</p>
-              </li>
-            ))}
-          </ul>
+                </span>
+              }
+              description={rule.description}
+              control={
+                <Switch
+                  id={`pref-rule-${rule.key}`}
+                  checked={!prefs.mutedRules.includes(rule.key)}
+                  disabled={!rule.companyEnabled}
+                  onCheckedChange={(on) => toggleRule(rule.key, on)}
+                />
+              }
+            />
+          ))
         )}
       </SettingsSection>
     </div>

@@ -1,5 +1,5 @@
 import { handleFileRequest, type FileBucket } from "@itam/shared";
-import { fileSecrets } from "./file-secrets";
+import { directUploadCredentials, fileSecrets } from "./file-secrets";
 
 /**
  * Server-only glue between the Worker's R2 binding (`FILES`) and the shared
@@ -10,9 +10,9 @@ async function fileStoreDeps() {
   try {
     const { env } = await import("cloudflare:workers");
     const { secret, encryptionKey } = fileSecrets(env);
-    return { bucket: (env.FILES as FileBucket | undefined) ?? null, secret, encryptionKey };
+    return { bucket: (env.FILES as FileBucket | undefined) ?? null, secret, encryptionKey, direct: directUploadCredentials(env) };
   } catch {
-    return { bucket: null, secret: null, encryptionKey: null };
+    return { bucket: null, secret: null, encryptionKey: null, direct: null };
   }
 }
 

@@ -1,12 +1,17 @@
-# Nidus for Windows and Linux (apps/desktop, Rust + GPUI).
+# Nidus for Windows and Linux (apps/desktop, Electron).
 #
-# Every push that touches apps/desktop builds both platforms on Blacksmith
-# runners and keeps the binaries as workflow artifacts. Pushing a tag named
-# desktop-vX.Y.Z also publishes a GitHub release with both downloads. The
-# release job is the only one with write access to the repository.
+# The Mac build of the same app is made locally (`npm run dist:mac`), because it
+# needs the Developer ID certificate and notary profile on the Mac that signs it.
 #
-# Nothing here deploys to Convex or Cloudflare. The desktop app talks to the
-# production deployment at runtime and reads no secrets from this workflow.
+# The desktop app is the Nidus web app in its own window, so it builds from
+# apps/desktop alone. Every push that touches apps/desktop runs its tests and
+# builds both platforms on Blacksmith runners, keeping the installers as
+# workflow artifacts. Pushing a tag named desktop-vX.Y.Z also publishes a
+# GitHub release. The release job is the only one with write access.
+#
+# Nothing here deploys to Convex or Cloudflare, and no secrets are read. The
+# repo is private, so operators download the artifacts and upload them on
+# Platform console → Apps for people to get.
 name: Desktop
 
 on:
@@ -34,36 +39,25 @@ jobs:
         working-directory: apps/desktop
     steps:
       - uses: useblacksmith/checkout@v1
-      - name: Install GPUI system libraries
-        run: |
-          sudo apt-get update
-          sudo apt-get install -y --no-install-recommends \
-            pkg-config libdbus-1-dev libasound2-dev libfontconfig-dev libwayland-dev \
-            libxkbcommon-dev libxkbcommon-x11-dev libx11-xcb-dev \
-            libxcb1-dev libxcb-render0-dev libxcb-shape0-dev libxcb-xfixes0-dev \
-            libxcb-xkb-dev libssl-dev libzstd-dev libvulkan1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
         with:
-          workspaces: apps/desktop
-      - name: Unit tests
-        run: cargo test --locked
-      - name: Build (release)
-        run: cargo build --release --locked
-      - name: Package
-        id: package
-        run: |
-          VERSION=$(grep -m1 '^version' Cargo.toml | cut -d'"' -f2)
-          NAME="nidus-desktop-${VERSION}-linux-x86_64"
-          mkdir -p "dist/$NAME"
-          cp target/release/nidus-desktop "dist/$NAME/nidus-desktop"
-          cp packaging/linux/nidus.desktop "dist/$NAME/nidus.desktop"
-          tar -C dist -czf "dist/$NAME.tar.gz" "$NAME"
-          echo "archive=apps/desktop/dist/$NAME.tar.gz" >> "$GITHUB_OUTPUT"
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Audit (production dependencies)
+        run: npm audit --omit=dev --audit-level=high
+      - name: Build AppImage, deb and tar.gz
+        run: npm run dist:linux
       - uses: actions/upload-artifact@v4
         with:
           name: nidus-desktop-linux
-          path: ${{ steps.package.outputs.archive }}
+          path: |
+            apps/desktop/dist/*.AppImage
+            apps/desktop/dist/*.deb
+            apps/desktop/dist/*.tar.gz
           if-no-files-found: error
 
   windows:
@@ -72,28 +66,22 @@ jobs:
     defaults:
       run:
         working-directory: apps/desktop
-        shell: pwsh
     steps:
       - uses: useblacksmith/checkout@v1
-      - uses: dtolnay/rust-toolchain@stable
-      - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v4
         with:
-          workspaces: apps/desktop
-      - name: Build (release)
-        run: cargo build --release
-      - name: Package
-        id: package
-        run: |
-          $version = (Select-String -Path Cargo.toml -Pattern '^version' | Select-Object -First 1).Line.Split('"')[1]
-          $name = "nidus-desktop-$version-windows-x86_64"
-          New-Item -ItemType Directory -Force -Path "dist/$name" | Out-Null
-          Copy-Item "target/release/nidus-desktop.exe" "dist/$name/nidus-desktop.exe"
-          Compress-Archive -Path "dist/$name/*" -DestinationPath "dist/$name.zip"
-          "archive=apps/desktop/dist/$name.zip" | Out-File -FilePath $env:GITHUB_OUTPUT -Append
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - run: npm ci
+      - name: Build installer and zip
+        run: npm run dist:win
       - uses: actions/upload-artifact@v4
         with:
           name: nidus-desktop-windows
-          path: ${{ steps.package.outputs.archive }}
+          path: |
+            apps/desktop/dist/*.exe
+            apps/desktop/dist/*.zip
           if-no-files-found: error
 
   release:
@@ -115,4 +103,4 @@ jobs:
         run: |
           gh release create "$TAG" downloads/* --repo "$GITHUB_REPOSITORY" \
             --title "Nidus for Windows and Linux ${TAG#desktop-v}" \
-            --notes "Desktop build from commit ${GITHUB_SHA}. Windows: unzip and run nidus-desktop.exe. Linux: tar -xzf and run ./nidus-desktop."
+            --notes "Desktop build from commit ${GITHUB_SHA}. Windows: run the .exe installer (or unzip the .zip). Linux: the AppImage, the .deb, or the .tar.gz."

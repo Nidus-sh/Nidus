@@ -11,6 +11,8 @@ import { Button } from "~/components/ui/button";
 import { Card, CardContent } from "~/components/ui/card";
 import { Input } from "~/components/ui/input";
 import { cameraErrorMessage, createFrameDecoder, type FrameDecoder } from "~/lib/barcode-scanner";
+import { isPhoneCamera, preferredCamera, saveCamera, savedCamera, type CameraOption } from "~/lib/camera-choice";
+import { OptionSelect } from "~/components/option-select";
 import { PageHeader } from "~/components/page-kit";
 
 export const Route = createFileRoute("/_app/scan")({
@@ -181,6 +183,11 @@ export function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
   const [error, setError] = useState<string | null>(null);
   const [torch, setTorch] = useState<{ supported: boolean; on: boolean }>({ supported: false, on: false });
   const [engine, setEngine] = useState<FrameDecoder["engine"] | null>(null);
+  const [cameras, setCameras] = useState<CameraOption[]>([]);
+  const [cameraId, setCameraId] = useState<string | null>(null);
+  // Known only in the browser, so the first render matches the server's.
+  const [isMac, setIsMac] = useState(false);
+  useEffect(() => setIsMac(/Macintosh/.test(navigator.userAgent) && !("ontouchend" in document)), []);
 
   const stop = useCallback(() => {
     runningRef.current = false;
@@ -217,7 +224,7 @@ export function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
       .finally(next);
   }, [onCode]);
 
-  const start = useCallback(async () => {
+  const start = useCallback(async (chosen?: string) => {
     if (!window.isSecureContext || !navigator.mediaDevices?.getUserMedia) {
       setState("unsupported");
       setError("This browser cannot open the camera here. Type the code below or use a scanner.");
@@ -226,13 +233,34 @@ export function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
     setError(null);
     setState("starting");
     try {
-      const [stream, decoder] = await Promise.all([
+      const size = { width: { ideal: 1280 }, height: { ideal: 720 } };
+      const open = (deviceId: string | null) =>
         navigator.mediaDevices.getUserMedia({
           audio: false,
-          video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } },
-        }),
+          video: deviceId ? { deviceId: { exact: deviceId }, ...size } : { facingMode: { ideal: "environment" }, ...size },
+        });
+      const wanted = chosen ?? savedCamera();
+      const [opened, decoder] = await Promise.all([
+        open(wanted).catch(() => open(null)),
         decoderRef.current ? Promise.resolve(decoderRef.current) : createFrameDecoder(),
       ]);
+      let stream = opened;
+      // Camera names show only once one is open. A computer with an iPhone
+      // nearby (Continuity Camera) switches to it unless another was picked.
+      const listed = (await navigator.mediaDevices.enumerateDevices().catch(() => []))
+        .filter((device) => device.kind === "videoinput" && device.deviceId)
+        .map((device, index) => ({ deviceId: device.deviceId, label: device.label || `Camera ${index + 1}` }));
+      setCameras(listed);
+      const current = stream.getVideoTracks()[0]?.getSettings().deviceId ?? null;
+      const best = chosen ?? preferredCamera(listed, savedCamera());
+      if (best && best !== current) {
+        const better = await open(best).catch(() => null);
+        if (better) {
+          for (const track of stream.getTracks()) track.stop();
+          stream = better;
+        }
+      }
+      setCameraId(stream.getVideoTracks()[0]?.getSettings().deviceId ?? best ?? current);
       decoderRef.current = decoder;
       setEngine(decoder.engine);
       streamRef.current = stream;
@@ -316,7 +344,7 @@ export function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
               <ScanLine className="size-10 opacity-80" aria-hidden />
               {error ? <p className="max-w-xs text-sm text-white/90">{error}</p> : null}
               {state !== "unsupported" ? (
-                <Button type="button" size="lg" onClick={() => void start()} disabled={state === "starting"}>
+                <Button type="button" size="lg" onClick={() => void start(cameraId ?? undefined)} disabled={state === "starting"}>
                   <Camera />
                   {state === "starting" ? "Starting camera…" : error ? "Try again" : "Start camera"}
                 </Button>
@@ -331,6 +359,20 @@ export function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
             <CameraOff />
             Stop camera
           </Button>
+          {cameras.length > 1 ? (
+            <OptionSelect
+              ariaLabel="Camera"
+              className="w-auto max-w-56"
+              value={cameraId ?? ""}
+              onValueChange={(deviceId) => {
+                if (!deviceId || deviceId === cameraId) return;
+                saveCamera(deviceId);
+                stop();
+                void start(deviceId);
+              }}
+              options={cameras.map((camera) => ({ value: camera.deviceId, label: camera.label }))}
+            />
+          ) : null}
           {torch.supported ? (
             <Button type="button" variant="outline" aria-pressed={torch.on} onClick={() => void toggleTorch()}>
               <Flashlight />
@@ -341,6 +383,11 @@ export function CameraScanner({ onCode }: { onCode: (code: string) => void }) {
             {engine === "zxing" ? "Reading on this device" : "Reading with the browser"}
           </span>
         </div>
+      ) : null}
+      {isMac && !cameras.some((camera) => isPhoneCamera(camera.label)) ? (
+        <p className="text-xs text-muted-foreground">
+          Use your iPhone as the camera: keep it near this Mac, locked and signed in to the same Apple Account, with Wi-Fi and Bluetooth on (Continuity Camera). Then start the camera again.
+        </p>
       ) : null}
     </div>
   );

@@ -22,6 +22,7 @@ import { Switch } from "~/components/ui/switch";
 import { parseHexColor, toHex } from "~/lib/brand-theme";
 import { DEFAULT_FAVICON_PATH, FAVICON_TILE, faviconSource } from "~/lib/favicon";
 import { cn } from "~/lib/utils";
+import { SettingsSection } from "~/components/settings-section";
 
 /** Reads a raster file's pixel size in the browser; null for SVG or unreadable files. */
 async function imageSize(file: File): Promise<{ width: number; height: number } | null> {
@@ -183,12 +184,12 @@ export function FaviconSettings({
   }
 
   return (
-    <section data-testid="favicon-settings" className="grid gap-4 border-t pt-6 2xl:grid-cols-[14rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Favicon</h2>
-        <p className="text-sm text-muted-foreground">The small icon in browser tabs and bookmarks on your company address.</p>
-      </div>
-      <div className="flex min-w-0 flex-col gap-4 rounded-lg border bg-card p-4 -col">
+    <SettingsSection
+      data-testid="favicon-settings"
+      title="Favicon"
+      description="The small icon in browser tabs and bookmarks on your company address."
+    >
+      <div className="flex min-w-0 flex-col gap-4 rounded-xl border bg-card p-5">
         <div className="flex flex-col gap-2" data-testid="favicon-preview">
           <TabPreview src={src} background={tile} title={brandName || "Nidus"} dark={false} />
           <TabPreview src={src} background={tile} title={brandName || "Nidus"} dark />
@@ -351,6 +352,6 @@ export function FaviconSettings({
           Save favicon settings
         </Button>
       </div>
-    </section>
+    </SettingsSection>
   );
 }

@@ -1,0 +1,135 @@
+{
+  "name": "nidus-desktop",
+  "productName": "Nidus for IT",
+  "version": "2.0.0",
+  "description": "Nidus for Mac, Windows and Linux: the Nidus web app in its own window.",
+  "private": true,
+  "license": "UNLICENSED",
+  "author": "Nidus <support@nidus.sh>",
+  "homepage": "https://nidus.sh",
+  "main": "src/main.js",
+  "scripts": {
+    "postinstall": "install-electron && node scripts/dev-bundle.mjs",
+    "start": "electron .",
+    "dev:local": "node scripts/dev-local.mjs",
+    "test": "node --test test/",
+    "native:mac": "sh native/invoice-reader/build.sh",
+    "dist:mac": "sh scripts/dist-mac.sh",
+    "dist:linux": "electron-builder --linux --publish never",
+    "dist:win": "electron-builder --win --publish never",
+    "icon": "xcrun swift scripts/make-icon-layers.swift && xcrun swift scripts/make-icon.swift",
+    "prestart": "node scripts/dev-bundle.mjs",
+    "predev:local": "node scripts/dev-bundle.mjs"
+  },
+  "build": {
+    "appId": "sh.nidus.app.prod",
+    "productName": "Nidus for IT",
+    "executableName": "nidus-desktop",
+    "artifactName": "nidus-desktop-${version}-${os}-${arch}.${ext}",
+    "directories": {
+      "output": "dist",
+      "buildResources": "build"
+    },
+    "files": [
+      "src/**/*",
+      "package.json"
+    ],
+    "win": {
+      "target": [
+        {
+          "target": "nsis",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "icon": "build/icon.png"
+    },
+    "nsis": {
+      "oneClick": true,
+      "perMachine": false,
+      "shortcutName": "Nidus for IT"
+    },
+    "linux": {
+      "target": [
+        {
+          "target": "AppImage",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "deb",
+          "arch": [
+            "x64"
+          ]
+        },
+        {
+          "target": "tar.gz",
+          "arch": [
+            "x64"
+          ]
+        }
+      ],
+      "category": "Office",
+      "icon": "build/icon.png",
+      "maintainer": "Nidus <support@nidus.sh>",
+      "synopsis": "IT asset and inventory management"
+    },
+    "copyright": "Copyright \u00a9 Nidus",
+    "mac": {
+      "target": [
+        {
+          "target": "dmg",
+          "arch": [
+            "arm64"
+          ]
+        },
+        {
+          "target": "zip",
+          "arch": [
+            "arm64"
+          ]
+        }
+      ],
+      "icon": "build/Nidus.icon",
+      "category": "public.app-category.business",
+      "minimumSystemVersion": "27.0",
+      "hardenedRuntime": true,
+      "gatekeeperAssess": false,
+      "entitlements": "build/entitlements.mac.plist",
+      "entitlementsInherit": "build/entitlements.mac.plist",
+      "notarize": true,
+      "extraResources": [
+        {
+          "from": "build/native",
+          "to": "native",
+          "filter": [
+            "nidus-invoice-reader"
+          ]
+        }
+      ],
+      "extendInfo": {
+        "NSCameraUsageDescription": "Nidus uses the camera, or your iPhone with Continuity Camera, to scan asset tags and labels.",
+        "LSApplicationCategoryType": "public.app-category.business"
+      },
+      "executableName": "Nidus for IT"
+    },
+    "dmg": {
+      "title": "Nidus for IT"
+    }
+  },
+  "devDependencies": {
+    "electron": "45.5.0",
+    "electron-builder": "26.18.0"
+  },
+  "engines": {
+    "node": ">=22.12.0"
+  }
+}

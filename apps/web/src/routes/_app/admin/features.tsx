@@ -18,6 +18,8 @@ import { SwitchField } from "~/components/switch-field";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
+import { SettingsRow, SettingsSection } from "~/components/settings-section";
+import { Switch } from "~/components/ui/switch";
 
 export const Route = createFileRoute("/_app/admin/features")({
   head: () => ({ meta: [{ title: "Features · Nidus" }] }),
@@ -126,22 +128,21 @@ function FeaturesForm({
           ["core", "Modules", "What Nidus already does. These start on; turning one off hides it and takes away its permissions. Assets, locations, categories and people are always on."],
           ["work", "Projects and field work", "New modules. These start off. Who can use each one still follows roles."],
         ] as const
-      ).map(([group, title, blurb], index) => (
-        <section key={group} className={`grid gap-4 lg:grid-cols-[16rem_minmax(0,1fr)] ${index > 0 ? "border-t pt-6" : ""}`}>
-          <div className="flex flex-col gap-1">
-            <h2 className="font-medium">{title}</h2>
-            <p className="text-sm text-muted-foreground">{blurb}</p>
-          </div>
-          <div className="flex flex-col divide-y rounded-lg border">
-            {modules
-              .filter((module) => module.group === group)
-              .map((module) => {
-                const blocked = blockedBy(module.key);
-                return (
-                  <div key={module.key} className="flex flex-col gap-1 p-4">
-                    <SwitchField
+      ).map(([group, title, blurb]) => (
+        <SettingsSection key={group} title={title} description={blurb} flush>
+          {modules
+            .filter((module) => module.group === group)
+            .map((module) => {
+              const blocked = blockedBy(module.key);
+              return (
+                <SettingsRow
+                  key={module.key}
+                  htmlFor={`feature-${module.key}`}
+                  title={module.label}
+                  description={module.description}
+                  control={
+                    <Switch
                       id={`feature-${module.key}`}
-                      label={module.label}
                       checked={enabled.has(module.key)}
                       onCheckedChange={(checked) =>
                         setEnabled((current) => {
@@ -152,36 +153,38 @@ function FeaturesForm({
                         })
                       }
                     />
-                    <p className="text-sm text-muted-foreground">{module.description}</p>
-                    {module.planBlocked ? (
-                      <p className="text-sm text-amber-600 dark:text-amber-400">
-                        Your plan does not include this; it stays off until you upgrade. See{" "}
-                        <Link to="/admin/billing" className="underline underline-offset-2">
-                          Billing
-                        </Link>
-                        .
-                      </p>
-                    ) : enabled.has(module.key) && blocked ? (
-                      <p className="text-sm text-amber-600 dark:text-amber-400">{blocked}; it stays off until then.</p>
-                    ) : null}
-                  </div>
-                );
-              })}
-          </div>
-        </section>
+                  }
+                >
+                  {module.planBlocked ? (
+                    <p className="text-sm text-amber-600 dark:text-amber-400">
+                      Your plan does not include this; it stays off until you upgrade. See{" "}
+                      <Link to="/admin/billing" className="underline underline-offset-2">
+                        Billing
+                      </Link>
+                      .
+                    </p>
+                  ) : enabled.has(module.key) && blocked ? (
+                    <p className="text-sm text-amber-600 dark:text-amber-400">{blocked}; it stays off until then.</p>
+                  ) : null}
+                </SettingsRow>
+              );
+            })}
+        </SettingsSection>
       ))}
 
-      <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-        <div className="flex flex-col gap-1">
-          <h2 className="font-medium">Mileage and time</h2>
-          <p className="text-sm text-muted-foreground">
+      <SettingsSection
+        title="Mileage and time"
+        description={
+          <>
             Mileage rates are set on the{" "}
             <Link to="/mileage" search={{ tab: "rates" }} className="text-primary hover:underline">
               Mileage
             </Link>{" "}
             page once Mileage tracking is on.
-          </p>
-        </div>
+          </>
+        }
+        card
+      >
         <div className="flex max-w-md flex-col gap-4">
           <Field>
             <FieldLabel htmlFor="distance-unit">Distance unit</FieldLabel>
@@ -205,7 +208,7 @@ function FeaturesForm({
             Used for labor cost on time entries and project costs. Blank means labor shows hours only.
           </p>
         </div>
-      </section>
+      </SettingsSection>
     </form>
   );
 }

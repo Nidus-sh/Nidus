@@ -1,0 +1,134 @@
+<!doctype html>
+<html>
+<head>
+<meta charset="utf-8">
+<link href="https://fonts.googleapis.com/css2?family=Source+Sans+3:wght@400;500;600;700&family=IBM+Plex+Mono:wght@500&display=block" rel="stylesheet">
+<style>
+  * { box-sizing: border-box; margin: 0; }
+  body { background: #ddd; font-family: "Source Sans 3", sans-serif; color: #18181b; }
+  .ad { position: relative; overflow: hidden; background: #fafafa; margin: 0 0 40px; }
+  .ad::before { content: ""; position: absolute; inset: 0;
+    background:
+      radial-gradient(56rem 26rem at 80% -6rem, rgb(245 158 11 / 16%), transparent 70%),
+      radial-gradient(40rem 22rem at 5% 4rem, rgb(251 191 36 / 14%), transparent 70%); }
+  .ad::after { content: ""; position: absolute; inset: 0;
+    background-image:
+      linear-gradient(to right, rgb(24 24 27 / 6%) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(24 24 27 / 6%) 1px, transparent 1px);
+    background-size: 44px 44px;
+    -webkit-mask-image: radial-gradient(ellipse 90% 70% at 50% 0%, #000 30%, transparent 80%); }
+  .ad > * { position: relative; z-index: 1; }
+  .logo { height: 40px; display: block; }
+  .pill { display: inline-flex; align-items: center; gap: 10px; border: 1.5px solid rgb(24 24 27 / 25%);
+    background: rgb(24 24 27 / 6%); border-radius: 999px; padding: 8px 18px;
+    font: 500 15px "IBM Plex Mono", monospace; letter-spacing: .16em; text-transform: uppercase; }
+  .pill i { width: 7px; height: 7px; border-radius: 50%; background: #18181b; }
+  h1 { font-weight: 600; letter-spacing: -0.025em; line-height: 1.04; text-wrap: balance; }
+  .sub { color: #52525b; text-wrap: balance; }
+  .btns { display: flex; gap: 14px; align-items: center; }
+  .btn { display: inline-flex; align-items: center; gap: 10px; border-radius: 12px; font-weight: 600; white-space: nowrap; }
+  .btn.dark { background: #18181b; color: #fafafa; }
+  .btn.light { background: #fff; border: 1.5px solid #e4e4e7; }
+  .fine { color: #71717a; }
+  .fine b { color: #18181b; font-weight: 600; }
+  .frame { border-radius: 18px; overflow: hidden; background: #fff; border: 1px solid #e4e4e7;
+    box-shadow: 0 40px 80px -20px rgb(24 24 27 / 28%), 0 0 0 1px rgb(0 0 0 / 4%); }
+  .bar { display: flex; align-items: center; gap: 14px; padding: 12px 16px; background: #f4f4f5; border-bottom: 1px solid #e4e4e7; }
+  .dots { display: flex; gap: 7px; } .dots span { width: 11px; height: 11px; border-radius: 50%; }
+  .url { margin: 0 auto; font: 500 13px "IBM Plex Mono", monospace; color: #71717a; background: #fff; border: 1px solid #e4e4e7; border-radius: 7px; padding: 4px 14px; }
+  .frame img { display: block; width: 100%; }
+  .checks { list-style: none; padding: 0; display: grid; gap: 12px; }
+  .checks li { display: flex; gap: 12px; align-items: flex-start; }
+  .checks svg { flex: none; margin-top: 3px; }
+
+  /* Instagram 1080x1350 */
+  #ig { width: 1080px; height: 1350px; padding: 64px 64px 0; text-align: center; }
+  #ig .logo { margin: 0 auto 0 0; }
+  #ig .pill { margin-top: 64px; }
+  #ig h1 { font-size: 78px; margin: 30px auto 0; max-width: 940px; }
+  #ig .sub { font-size: 30px; margin-top: 26px; }
+  #ig .btns { justify-content: center; margin-top: 40px; }
+  #ig .btn { font-size: 26px; padding: 18px 28px; }
+  #ig .fine { font-size: 21px; margin-top: 18px; }
+  #ig .shot { position: absolute; left: 20px; top: 760px; width: 1060px; mix-blend-mode: multiply; }
+
+  /* X 1600x900 */
+  #x { width: 1600px; height: 900px; padding: 72px 80px; }
+  #x .col { width: 640px; }
+  #x .pill { margin-top: 84px; }
+  #x h1 { font-size: 76px; margin-top: 28px; }
+  #x .sub { font-size: 29px; margin-top: 26px; line-height: 1.35; }
+  #x .btns { margin-top: 44px; }
+  #x .btn { font-size: 25px; padding: 17px 26px; }
+  #x .fine { font-size: 21px; margin-top: 18px; }
+  #x .frame { position: absolute; left: 790px; top: 110px; width: 1060px; }
+
+  /* LinkedIn 1200x627 */
+  #li { width: 1200px; height: 627px; padding: 48px 56px; }
+  #li .logo { height: 32px; }
+  #li .col { width: 520px; }
+  #li .pill { margin-top: 34px; font-size: 12px; padding: 6px 14px; }
+  #li h1 { font-size: 48px; margin-top: 18px; }
+  #li .checks { margin-top: 24px; font-size: 20px; color: #3f3f46; }
+  #li .btns { margin-top: 30px; }
+  #li .btn { font-size: 19px; padding: 13px 20px; border-radius: 10px; }
+  #li .fine { font-size: 15px; margin-top: 12px; }
+  #li .back { position: absolute; left: 740px; top: 40px; width: 700px; opacity: .95; }
+  #li .front { position: absolute; left: 640px; top: 150px; width: 720px; }
+</style>
+</head>
+<body>
+
+<div class="ad" id="ig">
+  <img class="logo" src="logo.svg">
+  <div class="pill"><i></i>Built by IT, for IT</div>
+  <h1>Know every device, every box of stock, and who has it.</h1>
+  <p class="sub">Scan it, label it, assign it, count it.</p>
+  <div class="btns">
+    <span class="btn dark">Start free trial <span>→</span></span>
+    <span class="btn light">▷ Try the live demo</span>
+  </div>
+  <p class="fine">14 days of Business, no card · <b>nidus.sh</b></p>
+  <img class="shot" src="mock-app-window.png">
+</div>
+
+<div class="ad" id="x">
+  <div class="col">
+    <img class="logo" src="logo.svg">
+    <div class="pill"><i></i>Built by IT, for IT</div>
+    <h1>Your asset spreadsheet is lying to you.</h1>
+    <p class="sub">One live dashboard for every device, spare and signature. Devices from Intune and Datto, people from Entra.</p>
+    <div class="btns"><span class="btn dark">Try the live demo <span>→</span></span></div>
+    <p class="fine">No account needed · <b>nidus.sh/demo</b></p>
+  </div>
+  <div class="frame">
+    <div class="bar"><div class="dots"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span></div><div class="url">acme.nidus.sh/dashboard</div></div>
+    <img src="app-dashboard.png">
+  </div>
+</div>
+
+<div class="ad" id="li">
+  <div class="col">
+    <img class="logo" src="logo.svg">
+    <div class="pill"><i></i>Built by IT, for IT</div>
+    <h1>Account for every device your IT team owns.</h1>
+    <ul class="checks">
+      <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Devices discovered from Intune, Datto and Jamf</li>
+      <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Signed handoffs with a full audit trail</li>
+      <li><svg width="20" height="20" viewBox="0 0 24 24" fill="none" stroke="#18181b" stroke-width="2.6" stroke-linecap="round" stroke-linejoin="round"><path d="M20 6 9 17l-5-5"/></svg>Book value, warranties and month-end reports</li>
+    </ul>
+    <div class="btns"><span class="btn dark">Start free trial <span>→</span></span></div>
+    <p class="fine">14 days of Business, no card · <b>nidus.sh</b></p>
+  </div>
+  <div class="frame back">
+    <div class="bar"><div class="dots"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span></div><div class="url">acme.nidus.sh/assets</div></div>
+    <img src="app-assets.png">
+  </div>
+  <div class="frame front">
+    <div class="bar"><div class="dots"><span style="background:#ff5f57"></span><span style="background:#febc2e"></span><span style="background:#28c840"></span></div><div class="url">acme.nidus.sh/dashboard</div></div>
+    <img src="app-dashboard.png">
+  </div>
+</div>
+
+</body>
+</html>

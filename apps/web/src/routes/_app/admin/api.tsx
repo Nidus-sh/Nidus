@@ -19,6 +19,7 @@ import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { useFeature } from "~/lib/features";
+import { SettingsSection } from "~/components/settings-section";
 
 export const Route = createFileRoute("/_app/admin/api")({
   head: () => ({ meta: [{ title: "API and webhooks · Nidus" }] }),
@@ -95,16 +96,10 @@ function ApiKeys() {
   const [issued, setIssued] = useState<string | null>(null);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">API keys</h2>
-        <p className="text-sm text-muted-foreground">
-          Send a key as <span className="font-mono">Authorization: Bearer nds_…</span>. Keys read what you allow; with Create and update assets they can also <span className="font-mono">POST /assets</span> and <span className="font-mono">PATCH /assets/&#123;tag&#125;</span>, acting as you. Limited to 120 requests a minute.
-          Endpoints: <span className="font-mono">/assets</span>, <span className="font-mono">/assets/&#123;tag&#125;</span>, <span className="font-mono">/people</span>,{" "}
-          <span className="font-mono">/stock</span>, <span className="font-mono">/licenses</span>, <span className="font-mono">/contracts</span>, each with{" "}
-          <span className="font-mono">?cursor=</span> and <span className="font-mono">?limit=</span>.
-        </p>
-      </div>
+    <SettingsSection
+      title="API keys"
+      description={<>Send a key as <span className="font-mono">Authorization: Bearer nds_…</span>. Keys read what you allow; with Create and update assets they can also <span className="font-mono">POST /assets</span> and <span className="font-mono">PATCH /assets/&#123;tag&#125;</span>, acting as you. Limited to 120 requests a minute. Endpoints: <span className="font-mono">/assets</span>, <span className="font-mono">/assets/&#123;tag&#125;</span>, <span className="font-mono">/people</span>,{" "} <span className="font-mono">/stock</span>, <span className="font-mono">/licenses</span>, <span className="font-mono">/contracts</span>, each with{" "} <span className="font-mono">?cursor=</span> and <span className="font-mono">?limit=</span>.</>}
+    >
       <div className="flex min-w-0 flex-col gap-3">
         <TableFrame>
           <Table>
@@ -206,7 +201,7 @@ function ApiKeys() {
           )}
         </DialogContent>
       </Dialog>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -222,14 +217,10 @@ function Webhooks() {
   const [issued, setIssued] = useState<string | null>(null);
 
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">Webhooks</h2>
-        <p className="text-sm text-muted-foreground">
-          Nidus POSTs JSON to your https URL. Check the <span className="font-mono">Nidus-Signature</span> header: <span className="font-mono">t=…,v1=…</span> is an
-          HMAC-SHA256 of <span className="font-mono">&lt;t&gt;.&lt;body&gt;</span> with the signing secret. Failed deliveries retry for about 7 hours.
-        </p>
-      </div>
+    <SettingsSection
+      title="Webhooks"
+      description={<>Nidus POSTs JSON to your https URL. Check the <span className="font-mono">Nidus-Signature</span> header: <span className="font-mono">t=…,v1=…</span> is an HMAC-SHA256 of <span className="font-mono">&lt;t&gt;.&lt;body&gt;</span> with the signing secret. Failed deliveries retry for about 7 hours.</>}
+    >
       <div className="flex min-w-0 flex-col gap-3">
         {data === undefined ? null : data.endpoints.length === 0 ? (
           <p className="rounded-lg border p-4 text-sm text-muted-foreground">No webhooks yet.</p>
@@ -358,7 +349,7 @@ function Webhooks() {
           )}
         </DialogContent>
       </Dialog>
-    </section>
+    </SettingsSection>
   );
 }
 
@@ -370,14 +361,10 @@ function ScimSection() {
   const [issued, setIssued] = useState<string | null>(null);
   const base = typeof window === "undefined" ? "" : `${window.location.origin}/scim/v2`;
   return (
-    <section className="grid gap-4 border-t pt-6 lg:grid-cols-[16rem_minmax(0,1fr)]">
-      <div className="flex flex-col gap-1">
-        <h2 className="font-medium">SCIM provisioning</h2>
-        <p className="text-sm text-muted-foreground">
-          In Okta, Entra ID or OneLogin, set the SCIM base URL to <span className="font-mono">{base}</span> and the token below. People they push appear
-          in the directory; deactivated people are disabled and removed ones leave, which starts offboarding.
-        </p>
-      </div>
+    <SettingsSection
+      title="SCIM provisioning"
+      description={<>In Okta, Entra ID or OneLogin, set the SCIM base URL to <span className="font-mono">{base}</span> and the token below. People they push appear in the directory; deactivated people are disabled and removed ones leave, which starts offboarding.</>}
+    >
       <div className="flex min-w-0 flex-col gap-3">
         {tokens?.tokens.length ? (
           <ul className="flex flex-col divide-y rounded-lg border text-sm">
@@ -432,6 +419,6 @@ function ScimSection() {
           {issued ? <OnceValue label="SCIM token" value={issued} onDone={() => setIssued(null)} /> : null}
         </DialogContent>
       </Dialog>
-    </section>
+    </SettingsSection>
   );
 }

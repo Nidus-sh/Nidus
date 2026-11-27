@@ -53,6 +53,13 @@ export const FILE_PURPOSE_MAX_BYTES: Record<FilePurpose, number> = {
   app: 80 * 1024 * 1024,
 };
 
+/**
+ * Installers can also go straight to R2 with a presigned URL (fileStore.ts,
+ * `/files/direct`), which skips the Worker's body limit. Upload tickets for
+ * installers carry this cap; the Worker path still holds to the one above.
+ */
+export const APP_DIRECT_MAX_BYTES = 500 * 1024 * 1024;
+
 /** How long an upload ticket stays valid. */
 export const FILE_UPLOAD_TTL_MS = 15 * 60 * 1000;
 

@@ -443,3 +443,170 @@
     display: none;
   }
 }
+
+/*
+ * Desktop app (apps/desktop). <html data-desktop="mac|windows|linux"> is set
+ * before first paint. The window has no separate title bar: a strip at the
+ * top drags the window and holds the Mac traffic lights or the Windows
+ * controls. Inside the app shell (.desktop-shell) the layout is shadcn's inset
+ * sidebar: a neutral sidebar flush with the window that follows light and
+ * dark, and the page in a rounded card. The company color stays on the active
+ * item, the focus ring and the logo (--sidebar-primary, --sidebar-ring).
+ */
+.desktop-titlebar {
+  display: none;
+}
+html[data-desktop] {
+  --desktop-titlebar: 0px;
+}
+html[data-desktop="mac"] {
+  /* The traffic lights sit at 17,20 (apps/desktop/src/main.js), the yellow one over the collapsed sidebar's center. */
+  --desktop-titlebar: 44px;
+}
+html[data-desktop="windows"] {
+  --desktop-titlebar: env(titlebar-area-height, 32px);
+}
+html[data-desktop] .desktop-titlebar {
+  display: block;
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 60;
+  height: var(--desktop-titlebar);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+html[data-desktop] body {
+  padding-top: var(--desktop-titlebar);
+}
+html[data-desktop] [data-slot="sidebar-container"] {
+  top: var(--desktop-titlebar);
+  height: calc(100svh - var(--desktop-titlebar));
+}
+html[data-desktop] [data-slot="sidebar-wrapper"] {
+  min-height: calc(100svh - var(--desktop-titlebar));
+}
+html[data-desktop] [data-slot="sidebar-inset"] {
+  min-height: calc(100svh - var(--desktop-titlebar) - 1rem);
+}
+/* Desktop apps don't select interface text on a drag; page content still can be. */
+html[data-desktop] [data-slot="sidebar-inner"] {
+  user-select: none;
+}
+/* The title strip takes the sidebar's color, so the window reads as one surface. */
+html[data-desktop].desktop-shell body {
+  background: var(--desktop-sidebar);
+}
+/* Neutral sidebar surfaces (the company's own colors are inline on the provider, hence !important). */
+html[data-desktop] {
+  --desktop-sidebar: oklch(0.967 0.001 286);
+  --desktop-sidebar-foreground: oklch(0.21 0.006 286);
+  --desktop-sidebar-muted: oklch(0.45 0.01 286);
+  --desktop-sidebar-accent: oklch(0.92 0.004 286);
+  --desktop-sidebar-border: oklch(0.9 0.004 286);
+}
+html[data-desktop].dark {
+  --desktop-sidebar: oklch(0.13 0.003 286);
+  --desktop-sidebar-foreground: oklch(0.94 0.003 286);
+  --desktop-sidebar-muted: oklch(0.72 0.01 286);
+  --desktop-sidebar-accent: oklch(0.22 0.005 286);
+  --desktop-sidebar-border: oklch(1 0 0 / 10%);
+}
+/*
+ * The sidebar takes a slight tint of the company's accent (--sidebar-primary,
+ * set inline on the provider), so it sits with the page beside it. In dark
+ * mode it is a shade below the page's own (company-tinted) background.
+ */
+html[data-desktop].desktop-shell [data-slot="sidebar-wrapper"] {
+  --sidebar: color-mix(in oklch, var(--sidebar-primary) 7%, var(--desktop-sidebar)) !important;
+  --sidebar-foreground: var(--desktop-sidebar-foreground) !important;
+  --sidebar-accent: color-mix(in oklch, var(--sidebar-primary) 14%, var(--desktop-sidebar-accent)) !important;
+  --sidebar-accent-foreground: var(--desktop-sidebar-foreground) !important;
+  --sidebar-border: color-mix(in oklch, var(--sidebar-primary) 12%, var(--desktop-sidebar-border)) !important;
+}
+html[data-desktop].dark.desktop-shell [data-slot="sidebar-wrapper"] {
+  --sidebar: color-mix(in oklch, var(--sidebar-primary) 5%, color-mix(in oklch, var(--background) 72%, black)) !important;
+  --sidebar-accent: color-mix(in oklch, var(--sidebar-primary) 14%, color-mix(in oklch, var(--background) 90%, white)) !important;
+}
+html[data-desktop].desktop-shell [data-sidebar="group-label"] {
+  color: var(--desktop-sidebar-muted);
+}
+/*
+ * Inside the app shell the page card fills the window with the same 8px edge
+ * on every side: no title strip. The Mac traffic lights sit at the top of the
+ * sidebar (its header leaves room for them), and the window drags by the
+ * sidebar's top, the page header, and the 8px edge above the card.
+ */
+html[data-desktop].desktop-shell body {
+  padding-top: 0;
+}
+html[data-desktop].desktop-shell .desktop-titlebar {
+  height: 0.5rem;
+}
+html[data-desktop].desktop-shell [data-slot="sidebar-container"] {
+  top: 0;
+  height: 100svh;
+}
+html[data-desktop].desktop-shell [data-slot="sidebar-wrapper"] {
+  min-height: 100svh;
+}
+html[data-desktop].desktop-shell [data-slot="sidebar-inset"] {
+  min-height: calc(100svh - 1rem);
+}
+html[data-desktop="mac"].desktop-shell [data-slot="sidebar-header"] {
+  padding-top: 2.75rem;
+}
+/*
+ * The collapsed (icon) sidebar: on a Mac it is wide enough for the traffic
+ * lights, its icons are centered, and it scrolls like the full one when the
+ * window is short (shadcn hides the overflow in icon mode).
+ */
+/* 4.75rem + the inset's 1rem padding + 2px = a 94px rail, centered at 47px: under the yellow light (lights at x 17, apps/desktop/src/main.js). */
+html[data-desktop="mac"].desktop-shell [data-slot="sidebar-wrapper"] {
+  --sidebar-width-icon: 4.75rem !important;
+}
+html[data-desktop].desktop-shell [data-collapsible="icon"] [data-slot="sidebar-content"] {
+  overflow-y: auto !important;
+  scrollbar-width: none;
+}
+html[data-desktop].desktop-shell [data-collapsible="icon"] :is([data-slot="sidebar-menu-button"], [data-slot="sidebar-header"] [data-slot="sidebar-menu-button"]) {
+  margin-inline: auto;
+}
+html[data-desktop].desktop-shell [data-slot="sidebar-header"],
+html[data-desktop].desktop-shell .desktop-page-header {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+html[data-desktop].desktop-shell [data-slot="sidebar-header"] :is(a, button, input, [role="button"], kbd),
+html[data-desktop].desktop-shell .desktop-page-header :is(a, button, input, [role="button"]) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* Windows: keep the header clear of the minimize, maximize and close buttons. */
+html[data-desktop="windows"].desktop-shell .desktop-page-header {
+  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 1rem);
+}
+/* Scan is for phones on the web; in the desktop app it can use an iPhone (Continuity Camera). */
+html[data-desktop] li.nav-scan {
+  display: block;
+}
+/*
+ * Sign-in and the other doorway pages (AuthLayout) fill the window exactly in
+ * the desktop app: no page scroll. If the window is very short, only the form
+ * column scrolls, and the side panel shrinks to fit.
+ */
+html[data-desktop] .auth-layout {
+  height: calc(100dvh - var(--desktop-titlebar));
+  min-height: 0;
+  overflow: hidden;
+}
+html[data-desktop] .auth-layout > div:first-of-type {
+  min-height: 0;
+}
+html[data-desktop] .auth-layout main {
+  min-height: 0;
+  overflow-y: auto;
+  padding-block: 1rem;
+}
+html[data-desktop] .auth-layout aside > * {
+  min-height: 0;
+}

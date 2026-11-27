@@ -4,6 +4,8 @@
  *
  *   OPTIONS /files/*            CORS preflight (company hosts upload to the apex)
  *   POST|PUT /files/upload?...  store bytes under a Convex-signed ticket; returns { storageId: <receipt> }
+ *   POST /files/direct?...      installers only: a presigned R2 PUT for the ticket's key (skips the body limit)
+ *   POST /files/direct/complete?...  after that PUT: hashes the stored file; returns { storageId: <receipt> }
  *   POST /files/delete          Convex-signed delete of keys and/or company prefixes
  *   GET|HEAD /files/<key>?sig=  read a file with a Convex-signed URL
  *
@@ -14,7 +16,10 @@
  * with the object key as additional data so a blob cannot be moved to another key.
  */
 import { base64UrlToBytes } from "./base64url";
+import { presignR2Put, type R2Credentials } from "./r2Presign";
 import {
+  APP_DIRECT_MAX_BYTES,
+  FILE_PURPOSE_MAX_BYTES,
   FILE_PURPOSE_TYPES,
   filePurposeOf,
   isFileKey,
@@ -58,8 +63,13 @@ export type FileStoreDeps = {
   secret: string | null | undefined;
   /** base64url of 32 random bytes; Worker-only, never in Convex. */
   encryptionKey: string | null | undefined;
+  /** R2 API token for presigned installer uploads (Worker-only). Absent: direct uploads answer 503. */
+  direct?: R2Credentials | null;
   now?: () => number;
 };
+
+/** How long a presigned installer PUT stays valid. */
+const DIRECT_PUT_SECONDS = 15 * 60;
 
 const MAGIC = new Uint8Array([0x4e, 0x44, 0x53, 0x31]); // "NDS1"
 const IV_BYTES = 12;
@@ -165,6 +175,12 @@ export async function handleFileRequest(request: Request, deps: FileStoreDeps): 
   if (rest === "upload" && (method === "POST" || method === "PUT")) {
     return await upload(request, url, bucket, secret, encryptionKey, now);
   }
+  if (rest === "direct" && method === "POST") {
+    return await presignDirect(request, url, bucket, secret, deps.direct ?? null, now);
+  }
+  if (rest === "direct/complete" && method === "POST") {
+    return await completeDirect(url, bucket, secret, now);
+  }
   if (rest === "delete" && method === "POST") {
     return await remove(request, bucket, secret, now);
   }
@@ -191,15 +207,17 @@ async function upload(
   if (!FILE_PURPOSE_TYPES[purpose].includes(contentType)) {
     return fail(415, "That file type is not allowed here.");
   }
+  // Installer tickets allow more than a Worker body can hold; larger files go direct.
+  const maxBytes = Math.min(ticket.maxBytes, FILE_PURPOSE_MAX_BYTES[purpose]);
   const declared = Number(request.headers.get("content-length") ?? "0");
-  if (declared > ticket.maxBytes) {
+  if (declared > maxBytes) {
     return fail(413, "That file is too large.");
   }
   const bytes = await request.arrayBuffer();
   if (bytes.byteLength === 0) {
     return fail(400, "That file is empty.");
   }
-  if (bytes.byteLength > ticket.maxBytes) {
+  if (bytes.byteLength > maxBytes) {
     return fail(413, "That file is too large.");
   }
   // Tickets are single use: a key is written once and never replaced. The head
@@ -224,6 +242,87 @@ async function upload(
     key: ticket.key,
     size: bytes.byteLength,
     sha256: await sha256Hex(bytes),
+    contentType,
+  });
+  return json(200, { storageId }, CORS_HEADERS);
+}
+
+/**
+ * Step one of a direct installer upload: checks the ticket, the type and the
+ * declared size, then hands back a presigned PUT for the ticket's key. The
+ * content type is signed into the URL, so the browser must send it unchanged.
+ */
+async function presignDirect(request: Request, url: URL, bucket: FileBucket, secret: string, direct: R2Credentials | null, now: number) {
+  const ticket = await verifyUploadTicket(secret, url.searchParams, now);
+  if (!ticket) {
+    return fail(403, "This upload link is invalid or has expired.");
+  }
+  if (filePurposeOf(ticket.key) !== "app") {
+    return fail(400, "Only installers upload directly.");
+  }
+  if (!direct) {
+    return fail(503, "Direct uploads are not set up.");
+  }
+  let body: { contentType?: unknown; size?: unknown };
+  try {
+    body = (await request.json()) as typeof body;
+  } catch {
+    return fail(400, "Bad request.");
+  }
+  const contentType = normalizeFileContentType(typeof body.contentType === "string" ? body.contentType : "");
+  if (!FILE_PURPOSE_TYPES.app.includes(contentType)) {
+    return fail(415, "That file type is not allowed here.");
+  }
+  const size = Number(body.size);
+  if (!Number.isSafeInteger(size) || size <= 0) {
+    return fail(400, "That file is empty.");
+  }
+  if (size > Math.min(ticket.maxBytes, APP_DIRECT_MAX_BYTES)) {
+    return fail(413, "That file is too large.");
+  }
+  if (await bucket.head(ticket.key)) {
+    return fail(409, "This upload link was already used.");
+  }
+  const putUrl = await presignR2Put(direct, ticket.key, contentType, DIRECT_PUT_SECONDS, now);
+  return json(200, { url: putUrl, headers: { "content-type": contentType }, expiresAt: now + DIRECT_PUT_SECONDS * 1000 }, CORS_HEADERS);
+}
+
+/** SHA-256 of a stored object, streamed when the runtime can (the Worker's DigestStream). */
+async function hashObject(object: FileObject): Promise<string> {
+  const DigestStream = (crypto as unknown as { DigestStream?: new (algorithm: string) => WritableStream & { digest: Promise<ArrayBuffer> } }).DigestStream;
+  if (DigestStream && object.body) {
+    const digest = new DigestStream("SHA-256");
+    await object.body.pipeTo(digest);
+    return [...new Uint8Array(await digest.digest)].map((byte) => byte.toString(16).padStart(2, "0")).join("");
+  }
+  return await sha256Hex(await new Response(object.body).arrayBuffer());
+}
+
+/**
+ * Step two: the file is in the bucket. Its size, type and SHA-256 come from
+ * the stored object, never from the client, and become the usual receipt.
+ * An oversized or wrongly typed file is deleted.
+ */
+async function completeDirect(url: URL, bucket: FileBucket, secret: string, now: number) {
+  // The ticket may expire while a large file uploads, so allow the PUT's lifetime on top.
+  const ticket = await verifyUploadTicket(secret, url.searchParams, now - DIRECT_PUT_SECONDS * 1000);
+  if (!ticket || filePurposeOf(ticket.key) !== "app") {
+    return fail(403, "This upload link is invalid or has expired.");
+  }
+  const object = await bucket.get(ticket.key);
+  if (!object) {
+    return fail(404, "The upload did not arrive. Try again.");
+  }
+  const contentType = normalizeFileContentType(object.httpMetadata?.contentType);
+  if (object.size <= 0 || object.size > Math.min(ticket.maxBytes, APP_DIRECT_MAX_BYTES) || !FILE_PURPOSE_TYPES.app.includes(contentType)) {
+    await object.body?.cancel().catch(() => undefined);
+    await bucket.delete(ticket.key);
+    return fail(413, "That file is too large or not an installer.");
+  }
+  const storageId = await signFileReceipt(secret, {
+    key: ticket.key,
+    size: object.size,
+    sha256: await hashObject(object),
     contentType,
   });
   return json(200, { storageId }, CORS_HEADERS);

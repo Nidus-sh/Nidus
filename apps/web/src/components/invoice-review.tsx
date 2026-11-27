@@ -3,7 +3,7 @@ import type { Id } from "@itam/convex/dataModel";
 import { formatMinor, readConvexError, type InvoiceExtraction, type InvoiceExtractionLine } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { CheckCircle2, ListPlus, Plus, RotateCw, Sparkles, Trash2, X } from "lucide-react";
-import { useMemo, useRef, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { toast } from "sonner";
 import { OptionSelect } from "~/components/option-select";
 import { CategoryPicker, LocationPicker } from "~/components/catalog-pickers";
@@ -26,6 +26,7 @@ import {
   type LineDraft,
   type LineMatch,
 } from "~/lib/invoice-review";
+import { DEVICE_READ_BY, desktop } from "~/lib/desktop";
 
 type InvoiceSummary = {
   id: Id<"invoices">;
@@ -34,7 +35,33 @@ type InvoiceSummary = {
   currency: string | null;
   invoiceDate: number | null;
   vendor: string | null;
+  /** The file, for reading it on this computer (the Mac desktop app). */
+  url?: string | null;
+  contentType?: string;
 };
+
+/**
+ * Whether this computer can read invoices itself: the Mac desktop app with
+ * Apple Intelligence. Null while checking, or in a browser.
+ */
+function useDeviceReader() {
+  const [ready, setReady] = useState(false);
+  useEffect(() => {
+    const reader = desktop()?.invoiceReader;
+    if (!reader) return;
+    let cancelled = false;
+    void reader
+      .status()
+      .then((status) => {
+        if (!cancelled) setReady(status.available);
+      })
+      .catch(() => undefined);
+    return () => {
+      cancelled = true;
+    };
+  }, []);
+  return ready;
+}
 
 /** One line under review: what was read (or a blank one added by hand), its matches, and the person's choices. */
 type Row = { key: string; manual: boolean; line: InvoiceExtractionLine; match: LineMatch; draft: LineDraft };
@@ -47,24 +74,68 @@ type Row = { key: string; manual: boolean; line: InvoiceExtractionLine; match: L
 export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invoice: InvoiceSummary; canWriteAssets: boolean; canWriteStock: boolean }) {
   const state = useQuery(api.invoiceImport.latest, { invoiceId: invoice.id });
   const start = useMutation(api.invoiceImport.start);
+  const saveDeviceRead = useMutation(api.invoiceImport.saveDeviceRead);
   const [starting, setStarting] = useState(false);
   const [manual, setManual] = useState(false);
+  const [deviceProgress, setDeviceProgress] = useState<string | null>(null);
   const canWrite = canWriteAssets || canWriteStock;
+  // The Mac desktop app reads on this computer with Apple Intelligence: no company AI key, and the file stays here.
+  const deviceReady = useDeviceReader() && !!invoice.url;
+  const categories = useQuery(api.categories.list, deviceReady && canWrite ? {} : "skip");
 
   if (state === undefined || state === null) return null;
   const extraction = state.extraction;
   if (!canWrite && !extraction) return null;
 
+  async function readOnDevice() {
+    const reader = desktop()?.invoiceReader;
+    if (!reader || !invoice.url) return;
+    const names = (kinds: string[]) => (categories?.categories ?? []).filter((c) => !c.isArchived && kinds.includes(c.kind)).map((c) => c.name);
+    const stopProgress = reader.onProgress((line) => setDeviceProgress(line));
+    setDeviceProgress("Reading the text…");
+    try {
+      const outcome = await reader.read({
+        url: invoice.url,
+        contentType: invoice.contentType ?? "application/pdf",
+        assetCategories: names(["asset", "both"]),
+        stockCategories: names(["stock", "both"]),
+      });
+      if (!outcome.ok) {
+        toast.error(outcome.message);
+        return;
+      }
+      await saveDeviceRead({ invoiceId: invoice.id, readBy: DEVICE_READ_BY, read: outcome.read });
+    } catch (error: unknown) {
+      toast.error(readConvexError(error, "The invoice could not be read on this computer."));
+    } finally {
+      stopProgress();
+      setDeviceProgress(null);
+    }
+  }
+
   function read() {
     setStarting(true);
     setManual(false);
-    void start({ invoiceId: invoice.id })
-      .catch((error: unknown) => toast.error(readConvexError(error, "Could not start reading the invoice.")))
-      .finally(() => setStarting(false));
+    const reading = deviceReady
+      ? readOnDevice()
+      : start({ invoiceId: invoice.id }).catch((error: unknown) => toast.error(readConvexError(error, "Could not start reading the invoice.")));
+    void reading.finally(() => setStarting(false));
   }
 
+  if (deviceProgress) {
+    return (
+      <Section title="Reading the invoice">
+        <p className="flex items-center gap-2 rounded-lg border px-4 py-6 text-sm text-muted-foreground">
+          <Spinner />
+          {deviceProgress} Apple Intelligence reads it on this Mac; the file isn't sent anywhere.
+        </p>
+      </Section>
+    );
+  }
+
+  const canRead = state.enabled || deviceReady;
   const readButton = (label: string) =>
-    canWrite && state.enabled ? (
+    canWrite && canRead ? (
       <Button type="button" variant="outline" size="sm" disabled={starting} onClick={read}>
         {starting ? <Spinner /> : label === "Read invoice" ? <Sparkles /> : <RotateCw />}
         {label}
@@ -111,7 +182,7 @@ export function InvoiceReview({ invoice, canWriteAssets, canWriteStock }: { invo
       <Section
         title="Add this invoice's items"
         description={
-          state.enabled
+          canRead
             ? "Read the file to pull out its line items, or add them by hand. Then create new assets and stock, or link ones already in Nidus."
             : "Add the assets and stock this invoice covers: create new ones, or search for ones already in Nidus. Everything is linked to this invoice."
         }

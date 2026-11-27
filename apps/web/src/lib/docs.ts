@@ -243,7 +243,7 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "start",
     title: "Phone, tablet, and desktop",
     summary:
-      "Use Nidus on the go: install the web app, get the iPhone and iPad app from the App Store, or use the Mac app for scanning, handouts, and field work.",
+      "Use Nidus on the go: install the web app, get the iPhone and iPad app from the App Store, or use the desktop app on a Mac, Windows, or Linux.",
     sections: [
       {
         id: "install",
@@ -256,16 +256,28 @@ export const DOC_PAGES: readonly DocPage[] = [
       },
       {
         id: "ios",
-        heading: "The iPhone, iPad, and Mac app",
+        heading: "The iPhone and iPad app",
         blocks: [
           p("The native Nidus app signs in to the same company and shows the same data. It is built for work away from a desk:"),
           list(
             "Scan asset tags, SKUs, and location labels with the camera.",
             "Look up and assign assets, issue stock, and take photos.",
             "Log trips (by distance, odometer, or GPS) and time. If you have no signal, trips and time are saved on the phone and sent later.",
-            "On an iPad or Mac, a sidebar shows the list and the record side by side.",
+            "On an iPad, a sidebar shows the list and the record side by side.",
           ),
           note("Platform and company administration stays on the web."),
+        ],
+      },
+      {
+        id: "desktop",
+        heading: "The desktop app (Mac, Windows, and Linux)",
+        blocks: [
+          p("**Nidus for IT** is Nidus in its own window, with every page of the web app. It keeps you signed in, remembers where you were, and updates itself: when a new version is out, a bar at the top offers **Update and restart**."),
+          list(
+            "**Read invoices on a Mac**: on a Mac with Apple Intelligence, **Read invoice** reads the file on the Mac itself, so no AI key is needed and the file isn't sent anywhere to be read.",
+            "**Use your iPhone as the camera**: on **Scan**, a Mac picks your iPhone (Continuity Camera) when it is nearby, locked, and signed in to the same Apple Account. On any computer, choose another camera from the list next to **Stop camera**; your choice is remembered.",
+          ),
+          note("If you used the earlier Mac app, it updates to the new one by itself. Sign in once more after the update."),
         ],
       },
       {
@@ -273,7 +285,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Get the apps",
         blocks: [
           p(
-            "Open the user menu and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Mac downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+            "Open the user menu and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Mac, Windows, and Linux downloads are on the same page, with the version and a SHA-256 checksum for each file.",
           ),
           p(
             "To check a download, compare its checksum with the one on the page. On a Mac, run `shasum -a 256` on the file in Terminal. On Windows, run `certutil -hashfile <file> SHA256` in PowerShell.",
