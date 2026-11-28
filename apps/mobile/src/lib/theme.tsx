@@ -1,6 +1,7 @@
-import { createContext, type ReactNode, useContext, useMemo, useState } from "react";
+import { createContext, type ReactNode, useContext, useEffect, useMemo, useState } from "react";
 import { Platform, useColorScheme } from "react-native";
 import { useSession } from "./session";
+import { setTripBrandTint } from "./trip-activity";
 
 export type Rgb = { r: number; g: number; b: number };
 
@@ -143,6 +144,10 @@ export function ThemeProvider({ children, forceDark }: { children: ReactNode; fo
   const accent = preview?.accent ?? access?.appearance?.accentColor ?? access?.company?.accentColor ?? NIDUS_ACCENT;
   const dark = forceDark ?? scheme === "dark";
   const value = useMemo(() => ({ ...palette(dark, primary, accent), setPreview }), [dark, primary, accent]);
+  // The trip Live Activity draws outside the app, so hand it the brand tint for both appearances.
+  useEffect(() => {
+    setTripBrandTint(palette(false, primary, accent).tint, palette(true, primary, accent).tint);
+  }, [primary, accent]);
   return <ThemeContext.Provider value={value}>{children}</ThemeContext.Provider>;
 }
 

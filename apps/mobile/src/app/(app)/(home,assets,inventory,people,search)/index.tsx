@@ -63,7 +63,7 @@ export default function HomeScreen() {
                   title="Missing from source"
                   value={whole(kpis.sourceAbsent)}
                   icon="help"
-                  tint={theme.warning}
+                  tint={kpis.sourceAbsent > 0 ? theme.warning : theme.highlight}
                   onPress={() => (can("discovery.read") ? router.push(routes.discovery("absent")) : router.navigate("/assets"))}
                 />
               </>
@@ -204,7 +204,7 @@ export default function HomeScreen() {
             <NavRow icon="inventory" iconColor={theme.highlight} title="In stock" value={whole(kpis.inStock)} onPress={() => router.navigate({ pathname: "/assets", params: { status: "in_stock" } })} />
             <NavRow
               icon="help"
-              iconColor={theme.warning}
+              iconColor={kpis.sourceAbsent > 0 ? theme.warning : theme.highlight}
               title="Missing from source"
               value={whole(kpis.sourceAbsent)}
               onPress={() => (can("discovery.read") ? router.push(routes.discovery("absent")) : router.navigate("/assets"))}
