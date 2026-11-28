@@ -53,6 +53,7 @@ export function SignaturePad({ strokes, onChange }: { strokes: Point[][]; onChan
   const path = (stroke: Point[]) =>
     stroke.map((p, i) => `${i === 0 ? "M" : "L"}${(p.x * size.width).toFixed(1)} ${(p.y * size.height).toFixed(1)}`).join(" ");
 
+  const empty = !strokes.length && !current.length;
   return (
     <GestureDetector gesture={pan}>
       <View
@@ -61,17 +62,27 @@ export function SignaturePad({ strokes, onChange }: { strokes: Point[][]; onChan
         onLayout={(event) => setSize({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
         style={{
           width: "100%",
+          // The server and the PDF draw signatures at 400 × 128, so the pad keeps that shape.
           aspectRatio: RATIO,
-          borderRadius: 10,
-          borderWidth: 1,
-          borderStyle: "dashed",
-          borderColor: theme.separator,
-          backgroundColor: theme.fill,
-          alignItems: "center",
-          justifyContent: "center",
+          minHeight: 120,
+          borderRadius: 16,
+          backgroundColor: theme.dark ? "#2c2c2e" : "#f2f2f7",
+          overflow: "hidden",
         }}
       >
-        {!strokes.length && !current.length ? <Text style={{ color: theme.secondaryText }}>Sign here (optional)</Text> : null}
+        {/* A signing line, like on paper. */}
+        <View
+          pointerEvents="none"
+          style={{ position: "absolute", left: 20, right: 20, bottom: "24%", flexDirection: "row", alignItems: "flex-end", gap: 8 }}
+        >
+          <Text style={{ color: theme.secondaryText, fontSize: 20, lineHeight: 22 }}>×</Text>
+          <View style={{ flex: 1, height: 1, backgroundColor: theme.separator, marginBottom: 4 }} />
+        </View>
+        {empty ? (
+          <Text pointerEvents="none" style={{ position: "absolute", top: 14, left: 20, color: theme.tertiaryText, fontSize: 15 }}>
+            Sign with your finger (optional)
+          </Text>
+        ) : null}
         <Svg style={{ position: "absolute", inset: 0 } as never} width={size.width} height={size.height}>
           {[...strokes, current].filter((s) => s.length).map((stroke, i) => (
             <Path key={i} d={path(stroke)} stroke={theme.text} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
