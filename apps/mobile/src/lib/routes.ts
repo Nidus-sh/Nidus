@@ -1,0 +1,120 @@
+import type { Href } from "expo-router";
+
+/**
+ * Hrefs for every record screen. The screens live in the shared
+ * `(home,assets,inventory,people,search)` folder, so pushing one keeps the
+ * person in the tab they are on.
+ */
+/** Hrefs are built from strings; typed routes cannot check template paths. */
+const h = (target: unknown) => target as Href;
+
+export const routes = {
+  asset: (id: string) => h(`/asset/${id}`),
+  newAsset: (params?: { stockItemId?: string; tag?: string; serial?: string }) =>
+    h({ pathname: "/asset-form", params: params ?? {} }),
+  stock: (id: string) => h(`/stock/${id}`),
+  newStock: h("/stock/new"),
+  location: (id: string) => h(`/location/${id}`),
+  locations: h("/locations"),
+  person: (userId: string) => h(`/person/${userId}`),
+  directoryPerson: (personId: string) => h(`/directory/${personId}`),
+  inbox: h("/inbox"),
+  counts: h("/counts"),
+  discovery: (bucket = "new") => h(({ pathname: "/discovery", params: { bucket } })),
+  discoveryDevice: (id: string) => h(`/discovery-device/${id}`),
+  categories: h("/categories"),
+  category: (id: string) => h(`/category/${id}`),
+  invoices: h("/invoices"),
+  invoice: (id: string) => h(`/invoice/${id}`),
+  receipts: h("/receipts"),
+  receipt: (id: string) => h(`/receipt/${id}`),
+  support: h("/support"),
+  inventoryActivity: h("/inventory-activity"),
+  reports: h("/reports"),
+  exports: h("/exports"),
+  imports: h("/imports"),
+  projects: h("/projects"),
+  project: (id: string) => h(`/project/${id}`),
+  mileage: h("/mileage"),
+  trip: (id: string) => h(`/trip/${id}`),
+  time: h("/time"),
+  admin: h("/admin"),
+  adminPage: (page: string) => h(`/admin/${page}`),
+  user: (id: string) => h(`/admin/user/${id}`),
+  account: h("/account"),
+  scan: h("/scan"),
+};
+
+export type LinkTarget = { kind: "route"; href: Href } | { kind: "tab"; tab: "home" | "assets" | "inventory" | "people" } | { kind: "external"; url: string };
+
+const ADMIN_PAGES = new Set([
+  "integrations",
+  "owner-recovery",
+  "groups",
+  "branding",
+  "alerts",
+  "audit",
+  "entra",
+  "feature-requests",
+  "users",
+  "directory",
+]);
+
+/** Where a web path such as `/assets/<id>` (a notification's link) opens in the app. Null: no screen for it. */
+export function linkTarget(href: string | null | undefined): LinkTarget | null {
+  const value = href?.trim();
+  if (!value) return null;
+  if (/^https?:\/\//i.test(value)) return { kind: "external", url: value };
+  const [path, search = ""] = value.split("?");
+  const query = new URLSearchParams(search);
+  const parts = path.split("/").filter(Boolean);
+  const [first, id] = parts;
+  const route = (target: Href): LinkTarget => ({ kind: "route", href: target });
+  switch (first) {
+    case undefined:
+    case "dashboard":
+      return { kind: "tab", tab: "home" };
+    case "asset":
+    case "assets":
+      return id && id !== "new" ? route(routes.asset(id)) : { kind: "tab", tab: "assets" };
+    case "inventory":
+      return id ? route(routes.stock(id)) : { kind: "tab", tab: "inventory" };
+    case "locations":
+      return route(id ? routes.location(id) : routes.locations);
+    case "categories":
+      return route(id ? routes.category(id) : routes.categories);
+    case "invoices":
+      return route(id ? routes.invoice(id) : routes.invoices);
+    case "people":
+      if (id === "directory") return parts[2] ? route(routes.directoryPerson(parts[2])) : { kind: "tab", tab: "people" };
+      return id ? route(routes.person(id)) : { kind: "tab", tab: "people" };
+    case "discovery":
+      return route(routes.discovery(query.get("bucket") ?? "new"));
+    case "support":
+      return route(routes.support);
+    case "reports":
+      return route(routes.reports);
+    case "exports":
+      return route(routes.exports);
+    case "import":
+      return route(routes.imports);
+    case "inbox":
+      return route(routes.inbox);
+    case "receipts":
+      return route(id && id !== "mine" ? routes.receipt(id) : routes.receipts);
+    case "projects":
+      return route(id ? routes.project(id) : routes.projects);
+    case "mileage":
+      return route(id && id !== "statement" ? routes.trip(id) : routes.mileage);
+    case "approvals":
+      return route(routes.mileage);
+    case "time":
+      return route(routes.time);
+    case "admin":
+      if (!id) return route(routes.admin);
+      if (id === "users" && parts[2]) return route(routes.user(parts[2]));
+      return route(ADMIN_PAGES.has(id) ? routes.adminPage(id) : routes.admin);
+    default:
+      return null;
+  }
+}

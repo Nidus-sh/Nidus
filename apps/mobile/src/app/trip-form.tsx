@@ -1,0 +1,412 @@
+import { api } from "@itam/convex/api";
+import type { Id } from "@itam/convex/dataModel";
+import { Picker, Row, Switch } from "@expo/ui";
+import { useAction, useConvex } from "convex/react";
+import * as ImagePicker from "expo-image-picker";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect, useMemo, useState } from "react";
+import { Alert } from "react-native";
+import { DateRow } from "~/components/date-row";
+import { GpsTripSection } from "~/components/gps-trip";
+import { ProjectPicker } from "~/components/pickers";
+import { HeaderTextButton } from "~/components/sheet";
+import { ActionRow, ErrorNote, Field, FormScreen, NavRow, Note, Section, SectionFooter } from "~/components/ui";
+import { addDraft, isOffline } from "~/lib/drafts";
+import { errorMessage, useLive } from "~/lib/data";
+import { preparePhoto, uploadToSignedUrl } from "~/lib/files";
+import { dayString } from "~/lib/format";
+import { awaitPick } from "~/lib/pick-bus";
+import { useSession } from "~/lib/session";
+import { distanceIn, MAX_STOPS, type PlaceDraft, useTrips } from "~/lib/trips";
+
+type Measure = "distance" | "odometer" | "gps";
+type Stop = { id: string; place: PlaceDraft; leg: string };
+const EMPTY: PlaceDraft = { name: "" };
+const number = (text: string) => {
+  const value = Number(text.trim().replace(",", "."));
+  return text.trim() && Number.isFinite(value) ? value : null;
+};
+const savedText = (place: PlaceDraft) => (place.address?.trim() || place.name.trim()).slice(0, 200) || undefined;
+
+/** Log a trip: typed distance, per-leg distances, odometer readings, or a GPS-tracked drive. */
+export default function TripFormSheet() {
+  const params = useLocalSearchParams<{ projectId?: string }>();
+  const router = useRouter();
+  const convex = useConvex();
+  const { modules, draftAccount } = useSession();
+  const trip = useTrips();
+  const config = useLive(api.mileage.config, {});
+  const vehicles = useLive(api.vehicles.list, config.data?.vehicles ? {} : "skip");
+  const drivingDistance = useAction(api.mileageRoute.drivingDistance);
+  const tracked = trip.active || trip.phase === "stopped";
+
+  const [day, setDay] = useState<Date | null>(new Date());
+  const [purpose, setPurpose] = useState("");
+  const [projectId, setProjectId] = useState<string | null>(params.projectId ?? (tracked ? trip.projectId : null));
+  const [vehicleId, setVehicleId] = useState("");
+  const [from, setFrom] = useState<PlaceDraft>(EMPTY);
+  const [to, setTo] = useState<PlaceDraft>(EMPTY);
+  const [stops, setStops] = useState<Stop[]>([]);
+  const [removed, setRemoved] = useState<Set<string>>(new Set());
+  const [lastLeg, setLastLeg] = useState("");
+  const [measure, setMeasure] = useState<Measure>(tracked ? "gps" : "distance");
+  const [distance, setDistance] = useState("");
+  const [odometerStart, setOdometerStart] = useState("");
+  const [odometerEnd, setOdometerEnd] = useState("");
+  const [roundTrip, setRoundTrip] = useState(false);
+  const [notes, setNotes] = useState("");
+  const [tolls, setTolls] = useState("");
+  const [photos, setPhotos] = useState<string[]>([]);
+  const [calculating, setCalculating] = useState(false);
+  const [calculated, setCalculated] = useState<string[] | null>(null);
+  const [formKey, setFormKey] = useState(0);
+  const [busy, setBusy] = useState(false);
+  const [error, setError] = useState<string | null>(null);
+
+  const unit = ((vehicles.data?.vehicles ?? []).find((v) => v.id === vehicleId)?.unit ?? config.data?.unit ?? modules?.distanceUnit ?? "mi") as "mi" | "km";
+  const perLeg = measure === "distance" && stops.length > 0;
+  const fields = perLeg ? [...stops.map((s) => s.leg), lastLeg] : [distance];
+  const legs = useMemo(() => {
+    const values = [...stops.map((s) => s.leg), lastLeg].map(number);
+    return values.every((v) => (v ?? 0) > 0) ? (values as number[]) : null;
+  }, [stops, lastLeg]);
+  const gpsDistance = measure === "gps" && trip.phase === "stopped" ? Math.round(distanceIn(unit) * 10) / 10 || null : null;
+  const oneWay =
+    measure === "gps"
+      ? gpsDistance
+      : measure === "odometer"
+        ? (() => {
+            const start = number(odometerStart);
+            const end = number(odometerEnd);
+            return start != null && end != null && end > start ? end - start : null;
+          })()
+        : perLeg
+          ? (legs?.reduce((a, b) => a + b, 0) ?? null)
+          : number(distance);
+  const counted = oneWay && oneWay > 0 ? (roundTrip ? oneWay * 2 : oneWay) : null;
+  const calculatedUnchanged = measure === "distance" && !!calculated && calculated.join("|") === fields.join("|");
+  const canSave = !!purpose.trim() && counted != null && !busy && !trip.active && stops.every((s) => s.place.name.trim()) && (!config.data?.entriesNeedProject || !!projectId);
+
+  // A tracked trip fills in its places as they resolve.
+  useEffect(() => {
+    if (measure !== "gps") return;
+    let changed = false;
+    if (!from.name && trip.origin?.place) {
+      setFrom(trip.origin.place);
+      changed = true;
+    }
+    const next = [...stops];
+    for (const point of trip.stops) {
+      const existing = next.find((s) => s.id === point.id);
+      if (existing) {
+        if (!existing.place.name && point.place) {
+          existing.place = point.place;
+          changed = true;
+        }
+      } else if (!removed.has(point.id) && next.length < MAX_STOPS) {
+        next.push({ id: point.id, place: point.place ?? EMPTY, leg: "" });
+        changed = true;
+      }
+    }
+    if (changed) setStops(next);
+    if (!to.name && trip.phase === "stopped" && trip.destination?.place) {
+      setTo(trip.destination.place);
+      changed = true;
+    }
+    if (changed) setFormKey((key) => key + 1);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [measure, trip.origin, trip.stops, trip.destination, trip.phase]);
+
+  useEffect(() => {
+    trip.setFormOpen?.(true);
+    return () => trip.setFormOpen?.(false);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  async function choosePlace(title: string, current: PlaceDraft, set: (place: PlaceDraft) => void, clearable = false) {
+    const picked = await awaitPick(() =>
+      router.push({ pathname: "/place-search", params: { title, current: current.locationId ? "" : (current.address ?? current.name), clearable: clearable ? "1" : "0" } }),
+    );
+    if (!picked) return;
+    set(picked.cleared ? EMPTY : { name: picked.name, address: picked.address ?? null, locationId: picked.locationId ?? null });
+    setFormKey((key) => key + 1);
+  }
+
+  async function calculate() {
+    const route = [from, ...stops.map((s) => s.place), to];
+    if (route.some((p) => !p.name.trim()) || calculating) return;
+    setCalculating(true);
+    setError(null);
+    try {
+      const result = await drivingDistance({
+        places: route.map((p) => (p.locationId ? { locationId: p.locationId as Id<"locations"> } : { text: savedText(p) })),
+      });
+      if (!result.ok) throw new Error(result.message);
+      const factor = result.unit === unit ? 1 : unit === "km" ? 1.609344 : 1 / 1.609344;
+      const text = result.legs.map((value) => String(Math.round(value * factor * 10) / 10));
+      if (stops.length) {
+        setStops((rows) => rows.map((row, i) => ({ ...row, leg: text[i] ?? row.leg })));
+        setLastLeg(text[stops.length] ?? "");
+        setCalculated(text);
+      } else {
+        setDistance(text[0] ?? "");
+        setCalculated([text[0] ?? ""]);
+      }
+      setFormKey((key) => key + 1);
+    } catch (caught) {
+      setError(errorMessage(caught));
+    } finally {
+      setCalculating(false);
+    }
+  }
+
+  async function addPhotos() {
+    const permission = await ImagePicker.requestCameraPermissionsAsync();
+    const picked = permission.granted
+      ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 })
+      : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, selectionLimit: 4, quality: 0.9 });
+    if (picked.canceled) return;
+    const prepared = await Promise.all(picked.assets.map((image) => preparePhoto(image.uri, image.width, image.height)));
+    setPhotos((rows) => [...rows, ...prepared].slice(0, 4));
+  }
+
+  async function save(submit: boolean) {
+    if (!day) return;
+    setBusy(true);
+    setError(null);
+    const tollsMinor = number(tolls);
+    const input = {
+      day: dayString(day),
+      projectId: (projectId ?? undefined) as Id<"projects"> | undefined,
+      vehicleId: (vehicleId || undefined) as Id<"vehicles"> | undefined,
+      fromLocationId: (from.locationId ?? undefined) as Id<"locations"> | undefined,
+      fromText: from.locationId ? undefined : savedText(from),
+      toLocationId: (to.locationId ?? undefined) as Id<"locations"> | undefined,
+      toText: to.locationId ? undefined : savedText(to),
+      stops: stops.length
+        ? stops.map((s) => ({ locationId: (s.place.locationId ?? undefined) as Id<"locations"> | undefined, text: s.place.locationId ? undefined : savedText(s.place) }))
+        : undefined,
+      legDistances: perLeg ? (legs ?? undefined) : undefined,
+      distance: measure === "gps" ? (gpsDistance ?? undefined) : measure === "odometer" || perLeg ? undefined : (number(distance) ?? undefined),
+      odometerStart: measure === "odometer" ? (number(odometerStart) ?? undefined) : undefined,
+      odometerEnd: measure === "odometer" ? (number(odometerEnd) ?? undefined) : undefined,
+      roundTrip,
+      purpose: purpose.trim(),
+      notes:
+        [notes.trim() || null, measure === "gps" ? "Distance tracked by GPS." : calculatedUnchanged ? "Driving distance from Apple Maps." : null].filter(Boolean).join("\n") ||
+        undefined,
+      expenseMinor: tollsMinor && tollsMinor > 0 ? Math.round(tollsMinor * 100) : undefined,
+      submit: submit || undefined,
+    };
+    try {
+      const saved = await convex.mutation(api.mileage.create, input as never);
+      const tripId = (saved as { tripId: string }).tripId;
+      for (const [index, uri] of photos.entries()) {
+        const { uploadUrl } = await convex.mutation(api.mileage.uploadUrl, { tripId: tripId as Id<"mileageTrips">, kind: "photo" });
+        const storageId = await uploadToSignedUrl(uploadUrl, uri, "image/jpeg");
+        await convex.mutation(api.mileage.recordFile, { tripId: tripId as Id<"mileageTrips">, kind: "photo", storageId, fileName: `trip-${index + 1}.jpg`, contentType: "image/jpeg" });
+      }
+      if (measure === "gps") await trip.reset();
+      router.back();
+    } catch (caught) {
+      if (isOffline(caught) && draftAccount) {
+        await addDraft("trip", draftAccount, input, photos);
+        if (measure === "gps") await trip.reset();
+        Alert.alert("Saved on this device", "Nidus couldn't be reached. The trip is sent when you're back online.");
+        router.back();
+      } else {
+        setError(errorMessage(caught));
+      }
+    } finally {
+      setBusy(false);
+    }
+  }
+
+  const cancel = () => {
+    if (trip.active || (measure === "gps" && trip.phase === "stopped")) {
+      Alert.alert(
+        trip.active ? "The trip is still being tracked." : "This tracked trip is not saved yet.",
+        trip.active
+          ? "Tracking goes on, on the Lock Screen and in Mileage. When you end the trip, Nidus opens it to save."
+          : "Mileage shows the tracked trip until you save or discard it.",
+        [
+          { text: trip.active ? "Keep tracking" : "Save it later", onPress: () => router.back() },
+          {
+            text: "Discard trip",
+            style: "destructive",
+            onPress: () => {
+              void trip.reset();
+              router.back();
+            },
+          },
+          { text: "Keep editing", style: "cancel" },
+        ],
+      );
+    } else router.back();
+  };
+
+  const saveButton = () =>
+    config.data?.approvals ? (
+      <HeaderTextButton
+        label={busy ? "Saving…" : "Save"}
+        bold
+        disabled={!canSave}
+        onPress={() =>
+          Alert.alert("Save trip", undefined, [
+            { text: "Save draft", onPress: () => void save(false) },
+            { text: "Save and submit", onPress: () => void save(true) },
+            { text: "Cancel", style: "cancel" },
+          ])
+        }
+      />
+    ) : (
+      <HeaderTextButton label={busy ? "Saving…" : "Save"} bold disabled={!canSave} onPress={() => void save(false)} />
+    );
+
+  return (
+    <>
+      <Stack.Screen
+        options={{
+          title: "Log a trip",
+          headerLeft: () => <HeaderTextButton label="Cancel" onPress={cancel} />,
+          headerRight: saveButton,
+          gestureEnabled: !(trip.active || (measure === "gps" && trip.phase === "stopped")),
+        }}
+      />
+      <FormScreen key={formKey}>
+        <Section>
+          <DateRow title="Date" value={day} onChange={setDay} optional={false} />
+          <Field placeholder="What was it for?" defaultValue={purpose} onChangeText={setPurpose} />
+          {config.data?.projects ? <ProjectPicker value={projectId} onChange={setProjectId} /> : null}
+          {config.data?.vehicles && (vehicles.data?.vehicles.length ?? 0) > 0 ? (
+            <Picker
+              selectedValue={vehicleId}
+              onValueChange={(value) => {
+                const id = String(value);
+                setVehicleId(id);
+                const reading = vehicles.data?.vehicles.find((v) => v.id === id)?.odometer;
+                if (reading != null && !odometerStart && measure !== "gps") {
+                  setMeasure("odometer");
+                  setOdometerStart(String(reading));
+                  setFormKey((key) => key + 1);
+                }
+              }}
+            >
+              <Picker.Item label="No vehicle" value="" />
+              {vehicles.data!.vehicles.map((v) => (
+                <Picker.Item key={v.id} label={v.plate ? `${v.name} · ${v.plate}` : v.name} value={v.id} />
+              ))}
+            </Picker>
+          ) : null}
+          {config.data?.entriesNeedProject && !projectId ? (
+            <SectionFooter>
+              <Note>Choose a project. Your company asks for one on every trip.</Note>
+            </SectionFooter>
+          ) : null}
+        </Section>
+
+        <Section title="Route">
+          <NavRow icon="location" title={from.name || "From"} subtitle={from.address && from.address !== from.name ? from.address : undefined} onPress={() => void choosePlace("From", from, setFrom)} />
+          {stops.map((stop, index) => (
+            <Row key={stop.id} spacing={6} alignment="center">
+              <NavRow
+                icon="location"
+                title={stop.place.name || `Stop ${index + 1}`}
+                onPress={() =>
+                  void choosePlace(`Stop ${index + 1}`, stop.place, (place) => setStops((rows) => rows.map((row) => (row.id === stop.id ? { ...row, place } : row))))
+                }
+              />
+              {perLeg ? (
+                <Field
+                  placeholder={unit}
+                  defaultValue={stop.leg}
+                  keyboardType="decimal-pad"
+                  onChangeText={(leg) => setStops((rows) => rows.map((row) => (row.id === stop.id ? { ...row, leg } : row)))}
+                />
+              ) : null}
+              <ActionRow
+                icon="remove"
+                label=""
+                destructive
+                onPress={() => {
+                  setRemoved((set) => new Set(set).add(stop.id));
+                  setStops((rows) => rows.filter((row) => row.id !== stop.id));
+                  setFormKey((key) => key + 1);
+                }}
+              />
+            </Row>
+          ))}
+          <Row spacing={6} alignment="center">
+            <NavRow icon="flag" title={to.name || "To"} subtitle={to.address && to.address !== to.name ? to.address : undefined} onPress={() => void choosePlace("To", to, setTo)} />
+            {perLeg ? <Field placeholder={unit} defaultValue={lastLeg} keyboardType="decimal-pad" onChangeText={setLastLeg} /> : null}
+          </Row>
+          {stops.length < MAX_STOPS ? (
+            <ActionRow icon="add" label="Add stop" onPress={() => setStops((rows) => [...rows, { id: Math.random().toString(36).slice(2, 10), place: EMPTY, leg: "" }])} />
+          ) : null}
+          {perLeg ? (
+            <SectionFooter>
+              <Note>Enter the distance of each leg, from the place above. They are added up.</Note>
+            </SectionFooter>
+          ) : null}
+        </Section>
+
+        <Section>
+          <Picker selectedValue={measure} enabled={!trip.active} onValueChange={(value) => setMeasure(value as Measure)}>
+            <Picker.Item label="Measure by distance" value="distance" />
+            <Picker.Item label="Measure by odometer" value="odometer" />
+            <Picker.Item label="Measure by GPS" value="gps" />
+          </Picker>
+          {measure === "gps" ? (
+            <NavRow title="Distance" value={gpsDistance ? `${gpsDistance.toFixed(1)} ${unit}` : "Track the drive below"} />
+          ) : measure === "odometer" ? (
+            <>
+              <Field label="Odometer start" defaultValue={odometerStart} keyboardType="decimal-pad" onChangeText={setOdometerStart} />
+              <Field label="Odometer end" defaultValue={odometerEnd} keyboardType="decimal-pad" onChangeText={setOdometerEnd} />
+            </>
+          ) : perLeg ? (
+            <NavRow title="Distance one way" value={legs ? `${Math.round(legs.reduce((a, b) => a + b, 0) * 10) / 10} ${unit}` : "Enter every leg"} />
+          ) : (
+            <Field label={`Distance one way (${unit})`} defaultValue={distance} keyboardType="decimal-pad" onChangeText={setDistance} />
+          )}
+          {measure === "distance" && config.data?.drivingDistance ? (
+            <ActionRow
+              icon="car"
+              label={calculating ? "Calculating…" : "Calculate driving distance"}
+              disabled={calculating || [from, ...stops.map((s) => s.place), to].some((p) => !p.name.trim())}
+              onPress={() => void calculate()}
+            />
+          ) : null}
+          <Switch label="Round trip" value={roundTrip} onValueChange={setRoundTrip} />
+          <SectionFooter>
+            <Note>
+              {[
+                counted ? `Counts ${Math.round(counted * 10) / 10} ${unit}.` : null,
+                measure === "distance" && config.data?.drivingDistance
+                  ? calculatedUnchanged
+                    ? "Driving distance from Apple Maps. Check it before you save."
+                    : "Pick every place to calculate the driving distance."
+                  : null,
+                measure === "gps" ? "GPS counts the whole drive. Turn on Round trip only if you tracked one way." : null,
+              ]
+                .filter(Boolean)
+                .join(" ")}
+            </Note>
+          </SectionFooter>
+        </Section>
+
+        {measure === "gps" ? <GpsTripSection unit={unit} projectId={projectId} onSave={() => undefined} /> : null}
+
+        <Section>
+          <Field placeholder="Tolls and parking (optional)" defaultValue={tolls} keyboardType="decimal-pad" onChangeText={setTolls} />
+          <Field placeholder="Notes" defaultValue={notes} multiline onChangeText={setNotes} />
+          <ActionRow
+            icon="camera"
+            label={photos.length ? `${photos.length} photo${photos.length === 1 ? "" : "s"} to upload` : "Add odometer or receipt photo"}
+            onPress={() => void addPhotos()}
+          />
+        </Section>
+        <ErrorNote message={error} />
+      </FormScreen>
+    </>
+  );
+}

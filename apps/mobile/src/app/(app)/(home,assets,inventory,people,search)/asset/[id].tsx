@@ -1,0 +1,479 @@
+import { api } from "@itam/convex/api";
+import type { Id } from "@itam/convex/dataModel";
+import { ASSET_OWNERSHIP_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS } from "@itam/shared";
+import { Button, Column, RNHostView, Row, Text } from "@expo/ui";
+import * as Clipboard from "expo-clipboard";
+import { Image } from "expo-image";
+import * as ImagePicker from "expo-image-picker";
+import { Stack, useLocalSearchParams, useRouter } from "expo-router";
+import { useEffect } from "react";
+import { ActionSheetIOS, Alert, Linking, Platform, Pressable, ScrollView, Share } from "react-native";
+import { RecordProjects } from "~/components/record-projects";
+import { toolbarIcons } from "~/components/toolbar";
+import { FormScreen, InfoRow, Loading, Message, NavRow, Note, Pill, Section, SectionFooter } from "~/components/ui";
+import { useLive, useMutation, useRun } from "~/lib/data";
+import { preparePhoto, uploadToSignedUrl } from "~/lib/files";
+import { formatDate, formatDateTime, formatDay, formatMoney, readableAction, whole } from "~/lib/format";
+import { useRecents } from "~/lib/recents";
+import { routes } from "~/lib/routes";
+import { useSession } from "~/lib/session";
+import { statusColor, useTheme } from "~/lib/theme";
+
+export { RouteError as ErrorBoundary } from "~/components/ui";
+
+export default function AssetDetailScreen() {
+  const { id } = useLocalSearchParams<{ id: string }>();
+  const assetId = id as Id<"assets">;
+  const router = useRouter();
+  const session = useSession();
+  const { can, has } = session;
+  const theme = useTheme();
+  const recents = useRecents();
+  const { busy, run } = useRun();
+
+  const asset = useLive(api.assets.get, { assetId });
+  const data = asset.data;
+  const unassigned = data ? data.assigneeName == null && !data.isArchived : false;
+  const custody = useLive(api.custody.assignmentsForAsset, { assetId });
+  const attachments = useLive(api.attachments.listForOwner, { ownerTable: "assets", assetId });
+  const tickets = useLive(api.support.forAsset, can("support.read") ? { assetId } : "skip");
+  const invoices = useLive(api.invoices.listForAsset, has("invoices") ? { assetId } : "skip");
+  const suggestion = useLive(api.custody.intuneSuggestion, unassigned && can("assets.assign") ? { assetId } : "skip");
+  const intune = useLive(api.discovery.intuneDeviceLink, { assetId });
+  const datto = useLive(api.discovery.dattoDeviceLink, { assetId });
+  const remote = useLive(api.discovery.dattoWebRemoteLink, { assetId });
+  const leases = useLive(api.leaseReturns.forAsset, { assetId });
+
+  const assign = useMutation(api.custody.assign);
+  const archive = useMutation(api.assets.archive);
+  const restore = useMutation(api.assets.restore);
+  const purge = useMutation(api.assets.purge);
+  const setPreview = useMutation(api.attachments.setPreview);
+  const removePhoto = useMutation(api.attachments.remove);
+  const uploadUrl = useMutation(api.attachments.generateUploadUrl);
+  const record = useMutation(api.attachments.record);
+  const classify = useMutation(api.support.classify);
+
+  useEffect(() => {
+    if (data) recents.remember({ kind: "asset", id: data.id, title: data.name, subtitle: data.assetTag });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [data?.id, data?.name]);
+
+  if (asset.status === "loading") return <Loading />;
+  if (asset.status === "error") return <Message icon="warning" title="Couldn't load" message={asset.error} />;
+  const a = asset.data;
+
+  const photos = (attachments.data?.attachments ?? []).filter((item) => item.kind === "photo");
+  const links = [
+    intune.data?.state === "ready" ? { key: "intune", label: "Open in Intune", url: intune.data.url! } : null,
+    datto.data?.state === "ready" ? { key: "datto", label: "Open in Datto RMM", url: datto.data.url! } : null,
+    remote.data?.state === "ready" ? { key: "remote", label: "Datto web remote", url: remote.data.url! } : null,
+  ].filter((link): link is { key: string; label: string; url: string } => !!link);
+  const ownership = a.ownership ?? "owned";
+  const holderHref =
+    a.assigneeKind === "location" && a.assigneeLocationId
+      ? routes.location(a.assigneeLocationId)
+      : a.assigneeKind === "directory" && a.assigneePersonId
+        ? routes.directoryPerson(a.assigneePersonId)
+        : a.assigneeId
+          ? routes.person(a.assigneeId)
+          : null;
+  const suggested = suggestion.data?.suggestion;
+
+  async function addPhotos(source: "camera" | "library") {
+    const permission =
+      source === "camera" ? await ImagePicker.requestCameraPermissionsAsync() : await ImagePicker.requestMediaLibraryPermissionsAsync();
+    if (!permission.granted) {
+      Alert.alert("Allow access", source === "camera" ? "Turn on Camera for Nidus in Settings." : "Turn on Photos for Nidus in Settings.");
+      return;
+    }
+    const picked =
+      source === "camera"
+        ? await ImagePicker.launchCameraAsync({ mediaTypes: ["images"], quality: 0.9 })
+        : await ImagePicker.launchImageLibraryAsync({ mediaTypes: ["images"], allowsMultipleSelection: true, quality: 0.9 });
+    if (picked.canceled) return;
+    await run(async () => {
+      for (const image of picked.assets) {
+        const uri = await preparePhoto(image.uri, image.width, image.height);
+        const { uploadUrl: url } = await uploadUrl({});
+        const storageId = await uploadToSignedUrl(url, uri, "image/jpeg");
+        await record({
+          ownerTable: "assets",
+          assetId,
+          storageId,
+          kind: "photo",
+          fileName: `photo-${Date.now()}.jpg`,
+          contentType: "image/jpeg",
+        });
+      }
+    }, "Photo not added");
+  }
+
+  function choosePhotoSource() {
+    const options = ["Take photo", "Choose from library", "Cancel"];
+    if (Platform.OS === "ios") {
+      ActionSheetIOS.showActionSheetWithOptions({ options, cancelButtonIndex: 2 }, (index) => {
+        if (index === 0) void addPhotos("camera");
+        if (index === 1) void addPhotos("library");
+      });
+    } else {
+      Alert.alert("Add photo", undefined, [
+        { text: options[0], onPress: () => void addPhotos("camera") },
+        { text: options[1], onPress: () => void addPhotos("library") },
+        { text: "Cancel", style: "cancel" },
+      ]);
+    }
+  }
+
+  function photoMenu(photo: { id: Id<"attachments">; isPreview?: boolean }) {
+    if (!can("assets.write")) return;
+    const buttons = [
+      ...(!photo.isPreview
+        ? [{ text: "Use as preview", onPress: () => void run(() => setPreview({ assetId, attachmentId: photo.id })) }]
+        : []),
+      {
+        text: "Remove photo",
+        style: "destructive" as const,
+        onPress: () =>
+          Alert.alert("Remove this photo?", "The photo is deleted from this asset and cannot be recovered.", [
+            { text: "Cancel", style: "cancel" },
+            { text: "Remove photo", style: "destructive", onPress: () => void run(() => removePhoto({ assetId, attachmentId: photo.id })) },
+          ]),
+      },
+      { text: "Cancel", style: "cancel" as const },
+    ];
+    Alert.alert("Photo", undefined, buttons);
+  }
+
+  const confirmArchive = () =>
+    Alert.alert(`Archive ${a.name}?`, "Archived assets leave lists and counts. You can restore it later.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Archive", style: "destructive", onPress: () => void run(() => archive({ assetId })) },
+    ]);
+  const confirmPurge = () =>
+    Alert.alert(
+      `Delete ${a.name} permanently?`,
+      "This removes the asset, its history and photos. It cannot be undone. A discovered device shows up in Discovery again.",
+      [
+        { text: "Cancel", style: "cancel" },
+        {
+          text: "Delete permanently",
+          style: "destructive",
+          onPress: () =>
+            void run(async () => {
+              await purge({ assetId });
+              router.back();
+            }),
+        },
+      ],
+    );
+
+  const custodyLine = (row: NonNullable<typeof custody.data>["assignments"][number]) => {
+    const parts = [
+      row.returnedAt ? `${formatDate(row.assignedAt)} – ${formatDate(row.returnedAt)}` : `Since ${formatDate(row.assignedAt)}`,
+    ];
+    if (row.handoffComplete) parts.push(`signed${row.signerName ? ` by ${row.signerName}` : ""}`);
+    else if (row.acknowledgmentStatus === "pending") parts.push("waiting for signature");
+    else if (row.acknowledgmentStatus === "declined") parts.push("declined");
+    return parts.join(" · ");
+  };
+
+  return (
+    <>
+      <Stack.Screen options={{ title: a.assetTag, headerLargeTitle: false }} />
+      <Stack.Toolbar placement="right">
+        {can("assets.write") && !a.isArchived ? (
+          <Stack.Toolbar.Button onPress={() => router.push({ pathname: "/asset-form", params: { id: assetId } })}>
+            Edit
+          </Stack.Toolbar.Button>
+        ) : null}
+        <Stack.Toolbar.Menu icon={toolbarIcons.more()} accessibilityLabel="More">
+          <Stack.Toolbar.MenuAction
+            icon={toolbarIcons.qr()}
+            onPress={() => router.push({ pathname: "/label", params: { code: a.assetTag, title: a.name, subtitle: a.serials.find((s) => s.isPrimary)?.serialRaw ? `S/N ${a.serials.find((s) => s.isPrimary)?.serialRaw}` : "" } })}
+          >
+            Label
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction icon={toolbarIcons.share()} onPress={() => void Share.share({ message: a.assetTag, title: a.name })}>
+            Share tag
+          </Stack.Toolbar.MenuAction>
+          <Stack.Toolbar.MenuAction icon={toolbarIcons.copy()} onPress={() => void Clipboard.setStringAsync(a.assetTag)}>
+            Copy tag
+          </Stack.Toolbar.MenuAction>
+          {can("assets.write") && !a.isArchived ? (
+            <Stack.Toolbar.MenuAction
+              icon={toolbarIcons.inventory()}
+              onPress={() => router.push({ pathname: "/link-inventory/[id]", params: { id: assetId } })}
+            >
+              {a.stockItem ? "Change inventory link" : "Connect to inventory"}
+            </Stack.Toolbar.MenuAction>
+          ) : null}
+          {has("projects") && can("projects.write") && !a.isArchived ? (
+            <Stack.Toolbar.MenuAction
+              icon={toolbarIcons.folder()}
+              onPress={() => router.push({ pathname: "/link-project", params: { kind: "asset", targetId: assetId, title: a.name } })}
+            >
+              Add to project
+            </Stack.Toolbar.MenuAction>
+          ) : null}
+          {can("assets.archive") && a.isArchived ? (
+            <Stack.Toolbar.MenuAction icon={toolbarIcons.restore()} onPress={() => void run(() => restore({ assetId }))}>
+              Restore
+            </Stack.Toolbar.MenuAction>
+          ) : null}
+          {can("assets.archive") && a.isArchived && a.hardDeleteEnabled ? (
+            <Stack.Toolbar.MenuAction icon={toolbarIcons.trash()} destructive onPress={confirmPurge}>
+              Delete permanently
+            </Stack.Toolbar.MenuAction>
+          ) : null}
+          {can("assets.archive") && !a.isArchived ? (
+            <Stack.Toolbar.MenuAction icon={toolbarIcons.archive()} destructive onPress={confirmArchive}>
+              Archive
+            </Stack.Toolbar.MenuAction>
+          ) : null}
+        </Stack.Toolbar.Menu>
+      </Stack.Toolbar>
+
+      <FormScreen>
+        <Section>
+          {photos.length > 0 ? (
+            <RNHostView matchContents>
+              <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
+                {photos.map((photo) => (
+                  <Pressable key={photo.id} onLongPress={() => photoMenu(photo)} delayLongPress={300}>
+                    <Image
+                      source={photo.url ? { uri: photo.url } : undefined}
+                      style={{ width: photos.length === 1 ? 300 : 200, height: 170, borderRadius: 14, backgroundColor: theme.fill }}
+                      contentFit="cover"
+                      accessibilityLabel={photo.isPreview ? "Preview photo. Touch and hold for options." : "Photo. Touch and hold for options."}
+                    />
+                  </Pressable>
+                ))}
+              </ScrollView>
+            </RNHostView>
+          ) : null}
+          <Column spacing={6}>
+            <Text textStyle={{ fontSize: 22, fontWeight: "bold", color: theme.text }}>{a.name}</Text>
+            <Row spacing={8} alignment="center">
+              <Pill label={a.statusLabel} color={statusColor(theme, a.status)} />
+              {a.isArchived ? <Pill label="Archived" color={theme.warning} /> : null}
+              {a.sourceAbsentSince ? <Pill label="Missing from source" color={theme.warning} /> : null}
+            </Row>
+          </Column>
+          {a.assigneeName ? (
+            <NavRow
+              icon={a.assigneeKind === "location" ? "location" : "person"}
+              title={a.assigneeName}
+              onPress={holderHref && can("people.read") ? () => router.push(holderHref) : undefined}
+            />
+          ) : null}
+          {a.locationName && a.assigneeKind !== "location" ? (
+            <NavRow icon="location" title={a.locationName} onPress={a.locationId ? () => router.push(routes.location(a.locationId!)) : undefined} />
+          ) : null}
+        </Section>
+
+        {suggested && can("assets.assign") ? (
+          <Section>
+            <NavRow icon="sparkles" title={`Intune says ${suggested.displayName ?? suggested.userPrincipalName} uses this device.`} />
+            {suggested.matched ? (
+              <Button
+                label={`Assign to ${suggested.displayName ?? "them"}`}
+                disabled={busy}
+                onPress={() =>
+                  void run(() =>
+                    assign({
+                      assetId,
+                      assigneeId: suggested.userId ?? undefined,
+                      assigneePersonId: suggested.userId ? undefined : (suggested.personId ?? undefined),
+                      acceptIntuneSuggestion: true,
+                    }),
+                  )
+                }
+              />
+            ) : (
+              <SectionFooter>
+                <Note>{`No one in Nidus matches ${suggested.userPrincipalName} yet.`}</Note>
+              </SectionFooter>
+            )}
+          </Section>
+        ) : null}
+
+        {!a.isArchived && (can("assets.assign") || can("assets.write")) ? (
+          <Section>
+            {can("assets.assign") ? (
+              a.assigneeName != null || a.status === "assigned" ? (
+                <NavRow icon="undo" title="Return" onPress={() => router.push({ pathname: "/return-asset/[id]", params: { id: assetId } })} />
+              ) : (
+                <NavRow icon="person" title="Assign" onPress={() => router.push({ pathname: "/assign-asset/[id]", params: { id: assetId } })} />
+              )
+            ) : null}
+            {can("assets.write") ? (
+              <>
+                <NavRow icon="move" title="Move" onPress={() => router.push({ pathname: "/move-asset/[id]", params: { id: assetId } })} />
+                <NavRow icon="camera" title={busy ? "Uploading…" : "Add photos"} onPress={busy ? undefined : choosePhotoSource} />
+              </>
+            ) : null}
+          </Section>
+        ) : null}
+
+        <Section title="Details">
+          <InfoRow label="Tag" value={a.assetTag} />
+          {a.stockItem ? (
+            <NavRow title="Inventory item" value={`${a.stockItem.sku} · ${a.stockItem.name}`} onPress={() => router.push(routes.stock(a.stockItem!.id))} />
+          ) : null}
+          <InfoRow label="Category" value={a.categoryName} />
+          <InfoRow label="Condition" value={a.conditionLabel} />
+          {a.make ? <InfoRow label="Make" value={a.make} /> : null}
+          {a.model ? <InfoRow label="Model" value={a.model} /> : null}
+          {a.serials.map((serial) => (
+            <InfoRow key={serial.serialRaw} label={serial.isPrimary ? "Serial" : "Other serial"} value={serial.serialRaw} />
+          ))}
+          {a.previousTags.length > 0 ? <InfoRow label="Previous tags" value={a.previousTags.map((tag) => tag.tag).join(", ")} /> : null}
+          {a.discoverySources.length > 0 ? (
+            <InfoRow label="Discovered by" value={a.discoverySources.map((s) => s.charAt(0).toUpperCase() + s.slice(1)).join(", ")} />
+          ) : null}
+        </Section>
+
+        {ownership !== "owned" || a.vendor || a.purchaseDate || a.purchaseCostMinor != null || a.warrantyExpiresAt || a.costCenter || a.chargedCostCenter ? (
+          <Section title="Ownership and purchase">
+            <InfoRow label="Ownership" value={ASSET_OWNERSHIP_LABELS[ownership]} />
+            {a.vendor ? <InfoRow label="Vendor" value={a.vendor} /> : null}
+            {a.purchaseDate ? <InfoRow label="Purchased" value={formatDate(a.purchaseDate)} /> : null}
+            {a.purchaseCostMinor != null ? (
+              <InfoRow label={ownership === "owned" ? "Cost" : "Buyout value"} value={formatMoney(a.purchaseCostMinor, a.purchaseCurrency ?? "USD")} />
+            ) : null}
+            {ownership !== "owned" ? (
+              <InfoRow label="Book value" value="Not depreciated" />
+            ) : a.bookValueMinor != null && a.purchaseCurrency ? (
+              <InfoRow label="Book value" value={formatMoney(a.bookValueMinor, a.purchaseCurrency)} />
+            ) : null}
+            {a.costCenter || a.chargedCostCenter ? (
+              <InfoRow label="Cost center" value={a.costCenter ?? `${a.chargedCostCenter} (holder's)`} />
+            ) : null}
+            {a.warrantyExpiresAt ? (
+              <InfoRow label="Warranty ends" value={`${formatDate(a.warrantyExpiresAt)}${a.warrantyExpiresAt < Date.now() ? " (ended)" : ""}`} />
+            ) : null}
+          </Section>
+        ) : null}
+
+        {a.extraFields.length > 0 ? (
+          <Section title="Custom fields">
+            {a.extraFields.map((field) => (
+              <InfoRow key={field.label} label={field.label} value={field.value} />
+            ))}
+          </Section>
+        ) : null}
+
+        {custody.data && custody.data.assignments.length > 0 ? (
+          <Section title="Custody">
+            {custody.data.assignments.map((row) => (
+              <NavRow
+                key={row.id}
+                title={row.assigneeName}
+                subtitle={custodyLine(row)}
+                value={row.status === "active" ? "Holding" : "Returned"}
+              />
+            ))}
+          </Section>
+        ) : null}
+
+        {links.length > 0 ? (
+          <Section title="Device management">
+            {links.map((link) => (
+              <NavRow key={link.key} icon="link" title={link.label} onPress={() => void Linking.openURL(link.url)} />
+            ))}
+          </Section>
+        ) : null}
+
+        {tickets.data && (tickets.data.tickets.length > 0 || tickets.data.connector.connected) ? (
+          <Section title="Tickets">
+            {tickets.data.reviews
+              .filter((review) => review.status === "open")
+              .map((review) => (
+                <NavRow
+                  key={review.id}
+                  icon="warning"
+                  iconColor={theme.warning}
+                  title={`Replacement review: ${whole(review.liveQualifyingTicketCount)} tickets in 90 days`}
+                />
+              ))}
+            {tickets.data.tickets.length === 0 ? <InfoRow label="No linked tickets" value="" /> : null}
+            {tickets.data.tickets.map((ticket) => (
+              <NavRow
+                key={ticket.id}
+                title={ticket.external.subject}
+                subtitle={[
+                  `#${ticket.external.freshdeskTicketId}`,
+                  TICKET_CLASSIFICATION_LABELS[ticket.itam.classification],
+                  formatDateTime(ticket.external.openedAt),
+                ].join(" · ")}
+                onPress={
+                  can("support.write")
+                    ? () =>
+                        Alert.alert("Classify ticket", ticket.external.subject, [
+                          ...TICKET_CLASSIFICATIONS.filter((value) => value !== "unclassified").map((value) => ({
+                            text: TICKET_CLASSIFICATION_LABELS[value],
+                            onPress: () => void run(() => classify({ ticketId: ticket.id, classification: value })),
+                          })),
+                          { text: "Cancel", style: "cancel" as const },
+                        ])
+                    : undefined
+                }
+              />
+            ))}
+            {can("support.write") ? (
+              <NavRow icon="link" title="Link a ticket" onPress={() => router.push({ pathname: "/link-ticket", params: { assetTag: a.assetTag } })} />
+            ) : null}
+            {tickets.data.connector.newTicketUrl ? (
+              <NavRow icon="add" title="New Freshdesk ticket" onPress={() => void Linking.openURL(tickets.data!.connector.newTicketUrl!)} />
+            ) : null}
+          </Section>
+        ) : null}
+
+        {has("invoices") && ((invoices.data?.invoices.length ?? 0) > 0 || can("assets.write")) ? (
+          <Section title="Invoices">
+            {(invoices.data?.invoices ?? []).map((invoice) => (
+              <NavRow
+                key={invoice.id}
+                icon="document"
+                title={invoice.vendor ?? invoice.fileName}
+                subtitle={[invoice.invoiceNumber, invoice.invoiceDate ? formatDate(invoice.invoiceDate) : null].filter(Boolean).join(" · ")}
+                value={invoice.amountMinor != null ? formatMoney(invoice.amountMinor, invoice.currency ?? "USD") : undefined}
+                onPress={() => router.push(routes.invoice(invoice.id))}
+              />
+            ))}
+            {can("assets.write") ? (
+              <NavRow icon="upload" title="Attach invoice" onPress={() => router.push({ pathname: "/invoice-upload", params: { assetId } })} />
+            ) : null}
+          </Section>
+        ) : null}
+
+        {leases.data && leases.data.lease ? (
+          <Section title="Lease return">
+            {leases.data.returned ? (
+              <InfoRow label="Returned to lessor" value={formatDay(leases.data.returned.returnedDay)} />
+            ) : !leases.data.canReturn ? null : (
+              <NavRow icon="undo" title="Return to lessor" onPress={() => router.push({ pathname: "/lease-return/[id]", params: { id: assetId } })} />
+            )}
+          </Section>
+        ) : null}
+
+        <RecordProjects kind="asset" targetId={assetId} />
+
+        {a.notes?.trim() ? (
+          <Section title="Notes">
+            <Text textStyle={{ color: theme.text }}>{a.notes}</Text>
+          </Section>
+        ) : null}
+
+        {a.history.length > 0 ? (
+          <Section title="History">
+            {a.history.map((event, index) => (
+              <InfoRow key={index} label={readableAction(event.action)} value={formatDateTime(event.createdAt)} />
+            ))}
+          </Section>
+        ) : null}
+      </FormScreen>
+    </>
+  );
+}

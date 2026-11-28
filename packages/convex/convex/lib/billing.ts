@@ -3,6 +3,7 @@ import {
   canAddUser,
   overageBilled,
   paidPlan,
+  playSubscriptionIsLive,
   stripeSubscriptionIsLive,
   type PlanKey,
   entitlementMissingMessage,
@@ -70,11 +71,15 @@ export function appleIsLive(row: Doc<"companyBilling">) {
   return Boolean(row.appleOriginalTransactionId && appStoreSubscriptionIsLive(row.appleStatus));
 }
 
+export function playIsLive(row: Doc<"companyBilling">) {
+  return Boolean(row.playPurchaseToken && playSubscriptionIsLive(row.playStatus));
+}
+
 /** Pay-per-asset overage applies: Stripe-billed, not trialing, a plan with overage, no plan grant above it. */
 export function overageIsBilled(row: Doc<"companyBilling">, effectivePlan: PlanKey | null) {
   return overageBilled({
     stripeLive: stripeIsLive(row),
-    appleLive: appleIsLive(row),
+    appleLive: appleIsLive(row) || playIsLive(row),
     status: row.status,
     paidPlan: paidPlan(billingState(row)),
     effectivePlan,

@@ -130,6 +130,24 @@ http.route({
   }),
 });
 
+/**
+ * Google Play Real-time Developer Notifications (Pub/Sub push webhook).
+ * `playBilling.receiveNotification` refetches the subscription from Google Play
+ * instead of trusting the body.
+ */
+http.route({
+  path: "/play/notifications",
+  method: "POST",
+  handler: httpAction(async (ctx, request) => {
+    const body = await request.text();
+    const result = await ctx.runAction(internal.playBilling.receiveNotification, { body: body.slice(0, 200_000) });
+    return new Response(JSON.stringify({ message: result.message }), {
+      status: result.status,
+      headers: { "content-type": "application/json" },
+    });
+  }),
+});
+
 const freshdeskCors = {
   "access-control-allow-origin": "*",
   "access-control-allow-headers": "authorization, content-type, x-itam-freshdesk-token",
