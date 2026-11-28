@@ -5,14 +5,13 @@ For any AI agent picking up work here. Read `AGENTS.md` first (stack, rules, whe
 ## Snapshot
 
 - `main` is at `8d03580`, "New assets pull from inventory first (#166)".
-- **iOS/Mac app**: `MARKETING_VERSION` 1.25, `CURRENT_PROJECT_VERSION` 47. Both live in `apps/ios/Nidus.xcodeproj/project.xcproj` (not `project.pbxproj`). Bump them on every iOS/Mac change (rules in `AGENTS.md`).
+- **Swift iOS/Mac app**: deleted from the repo on 2026-11-27 (`apps/ios`). The App Store still has its 1.25 (47) until the Expo app ships; restore from git history to hotfix it.
 - **Desktop app** (`apps/desktop`, Mac, Windows and Linux): **Electron** since 2026-11-26, version 2.0.0, bundle id `sh.nidus.app.prod`. It wraps the web app. On a Mac it reads invoices on the device and uses the iPhone camera, and it updates itself. The Rust + GPUI app was removed and the Swift `NidusMac` is retired (all uncommitted until Jonathen commits it). It has its own npm lockfile, outside the pnpm workspace. Builds reach users through operator uploads to R2, because the repo is private and GitHub release files return 404 to outsiders.
-- **Phone app** (`apps/mobile`, Expo, iPhone/iPad/Android): rebuild of the Swift app on `feat/expo-mobile`, PR #184 (open). Every row in `apps/mobile/PORTING.md` is written; the iOS dev client (`sh.nidus.app.devbuild`) builds and runs on the simulator against dev Convex. Not yet done: Android device run, StoreKit and Play Billing purchase tests, App Store / Play submission. Android push needs Convex env `FCM_SERVICE_ACCOUNT_JSON` (or `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`); Play purchases need `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (or `GOOGLE_PLAY_CLIENT_EMAIL`, `GOOGLE_PLAY_PRIVATE_KEY`) and `GOOGLE_PLAY_PACKAGE_NAME`.
+- **Phone app** (`apps/mobile`, Expo, iPhone/iPad/Android): rebuild of the Swift app on `feat/expo-mobile`, PR #184 (open). Version 2.1.0 (49). Every row in `apps/mobile/PORTING.md` is written, and a parity check against the Swift app found no remaining gaps (2026-11-27: added Create a company, lease-return Undo, Siri trip shortcuts, iPad keyboard shortcuts, a photo viewer, and fixed the Inbox crash from `Intl.RelativeTimeFormat`, which Hermes lacks); the iOS dev client (`sh.nidus.app.devbuild`) builds and runs on the simulator against dev Convex. Not yet done: Android device run, StoreKit and Play Billing purchase tests, App Store / Play submission. Android push needs Convex env `FCM_SERVICE_ACCOUNT_JSON` (or `FCM_PROJECT_ID`, `FCM_CLIENT_EMAIL`, `FCM_PRIVATE_KEY`); Play purchases need `GOOGLE_PLAY_SERVICE_ACCOUNT_JSON` (or `GOOGLE_PLAY_CLIENT_EMAIL`, `GOOGLE_PLAY_PRIVATE_KEY`) and `GOOGLE_PLAY_PACKAGE_NAME`.
 - Web and Convex ship only through GitHub Actions on merge to `main` (`deploy.yml`). PRs get a preview build on dev Convex (`preview.yml`).
 
 ## Uncommitted work in the main checkout (not mine to discard)
 
-- `apps/ios/scripts/make-dmg.sh`, `apps/ios/README.md`, `package.json`: new `pnpm mac:dmg` flow. It exports the newest NidusMac archive with Developer ID, builds the branded DMG on the Desktop, signs and notarizes it (`--archive`, `--out`, `--no-notarize`, `--no-open`, `--help`). Notarizing needs the keychain profile `nidus-notary`.
 - Untracked: `.agents/`, `.claude/`, `.github/hooks/`, `.grok/`, `apps/web/public/favicon-16.png`, `favicon-48.png`, `apps/web/scripts/`, `marketing-ads/`, `nidus-appstore-header-1920x1080.png`, `skills-lock.json`.
 - Leave all of this alone unless Jonathen asks. Don't commit it as part of an unrelated change.
 - Settings layout redo (2026-11-26, uncommitted, Jonathen disliked the old look): the old left-label-column + card + bordered-list-inside-the-card layout is gone. Every settings group now uses `components/settings-section.tsx` (`SettingsSection`: title and description above, controls in one card; `flush` + `SettingsRow` for switch lists with the switch on the right). Converted: Profile (all tabs, plus `dashboard-cards-editor.tsx` and `notification-preferences.tsx`), admin AI, alerts, API, branding, Entra (plus `directory-sync-card.tsx`), features, finance, integrations, owner recovery, the new-asset form, `mdm-source-form.tsx`, `favicon-settings.tsx`. Use it for any new settings page. Desktop shows the web app, so it changes too.
@@ -42,7 +41,7 @@ For any AI agent picking up work here. Read `AGENTS.md` first (stack, rules, whe
 - Write in plain, short sentences: in UI copy, docs and DECISIONS.md.
 - Record each notable decision in `DECISIONS.md` under a dated `##` heading, with the reasoning and the files involved.
 - When a feature or UI label changes, update the user guide (`apps/web/src/lib/docs.ts`).
-- Keep web, iOS and Mac in parity. A web feature usually needs the iOS/Mac screens too (shared code goes in `apps/ios/Core/`).
+- Keep web and the phone app in parity. A web feature usually needs the `apps/mobile` screens too. The desktop shows the web app.
 
 ## Open loose ends
 

@@ -117,6 +117,10 @@ function Gate() {
           <Stack.Screen name="(app)" />
           <Stack.Screen name="account" options={{ presentation: "modal", headerShown: false }} />
           <Stack.Screen name="scan" options={{ presentation: "fullScreenModal", animation: "fade" }} />
+          <Stack.Screen
+            name="photo-viewer"
+            options={{ presentation: "fullScreenModal", animation: "fade", headerShown: false, contentStyle: { backgroundColor: "#000" } }}
+          />
           <Stack.Screen name="sign-receipt/[id]" options={{ ...sheet, presentation: "fullScreenModal" }} />
         </Stack.Protected>
       </Stack>

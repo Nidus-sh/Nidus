@@ -1,6 +1,6 @@
 // The Mac desktop app's invoice reader: a small command-line helper around the
-// same on-device reader the iOS app uses (apps/ios/Core/Invoices/
-// OnDeviceInvoiceReader.swift, compiled in unchanged). Apple's on-device model
+// same on-device reader the phone app uses (apps/mobile/modules/invoice-reader/
+// ios/OnDeviceInvoiceReader.swift, compiled in unchanged). Apple's on-device model
 // reads the file; nothing is sent anywhere. Electron runs it (src/invoice-reader.js).
 //
 //   nidus-invoice-reader --check

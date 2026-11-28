@@ -2,7 +2,7 @@ import type { ExpoConfig } from "expo/config";
 
 /**
  * The Nidus phone and tablet app (iOS and Android), replacing the SwiftUI app
- * in apps/ios. Release builds keep the Swift app's bundle id
+ * that was in apps/ios. Release builds keep the Swift app's bundle id
  * (`sh.nidus.app.prod`) so the App Store delivers this app as an update; the
  * dev client uses `sh.nidus.app.devbuild` like the Swift Debug build.
  *
@@ -16,14 +16,15 @@ const config: ExpoConfig = {
   slug: "nidus",
   owner: "nidus-it",
   scheme: "nidus",
-  version: "2.0.0",
+  version: "2.1.0",
   orientation: "default",
-  icon: "./assets/icon.png",
+  // Dev builds get a terminal badge (scripts/make-dev-icon.swift) so they stand out on the Home Screen.
+  icon: devBuild ? "./assets/icon-dev.png" : "./assets/icon.png",
   userInterfaceStyle: "automatic",
   backgroundColor: "#18181b",
   ios: {
     bundleIdentifier: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app.prod",
-    buildNumber: "48",
+    buildNumber: "49",
     supportsTablet: true,
     appleTeamId: "5NGS826ZP7",
     associatedDomains: ["webcredentials:nidus.sh", "applinks:nidus.sh"],
@@ -41,8 +42,8 @@ const config: ExpoConfig = {
   },
   android: {
     package: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app",
-    versionCode: 48,
-    adaptiveIcon: { foregroundImage: "./assets/icon.png", backgroundColor: "#18181b" },
+    versionCode: 49,
+    adaptiveIcon: { foregroundImage: devBuild ? "./assets/icon-dev.png" : "./assets/icon.png", backgroundColor: "#18181b" },
     permissions: [
       "CAMERA",
       "ACCESS_FINE_LOCATION",
@@ -84,6 +85,7 @@ const config: ExpoConfig = {
     ["expo-image-picker", { photosPermission: "Nidus attaches photos you choose to assets." }],
     "expo-notifications",
     ["expo-widgets", { enableAndroid: true }],
+    "./plugins/trip-shortcuts",
     ["expo-build-properties", { ios: { deploymentTarget: "27.0" } }],
   ],
   experiments: { typedRoutes: true },

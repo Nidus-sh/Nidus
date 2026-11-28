@@ -2,7 +2,7 @@
 
 Multi-tenant IT asset management for tagged devices and quantity-based stock. The product is Nidus. Companies live on subdomains of `nidus.sh`, such as `acme.nidus.sh`. The marketing site and the operator console live on the apex: marketing at `https://nidus.sh`, the console at `https://nidus.sh/platform`. `admin.nidus.sh` and `platform.nidus.sh` open the same console and cannot be claimed as companies.
 
-Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. A native iOS app (Swift, in `apps/ios/`) is starting. Both use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
+Each company has its own catalog, stock, Entra app registration, and branding. The web app is TanStack Start on Cloudflare Workers. The phone and tablet app (Expo, in `apps/mobile/`, iPhone, iPad and Android) and the Electron desktop app (`apps/desktop/`) all use one Convex backend. Sign-in is Microsoft Entra ID through Better Auth, limited to organization directories. Permissions are calculated in Convex from that company's Entra security group object IDs.
 
 The web app can create, search, and archive assets, record auditable stock movements, and review Intune and Datto devices. Hourly discovery sync does not create an official asset. A person approves that on the web. A barcode does not create one either.
 
@@ -10,7 +10,7 @@ The web app can create, search, and archive assets, record auditable stock movem
 
 ```
 apps/web            TanStack Start client
-apps/ios            Native iOS app (SwiftUI, Xcode project)
+apps/mobile         Phone and tablet app (Expo: iOS, iPadOS, Android)
 packages/convex     Convex schema, functions, and Better Auth HTTP routes
 packages/shared     Roles, permission names, and shared unions
 ```
@@ -191,9 +191,9 @@ pnpm --filter @itam/web deploy
 
 Before the first deploy, the `nidus.sh` zone has to be on the same Cloudflare account, with proxied DNS for the apex and for `*.nidus.sh`. The wildcard route does not create that DNS record. A production web build must be produced with `VITE_SITE_URL=https://nidus.sh` and `VITE_APEX_DOMAIN=nidus.sh`, because Vite inlines those values. Set `SITE_URL` on Convex to `https://nidus.sh` with no trailing slash. Do not deploy until those records exist. The steps are in [DECISIONS.md](DECISIONS.md).
 
-## iOS
+## Phone and tablet app
 
-The native app lives in `apps/ios/` (SwiftUI, `apps/ios/Nidus.xcodeproj`). Open it in Xcode, or see [apps/ios/README.md](apps/ios/README.md). It is not built or deployed by GitHub Actions.
+The app lives in `apps/mobile/` (Expo, with `@expo/ui` for SwiftUI and Jetpack Compose controls). See [apps/mobile/PORTING.md](apps/mobile/PORTING.md). It is not built or deployed by GitHub Actions; builds go through EAS (`apps/mobile/eas.json`). The SwiftUI app that used to be in `apps/ios/` was removed on 2026-11-27.
 
 `/inventory` on the web runs the count flow without a phone: type a code into the offline count, sync it, and review the discrepancy list. Stock and location labels show the payload a scanner reads.
 

@@ -13,5 +13,5 @@ xcrun swiftc -O -parse-as-library -swift-version 6 \
   -target arm64-apple-macos27.0 \
   -o "$out/nidus-invoice-reader" \
   "$here/InvoiceReaderTool.swift" \
-  "$here/../../../ios/Core/Invoices/OnDeviceInvoiceReader.swift"
+  "$here/../../../mobile/modules/invoice-reader/ios/OnDeviceInvoiceReader.swift"
 echo "Built $out/nidus-invoice-reader"

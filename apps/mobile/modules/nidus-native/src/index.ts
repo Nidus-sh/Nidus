@@ -35,7 +35,16 @@ type Native = {
   refreshSizeClass(): Promise<SizeClass>;
   addListener(event: "onTransaction", listener: (tx: StoreTransaction) => void): EventSubscription;
   addListener(event: "onSizeClassChange", listener: (event: { horizontal: SizeClass }) => void): EventSubscription;
+  addListener(event: "onKeyCommand", listener: (event: { id: KeyCommand }) => void): EventSubscription;
 };
+
+/** Hardware keyboard shortcuts: ⌘1–⌘5 sections, ⌘F search, ⇧⌘S scan. */
+export type KeyCommand = "home" | "assets" | "inventory" | "people" | "inbox" | "search" | "scan";
+
+export function addKeyCommandListener(listener: (command: KeyCommand) => void): EventSubscription | null {
+  if (!native) return null;
+  return native.addListener("onKeyCommand", (event) => listener(event.id));
+}
 
 export type SizeClass = "regular" | "compact" | "unknown";
 

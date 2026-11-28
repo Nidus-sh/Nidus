@@ -35,7 +35,9 @@ const DEVELOPMENT: Backend = {
   siteUrl: "https://flippant-puma-801.convex.site",
 };
 
-const devBackends = Constants.expoConfig?.extra?.devBackends === true;
+// A dev-client bundle served by Metro (`__DEV__`) always offers the picker, even when the
+// server was started without NIDUS_DEV_BACKENDS; release bundles never have `__DEV__`.
+const devBackends = __DEV__ || Constants.expoConfig?.extra?.devBackends === true;
 
 export const BACKENDS: Backend[] = devBackends ? [PRODUCTION, DEVELOPMENT] : [PRODUCTION];
 export const backendSelectable = BACKENDS.length > 1;

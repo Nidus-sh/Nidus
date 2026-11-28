@@ -1,6 +1,6 @@
 {
   "$schema": "./node_modules/oxlint/configuration_schema.json",
-  "ignorePatterns": ["**/_generated/**", "**/routeTree.gen.ts", "apps/ios/**", "**/dist/**"],
+  "ignorePatterns": ["**/_generated/**", "**/routeTree.gen.ts", "**/dist/**"],
   "rules": {
     "no-control-regex": "off",
     "unicorn/no-invalid-fetch-options": "off"

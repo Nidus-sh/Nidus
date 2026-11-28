@@ -1,13 +1,12 @@
-// Makes build/icon.png (1024×1024) for the desktop app from the Mac app's icon
-// artwork (apps/ios/NidusMac/Assets.xcassets/AppIcon.appiconset, the nest mark
-// rendered by apps/ios/scripts/render-app-icon.swift): the art in Apple's
+// Makes build/icon.png (1024×1024) for the desktop app from the nest-mark icon
+// artwork (scripts/icon-source.png, from the retired Swift Mac app): the art in Apple's
 // rounded-rectangle icon shape (824 px on a 1024 canvas, 100 px margin) on a
 // transparent background, so macOS shows it like any other app icon.
 // Run: xcrun swift scripts/make-icon.swift
 import AppKit
 
 let here = URL(fileURLWithPath: #filePath).deletingLastPathComponent().deletingLastPathComponent()
-let source = here.appending(path: "../ios/NidusMac/Assets.xcassets/AppIcon.appiconset/icon_512x512@2x.png").standardized
+let source = here.appending(path: "scripts/icon-source.png").standardized
 let output = here.appending(path: "build/icon.png")
 
 guard let art = NSImage(contentsOf: source)?.cgImage(forProposedRect: nil, context: nil, hints: nil) else {
