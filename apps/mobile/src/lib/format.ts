@@ -30,6 +30,21 @@ export function formatDateTime(ms: number | null | undefined) {
   });
 }
 
+/** English fallback for engines without `Intl.RelativeTimeFormat` (Hermes has none). */
+function englishRelative(value: number, unit: string) {
+  if (value === 0) return unit === "day" ? "today" : `this ${unit}`;
+  if (unit === "day" && value === -1) return "yesterday";
+  if (unit === "day" && value === 1) return "tomorrow";
+  const count = Math.abs(value);
+  const words = `${count} ${unit}${count === 1 ? "" : "s"}`;
+  return value < 0 ? `${words} ago` : `in ${words}`;
+}
+
+const relativeFormat: { format(value: number, unit: Intl.RelativeTimeFormatUnit): string } =
+  typeof Intl !== "undefined" && typeof Intl.RelativeTimeFormat === "function"
+    ? new Intl.RelativeTimeFormat(undefined, { numeric: "auto" })
+    : { format: englishRelative };
+
 /** "5 minutes ago", "yesterday", "in 3 days". */
 export function relativeTime(ms: number | null | undefined, now = Date.now()) {
   if (!ms) return "—";
@@ -42,11 +57,10 @@ export function relativeTime(ms: number | null | undefined, now = Date.now()) {
     ["hour", 3600],
     ["minute", 60],
   ];
-  const format = new Intl.RelativeTimeFormat(undefined, { numeric: "auto" });
   for (const [unit, size] of units) {
-    if (Math.abs(seconds) >= size) return format.format(Math.round(seconds / size), unit);
+    if (Math.abs(seconds) >= size) return relativeFormat.format(Math.round(seconds / size), unit);
   }
-  return format.format(0, "minute");
+  return "just now";
 }
 
 /** A `YYYY-MM-DD` day as a short date in the device's locale. */

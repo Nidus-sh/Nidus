@@ -2,7 +2,7 @@ Pod::Spec.new do |s|
   s.name           = 'InvoiceReader'
   s.version        = '1.0.0'
   s.summary        = 'Reads invoices on the device with Apple Foundation Models.'
-  s.description    = 'Wraps apps/ios/Core/Invoices/OnDeviceInvoiceReader.swift (shared with the Electron Mac app) as an Expo module.'
+  s.description    = 'Wraps OnDeviceInvoiceReader.swift (also compiled into the Electron Mac helper) as an Expo module.'
   s.author         = 'Nidus'
   s.homepage       = 'https://nidus.sh'
   s.license        = { :type => 'UNLICENSED' }

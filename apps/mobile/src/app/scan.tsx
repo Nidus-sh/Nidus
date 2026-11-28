@@ -139,7 +139,7 @@ export default function ScanScreen() {
         </View>
       ) : null}
 
-      <KeyboardAvoidingView behavior="padding" style={[styles.bottom, { paddingBottom: insets.bottom + 12 }]} pointerEvents="box-none">
+      <KeyboardAvoidingView behavior="padding" style={[styles.bottom, { bottom: Math.max(insets.bottom, 16) + 24 }]} pointerEvents="box-none">
         {looking ? (
           <View style={styles.panel}>
             <ActivityIndicator color="#fff" />

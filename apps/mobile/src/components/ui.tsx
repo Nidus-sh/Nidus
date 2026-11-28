@@ -16,7 +16,8 @@ import type { ReactNode } from "react";
 import { ActivityIndicator, Platform, View } from "react-native";
 import { useTheme } from "~/lib/theme";
 import { type IconKey, icons } from "./icons";
-import { listRowBackground } from "@expo/ui/swift-ui/modifiers";
+import { scrollDismissesKeyboard as composeScrollDismissesKeyboard } from "@expo/ui/jetpack-compose/modifiers";
+import { listRowBackground, scrollDismissesKeyboard } from "@expo/ui/swift-ui/modifiers";
 
 /**
  * Screen building blocks on Expo UI's universal components: SwiftUI on iOS
@@ -41,11 +42,14 @@ export function Screen({ children }: { children: ReactNode }) {
   );
 }
 
+/** Dragging a form down puts the keyboard away, like Settings and Mail. */
+const dismissKeyboardOnScroll = [ios ? scrollDismissesKeyboard("interactively") : composeScrollDismissesKeyboard()];
+
 /** A grouped settings-style screen: SwiftUI `Form` / Material grouped list. */
 export function FormScreen({ children }: { children: ReactNode }) {
   return (
     <Screen>
-      <FieldGroup>{children}</FieldGroup>
+      <FieldGroup modifiers={dismissKeyboardOnScroll}>{children}</FieldGroup>
     </Screen>
   );
 }

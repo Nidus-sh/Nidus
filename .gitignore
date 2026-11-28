@@ -21,7 +21,7 @@ coverage/
 
 worker-configuration.d.ts
 
-# Xcode (apps/ios/)
+# Xcode
 xcuserdata/
 DerivedData/
 *.xcuserstate

@@ -94,6 +94,47 @@ private final class SizeClassWatcher {
     }
 }
 
+// MARK: - Hardware keyboard shortcuts
+
+/// ⌘1–⌘5 for the main sections, ⌘F for Search and ⇧⌘S for Scan, like the Swift app's
+/// `KeyboardShortcuts` (iPad with a keyboard). Registered on the window's root view controller;
+/// a press goes to JavaScript as `onKeyCommand`.
+@MainActor
+enum KeyCommands {
+    static var handler: ((String) -> Void)?
+
+    static let commands: [(input: String, modifiers: UIKeyModifierFlags, id: String, title: String)] = [
+        ("1", .command, "home", "Home"),
+        ("2", .command, "assets", "Assets"),
+        ("3", .command, "inventory", "Inventory"),
+        ("4", .command, "people", "People"),
+        ("5", .command, "inbox", "Inbox"),
+        ("f", .command, "search", "Search"),
+        ("s", [.command, .shift], "scan", "Scan"),
+    ]
+
+    static func install() {
+        let scenes = UIApplication.shared.connectedScenes.compactMap { $0 as? UIWindowScene }
+        for window in scenes.flatMap(\.windows) {
+            guard let root = window.rootViewController else { continue }
+            let action = #selector(UIViewController.nidusKeyCommand(_:))
+            if root.keyCommands?.contains(where: { $0.action == action }) == true { continue }
+            for command in commands {
+                let key = UIKeyCommand(title: command.title, action: action, input: command.input, modifierFlags: command.modifiers, propertyList: command.id)
+                key.wantsPriorityOverSystemBehavior = true
+                root.addKeyCommand(key)
+            }
+        }
+    }
+}
+
+extension UIViewController {
+    @objc func nidusKeyCommand(_ sender: UIKeyCommand) {
+        guard let id = sender.propertyList as? String else { return }
+        MainActor.assumeIsolated { KeyCommands.handler?(id) }
+    }
+}
+
 /// iOS native helpers for Nidus:
 /// 1. Migrating the Better Auth session token from the Swift app's Keychain item (`SessionKeychain.swift`).
 /// 2. Reading APNs gateway (`aps-environment`) from `embedded.mobileprovision`.
@@ -117,10 +158,18 @@ public final class NidusNativeModule: Module, @unchecked Sendable {
 
     public func definition() -> ModuleDefinition {
         Name("NidusNative")
-        Events("onTransaction", "onSizeClassChange")
+        Events("onTransaction", "onSizeClassChange", "onKeyCommand")
 
         OnCreate {
-            DispatchQueue.main.async { self.startWatchingSizeClass() }
+            DispatchQueue.main.async {
+                self.startWatchingSizeClass()
+                KeyCommands.handler = { [weak self] id in self?.sendEvent("onKeyCommand", ["id": id]) }
+                KeyCommands.install()
+                // The root view controller may not exist yet, and a fold or new window brings a new one.
+                NotificationCenter.default.addObserver(forName: UIScene.didActivateNotification, object: nil, queue: .main) { _ in
+                    MainActor.assumeIsolated { KeyCommands.install() }
+                }
+            }
         }
 
         // MARK: - Layout

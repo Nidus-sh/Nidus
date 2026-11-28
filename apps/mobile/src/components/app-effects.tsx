@@ -10,7 +10,9 @@ import { claimUnfinishedTransactions, listenForStoreTransactions } from "~/lib/p
 import { linkTarget, routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { listenForTripButtons } from "~/lib/trip-activity";
+import { onTripShortcut, takeTripShortcut } from "~/lib/trip-shortcuts";
 import { restore, trips, useTrips } from "~/lib/trips";
+import { Alert } from "react-native";
 
 /**
  * Signed-in background work: GPS trip wiring, offline drafts sync, push
@@ -20,7 +22,7 @@ export function AppEffects() {
   const convex = useConvex();
   const router = useRouter();
   const openLink = useOpenLink();
-  const { can, has, draftAccount, access, isDemo, pushToken } = useSession();
+  const { can, has, draftAccount, access, isDemo, pushToken, modules } = useSession();
   const trip = useTrips();
   const opened = useRef(false);
 
@@ -32,6 +34,25 @@ export function AppEffects() {
     return () => subscription.remove();
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [access?.user?.id, has("mileage")]);
+
+  // Siri / Shortcuts / Action button: start, add a stop to or end a trip.
+  useEffect(() => {
+    if (access?.status !== "allowed") return;
+    const handle = () => {
+      const action = takeTripShortcut();
+      if (!action) return;
+      if (!has("mileage")) {
+        Alert.alert("Mileage is off", "Ask an admin to turn on Mileage to track trips.");
+        return;
+      }
+      const unit = modules?.distanceUnit === "km" ? "km" : "mi";
+      if (action === "start") void trips.start(unit);
+      else void trips.perform(action);
+    };
+    handle();
+    return onTripShortcut(handle);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [access?.status, has("mileage"), modules?.distanceUnit]);
 
   // A trip that just ended opens its form to save.
   useEffect(() => {

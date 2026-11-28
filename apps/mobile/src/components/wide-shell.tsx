@@ -14,6 +14,7 @@ import { useTheme } from "~/lib/theme";
 import { useTrips } from "~/lib/trips";
 import { AUTO_COLLAPSE_WIDTH, SIDEBAR_WIDTH, type WideSection, WideProvider, wideColumns } from "~/lib/wide";
 import { hasNativeSidebar, NativeSidebar } from "./native-sidebar";
+import { addKeyCommandListener } from "../../modules/nidus-native/src";
 
 type SidebarEntry = {
   id: string;
@@ -320,6 +321,19 @@ export function WideShell({ badge, children }: { badge?: string; children: React
     setOverlayOpen(false);
     router.replace(item.href);
   }
+
+  // ⌘1–⌘5, ⌘F and ⇧⌘S from a hardware keyboard.
+  useEffect(() => {
+    const subscription = addKeyCommandListener((command) => {
+      if (command === "scan") {
+        router.push(routes.scan);
+        return;
+      }
+      const item = groups.flatMap((group) => group.items).find((entry) => entry.id === command);
+      if (item?.visible) choose(item);
+    });
+    return () => subscription?.remove();
+  });
 
   const visibleGroups = groups
     .map((group) => ({ title: group.title, items: group.items.filter((item) => item.visible) }))

@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { ASSET_OWNERSHIP_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS } from "@itam/shared";
+import { ASSET_OWNERSHIP_LABELS, TICKET_CLASSIFICATION_LABELS, TICKET_CLASSIFICATIONS, WIPE_METHOD_LABELS, type WipeMethod } from "@itam/shared";
 import { Button, Column, RNHostView, Row, Text } from "@expo/ui";
 import * as Clipboard from "expo-clipboard";
 import { Image } from "expo-image";
@@ -53,6 +53,7 @@ export default function AssetDetailScreen() {
   const uploadUrl = useMutation(api.attachments.generateUploadUrl);
   const record = useMutation(api.attachments.record);
   const classify = useMutation(api.support.classify);
+  const undoReturn = useMutation(api.leaseReturns.undoReturn);
 
   useEffect(() => {
     if (data) recents.remember({ kind: "asset", id: data.id, title: data.name, subtitle: data.assetTag });
@@ -123,6 +124,13 @@ export default function AssetDetailScreen() {
         { text: "Cancel", style: "cancel" },
       ]);
     }
+  }
+
+  function confirmUndoReturn() {
+    Alert.alert("Undo the return?", "The asset goes back to the status it had before it was returned to the lessor.", [
+      { text: "Cancel", style: "cancel" },
+      { text: "Undo return", style: "destructive", onPress: () => void run(() => undoReturn({ assetId }), "Couldn't undo the return") },
+    ]);
   }
 
   function photoMenu(photo: { id: Id<"attachments">; isPreview?: boolean }) {
@@ -237,15 +245,21 @@ export default function AssetDetailScreen() {
       <FormScreen>
         <Section>
           {photos.length > 0 ? (
-            <RNHostView matchContents>
+            // Width from the form row, height from the photos, so the strip scrolls inside the row.
+            <RNHostView matchContents={{ vertical: true }}>
               <ScrollView horizontal showsHorizontalScrollIndicator={false} contentContainerStyle={{ gap: 8 }}>
-                {photos.map((photo) => (
-                  <Pressable key={photo.id} onLongPress={() => photoMenu(photo)} delayLongPress={300}>
+                {photos.map((photo, index) => (
+                  <Pressable
+                    key={photo.id}
+                    onPress={() => router.push({ pathname: "/photo-viewer", params: { assetId, index: String(index) } })}
+                    onLongPress={() => photoMenu(photo)}
+                    delayLongPress={300}
+                  >
                     <Image
                       source={photo.url ? { uri: photo.url } : undefined}
                       style={{ width: photos.length === 1 ? 300 : 200, height: 170, borderRadius: 14, backgroundColor: theme.fill }}
                       contentFit="cover"
-                      accessibilityLabel={photo.isPreview ? "Preview photo. Touch and hold for options." : "Photo. Touch and hold for options."}
+                      accessibilityLabel={photo.isPreview ? "Preview photo. Tap to view, touch and hold for options." : "Photo. Tap to view, touch and hold for options."}
                     />
                   </Pressable>
                 ))}
@@ -448,13 +462,36 @@ export default function AssetDetailScreen() {
           </Section>
         ) : null}
 
-        {leases.data && leases.data.lease ? (
+        {ownership !== "owned" && leases.data && (leases.data.returned || leases.data.canReturn || leases.data.assetHeld) ? (
           <Section title="Lease return">
             {leases.data.returned ? (
-              <InfoRow label="Returned to lessor" value={formatDay(leases.data.returned.returnedDay)} />
-            ) : !leases.data.canReturn ? null : (
+              <>
+                <InfoRow label="Returned" value={formatDay(leases.data.returned.returnedDay)} />
+                {leases.data.returned.lessor ? <InfoRow label="To" value={leases.data.returned.lessor} /> : null}
+                <InfoRow
+                  label="Data wipe"
+                  value={WIPE_METHOD_LABELS[leases.data.returned.wipeMethod as WipeMethod] ?? leases.data.returned.wipeMethod}
+                />
+                {leases.data.returned.wipeCertificateRef ? <InfoRow label="Wipe certificate" value={leases.data.returned.wipeCertificateRef} /> : null}
+                {leases.data.returned.notes ? <Note tone="secondary">{leases.data.returned.notes}</Note> : null}
+                {leases.data.canUndo ? (
+                  <NavRow icon="undo" title="Undo return" onPress={confirmUndoReturn} />
+                ) : null}
+              </>
+            ) : leases.data.assetHeld ? (
+              <Note tone="secondary">Take it back from its holder before returning it to the lessor.</Note>
+            ) : (
               <NavRow icon="undo" title="Return to lessor" onPress={() => router.push({ pathname: "/lease-return/[id]", params: { id: assetId } })} />
             )}
+            {!leases.data.returned && !leases.data.assetHeld ? (
+              <SectionFooter>
+                <Note tone="secondary">
+                  {leases.data.lease
+                    ? `Covered by ${leases.data.lease.name}. Recording the return retires the asset; you can undo it.`
+                    : "Recording the return retires the asset; you can undo it."}
+                </Note>
+              </SectionFooter>
+            ) : null}
           </Section>
         ) : null}
 

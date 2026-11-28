@@ -1644,3 +1644,11 @@ Creating a new asset on web, iOS, and Mac now starts on an inventory picker (sty
 - **Wide Home is the dashboard** (`components/wide-home.tsx`): four KPI tiles, then cards that flow into as many 340 pt columns as fit. With the sidebar showing, Home leaves the account and Scan buttons to it.
 - **iOS sidebar** (`components/native-sidebar.ios.tsx`): Liquid Glass account, Scan and hide buttons (glass drawn by SwiftUI, presses handled by React Native, because a SwiftUI button inside a React Native header did not receive taps), rows with the Swift app's SF Symbols. A SwiftUI sidebar `List` outside a real split view draws as grouped cards, so the rows are React Native.
 - **Demo banner** above the app in both layouts (`components/demo-banner.tsx`), as in the Swift app.
+
+## Swift app deleted after the Expo parity check (2026-11-27)
+
+- **What.** `apps/ios` (the SwiftUI iOS app, the retired `NidusMac` target, the widget extension, the DMG script) is gone. This replaces "The Swift app stays in `apps/ios` until the Expo app ships": Jonathen asked for it to go once the Expo app had every feature.
+- **Parity check.** Every Convex function name the Swift app called is also called by `apps/mobile`. The check found four gaps, now closed: Create a company (was a stub), lease-return details and Undo, Siri/Shortcuts trip actions (`plugins/trip-shortcuts`, App Intents that open `nidus://shortcut/trip-*`, handled by `+native-intent.tsx` and `AppEffects`), and iPad keyboard shortcuts (`nidus-native` `UIKeyCommand`s, handled in `wide-shell.tsx`).
+- **What moved.** `OnDeviceInvoiceReader.swift` now lives in `apps/mobile/modules/invoice-reader/ios/` (a real file, no symlink); the Electron helper (`apps/desktop/native/invoice-reader/build.sh`) compiles it from there. The desktop icon art is `apps/desktop/scripts/icon-source.png`. `pnpm mac:dmg` is removed.
+- **Risk accepted.** The App Store build (1.25, 47) has no source on `main` until the Expo app ships. To hotfix it, restore `apps/ios` from git history.
+- **Hermes has no `Intl.RelativeTimeFormat`.** `relativeTime` in `apps/mobile/src/lib/format.ts` falls back to English phrasing; the Inbox crashed with "undefined cannot be used as a constructor" before.
