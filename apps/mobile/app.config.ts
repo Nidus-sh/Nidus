@@ -14,6 +14,7 @@ const devBuild = process.env.NIDUS_DEV_BACKENDS === "1";
 const config: ExpoConfig = {
   name: "Nidus",
   slug: "nidus",
+  owner: "nidus-it",
   scheme: "nidus",
   version: "2.0.0",
   orientation: "default",
@@ -86,7 +87,7 @@ const config: ExpoConfig = {
     ["expo-build-properties", { ios: { deploymentTarget: "27.0" } }],
   ],
   experiments: { typedRoutes: true },
-  extra: { devBackends: devBuild },
+  extra: { devBackends: devBuild, eas: { projectId: "8e57d4da-f9ba-4292-9b26-838d08159be4" } },
 };
 
 export default config;
