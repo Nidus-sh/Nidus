@@ -1,5 +1,5 @@
 {
   "platforms": ["apple", "android"],
-  "apple": { "modules": ["NidusNativeModule"] },
+  "apple": { "modules": ["NidusNativeModule"], "appDelegateSubscribers": ["OrientationAppDelegateSubscriber"] },
   "android": { "modules": [] }
 }
