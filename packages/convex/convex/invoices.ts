@@ -3,7 +3,7 @@ import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
 import { mutation, query } from "./_generated/server";
-import { assertInScope, loadLocationScope } from "./lib/locationScope";
+import { assertInScope, inScope, loadLocationScope, type LocationScope } from "./lib/locationScope";
 import { requireAnyPermission, requirePermission } from "./lib/access";
 import { findAssetByTag } from "./lib/assetTags";
 import { writeAudit } from "./lib/audit";
@@ -17,6 +17,8 @@ const INVOICE_NUMBER_MAX = 64;
 const FILE_NAME_MAX = 120;
 const SCAN_CAP = 200;
 const LINKED_CAP = 20;
+/** Asset links read to decide whether a location-scoped person may see an invoice. */
+const VISIBILITY_SCAN = 200;
 const VENDOR_MAX = 120;
 
 const ALLOWED_TYPES = new Set(["application/pdf", "image/jpeg", "image/png", "image/webp"]);
@@ -83,6 +85,10 @@ export const save = mutation({
       const found = await ctx.db.get(args.assetId);
       if (!found || found.tenantId !== tenantId) {
         return reject(ctx, file, "Asset was not found.");
+      }
+      // Location scope (#66): the same rule as `link`.
+      if (!inScope(await loadLocationScope(ctx, { user: { _id: access.user._id, tenantId }, permissions: access.permissions }), found.locationId)) {
+        return reject(ctx, file, "That asset is in a location outside the ones you can work in.");
       }
       asset = found;
     }
@@ -263,6 +269,7 @@ export const setDetails = mutation({
     const access = await requireAnyPermission(ctx, ["assets.write", "inventory.write"]);
     await assertModuleOn(ctx, access.company._id, "invoices");
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), access.company._id, "Invoice was not found.");
+    await requireVisible(ctx, access, invoice);
     const moneyError = validateMoney(args.amountMinor ?? undefined, args.currency ?? undefined);
     if (moneyError) {
       throw itamError("BAD_REQUEST", moneyError.replace("Purchase cost", "Amount"));
@@ -324,6 +331,7 @@ export const update = mutation({
     await assertModuleOn(ctx, access.company._id, "invoices");
     const tenantId = access.company._id;
     const invoice = await requireCompanyDoc(await ctx.db.get(args.invoiceId), tenantId, "Invoice was not found.");
+    await requireVisible(ctx, access, invoice);
     const fileName = withExtension(cleanFileName(args.fileName), invoice.contentType);
     if (!fileName) {
       throw itamError("BAD_REQUEST", "A file name is required.");
@@ -385,7 +393,7 @@ export const replaceFile = mutation({
       throw itamError("BAD_REQUEST", "Upload the invoice before saving it.");
     }
     const invoice = await ctx.db.get(args.invoiceId);
-    if (!invoice || invoice.tenantId !== tenantId) {
+    if (!invoice || invoice.tenantId !== tenantId || !(await invoiceVisible(ctx, invoice, await viewerFor(ctx, access)))) {
       return reject(ctx, file, "Invoice was not found.");
     }
     if (file.size <= 0 || file.size > INVOICE_MAX_BYTES) {
@@ -489,7 +497,7 @@ export const get = query({
     if (!invoice || invoice.tenantId !== access.company._id) {
       return null;
     }
-    return await present(ctx, invoice);
+    return await present(ctx, invoice, await viewerFor(ctx, access));
   },
 });
 
@@ -499,6 +507,7 @@ export const search = query({
     const access = await requireAnyPermission(ctx, ["assets.read", "inventory.read"]);
     await assertModuleOn(ctx, access.company._id, "invoices");
     const tenantId = access.company._id;
+    const viewer = await viewerFor(ctx, access);
     const term = args.query.trim();
     const found = new Map<string, Doc<"invoices">>();
     if (!term) {
@@ -510,7 +519,7 @@ export const search = query({
       for (const row of rows.slice(0, LIST_CAP)) {
         found.set(row._id, row);
       }
-      return { invoices: await presentMany(ctx, [...found.values()]), capped: rows.length > LIST_CAP };
+      return { invoices: await presentMany(ctx, [...found.values()], viewer), capped: rows.length > LIST_CAP };
     }
 
     const needle = term.toLowerCase();
@@ -546,7 +555,7 @@ export const search = query({
     await addInvoicesForAssets(ctx, tenantId, term, found);
     await addInvoicesForStock(ctx, tenantId, term, found);
     const invoices = [...found.values()].slice(0, LIST_CAP);
-    return { invoices: await presentMany(ctx, invoices), capped: found.size > LIST_CAP };
+    return { invoices: await presentMany(ctx, invoices, viewer), capped: found.size > LIST_CAP };
   },
 });
 
@@ -555,7 +564,11 @@ export const listForAsset = query({
   handler: async (ctx, args) => {
     const access = await requirePermission(ctx, "assets.read");
     await assertModuleOn(ctx, access.company._id, "invoices");
-    await requireCompanyDoc(await ctx.db.get(args.assetId), access.company._id, "Asset was not found.");
+    const asset = await requireCompanyDoc(await ctx.db.get(args.assetId), access.company._id, "Asset was not found.");
+    const viewer = await viewerFor(ctx, access);
+    if (!inScope(viewer.scope, asset.locationId)) {
+      throw itamError("NOT_FOUND", "Asset was not found.");
+    }
     const links = await ctx.db
       .query("invoiceAssetLinks")
       .withIndex("by_company_and_asset", (q) => q.eq("tenantId", access.company._id).eq("assetId", args.assetId))
@@ -563,9 +576,8 @@ export const listForAsset = query({
     const invoices = [];
     for (const link of links.slice(0, LIST_CAP)) {
       const invoice = await ctx.db.get(link.invoiceId);
-      if (invoice && invoice.tenantId === access.company._id) {
-        invoices.push(await present(ctx, invoice));
-      }
+      const shown = invoice && invoice.tenantId === access.company._id ? await present(ctx, invoice, viewer) : null;
+      if (shown) invoices.push(shown);
     }
     return { invoices, capped: links.length > LIST_CAP };
   },
@@ -577,6 +589,7 @@ export const listForStock = query({
     const access = await requirePermission(ctx, "inventory.read");
     await assertModuleOn(ctx, access.company._id, "invoices");
     await requireCompanyDoc(await ctx.db.get(args.stockItemId), access.company._id, "Stock item was not found.");
+    const viewer = await viewerFor(ctx, access);
     const links = await ctx.db
       .query("invoiceStockLinks")
       .withIndex("by_company_and_stock", (q) =>
@@ -586,9 +599,8 @@ export const listForStock = query({
     const invoices = [];
     for (const link of links.slice(0, LIST_CAP)) {
       const invoice = await ctx.db.get(link.invoiceId);
-      if (invoice && invoice.tenantId === access.company._id) {
-        invoices.push(await present(ctx, invoice));
-      }
+      const shown = invoice && invoice.tenantId === access.company._id ? await present(ctx, invoice, viewer) : null;
+      if (shown) invoices.push(shown);
     }
     return { invoices, capped: links.length > LIST_CAP };
   },
@@ -679,15 +691,53 @@ async function addInvoicesForStock(
   }
 }
 
-async function presentMany(ctx: QueryCtx, rows: Doc<"invoices">[]) {
+async function presentMany(ctx: QueryCtx, rows: Doc<"invoices">[], viewer: InvoiceViewer) {
   const invoices = [];
   for (const row of rows) {
-    invoices.push(await present(ctx, row));
+    const shown = await present(ctx, row, viewer);
+    if (shown) invoices.push(shown);
   }
   return invoices;
 }
 
-async function present(ctx: QueryCtx, invoice: Doc<"invoices">) {
+/** Who is reading, for location scope (#66). */
+type InvoiceViewer = { scope: LocationScope; userId: Id<"users"> };
+
+async function viewerFor(ctx: QueryCtx, access: InvoiceActor): Promise<InvoiceViewer> {
+  return {
+    scope: await loadLocationScope(ctx, { user: { _id: access.user._id, tenantId: access.company._id }, permissions: access.permissions }),
+    userId: access.user._id,
+  };
+}
+
+/**
+ * A location-scoped person sees an invoice they uploaded or one linked to an
+ * asset in their locations. Invoices are company-wide files, so one linked
+ * only to stock or to assets elsewhere stays hidden.
+ */
+async function invoiceVisible(ctx: QueryCtx, invoice: Doc<"invoices">, viewer: InvoiceViewer) {
+  if (viewer.scope.all || invoice.uploadedByUserId === viewer.userId) return true;
+  const links = await ctx.db
+    .query("invoiceAssetLinks")
+    .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", invoice.tenantId).eq("invoiceId", invoice._id))
+    .take(VISIBILITY_SCAN);
+  for (const link of links) {
+    const asset = await ctx.db.get(link.assetId);
+    if (asset && asset.tenantId === invoice.tenantId && inScope(viewer.scope, asset.locationId)) return true;
+  }
+  return false;
+}
+
+/** Edits need the same visibility as reads; a hidden invoice is "not found". */
+async function requireVisible(ctx: QueryCtx, access: InvoiceActor, invoice: Doc<"invoices">) {
+  if (!(await invoiceVisible(ctx, invoice, await viewerFor(ctx, access)))) {
+    throw itamError("NOT_FOUND", "Invoice was not found.");
+  }
+}
+
+/** Invoice as shown to `viewer`, or null when location scope hides it. */
+async function present(ctx: QueryCtx, invoice: Doc<"invoices">, viewer: InvoiceViewer) {
+  if (!(await invoiceVisible(ctx, invoice, viewer))) return null;
   const assetLinks = await ctx.db
     .query("invoiceAssetLinks")
     .withIndex("by_company_and_invoice", (q) => q.eq("tenantId", invoice.tenantId).eq("invoiceId", invoice._id))
@@ -699,7 +749,7 @@ async function present(ctx: QueryCtx, invoice: Doc<"invoices">) {
   const assets = [];
   for (const link of assetLinks.slice(0, LINKED_CAP)) {
     const asset = await ctx.db.get(link.assetId);
-    if (asset && asset.tenantId === invoice.tenantId) {
+    if (asset && asset.tenantId === invoice.tenantId && inScope(viewer.scope, asset.locationId)) {
       assets.push({ id: asset._id, assetTag: asset.assetTag, name: asset.name });
     }
   }

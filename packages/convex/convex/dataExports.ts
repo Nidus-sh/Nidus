@@ -201,6 +201,7 @@ export const listMine = query({
   handler: async (ctx) => {
     const access = await requireActor(ctx);
     const modules = await loadModules(ctx, access.company._id);
+    const unscoped = (await loadLocationScope(ctx, access)).all;
     const now = Date.now();
     const rows = await ctx.db
       .query("exportJobs")
@@ -216,7 +217,12 @@ export const listMine = query({
       }
       const stale = (job.status === "queued" || job.status === "running") && now - job.createdAt >= EXPORT_STALE_MS;
       const feature = EXPORT_FEATURES[job.kind];
-      const allowed = canExport(job.kind, access.permissions) && (!feature || hasFeature(modules, feature));
+      // Same rules as requesting one: exports on, the module on, and (unless personal) every location (#66).
+      const allowed =
+        canExport(job.kind, access.permissions) &&
+        hasFeature(modules, "exports") &&
+        (!feature || hasFeature(modules, feature)) &&
+        (unscoped || exportIsPersonal(job.kind));
       jobs.push({
         id: job._id,
         kind: job.kind,
@@ -270,6 +276,12 @@ export const invoiceFiles = query({
     if (!canExport(job.kind, access.permissions)) {
       throw itamError("FORBIDDEN", "You cannot export this module.");
     }
+    const modules = await loadModules(ctx, access.company._id);
+    const feature = EXPORT_FEATURES[job.kind];
+    if (!hasFeature(modules, "exports") || (feature && !hasFeature(modules, feature))) {
+      throw itamError("FORBIDDEN", "Exports are turned off for this company.");
+    }
+    assertUnscoped(await loadLocationScope(ctx, access), denialFor(access, "export.downloaded"), "An export");
     const files: Array<{ path: string; url: string; invoiceNumber: string | null }> = [];
     const missing: string[] = [];
     for (const entry of job.invoiceFiles ?? []) {

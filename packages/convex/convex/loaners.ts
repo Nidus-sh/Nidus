@@ -275,7 +275,14 @@ export const cancel = mutation({
     const access = await requireFeature(ctx, "loaners");
     const loan = await ctx.db.get(args.loanId);
     if (!loan || loan.tenantId !== access.company._id) throw itamError("NOT_FOUND", "Reservation was not found.");
-    if (loan.userId !== access.user._id) requireDesk(access);
+    if (loan.userId !== access.user._id) {
+      requireDesk(access);
+      // The desk cancels someone else's reservation only for a loaner in its locations (#66).
+      const asset = await ctx.db.get(loan.assetId);
+      if (asset && asset.tenantId === access.company._id && !inScope(access.scope, asset.locationId)) {
+        throw itamError("NOT_FOUND", "Reservation was not found.");
+      }
+    }
     if (loan.status !== "reserved") throw itamError("BAD_REQUEST", "Only a reservation that has not been picked up can be cancelled.");
     await ctx.db.patch(loan._id, { status: "cancelled" });
     return { ok: true };

@@ -628,3 +628,22 @@ export async function completeHandoffs(
   }
   return signed;
 }
+
+/**
+ * True when every item on the receipt is in the scope (#66), by the same rule
+ * as creating one: an asset's current location, a stock line's issue location.
+ * Items that no longer exist are skipped.
+ */
+export async function receiptInScope(ctx: Reader, scope: LocationScope, row: Doc<"staffReceipts">) {
+  if (scope.all) return true;
+  for (const line of readLines(row)) {
+    if (line.kind === "asset") {
+      const asset = await ctx.db.get(line.assetId as Id<"assets">);
+      if (asset && asset.tenantId === row.tenantId && !inScope(scope, asset.locationId)) return false;
+    } else {
+      const movement = await ctx.db.get(line.stockMovementId as Id<"stockMovements">);
+      if (movement && movement.tenantId === row.tenantId && !inScope(scope, movement.fromLocationId)) return false;
+    }
+  }
+  return true;
+}

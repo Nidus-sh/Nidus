@@ -27,7 +27,7 @@ import {
   type QueryCtx,
 } from "./_generated/server";
 import { requirePermission } from "./lib/access";
-import { assetOutOfScope } from "./lib/locationScope";
+import { assetOutOfScope, inScope, loadLocationScope, type LocationScope } from "./lib/locationScope";
 import { writeAudit } from "./lib/audit";
 import { companyBySlug, requireCompanyDoc } from "./lib/company";
 import { assertSecretOmitted } from "./lib/discoverySettings";
@@ -175,18 +175,28 @@ async function runtimeForCompany(ctx: Reader, company: Doc<"tenants">, now: numb
   };
 }
 
-async function presentTicket(ctx: Reader, ticket: Doc<"tickets">) {
+/**
+ * A ticket as `scope` (#66) may see it: links to assets outside the scope are
+ * left out, and a ticket linked only to such assets is hidden (null). Unlinked
+ * tickets name no location, so everyone with support.read sees them.
+ */
+async function presentTicket(ctx: Reader, ticket: Doc<"tickets">, scope: LocationScope) {
   const links = await ctx.db
     .query("ticketAssetLinks")
     .withIndex("by_ticket", (q) => q.eq("ticketId", ticket._id))
     .take(10);
   const presented = [];
+  let hiddenLinks = 0;
   for (const link of links) {
     if (link.tenantId !== ticket.tenantId) {
       continue;
     }
     const asset = await ctx.db.get(link.assetId);
     if (!asset || asset.tenantId !== ticket.tenantId) {
+      continue;
+    }
+    if (!inScope(scope, asset.locationId)) {
+      hiddenLinks += 1;
       continue;
     }
     presented.push({
@@ -198,6 +208,9 @@ async function presentTicket(ctx: Reader, ticket: Doc<"tickets">) {
       linkedAt: link.linkedAt,
       qualifying: link.qualifying,
     });
+  }
+  if (hiddenLinks > 0 && presented.length === 0) {
+    return null;
   }
   return {
     id: ticket._id,
@@ -220,9 +233,10 @@ async function presentTicket(ctx: Reader, ticket: Doc<"tickets">) {
   };
 }
 
-async function presentReview(ctx: Reader, review: Doc<"reliabilityReviews">, now: number) {
+/** A reliability review, or null when its asset is gone or outside `scope` (#66). */
+async function presentReview(ctx: Reader, review: Doc<"reliabilityReviews">, now: number, scope: LocationScope) {
   const asset = await ctx.db.get(review.assetId);
-  if (!asset || asset.tenantId !== review.tenantId) {
+  if (!asset || asset.tenantId !== review.tenantId || !inScope(scope, asset.locationId)) {
     return null;
   }
   const live = await liveReliability(ctx, review.tenantId, asset._id, now);
@@ -346,6 +360,7 @@ export const overview = query({
   args: {},
   handler: async (ctx) => {
     const access = await requirePermission(ctx, "support.read");
+    const scope = await loadLocationScope(ctx, access);
     const now = Date.now();
     const rows = await ctx.db
       .query("tickets")
@@ -354,7 +369,8 @@ export const overview = query({
       .take(LIST_CAP + 1);
     const tickets = [];
     for (const row of rows.slice(0, LIST_CAP)) {
-      tickets.push(await presentTicket(ctx, row));
+      const presented = await presentTicket(ctx, row, scope);
+      if (presented) tickets.push(presented);
     }
     const reviews = [];
     for (const status of ["open", "replacement_recommended", "dismissed"] as const) {
@@ -363,7 +379,7 @@ export const overview = query({
         .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", status))
         .take(LIST_CAP);
       for (const review of found) {
-        const presented = await presentReview(ctx, review, now);
+        const presented = await presentReview(ctx, review, now, scope);
         if (presented) {
           reviews.push(presented);
         }
@@ -423,7 +439,11 @@ export const getTicket = query({
       access.company._id,
       "Ticket was not found.",
     );
-    return await presentTicket(ctx, ticket);
+    const presented = await presentTicket(ctx, ticket, await loadLocationScope(ctx, access));
+    if (!presented) {
+      throw itamError("NOT_FOUND", "Ticket was not found.");
+    }
+    return presented;
   },
 });
 
@@ -436,7 +456,7 @@ export const getReview = query({
       access.company._id,
       "Review was not found.",
     );
-    const presented = await presentReview(ctx, review, Date.now());
+    const presented = await presentReview(ctx, review, Date.now(), await loadLocationScope(ctx, access));
     if (!presented) {
       throw itamError("NOT_FOUND", "Review was not found.");
     }
@@ -453,7 +473,8 @@ export const forAsset = query({
       access.company._id,
       "Asset was not found.",
     );
-    if (await assetOutOfScope(ctx, access, asset._id)) {
+    const scope = await loadLocationScope(ctx, access);
+    if (!inScope(scope, asset.locationId)) {
       throw itamError("NOT_FOUND", "Asset was not found.");
     }
     const now = Date.now();
@@ -477,7 +498,8 @@ export const forAsset = query({
       if (!ticket || ticket.tenantId !== access.company._id) {
         continue;
       }
-      const presented = await presentTicket(ctx, ticket);
+      const presented = await presentTicket(ctx, ticket, scope);
+      if (!presented) continue;
       tickets.push({
         ...presented,
         linkSource: link.linkSource,
@@ -487,7 +509,7 @@ export const forAsset = query({
     const live = await liveReliability(ctx, access.company._id, asset._id, now);
     const reviews = [];
     for (const review of live.reviews) {
-      const presented = await presentReview(ctx, review, now);
+      const presented = await presentReview(ctx, review, now, scope);
       if (presented) {
         reviews.push(presented);
       }
@@ -785,6 +807,9 @@ async function decideReview(
     access.company._id,
     "Review was not found.",
   );
+  if (await assetOutOfScope(ctx, access, review.assetId)) {
+    throw itamError("NOT_FOUND", "Review was not found.");
+  }
   if (review.status !== "open") {
     throw itamError("BAD_REQUEST", "This review already has a decision.");
   }
