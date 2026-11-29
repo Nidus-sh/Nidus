@@ -10,7 +10,7 @@ import * as Location from "expo-location";
 
 /** A trip place: one of the company's locations, a typed address, or where you are now. */
 export default function PlaceSearchSheet() {
-  const params = useLocalSearchParams<{ title?: string; current?: string; clearable?: string }>();
+  const params = useLocalSearchParams<{ title?: string; current?: string; clearable?: string; clearLabel?: string }>();
   const router = useRouter();
   const places = useLive(api.mileage.places, {});
   const [text, setText] = useState(params.current ?? "");
@@ -48,7 +48,7 @@ export default function PlaceSearchSheet() {
           <Field placeholder={places.data?.places.length ? "Location or address" : "Address"} defaultValue={params.current ?? ""} onChangeText={setText} autoFocus />
           {text.trim() ? <ActionRow icon="edit" label={`Use “${text.trim()}”`} onPress={() => pick({ id: "typed", name: text.trim(), address: text.trim(), locationId: null })} /> : null}
           <ActionRow icon="location" label={locating ? "Finding where you are…" : "Use where I am now"} disabled={locating} onPress={() => void here()} />
-          {params.clearable === "1" ? <ActionRow label="Clear" destructive onPress={() => pick({ id: "", name: "", cleared: true })} /> : null}
+          {params.clearable === "1" ? <ActionRow icon={params.clearLabel ? "remove" : undefined} label={params.clearLabel || "Clear"} destructive onPress={() => pick({ id: "", name: "", cleared: true })} /> : null}
           {error ? (
             <SectionFooter>
               <Note tone="danger">{error}</Note>

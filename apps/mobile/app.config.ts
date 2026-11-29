@@ -16,7 +16,8 @@ const config: ExpoConfig = {
   slug: "nidus",
   owner: "nidus-it",
   scheme: "nidus",
-  version: "2.1.0",
+  version: "2.1.1",
+  // Every orientation is allowed here; modules/nidus-native locks phones (not tablets or foldables) to portrait at run time.
   orientation: "default",
   // Dev builds get a terminal badge (scripts/make-dev-icon.swift) so they stand out on the Home Screen.
   icon: devBuild ? "./assets/icon-dev.png" : "./assets/icon.png",
@@ -24,7 +25,7 @@ const config: ExpoConfig = {
   backgroundColor: "#18181b",
   ios: {
     bundleIdentifier: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app.prod",
-    buildNumber: "49",
+    buildNumber: "50",
     supportsTablet: true,
     appleTeamId: "5NGS826ZP7",
     associatedDomains: ["webcredentials:nidus.sh", "applinks:nidus.sh"],
@@ -42,7 +43,7 @@ const config: ExpoConfig = {
   },
   android: {
     package: devBuild ? "sh.nidus.app.devbuild" : "sh.nidus.app",
-    versionCode: 49,
+    versionCode: 50,
     adaptiveIcon: { foregroundImage: devBuild ? "./assets/icon-dev.png" : "./assets/icon.png", backgroundColor: "#18181b" },
     permissions: [
       "CAMERA",

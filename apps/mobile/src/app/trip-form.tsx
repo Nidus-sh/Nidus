@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { Picker, Row, Switch } from "@expo/ui";
+import { Picker, Switch } from "@expo/ui";
 import { useAction, useConvex } from "convex/react";
 import * as ImagePicker from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
@@ -25,6 +25,12 @@ const EMPTY: PlaceDraft = { name: "" };
 const number = (text: string) => {
   const value = Number(text.trim().replace(",", "."));
   return text.trim() && Number.isFinite(value) ? value : null;
+};
+const placeSubtitle = (place: PlaceDraft) => (place.address && place.address !== place.name ? place.address : undefined);
+/** A short label for the leg that ends at this place. */
+const legLabel = (place: PlaceDraft, fallback: string) => {
+  const name = place.name.trim() || fallback;
+  return `To ${name.length > 18 ? `${name.slice(0, 17)}…` : name}`;
 };
 const savedText = (place: PlaceDraft) => (place.address?.trim() || place.name.trim()).slice(0, 200) || undefined;
 
@@ -123,9 +129,12 @@ export default function TripFormSheet() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
-  async function choosePlace(title: string, current: PlaceDraft, set: (place: PlaceDraft) => void, clearable = false) {
+  async function choosePlace(title: string, current: PlaceDraft, set: (place: PlaceDraft) => void, clearLabel?: string) {
     const picked = await awaitPick(() =>
-      router.push({ pathname: "/place-search", params: { title, current: current.locationId ? "" : (current.address ?? current.name), clearable: clearable ? "1" : "0" } }),
+      router.push({
+        pathname: "/place-search",
+        params: { title, current: current.locationId ? "" : (current.address ?? current.name), clearable: clearLabel ? "1" : "0", clearLabel: clearLabel ?? "" },
+      }),
     );
     if (!picked) return;
     set(picked.cleared ? EMPTY : { name: picked.name, address: picked.address ?? null, locationId: picked.locationId ?? null });
@@ -306,46 +315,36 @@ export default function TripFormSheet() {
         </Section>
 
         <Section title="Route">
-          <NavRow icon="location" title={from.name || "From"} subtitle={from.address && from.address !== from.name ? from.address : undefined} onPress={() => void choosePlace("From", from, setFrom)} />
+          <NavRow icon="location" title={from.name || "From"} subtitle={placeSubtitle(from)} onPress={() => void choosePlace("From", from, setFrom)} />
           {stops.map((stop, index) => (
-            <Row key={stop.id} spacing={6} alignment="center">
-              <NavRow
-                icon="location"
-                title={stop.place.name || `Stop ${index + 1}`}
-                onPress={() =>
-                  void choosePlace(`Stop ${index + 1}`, stop.place, (place) => setStops((rows) => rows.map((row) => (row.id === stop.id ? { ...row, place } : row))))
-                }
-              />
-              {perLeg ? (
-                <Field
-                  placeholder={unit}
-                  defaultValue={stop.leg}
-                  keyboardType="decimal-pad"
-                  onChangeText={(leg) => setStops((rows) => rows.map((row) => (row.id === stop.id ? { ...row, leg } : row)))}
-                />
-              ) : null}
-              <ActionRow
-                icon="remove"
-                label=""
-                destructive
-                onPress={() => {
-                  setRemoved((set) => new Set(set).add(stop.id));
-                  setStops((rows) => rows.filter((row) => row.id !== stop.id));
-                  setFormKey((key) => key + 1);
-                }}
-              />
-            </Row>
+            <NavRow
+              key={stop.id}
+              icon="location"
+              title={stop.place.name || `Stop ${index + 1}`}
+              subtitle={placeSubtitle(stop.place)}
+              onPress={() =>
+                void choosePlace(
+                  `Stop ${index + 1}`,
+                  stop.place,
+                  (place) => {
+                    // "Remove stop" in the place sheet comes back as an empty place.
+                    if (!place.name) {
+                      setRemoved((set) => new Set(set).add(stop.id));
+                      setStops((rows) => rows.filter((row) => row.id !== stop.id));
+                    } else setStops((rows) => rows.map((row) => (row.id === stop.id ? { ...row, place } : row)));
+                  },
+                  "Remove stop",
+                )
+              }
+            />
           ))}
-          <Row spacing={6} alignment="center">
-            <NavRow icon="flag" title={to.name || "To"} subtitle={to.address && to.address !== to.name ? to.address : undefined} onPress={() => void choosePlace("To", to, setTo)} />
-            {perLeg ? <Field placeholder={unit} defaultValue={lastLeg} keyboardType="decimal-pad" onChangeText={setLastLeg} /> : null}
-          </Row>
+          <NavRow icon="flag" title={to.name || "To"} subtitle={placeSubtitle(to)} onPress={() => void choosePlace("To", to, setTo)} />
           {stops.length < MAX_STOPS ? (
             <ActionRow icon="add" label="Add stop" onPress={() => setStops((rows) => [...rows, { id: Math.random().toString(36).slice(2, 10), place: EMPTY, leg: "" }])} />
           ) : null}
-          {perLeg ? (
+          {stops.length ? (
             <SectionFooter>
-              <Note>Enter the distance of each leg, from the place above. They are added up.</Note>
+              <Note>Tap a stop to change or remove it.</Note>
             </SectionFooter>
           ) : null}
         </Section>
@@ -360,13 +359,27 @@ export default function TripFormSheet() {
             <NavRow title="Distance" value={gpsDistance ? `${gpsDistance.toFixed(1)} ${unit}` : "Track the drive below"} />
           ) : measure === "odometer" ? (
             <>
-              <Field label="Odometer start" defaultValue={odometerStart} keyboardType="decimal-pad" onChangeText={setOdometerStart} />
-              <Field label="Odometer end" defaultValue={odometerEnd} keyboardType="decimal-pad" onChangeText={setOdometerEnd} />
+              <Field label="Odometer start" placeholder="0" textAlign="right" defaultValue={odometerStart} keyboardType="decimal-pad" onChangeText={setOdometerStart} />
+              <Field label="Odometer end" placeholder="0" textAlign="right" defaultValue={odometerEnd} keyboardType="decimal-pad" onChangeText={setOdometerEnd} />
             </>
           ) : perLeg ? (
-            <NavRow title="Distance one way" value={legs ? `${Math.round(legs.reduce((a, b) => a + b, 0) * 10) / 10} ${unit}` : "Enter every leg"} />
+            <>
+              {stops.map((stop, index) => (
+                <Field
+                  key={stop.id}
+                  label={legLabel(stop.place, `Stop ${index + 1}`)}
+                  placeholder={unit}
+                  textAlign="right"
+                  defaultValue={stop.leg}
+                  keyboardType="decimal-pad"
+                  onChangeText={(leg) => setStops((rows) => rows.map((row) => (row.id === stop.id ? { ...row, leg } : row)))}
+                />
+              ))}
+              <Field label={legLabel(to, "To")} placeholder={unit} textAlign="right" defaultValue={lastLeg} keyboardType="decimal-pad" onChangeText={setLastLeg} />
+              <NavRow title="Distance one way" value={legs ? `${Math.round(legs.reduce((a, b) => a + b, 0) * 10) / 10} ${unit}` : "Enter every leg"} />
+            </>
           ) : (
-            <Field label={`Distance one way (${unit})`} defaultValue={distance} keyboardType="decimal-pad" onChangeText={setDistance} />
+            <Field label={`Distance one way (${unit})`} placeholder="0" textAlign="right" defaultValue={distance} keyboardType="decimal-pad" onChangeText={setDistance} />
           )}
           {measure === "distance" && config.data?.drivingDistance ? (
             <ActionRow
@@ -380,6 +393,7 @@ export default function TripFormSheet() {
           <SectionFooter>
             <Note>
               {[
+                perLeg ? "Enter the distance of each leg, from the place before it. They are added up." : null,
                 counted ? `Counts ${Math.round(counted * 10) / 10} ${unit}.` : null,
                 measure === "distance" && config.data?.drivingDistance
                   ? calculatedUnchanged
