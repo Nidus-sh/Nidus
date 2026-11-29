@@ -245,7 +245,9 @@ export const create = mutation({
     unitCurrency: v.optional(v.string()),
   },
   handler: async (ctx, args) => {
-    const access = await requirePermission(ctx, "inventory.write");
+    const access = await requireScoped(ctx, "inventory.write");
+    // Stock items are company-wide, like `update` (#66).
+    assertUnscoped(access.scope, denialFor(access, "stock.item_created"), "A new stock item");
     const sku = requireSku(args.sku);
     const unitCost = requireUnitCost(args.unitCostMinor, args.unitCurrency);
     const reorderPoint = args.reorderPoint === undefined ? undefined : requireReorderPoint(args.reorderPoint);

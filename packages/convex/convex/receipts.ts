@@ -21,7 +21,7 @@ import { receiptEmail, signedReceiptEmail } from "./lib/email/templates";
 import { buildSignedReceiptPdf, formatPdfWhen, toBase64 } from "./lib/receiptPdf";
 import { hashEmailToken, newEmailToken, plausibleToken } from "./lib/email/tokens";
 import { itamError } from "./lib/errors";
-import { inScope, requireAnyScoped, requireScoped } from "./lib/locationScope";
+import { inScope, loadLocationScope, requireAnyScoped, requireScoped, type LocationScope } from "./lib/locationScope";
 import {
   buildLines,
   changedLines,
@@ -30,6 +30,7 @@ import {
   lineKey,
   personEmail,
   readLines,
+  receiptInScope,
   receiptSignatureHash,
   recipientReceipts,
   resolveRecipient,
@@ -715,10 +716,18 @@ export const decline = mutation({
  * recipient, who signs on it. The IT person is the witness and cannot be the
  * recipient (not even an admin). The recipient gets the signed copy by email.
  */
+/** A location-scoped manager (#66) works only on receipts whose items are all in their locations. */
+async function assertReceiptInScope(ctx: Reader, scope: LocationScope, row: Doc<"staffReceipts">) {
+  if (!(await receiptInScope(ctx, scope, row))) {
+    throw itamError("FORBIDDEN", "That receipt has items in a location outside the ones you can work in.");
+  }
+}
+
 async function inPersonPending(ctx: MutationCtx, receiptId: Id<"staffReceipts">) {
   const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
   await assertModuleOn(ctx, access.company._id, "receipts");
   const row = await requireCompanyDoc(await ctx.db.get(receiptId), access.company._id, "Receipt was not found.");
+  await assertReceiptInScope(ctx, access.scope, row);
   if (row.recipientUserId && row.recipientUserId === access.user._id) {
     throw itamError("BAD_REQUEST", "You cannot witness your own receipt. Sign it from your own receipts page, or ask someone else in IT.");
   }
@@ -1131,6 +1140,7 @@ export const resendSignedCopy = mutation({
     const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
     await assertModuleOn(ctx, access.company._id, "receipts");
     const row = await requireCompanyDoc(await ctx.db.get(args.receiptId), access.company._id, "Receipt was not found.");
+    await assertReceiptInScope(ctx, access.scope, row);
     if (row.status !== "signed") {
       throw itamError("BAD_REQUEST", "Only a signed receipt has a signed copy to send.");
     }
@@ -1176,6 +1186,7 @@ export const sendSignedCopyTo = mutation({
     if (!row || row.tenantId !== access.company._id || !(isRecipient || canManage(access.permissions))) {
       throw itamError("NOT_FOUND", "Receipt was not found.");
     }
+    if (!isRecipient) await assertReceiptInScope(ctx, await loadLocationScope(ctx, access), row);
     if (row.status !== "signed") {
       throw itamError("BAD_REQUEST", "Only a signed receipt has a signed copy to send.");
     }
@@ -1264,6 +1275,7 @@ async function managedReceipt(ctx: MutationCtx, receiptId: Id<"staffReceipts">) 
   const access = await requireAnyScoped(ctx, [...MANAGE_PERMISSIONS]);
   await assertModuleOn(ctx, access.company._id, "receipts");
   const row = await requireCompanyDoc(await ctx.db.get(receiptId), access.company._id, "Receipt was not found.");
+  await assertReceiptInScope(ctx, access.scope, row);
   if (row.recipientUserId && row.recipientUserId === access.user._id && !access.permissions.includes("admin.access")) {
     throw itamError("BAD_REQUEST", "Someone else needs to change your receipt.");
   }

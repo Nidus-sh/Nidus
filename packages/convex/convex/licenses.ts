@@ -191,6 +191,9 @@ export const forHolder = query({
         .withIndex("by_company_and_person", (q) => q.eq("tenantId", tenantId).eq("personId", args.personId))
         .take(200);
     } else if (args.assetId) {
+      // Location scope (#66): a device outside the caller's locations shows no seats.
+      const asset = await ctx.db.get(args.assetId);
+      if (!asset || asset.tenantId !== tenantId || !inScope(actor.scope, asset.locationId)) return { licenses: [] };
       seats = await ctx.db
         .query("licenseSeats")
         .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", args.assetId))
@@ -399,6 +402,13 @@ export const releaseSeat = mutation({
     const tenantId = access.company._id;
     const seat = await ctx.db.get(args.seatId);
     if (!seat || seat.tenantId !== tenantId) throw itamError("NOT_FOUND", "Seat was not found.");
+    // A device seat follows the device's location scope, like assignSeat (#66).
+    if (seat.assetId) {
+      const asset = await ctx.db.get(seat.assetId);
+      if (asset && asset.tenantId === tenantId && !inScope(access.scope, asset.locationId)) {
+        throw itamError("NOT_FOUND", "Seat was not found.");
+      }
+    }
     await ctx.db.delete(seat._id);
     await writeAudit(ctx, {
       tenantId,

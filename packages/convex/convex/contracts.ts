@@ -163,6 +163,9 @@ export const forAsset = query({
     const access = await requireFeature(ctx, "contracts", "assets.read").catch(() => null);
     if (!access) return { contracts: [] };
     const tenantId = access.company._id;
+    // Location scope (#66): nothing for an asset outside the caller's locations.
+    const asset = await ctx.db.get(args.assetId);
+    if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) return { contracts: [] };
     const links = await ctx.db
       .query("contractAssets")
       .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", args.assetId))

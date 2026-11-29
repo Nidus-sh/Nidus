@@ -1652,3 +1652,16 @@ Creating a new asset on web, iOS, and Mac now starts on an inventory picker (sty
 - **What moved.** `OnDeviceInvoiceReader.swift` now lives in `apps/mobile/modules/invoice-reader/ios/` (a real file, no symlink); the Electron helper (`apps/desktop/native/invoice-reader/build.sh`) compiles it from there. The desktop icon art is `apps/desktop/scripts/icon-source.png`. `pnpm mac:dmg` is removed.
 - **Risk accepted.** The App Store build (1.25, 47) has no source on `main` until the Expo app ships. To hotfix it, restore `apps/ios` from git history.
 - **Hermes has no `Intl.RelativeTimeFormat`.** `relativeTime` in `apps/mobile/src/lib/format.ts` falls back to English phrasing; the Inbox crashed with "undefined cannot be used as a constructor" before.
+
+## Location scope closed on the endpoints that skipped it (2026-11-29, #168)
+
+Location-scoped people (#66) could read or change records outside their locations through these endpoints. The rules now:
+
+- **Invoices**: a scoped person sees an invoice they uploaded or one linked to an asset in their locations. Linked assets elsewhere are left off the invoice. One linked only to stock or to assets elsewhere is hidden, and editing it says "not found". `save` refuses to link an asset outside the scope, the same as `link`. Helpers: `invoiceVisible`, `viewerFor` in `invoices.ts`.
+- **Receipts**: managing a receipt (sign or decline in person, resend, revoke, reissue, send the signed copy) needs every item on it in scope, by the same rule as creating one (`receiptInScope` in `lib/receipts.ts`). The recipient can still send their own copy.
+- **Stock**: `stock.create` needs every location, like `stock.update`, because stock items are company-wide.
+- **Support**: links to assets elsewhere are left off tickets. A ticket linked only to such assets is hidden. Unlinked tickets stay visible, since they name no location. Reviews on assets elsewhere are hidden and cannot be decided.
+- **Licenses, contracts, loaners**: `forHolder` and `contracts.forAsset` return nothing for an asset outside the scope. Releasing a device seat, or cancelling someone else's reservation, needs the asset in scope.
+- **Exports**: `listMine` and `invoiceFiles` hand out files only under the rules for requesting an export: the exports module on, the kind's module on, and every location unless the report is personal. A person scoped after asking for an export loses the link.
+
+Tests: `convex/locationScopeEndpoints.test.ts`.
