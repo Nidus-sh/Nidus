@@ -8,6 +8,10 @@
  * - Camera stays available to this origin for QR and barcode scanning;
  *   other powerful features are off.
  * - Forms only post back to this site.
+ * - Pages get a full CSP (`pageContentSecurityPolicy`): scripts only with this
+ *   response's nonce (and what they load), connections only to Convex,
+ *   PostHog and R2. Uploaded files (`/files/*`) set their own headers and can
+ *   be framed by our own pages (the invoice PDF preview).
  */
 export const PERMISSIONS_POLICY = [
   "camera=(self)",
@@ -23,7 +27,36 @@ export const PERMISSIONS_POLICY = [
   "interest-cohort=()",
 ].join(", ");
 
+/** For responses that are not pages (API, JSON, static files): nothing in them runs, so only the framing rules matter. */
 export const CONTENT_SECURITY_POLICY = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'";
+
+/**
+ * The CSP for an HTML page. `strict-dynamic` lets the nonced scripts (the
+ * router's own, the theme script, the marketing kit) load the rest of the app;
+ * `wasm-unsafe-eval` is for the zxing barcode reader. Styles stay inline
+ * because React writes `style` attributes.
+ */
+export function pageContentSecurityPolicy(nonce: string) {
+  return [
+    "default-src 'self'",
+    `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'`,
+    "style-src 'self' 'unsafe-inline' https://fonts.googleapis.com",
+    "font-src 'self' data: https://fonts.gstatic.com",
+    "img-src 'self' data: blob: https:",
+    "media-src 'self' blob:",
+    "connect-src 'self' https://*.convex.cloud wss://*.convex.cloud https://*.convex.site https://*.posthog.com https://*.r2.cloudflarestorage.com",
+    "worker-src 'self' blob:",
+    "frame-src 'self' blob:",
+    "manifest-src 'self'",
+    CONTENT_SECURITY_POLICY,
+  ].join("; ");
+}
+
+/** A fresh nonce for one response: 16 random bytes, base64. */
+export function createCspNonce() {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return btoa(String.fromCharCode(...bytes));
+}
 
 export function securityHeaders(protocol: string): Record<string, string> {
   const headers: Record<string, string> = {
@@ -39,13 +72,25 @@ export function securityHeaders(protocol: string): Record<string, string> {
   return headers;
 }
 
+type HeaderOptions = {
+  /** An HTML page's nonce: the page gets the full CSP. */
+  nonce?: string;
+  /** An uploaded file: it sets its own headers, and our pages frame PDFs, so only HSTS is added. */
+  file?: boolean;
+};
+
 /**
  * Adds the security headers a response does not already set (a route's own
  * header wins, like the sandbox CSP on uploaded files). Responses from
  * `fetch()` or `Response.redirect()` have read-only headers, so those are copied first.
  */
-export function withSecurityHeaders(response: Response, protocol: string): Response {
-  const missing = Object.entries(securityHeaders(protocol)).filter(([name]) => !response.headers.has(name));
+export function withSecurityHeaders(response: Response, protocol: string, options: HeaderOptions = {}): Response {
+  const all = securityHeaders(protocol);
+  if (options.nonce) all["Content-Security-Policy"] = pageContentSecurityPolicy(options.nonce);
+  const wanted = options.file
+    ? Object.entries(all).filter(([name]) => name === "Strict-Transport-Security")
+    : Object.entries(all);
+  const missing = wanted.filter(([name]) => !response.headers.has(name));
   if (!missing.length) return response;
   try {
     for (const [name, value] of missing) response.headers.set(name, value);

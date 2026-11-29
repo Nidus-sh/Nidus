@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { useCspNonce } from "~/lib/csp-nonce";
 import {
   ConvexBetterAuthProvider,
   type AuthClient,
@@ -149,6 +150,7 @@ function themeColorInitScript() {
 function RootComponent() {
   const context = useRouteContext({ from: Route.id });
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const nonce = useCspNonce();
   useEffect(() => {
     void initAnalytics().then(() => capturePageview(pathname));
   }, [pathname]);
@@ -161,7 +163,7 @@ function RootComponent() {
       <html lang="en" data-desktop={context.desktopKind ?? undefined} suppressHydrationWarning>
         <head>
           <meta id={THEME_COLOR_META_ID} name="theme-color" content={PWA_BACKGROUND_LIGHT} suppressHydrationWarning />
-          <script dangerouslySetInnerHTML={{ __html: themeInitScript() + themeColorInitScript() + desktopInitScript() }} />
+          <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeInitScript() + themeColorInitScript() + desktopInitScript() }} />
           <HeadContent />
         </head>
         <body>

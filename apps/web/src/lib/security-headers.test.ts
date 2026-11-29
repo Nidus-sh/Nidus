@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import test from "node:test";
-import { securityHeaders, withSecurityHeaders } from "./security-headers.ts";
+import { createCspNonce, pageContentSecurityPolicy, securityHeaders, withSecurityHeaders } from "./security-headers.ts";
 
 test("pages cannot be framed and send HSTS only over https", () => {
   const https = securityHeaders("https:");
@@ -54,4 +54,25 @@ test("read-only responses are copied, keeping status and cookies", async () => {
   assert.deepEqual(copied.headers.getSetCookie(), ["a=1", "b=2"]);
   assert.equal(copied.headers.get("X-Content-Type-Options"), "nosniff");
   assert.equal(await copied.text(), "ok");
+});
+
+test("pages get a nonce CSP that blocks other scripts", () => {
+  const nonce = createCspNonce();
+  assert.match(nonce, /^[A-Za-z0-9+/]{22}==$/);
+  assert.notEqual(nonce, createCspNonce());
+  const page = withSecurityHeaders(new Response("<html>", { headers: { "content-type": "text/html" } }), "https:", { nonce });
+  const csp = page.headers.get("Content-Security-Policy")!;
+  assert.match(csp, new RegExp(`script-src 'self' 'nonce-${nonce.replace(/[+/]/g, "\\$&")}' 'strict-dynamic'`));
+  assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
+  assert.match(csp, /default-src 'self'/);
+  assert.match(csp, /connect-src [^;]*wss:\/\/\*\.convex\.cloud/);
+  assert.match(csp, /frame-ancestors 'none'/);
+  assert.equal(csp, pageContentSecurityPolicy(nonce));
+});
+
+test("uploaded files keep their own headers so our pages can frame PDFs", () => {
+  const pdf = withSecurityHeaders(new Response("%PDF", { headers: { "content-type": "application/pdf" } }), "https:", { file: true });
+  assert.equal(pdf.headers.get("X-Frame-Options"), null);
+  assert.equal(pdf.headers.get("Content-Security-Policy"), null);
+  assert.match(pdf.headers.get("Strict-Transport-Security")!, /max-age=/);
 });

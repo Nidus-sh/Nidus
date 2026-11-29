@@ -1,3 +1,4 @@
+import { useCspNonce } from "~/lib/csp-nonce";
 import { useEffect, type CSSProperties, type ReactNode } from "react";
 import { CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
 import { CompanyLogo } from "~/components/company-logo";
@@ -44,6 +45,7 @@ export function AuthLayout({
   wide?: boolean;
 }) {
   useLightOnly();
+  const nonce = useCspNonce();
   const panel = aside === "nidus" ? <NidusAside /> : aside === "operator" ? <OperatorAside /> : aside;
   const year = new Date().getFullYear();
   return (
@@ -51,7 +53,7 @@ export function AuthLayout({
       className={cn("auth-layout grid min-h-dvh bg-background text-foreground", panel && !wide && "lg:grid-cols-2", className)}
       style={style}
     >
-      <script dangerouslySetInnerHTML={{ __html: forceLightScript }} />
+      <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: forceLightScript }} />
       <link rel="stylesheet" href={KIT_FONTS} precedence="default" />
       <div className="flex min-w-0 flex-col px-5 py-5 sm:px-8">
         <header className="flex items-center justify-between gap-3">
