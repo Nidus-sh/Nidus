@@ -1,3 +1,4 @@
+import { useCspNonce } from "~/lib/csp-nonce";
 import { useRouterState } from "@tanstack/react-router";
 import { KitShell, Raw } from "~/components/marketing/kit/shell";
 import { notFoundScan } from "~/components/marketing/kit/pieces";
@@ -18,9 +19,10 @@ const PAGES = [
 
 export function KitNotFound() {
   const path = useRouterState({ select: (state) => state.location.pathname });
+  const nonce = useCspNonce();
   return (
     <>
-      <script dangerouslySetInnerHTML={{ __html: kitInitScript }} />
+      <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: kitInitScript }} />
       <link rel="stylesheet" href={KIT_FONTS} />
       {KIT_CSS.map((href) => (
         <link key={href} rel="stylesheet" href={href} />

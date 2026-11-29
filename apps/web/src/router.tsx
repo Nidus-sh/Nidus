@@ -6,6 +6,7 @@ import { createRouter } from "@tanstack/react-router";
 import { setupRouterSsrQueryIntegration } from "@tanstack/react-router-ssr-query";
 import { DefaultCatchBoundary } from "~/components/default-catch-boundary";
 import { NotFound } from "~/components/not-found";
+import { requestCspNonce } from "~/lib/csp-nonce";
 import { routeTree } from "./routeTree.gen";
 
 export function getRouter() {
@@ -53,6 +54,8 @@ export function getRouter() {
     scrollRestoration: true,
     defaultErrorComponent: DefaultCatchBoundary,
     defaultNotFoundComponent: NotFound,
+    // The page CSP allows only scripts that carry this response's nonce (src/start.ts).
+    ssr: { nonce: requestCspNonce() },
   });
 
   setupRouterSsrQueryIntegration({

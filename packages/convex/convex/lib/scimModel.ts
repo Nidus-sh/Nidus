@@ -1,3 +1,4 @@
+import { resolveRequestHost } from "@itam/shared";
 import type { Doc } from "../_generated/dataModel";
 
 /** SCIM 2.0 resource mapping for directory people (see scim.ts). */
@@ -223,4 +224,17 @@ export function presentScimGroup(group: Doc<"scimGroups">, baseUrl: string) {
       location: `${baseUrl}/Groups/${group._id}`,
     },
   };
+}
+
+/**
+ * Origin for SCIM `meta.location` URLs. The web Worker forwards the company's
+ * host in x-forwarded-host; it counts only with the Worker's proof and only
+ * when it is the apex or a company under it. Otherwise the Convex URL is used.
+ */
+export function scimOriginFor(requestUrl: string, forwardedHost: string | null, fromWorker: boolean, apexDomain: string) {
+  const fallback = new URL(requestUrl).origin;
+  const host = forwardedHost?.trim().toLowerCase() ?? "";
+  if (!host || !fromWorker || !/^[a-z0-9.-]+$/.test(host)) return fallback;
+  const kind = resolveRequestHost(host, apexDomain).kind;
+  return kind === "company" || kind === "apex" ? `https://${host}` : fallback;
 }

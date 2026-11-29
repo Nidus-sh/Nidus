@@ -1,4 +1,5 @@
 /// <reference types="vite/client" />
+import { useCspNonce } from "~/lib/csp-nonce";
 import {
   ConvexBetterAuthProvider,
   type AuthClient,
@@ -28,7 +29,6 @@ import { PwaRoot } from "~/components/pwa";
 import { PWA_BACKGROUND_DARK, PWA_BACKGROUND_LIGHT } from "~/lib/pwa-manifest";
 import { THEME_COLOR_META_ID } from "~/lib/pwa-client";
 import { SITE_NAME, shouldIndex } from "~/lib/seo";
-import { securityHeaders } from "~/lib/security-headers";
 import appCss from "~/styles/app.css?url";
 import { desktopInitScript, desktopKindFromUserAgent } from "~/lib/desktop";
 import { prefetchSignupOpen } from "~/lib/signup-cta";
@@ -62,9 +62,6 @@ const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<Hos
   // and every app route ask crawlers to stay out.
   if (!shouldIndex(resolved.kind, url.pathname)) {
     setResponseHeader("X-Robots-Tag", "noindex, nofollow");
-  }
-  for (const [name, value] of Object.entries(securityHeaders(url.protocol))) {
-    setResponseHeader(name, value);
   }
   return resolved;
 });
@@ -153,6 +150,7 @@ function themeColorInitScript() {
 function RootComponent() {
   const context = useRouteContext({ from: Route.id });
   const pathname = useRouterState({ select: (state) => state.location.pathname });
+  const nonce = useCspNonce();
   useEffect(() => {
     void initAnalytics().then(() => capturePageview(pathname));
   }, [pathname]);
@@ -165,7 +163,7 @@ function RootComponent() {
       <html lang="en" data-desktop={context.desktopKind ?? undefined} suppressHydrationWarning>
         <head>
           <meta id={THEME_COLOR_META_ID} name="theme-color" content={PWA_BACKGROUND_LIGHT} suppressHydrationWarning />
-          <script dangerouslySetInnerHTML={{ __html: themeInitScript() + themeColorInitScript() + desktopInitScript() }} />
+          <script nonce={nonce} suppressHydrationWarning dangerouslySetInnerHTML={{ __html: themeInitScript() + themeColorInitScript() + desktopInitScript() }} />
           <HeadContent />
         </head>
         <body>

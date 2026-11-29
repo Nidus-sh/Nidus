@@ -1,7 +1,7 @@
 import { describe, expect, test } from "vitest";
 import { bootTwoCompanies } from "../test/kit";
 import { api, internal } from "./_generated/api";
-import { SCIM_ENTERPRISE_SCHEMA, applyScimPatch, parseScimUser } from "./lib/scimModel";
+import { SCIM_ENTERPRISE_SCHEMA, applyScimPatch, parseScimUser, scimOriginFor } from "./lib/scimModel";
 
 const BASE = "https://acme.nidus.sh/scim/v2";
 
@@ -110,5 +110,19 @@ describe("SCIM groups", () => {
     const northwind = await t.run(async (ctx) => (await ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", "northwind")).unique())!._id);
     expect((await t.query(internal.scim.getGroup, { tenantId: northwind, baseUrl: BASE, id })).status).toBe(404);
     expect((await t.mutation(internal.scim.deleteGroup, { tenantId, id })).status).toBe(204);
+  });
+});
+
+describe("SCIM base URL", () => {
+  const CONVEX = "https://example.convex.site/scim/v2/Users";
+  test("x-forwarded-host is used only with the Worker's proof and an allowed host", () => {
+    expect(scimOriginFor(CONVEX, "evil.example", false, "nidus.sh")).toBe("https://example.convex.site");
+    expect(scimOriginFor(CONVEX, "acme.nidus.sh", false, "nidus.sh")).toBe("https://example.convex.site");
+    expect(scimOriginFor(CONVEX, "evil.example", true, "nidus.sh")).toBe("https://example.convex.site");
+    expect(scimOriginFor(CONVEX, "a.b.nidus.sh", true, "nidus.sh")).toBe("https://example.convex.site");
+    expect(scimOriginFor(CONVEX, "acme.nidus.sh/x", true, "nidus.sh")).toBe("https://example.convex.site");
+    expect(scimOriginFor(CONVEX, null, true, "nidus.sh")).toBe("https://example.convex.site");
+    expect(scimOriginFor(CONVEX, "Acme.Nidus.sh", true, "nidus.sh")).toBe("https://acme.nidus.sh");
+    expect(scimOriginFor(CONVEX, "nidus.sh", true, "nidus.sh")).toBe("https://nidus.sh");
   });
 });

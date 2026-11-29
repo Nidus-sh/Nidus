@@ -1,4 +1,7 @@
+import { pinCompany, requestHost } from "./company-pin";
 import { DEFAULT_APEX_DOMAIN, resolveHostWithPreview, resolveRequestHost, type HostResolution } from "@itam/shared";
+
+export { requestHost };
 
 /** Apex used by this web build. Convex settings are the source of truth after sign-in. */
 export function apexFromEnv() {
@@ -18,26 +21,14 @@ export function companySlugFromBrowser() {
   return resolved.kind === "company" ? resolved.slug : "";
 }
 
-/** Stamp the company header the auth client already sends, using the request host. */
+/**
+ * Pin an `/api/auth/*` request to the company its host names. On a company
+ * subdomain the `x-itam-company` header and `itam_company` cookie always match
+ * the subdomain, whatever the client sent. Apex requests pass through unchanged.
+ */
 export function stampCompanyHost(request: Request) {
-  const url = new URL(request.url);
-  const host = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
-  const resolved = resolveRequestHost(host, apexFromEnv());
-  if (resolved.kind !== "company") {
-    return request;
-  }
-  const headers = new Headers(request.headers);
-  if (!headers.get("x-itam-company")) {
-    headers.set("x-itam-company", resolved.slug);
-  }
-  const cookie = headers.get("cookie") ?? "";
-  if (!/(?:^|;\s*)itam_company=/.test(cookie)) {
-    headers.set(
-      "cookie",
-      cookie ? `${cookie}; itam_company=${encodeURIComponent(resolved.slug)}` : `itam_company=${encodeURIComponent(resolved.slug)}`,
-    );
-  }
-  return new Request(request, { headers });
+  const resolved = resolveRequestHost(requestHost(request), apexFromEnv());
+  return resolved.kind === "company" ? pinCompany(request, resolved.slug) : request;
 }
 
 /** The marketing home on the apex: absolute from a company host, "/" when already on the apex or loopback. */
