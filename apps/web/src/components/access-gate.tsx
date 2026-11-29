@@ -120,7 +120,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       refreshError ??
       access.user?.membershipSyncError ??
       "No Nidus role is assigned yet. Ask a company admin to assign one, or map an Entra group if your company uses single sign-on.";
-    return <Navigate to="/access-denied" search={{ reason }} />;
+    return <Navigate to="/access-denied" state={(prev) => ({ ...prev, accessReason: reason })} />;
   }
 
   return (

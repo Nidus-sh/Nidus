@@ -1665,3 +1665,11 @@ Location-scoped people (#66) could read or change records outside their location
 - **Exports**: `listMine` and `invoiceFiles` hand out files only under the rules for requesting an export: the exports module on, the kind's module on, and every location unless the report is personal. A person scoped after asking for an export loses the link.
 
 Tests: `convex/locationScopeEndpoints.test.ts`.
+## Host trust and security headers on every response (2026-11-29, #169)
+
+- The web Worker reads the request host from its own URL (`requestHost` in `lib/company-pin.ts`), never from `X-Forwarded-Host` or `Host`. The manifest, `robots.txt` and `sitemap.xml` are cached publicly, so a forged header could serve one company's answer to everyone.
+- On a company subdomain, `/api/auth/*` always sends that subdomain's slug in `x-itam-company` and the `itam_company` cookie (`stampCompanyHost` replaces whatever the client sent). The apex is unchanged, so sign-in from nidus.sh with a typed company still works.
+- SCIM `meta.location` uses `x-forwarded-host` only when the request carries the Worker's proof and the host is the apex or a company under it (`scimOriginFor` in `lib/scimModel.ts`). The web SCIM route now sends the proof.
+- `apps/web/src/start.ts` adds the security headers to every Worker response (pages, server functions, `/api`, `/scim`, `/files`) through one request middleware. A route's own header wins (uploaded files keep their sandbox CSP). Responses with read-only headers (`fetch`, `Response.redirect`) are copied first. Having a `start.ts` turns off Start's built-in CSRF check for server functions, so the file adds it back with `createCsrfMiddleware`.
+- CSP adds `form-action 'self'`. A full `script-src`/`style-src` policy is not on yet: SSR writes inline scripts, so it needs nonces and a test on the preview before it can be enforced.
+- `/access-denied` no longer shows `?reason=` from the URL. AccessGate passes the reason in history state, so a link can't put words on the page.

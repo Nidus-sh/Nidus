@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { WORKER_PROOF_HEADER, workerProof } from "~/lib/worker-proxy";
 
 /**
  * SCIM 2.0 (module `scim`). Forwards identity-provider requests with their
@@ -16,12 +17,15 @@ async function forward(request: Request) {
   if (body && body.length > 100_000) {
     return new Response(JSON.stringify({ detail: "Request is too large." }), { status: 413, headers: { "content-type": "application/scim+json" } });
   }
+  // Convex trusts x-forwarded-host (for SCIM meta.location) only with the Worker's proof.
+  const proof = await workerProof();
   const upstream = await fetch(`${siteUrl.replace(/\/+$/, "")}${url.pathname}${url.search}`, {
     method,
     headers: {
       accept: "application/scim+json",
       "content-type": "application/scim+json",
       "x-forwarded-host": url.host,
+      ...(proof ? { [WORKER_PROOF_HEADER]: proof } : {}),
       ...(request.headers.get("authorization") ? { authorization: request.headers.get("authorization")! } : {}),
     },
     ...(body !== undefined ? { body } : {}),

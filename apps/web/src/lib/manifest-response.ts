@@ -1,7 +1,7 @@
 import { api } from "@itam/convex/api";
 import { normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
 import { ConvexHttpClient } from "convex/browser";
-import { apexFromEnv } from "~/lib/company-host";
+import { apexFromEnv, requestHost } from "~/lib/company-host";
 import { faviconSource, faviconVersion } from "~/lib/favicon";
 import { buildManifest, type ManifestCompany } from "~/lib/pwa-manifest";
 
@@ -32,9 +32,7 @@ async function companyFor(slug: string): Promise<ManifestCompany | null> {
  * session is read, so the response is safe to cache briefly at the edge.
  */
 export async function manifestResponse(request: Request): Promise<Response> {
-  const url = new URL(request.url);
-  const hostHeader = request.headers.get("x-forwarded-host") || request.headers.get("host") || url.host;
-  const host = resolveRequestHost(hostHeader, apexFromEnv());
+  const host = resolveRequestHost(requestHost(request), apexFromEnv());
   const company = host.kind === "company" ? await companyFor(normalizeCompanySlug(host.slug)) : null;
   return new Response(JSON.stringify(buildManifest(host, company), null, 2), {
     headers: {

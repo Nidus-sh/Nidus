@@ -1,14 +1,14 @@
 import { canonicalAssetTag, isCompanySlug, sha256Hex, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
-import { httpAction } from "./_generated/server";
+import { httpAction, type ActionCtx } from "./_generated/server";
 import { createAuth } from "./auth";
 import { runWithCompanySlug } from "./lib/companyRequest";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
 import { requestFromWorker } from "./lib/clientIp";
 import { bearerToken, sidebarTokenFor, tokenMatches } from "./lib/freshdeskAuth";
 import { parseFreshdeskTicket } from "./lib/freshdeskModel";
-import { SERVICE_PROVIDER_CONFIG, scimError } from "./lib/scimModel";
+import { SERVICE_PROVIDER_CONFIG, scimError, scimOriginFor } from "./lib/scimModel";
 
 const http = httpRouter();
 const path = "/api/auth";
@@ -501,6 +501,14 @@ function scimJson(status: number, body: unknown) {
   });
 }
 
+/** SCIM base origin; see `scimOriginFor`. */
+async function scimOrigin(ctx: ActionCtx, request: Request) {
+  const forwarded = request.headers.get("x-forwarded-host");
+  if (!forwarded) return new URL(request.url).origin;
+  const { apexDomain } = await ctx.runQuery(internal.platform.apexDomain, {});
+  return scimOriginFor(request.url, forwarded, await requestFromWorker(request), apexDomain);
+}
+
 const scimHandler = httpAction(async (ctx, request) => {
   const header = request.headers.get("authorization") ?? "";
   const token = header.toLowerCase().startsWith("bearer ") ? header.slice(7).trim() : "";
@@ -510,9 +518,7 @@ const scimHandler = httpAction(async (ctx, request) => {
   const auth = await ctx.runMutation(internal.scim.authorize, { tokenHash: await sha256Hex(new TextEncoder().encode(token)) });
   if (!auth.ok) return scimJson(auth.status, scimError(auth.status, auth.detail).body);
   const url = new URL(request.url);
-  const forwardedHost = request.headers.get("x-forwarded-host");
-  const origin = forwardedHost ? `https://${forwardedHost}` : url.origin;
-  const baseUrl = `${origin}/scim/v2`;
+  const baseUrl = `${await scimOrigin(ctx, request)}/scim/v2`;
   const parts = url.pathname.slice("/scim/v2/".length).split("/").filter(Boolean);
   const [resource = "", id] = parts;
   const method = request.method.toUpperCase();
