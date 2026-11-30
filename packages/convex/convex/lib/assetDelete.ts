@@ -20,6 +20,14 @@ export type AssetDeleteCounts = {
   sourceRecordsUnlinked: number;
   discoveryReturned: number;
   invoiceLinks: number;
+  licenseSeats: number;
+  contractLinks: number;
+  maintenance: number;
+  disposals: number;
+  loans: number;
+  loanerEntries: number;
+  projectLinks: number;
+  vehiclesUnlinked: number;
 };
 
 type Released = {
@@ -70,6 +78,14 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
     sourceRecordsUnlinked: 0,
     discoveryReturned: 0,
     invoiceLinks: 0,
+    licenseSeats: 0,
+    contractLinks: 0,
+    maintenance: 0,
+    disposals: 0,
+    loans: 0,
+    loanerEntries: 0,
+    projectLinks: 0,
+    vehiclesUnlinked: 0,
   };
 
   const serials = await capped(
@@ -118,6 +134,45 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
       .take(ASSET_DELETE_ROW_CAP + 1),
   );
 
+  // Optional modules. Each row here only exists for this asset.
+  const licenseSeats = await capped(
+    ctx.db
+      .query("licenseSeats")
+      .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", asset._id))
+      .take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const contractLinks = await capped(
+    ctx.db
+      .query("contractAssets")
+      .withIndex("by_company_and_asset", (q) => q.eq("tenantId", tenantId).eq("assetId", asset._id))
+      .take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const maintenance = await capped(
+    ctx.db.query("maintenanceRecords").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const disposals = await capped(
+    ctx.db.query("assetDisposals").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const loans = await capped(
+    ctx.db.query("loans").withIndex("by_asset_and_start", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const loanerEntries = await capped(
+    ctx.db.query("loanerAssets").withIndex("by_asset", (q) => q.eq("assetId", asset._id)).take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const projectLinks = await capped(
+    ctx.db
+      .query("projectLinks")
+      .withIndex("by_company_kind_target", (q) => q.eq("tenantId", tenantId).eq("kind", "asset").eq("targetId", asset._id))
+      .take(ASSET_DELETE_ROW_CAP + 1),
+  );
+  const vehicles = await capped(
+    ctx.db
+      .query("vehicles")
+      .withIndex("by_company_and_archived", (q) => q.eq("tenantId", tenantId))
+      .filter((q) => q.eq(q.field("assetId"), asset._id))
+      .take(ASSET_DELETE_ROW_CAP + 1),
+  );
+
   const mine = <T extends { tenantId: Id<"tenants"> }>(rows: T[]) => rows.filter((row) => row.tenantId === tenantId);
 
   // Old tags are released with the asset so a new asset may use them.
@@ -163,6 +218,43 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
   for (const review of mine(reviews)) {
     await ctx.db.delete(review._id);
     counts.reliabilityReviews += 1;
+  }
+
+  for (const seat of mine(licenseSeats)) {
+    await ctx.db.delete(seat._id);
+    counts.licenseSeats += 1;
+  }
+  for (const link of mine(contractLinks)) {
+    await ctx.db.delete(link._id);
+    counts.contractLinks += 1;
+  }
+  for (const record of mine(maintenance)) {
+    await ctx.db.delete(record._id);
+    counts.maintenance += 1;
+  }
+  for (const disposal of mine(disposals)) {
+    if (disposal.certificateFileKey) {
+      await deleteStoredFile(ctx, { fileKey: disposal.certificateFileKey });
+    }
+    await ctx.db.delete(disposal._id);
+    counts.disposals += 1;
+  }
+  for (const loan of mine(loans)) {
+    await ctx.db.delete(loan._id);
+    counts.loans += 1;
+  }
+  for (const entry of mine(loanerEntries)) {
+    await ctx.db.delete(entry._id);
+    counts.loanerEntries += 1;
+  }
+  for (const link of mine(projectLinks)) {
+    await ctx.db.delete(link._id);
+    counts.projectLinks += 1;
+  }
+  // A vehicle outlives its asset record; only the link goes.
+  for (const vehicle of mine(vehicles)) {
+    await ctx.db.patch(vehicle._id, { assetId: undefined });
+    counts.vehiclesUnlinked += 1;
   }
 
   const released = await releaseDiscovery(ctx, asset, mine(sourceRecords), now);
