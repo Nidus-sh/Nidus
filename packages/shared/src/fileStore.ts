@@ -388,7 +388,8 @@ async function read(
   encryptionKey: string,
   now: number,
 ) {
-  const expiresAt = await verifyFileRead(secret, key, url.searchParams.get("sig") ?? "", url.searchParams.get("exp"), now);
+  const downloadName = url.searchParams.get("name");
+  const expiresAt = await verifyFileRead(secret, key, url.searchParams.get("sig") ?? "", url.searchParams.get("exp"), now, downloadName);
   if (expiresAt === false) {
     return fail(403, "This file link is invalid or has expired.");
   }
@@ -409,7 +410,9 @@ async function read(
         "cross-origin-resource-policy": "cross-origin",
         "referrer-policy": "no-referrer",
         // Installers always download; a browser must never try to render one.
-        "content-disposition": "attachment",
+        // The signed name keeps the extension (.exe, .dmg), or the browser
+        // saves the file under its random key and Windows can't run it.
+        "content-disposition": downloadName ? `attachment; filename="${downloadName}"` : "attachment",
       },
     });
   }

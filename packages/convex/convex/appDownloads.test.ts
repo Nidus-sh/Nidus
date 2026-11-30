@@ -5,11 +5,14 @@ import {
   cleanAppStoreUrl,
   cleanReleaseUrl,
   downloadExtensionOk,
+  downloadFileName,
   formatInstallerSize,
   isAppStoreUrl,
   newFileKey,
   releaseFileName,
   signFileReceipt,
+  signedFileUrl,
+  verifyFileRead,
 } from "@itam/shared";
 import { api, internal } from "./_generated/api";
 import { totpCode } from "./lib/totp";
@@ -87,6 +90,24 @@ describe("App Store link", () => {
 });
 
 describe("installers", () => {
+  test("installer links carry a signed file name, so a Windows download keeps .exe", async () => {
+    const key = newFileKey("platform", "app");
+    const now = Date.now();
+    const url = new URL(await signedFileUrl("https://nidus.example", FILES_SECRET, key, now, "nidus-desktop-2.0.0-win-x64.exe"));
+    const name = url.searchParams.get("name");
+    expect(name).toBe("nidus-desktop-2.0.0-win-x64.exe");
+    const check = (n: string | null) => verifyFileRead(FILES_SECRET, key, url.searchParams.get("sig")!, url.searchParams.get("exp"), now, n);
+    expect(await check(name)).not.toBe(false);
+    expect(await check("other.exe")).toBe(false);
+    expect(await check(null)).toBe(false);
+    // Only plain names; never quotes or paths that could break the header.
+    expect(downloadFileName('a".exe')).toBeNull();
+    expect(downloadFileName("../a.exe")).toBeNull();
+    // Other files never get a name.
+    const photo = new URL(await signedFileUrl("https://nidus.example", FILES_SECRET, newFileKey("t1", "photo"), now, "x.jpg"));
+    expect(photo.searchParams.get("name")).toBeNull();
+  });
+
   test("each platform takes its own installer types only", () => {
     expect(downloadExtensionOk("mac", "Nidus-for-IT-1.14.dmg")).toBe(true);
     expect(downloadExtensionOk("mac", "Nidus.exe")).toBe(false);

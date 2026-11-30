@@ -128,8 +128,19 @@ async function verify(secret: string, message: string, signature: string): Promi
   return await crypto.subtle.verify("HMAC", await hmacKey(secret), bytes as BufferSource, encoder.encode(message));
 }
 
-const readMessage = (key: string, expiresAt?: number) =>
-  expiresAt === undefined ? `get\n${key}` : `get\n${key}\n${expiresAt}`;
+const readMessage = (key: string, expiresAt?: number, name?: string) =>
+  (expiresAt === undefined ? `get\n${key}` : `get\n${key}\n${expiresAt}`) + (name ? `\nname\n${name}` : "");
+
+/**
+ * The name an installer downloads as (`nidus-desktop-2.0.0-win-x64.exe`).
+ * Without it the browser names the file after its random key, with no `.exe`.
+ * Only plain names: letters, digits, dot, dash, underscore, space, plus, parentheses.
+ */
+export function downloadFileName(value: string | null | undefined): string | null {
+  const name = (value ?? "").trim();
+  if (!name || name.length > 200 || !/^[\w.\- +()]+$/.test(name) || name.startsWith(".")) return null;
+  return name;
+}
 const uploadMessage = (key: string, maxBytes: number, expiresAt: number) => `put\n${key}\n${maxBytes}\n${expiresAt}`;
 const receiptMessage = (payload: string) => `receipt\n${payload}`;
 const deleteMessage = (body: string) => `delete\n${body}`;
@@ -154,12 +165,20 @@ function permanentReadPurpose(key: string) {
   return filePurposeOf(key) === "branding";
 }
 
-export async function signedFileUrl(origin: string, secret: string, key: string, now = Date.now()): Promise<string> {
+/**
+ * A read link. `downloadName` (installers only) is signed into the link and
+ * sent back as the download's file name, so a Windows installer saves as `.exe`.
+ */
+export async function signedFileUrl(origin: string, secret: string, key: string, now = Date.now(), downloadName?: string): Promise<string> {
   const base = `${origin.replace(/\/+$/, "")}/files/${key}`;
   if (permanentReadPurpose(key)) {
     return `${base}?sig=${await sign(secret, readMessage(key))}`;
   }
   const expiresAt = fileReadExpiry(now);
+  const name = isPlainStoredPurpose(key) ? downloadFileName(downloadName) : null;
+  if (name) {
+    return `${base}?exp=${expiresAt}&name=${encodeURIComponent(name)}&sig=${await sign(secret, readMessage(key, expiresAt, name))}`;
+  }
   return `${base}?exp=${expiresAt}&sig=${await sign(secret, readMessage(key, expiresAt))}`;
 }
 
@@ -173,6 +192,7 @@ export async function verifyFileRead(
   signature: string,
   expires: string | null = null,
   now = Date.now(),
+  name: string | null = null,
 ): Promise<number | null | false> {
   if (!isFileKey(key)) {
     return false;
@@ -183,6 +203,10 @@ export async function verifyFileRead(
   const expiresAt = Number(expires);
   if (!Number.isSafeInteger(expiresAt) || expiresAt < now || expiresAt > now + 3 * FILE_READ_BUCKET_MS) {
     return false;
+  }
+  if (name) {
+    const clean = isPlainStoredPurpose(key) ? downloadFileName(name) : null;
+    return clean === name && (await verify(secret, readMessage(key, expiresAt, name), signature)) ? expiresAt : false;
   }
   return (await verify(secret, readMessage(key, expiresAt), signature)) ? expiresAt : false;
 }

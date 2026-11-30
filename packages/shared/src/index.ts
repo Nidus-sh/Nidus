@@ -493,6 +493,7 @@ export {
   readFileReceipt,
   sha256Hex,
   isPlainStoredPurpose,
+  downloadFileName,
   signedFileUrl,
   signedUploadUrl,
   signFileDelete,

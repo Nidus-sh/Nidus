@@ -535,22 +535,29 @@ html[data-desktop]:has(.desktop-shell) [data-sidebar="group-label"] {
  * on every side: no title strip. The Mac traffic lights sit at the top of the
  * sidebar (its header leaves room for them), and the window drags by the
  * sidebar's top, the page header, and the 8px edge above the card.
+ * Windows keeps its 32px strip: the minimize, maximize and close buttons sit
+ * in it, painted in the strip's color (apps/desktop/src/main.js), never over
+ * the page's own header buttons.
  */
-html[data-desktop]:has(.desktop-shell) body {
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) body {
   padding-top: 0;
 }
-html[data-desktop]:has(.desktop-shell) .desktop-titlebar {
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) .desktop-titlebar {
   height: 0.5rem;
 }
-html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-container"] {
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) [data-slot="sidebar-container"] {
   top: 0;
   height: 100svh;
 }
-html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-wrapper"] {
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) [data-slot="sidebar-wrapper"] {
   min-height: 100svh;
 }
-html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-inset"] {
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) [data-slot="sidebar-inset"] {
   min-height: calc(100svh - 1rem);
+}
+/* Windows: the title strip is the window's chrome color everywhere, sign-in included. */
+html[data-desktop="windows"] body {
+  background: var(--desktop-sidebar);
 }
 html[data-desktop="mac"]:has(.desktop-shell) [data-slot="sidebar-header"] {
   padding-top: 2.75rem;
@@ -580,10 +587,6 @@ html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-header"] :is(a, butto
 html[data-desktop]:has(.desktop-shell) .desktop-page-header :is(a, button, input, [role="button"]) {
   -webkit-app-region: no-drag;
   app-region: no-drag;
-}
-/* Windows: keep the header clear of the minimize, maximize and close buttons. */
-html[data-desktop="windows"]:has(.desktop-shell) .desktop-page-header {
-  padding-right: calc(100vw - env(titlebar-area-x, 0px) - env(titlebar-area-width, 100vw) + 1rem);
 }
 /* Scan is for phones on the web; in the desktop app it can use an iPhone (Continuity Camera). */
 html[data-desktop] li.nav-scan {

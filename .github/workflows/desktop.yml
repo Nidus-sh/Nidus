@@ -9,9 +9,20 @@
 # workflow artifacts. Pushing a tag named desktop-vX.Y.Z also publishes a
 # GitHub release. The release job is the only one with write access.
 #
-# Nothing here deploys to Convex or Cloudflare, and no secrets are read. The
-# repo is private, so operators download the artifacts and upload them on
-# Platform console → Apps for people to get.
+# Nothing here deploys to Convex or Cloudflare. The repo is private, so
+# operators download the artifacts and upload them on Platform console → Apps
+# for people to get.
+#
+# Windows signing (Azure Trusted Signing). Unsigned installers get Windows
+# SmartScreen's "Windows protected your PC" warning, so the Windows build signs
+# the app and its installer when these are set on the repo:
+#   secrets   AZURE_TENANT_ID, AZURE_CLIENT_ID, AZURE_CLIENT_SECRET
+#             (an Entra app with the "Trusted Signing Certificate Profile Signer" role)
+#   variables AZURE_SIGNING_ENDPOINT (https://eus.codesigning.azure.net/),
+#             AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE,
+#             AZURE_SIGNING_PUBLISHER (the certificate's subject CN)
+# Without them the build is unsigned and says so in the run summary. A tag
+# build (desktop-v*) refuses to publish an unsigned Windows installer.
 name: Desktop
 
 on:
@@ -75,7 +86,38 @@ jobs:
           cache-dependency-path: apps/desktop/package-lock.json
       - run: npm ci
       - name: Build installer and zip
-        run: npm run dist:win
+        shell: pwsh
+        env:
+          AZURE_TENANT_ID: ${{ secrets.AZURE_TENANT_ID }}
+          AZURE_CLIENT_ID: ${{ secrets.AZURE_CLIENT_ID }}
+          AZURE_CLIENT_SECRET: ${{ secrets.AZURE_CLIENT_SECRET }}
+          SIGN_ENDPOINT: ${{ vars.AZURE_SIGNING_ENDPOINT }}
+          SIGN_ACCOUNT: ${{ vars.AZURE_SIGNING_ACCOUNT }}
+          SIGN_PROFILE: ${{ vars.AZURE_SIGNING_PROFILE }}
+          SIGN_PUBLISHER: ${{ vars.AZURE_SIGNING_PUBLISHER }}
+          RELEASE: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
+        run: |
+          $sign = $env:AZURE_CLIENT_SECRET -and $env:SIGN_ENDPOINT -and $env:SIGN_ACCOUNT -and $env:SIGN_PROFILE -and $env:SIGN_PUBLISHER
+          if ($sign) {
+            npx electron-builder --win --publish never `
+              "-c.win.azureSignOptions.endpoint=$env:SIGN_ENDPOINT" `
+              "-c.win.azureSignOptions.codeSigningAccountName=$env:SIGN_ACCOUNT" `
+              "-c.win.azureSignOptions.certificateProfileName=$env:SIGN_PROFILE" `
+              "-c.win.azureSignOptions.publisherName=$env:SIGN_PUBLISHER"
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          } else {
+            if ($env:RELEASE -eq "true") { Write-Error "Windows signing is not set up; a release needs a signed installer."; exit 1 }
+            "::warning::Windows signing is not set up (see the top of desktop.yml), so this installer is unsigned and SmartScreen will warn." | Write-Output
+            npm run dist:win
+            if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
+          }
+      - name: Check the installer's signature
+        shell: pwsh
+        run: |
+          foreach ($exe in Get-ChildItem dist/*.exe) {
+            $status = (Get-AuthenticodeSignature $exe.FullName).Status
+            "$($exe.Name): $status" | Tee-Object -Append -FilePath $env:GITHUB_STEP_SUMMARY
+          }
       - uses: actions/upload-artifact@v4
         with:
           name: nidus-desktop-windows

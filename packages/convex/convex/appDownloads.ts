@@ -197,7 +197,7 @@ export const downloadLink = mutation({
       throw itamError("NOT_FOUND", "That app is not published yet.");
     }
     const config = requireFilesConfig();
-    return { url: await signedFileUrl(config.origin, config.secret, row.fileKey), fileName: row.fileName };
+    return { url: await signedFileUrl(config.origin, config.secret, row.fileKey, Date.now(), row.fileName), fileName: row.fileName };
   },
 });
 

@@ -71,9 +71,13 @@ function windowBackground() {
   return dark() ? "#09090b" : "#f4f4f5";
 }
 
-/** Windows: the caption buttons drawn over the page's title strip. */
+/**
+ * Windows: the minimize, maximize and close buttons in the page's 32px title
+ * strip (app.css, `data-desktop="windows"`). Painted in the strip's own color:
+ * a transparent overlay left them invisible over the page, with no hover.
+ */
 function titleBarOverlay() {
-  return { color: "#00000000", symbolColor: dark() ? "#e5e5e5" : "#262626", height: 32 };
+  return { color: windowBackground(), symbolColor: dark() ? "#e5e5e5" : "#262626", height: 32 };
 }
 
 function applyTheme() {
