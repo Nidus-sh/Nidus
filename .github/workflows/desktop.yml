@@ -137,7 +137,9 @@ jobs:
 
   mac:
     name: Mac (Apple silicon)
-    # Apple Intelligence (the invoice reader) needs the macOS 27 SDK, so Xcode 27.
+    # The app needs macOS 27 to run (Apple silicon), but the invoice reader's
+    # Apple Intelligence APIs are in the macOS 26 SDK too, so the newest Xcode
+    # on the runner builds it: Xcode 27 once GitHub's image has it, else 26.
     runs-on: macos-26
     defaults:
       run:
@@ -149,11 +151,11 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - name: Use Xcode 27
+      - name: Use the newest Xcode
         run: |
-          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
-          if [ -z "$xcode" ]; then echo "::error::This runner has no Xcode 27 (needed for the macOS 27 SDK)."; ls -d /Applications/Xcode*.app; exit 1; fi
-          sudo xcode-select -s "$xcode"
+          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sed 's/.*Xcode_//; s/\.app$//' | sort -V | tail -1)
+          if [ -z "$xcode" ]; then echo "::error::This runner has no Xcode 26 or later."; ls -d /Applications/Xcode*.app; exit 1; fi
+          sudo xcode-select -s "/Applications/Xcode_$xcode.app"
           xcodebuild -version
       - run: npm ci
       - name: Tests
