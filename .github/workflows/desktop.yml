@@ -1,7 +1,16 @@
-# Nidus for Windows and Linux (apps/desktop, Electron).
+# Nidus for Mac, Windows and Linux (apps/desktop, Electron).
 #
-# The Mac build of the same app is made locally (`npm run dist:mac`), because it
-# needs the Developer ID certificate and notary profile on the Mac that signs it.
+# The Mac build (Apple silicon dmg and zip) runs here too. It signs with the
+# Developer ID Application certificate for team 5NGS826ZP7 and notarizes with an
+# App Store Connect API key when these repo secrets are set:
+#   MAC_CERTIFICATE_P12       the certificate and its private key, exported from
+#                             Keychain Access as .p12, base64 (`base64 -i cert.p12 | pbcopy`)
+#   MAC_CERTIFICATE_PASSWORD  the .p12's export password
+#   APPLE_API_KEY_P8          the API key's .p8 file contents (Developer role or above)
+#   APPLE_API_KEY_ID, APPLE_API_ISSUER
+# Without them it builds an ad-hoc signed app for testing only (Gatekeeper
+# blocks it on other Macs), and a desktop-v* tag build fails. `npm run
+# dist:mac` on a Mac with the certificate in its keychain still works too.
 #
 # The desktop app is the Nidus web app in its own window, so it builds from
 # apps/desktop alone. Every push that touches apps/desktop runs its tests and
@@ -126,10 +135,67 @@ jobs:
             apps/desktop/dist/*.zip
           if-no-files-found: error
 
+  mac:
+    name: Mac (Apple silicon)
+    # Apple Intelligence (the invoice reader) needs the macOS 27 SDK, so Xcode 27.
+    runs-on: macos-26
+    defaults:
+      run:
+        working-directory: apps/desktop
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: apps/desktop/package-lock.json
+      - name: Use Xcode 27
+        run: |
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sort -V | tail -1)
+          if [ -z "$xcode" ]; then echo "::error::This runner has no Xcode 27 (needed for the macOS 27 SDK)."; ls -d /Applications/Xcode*.app; exit 1; fi
+          sudo xcode-select -s "$xcode"
+          xcodebuild -version
+      - run: npm ci
+      - name: Tests
+        run: npm test
+      - name: Build the invoice reader
+        run: npm run native:mac
+      - name: Build dmg and zip
+        env:
+          CSC_LINK: ${{ secrets.MAC_CERTIFICATE_P12 }}
+          CSC_KEY_PASSWORD: ${{ secrets.MAC_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          APPLE_API_KEY_ID: ${{ secrets.APPLE_API_KEY_ID }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+          RELEASE: ${{ startsWith(github.ref, 'refs/tags/desktop-v') }}
+        run: |
+          if [ -n "$CSC_LINK" ] && [ -n "$APPLE_API_KEY_P8" ] && [ -n "$APPLE_API_KEY_ID" ] && [ -n "$APPLE_API_ISSUER" ]; then
+            key="$RUNNER_TEMP/AuthKey_$APPLE_API_KEY_ID.p8"
+            printf '%s\n' "$APPLE_API_KEY_P8" > "$key"
+            APPLE_API_KEY="$key" npx electron-builder --mac --publish never
+            rm -f "$key"
+          else
+            if [ "$RELEASE" = "true" ]; then echo "::error::Mac signing is not set up; a release needs a signed, notarized app."; exit 1; fi
+            echo "::warning::Mac signing is not set up (see the top of desktop.yml), so this app is ad-hoc signed and not notarized: for testing only."
+            unset CSC_LINK CSC_KEY_PASSWORD
+            CSC_IDENTITY_AUTO_DISCOVERY=false npx electron-builder --mac --publish never -c.mac.identity=- -c.mac.hardenedRuntime=false -c.mac.notarize=false
+          fi
+      - name: Check the signature
+        run: |
+          app=$(ls -d dist/mac-arm64/*.app | head -1)
+          { echo "### Mac"; codesign -dv "$app" 2>&1 | grep -E "Authority|TeamIdentifier|Signature" || true; spctl -a -vv "$app" 2>&1 || true; } | tee -a "$GITHUB_STEP_SUMMARY"
+      - uses: actions/upload-artifact@v4
+        with:
+          name: nidus-desktop-mac
+          path: |
+            apps/desktop/dist/*.dmg
+            apps/desktop/dist/*.zip
+          if-no-files-found: error
+
   release:
     name: Publish GitHub release
     if: startsWith(github.ref, 'refs/tags/desktop-v')
-    needs: [linux, windows]
+    needs: [linux, windows, mac]
     runs-on: blacksmith-4vcpu-ubuntu-2404
     permissions:
       contents: write
@@ -144,5 +210,5 @@ jobs:
           TAG: ${{ github.ref_name }}
         run: |
           gh release create "$TAG" downloads/* --repo "$GITHUB_REPOSITORY" \
-            --title "Nidus for Windows and Linux ${TAG#desktop-v}" \
-            --notes "Desktop build from commit ${GITHUB_SHA}. Windows: run the .exe installer (or unzip the .zip). Linux: the AppImage, the .deb, or the .tar.gz."
+            --title "Nidus for Mac, Windows and Linux ${TAG#desktop-v}" \
+            --notes "Desktop build from commit ${GITHUB_SHA}. Mac: open the .dmg (or unzip the .zip). Windows: run the .exe installer (or unzip the .zip). Linux: the AppImage, the .deb, or the .tar.gz."
