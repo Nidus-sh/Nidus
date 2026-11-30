@@ -757,6 +757,7 @@ The "A new version of Nidus is ready" toast stays, with three rules (`updateDeci
 - **Shrink.** DYMO scales an image whose Bounds cover the whole page into the paper's printable area (about 0.8 on 30333), so direct prints come out slightly smaller than the HTML sheet. An image whose Bounds sit inside the printable area prints 1:1; moving Bounds in per paper is a possible follow-up.
 - **Fallback.** If DYMO Connect is missing or a print fails, the toast says so and the dialog stays open, and "Browser print dialog" still works as before.
 - **Testing.** 30333 printed through DYMO Connect on a LabelWriter 550 Turbo (2026-11-09) exposed the orientation bug above. The other stocks are still unprinted: check each for paper chosen, orientation, and clipping at the feed edge.
+- **CSP (2026-11-30).** The page CSP from #169/#187 left DYMO Connect out of `connect-src`, so the browser blocked every probe and print. `security-headers.ts` now lists `https://127.0.0.1:41951-41960` and `https://localhost:41951-41960` port by port (CSP has no ranges). Keep them when changing the CSP.
 
 ## Datto Web Remote from the asset page (#61, 2026-11-08)
 

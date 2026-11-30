@@ -66,6 +66,9 @@ test("pages get a nonce CSP that blocks other scripts", () => {
   assert.doesNotMatch(csp, /script-src[^;]*'unsafe-inline'/);
   assert.match(csp, /default-src 'self'/);
   assert.match(csp, /connect-src [^;]*wss:\/\/\*\.convex\.cloud/);
+  // DYMO Connect's local web service (lib/dymo-connect.ts).
+  assert.match(csp, /connect-src [^;]*https:\/\/127\.0\.0\.1:41951 /);
+  assert.match(csp, /connect-src [^;]*https:\/\/localhost:41960/);
   assert.match(csp, /frame-ancestors 'none'/);
   assert.equal(csp, pageContentSecurityPolicy(nonce));
 });
