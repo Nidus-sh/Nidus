@@ -306,6 +306,16 @@ const STEPS: Step[] = [
       return { deleted, more: rows.length > 0 };
     },
   },
+  // Credentials and sign-in tokens next, so nothing can reach the company's data.
+  { table: "companyPasskeys", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("companyPasskeys").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "emailTokens", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("emailTokens").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "pushDevices", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("pushDevices").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "apiKeys", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("apiKeys").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "scimTokens", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("scimTokens").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "scimGroups", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("scimGroups").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "webhookDeliveries", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("webhookDeliveries").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "webhookEndpoints", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("webhookEndpoints").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "signupRequests", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("signupRequests").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "companyCredentials", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("companyCredentials").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "ownerRecovery", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("ownerRecovery").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "integrationConfigs", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("integrationConfigs").withIndex("by_company_and_provider", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
@@ -376,6 +386,27 @@ const STEPS: Step[] = [
   { table: "assetSourceRecords", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("assetSourceRecords").withIndex("by_company_source_external", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "discoveryApprovals", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("discoveryApprovals").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "discoveryCandidates", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("discoveryCandidates").withIndex("by_company_source_external", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  // Optional modules. Children before parents, all before assets.
+  { table: "lifecycleTasks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("lifecycleTasks").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "returnReceipts", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("returnReceipts").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "lifecycleChecklists", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("lifecycleChecklists").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "lifecycleTemplates", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("lifecycleTemplates").withIndex("by_company_and_kind", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "licenseSeats", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("licenseSeats").withIndex("by_company_and_asset", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "softwareLicenses", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("softwareLicenses").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "contractAssets", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("contractAssets").withIndex("by_company_and_asset", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "contracts", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("contracts").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "projectTasks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("projectTasks").withIndex("by_company_assignee_done", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "projectLinks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("projectLinks").withIndex("by_company_kind_target", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "mileageTrips", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("mileageTrips").withIndex("by_company_and_day", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "timeEntries", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("timeEntries").withIndex("by_company_and_day", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "projects", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("projects").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "vehicles", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("vehicles").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "mileageRates", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("mileageRates").withIndex("by_company_and_from", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "maintenanceRecords", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("maintenanceRecords").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  // Certificate files are under the company's R2 prefix, removed at the end.
+  { table: "assetDisposals", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("assetDisposals").withIndex("by_company_and_day", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "loans", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("loans").withIndex("by_company_and_status", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "loanerAssets", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("loanerAssets").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "assets", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("assets").withIndex("by_company_and_tag", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "stockMovements", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("stockMovements").withIndex("by_company_and_item", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "stockBalances", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("stockBalances").withIndex("by_company_item_location", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
@@ -390,6 +421,35 @@ const STEPS: Step[] = [
   { table: "dashboardLayouts", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("dashboardLayouts").withIndex("by_company_and_user", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "recoveryChecks", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("recoveryChecks").withIndex("by_company_and_checked", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "platformTenetOverrides", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("platformTenetOverrides").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "userLocationScopes", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("userLocationScopes").withIndex("by_company_and_location", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "userAppearance", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("userAppearance").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "notificationPreferences", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("notificationPreferences").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "companyModules", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("companyModules").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "categoryTemplates", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("categoryTemplates").withIndex("by_company_and_archived", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "importRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("importRuns").withIndex("by_company_and_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  {
+    // Requests are shared by every company, so only this company's votes go.
+    table: "featureRequestVotes",
+    run: async (ctx, id) => {
+      const rows = await ctx.db.query("featureRequestVotes").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH);
+      for (const row of rows) {
+        await ctx.db.delete(row._id);
+        const request = await ctx.db.get(row.requestId);
+        if (request) {
+          await ctx.db.patch(request._id, { voteCount: Math.max(0, request.voteCount - 1) });
+        }
+      }
+      return { deleted: rows.length, more: rows.length > 0 };
+    },
+  },
+  { table: "emailLog", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("emailLog").withIndex("by_tenant_and_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "directorySyncRuns", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("directorySyncRuns").withIndex("by_tenant_and_started", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "directorySettings", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("directorySettings").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "directoryPeople", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("directoryPeople").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  // Billing rows stop the usage and Stripe crons from scanning a deleted company.
+  { table: "companyBilling", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("companyBilling").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "billingGrants", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("billingGrants").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "stripeEvents", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("stripeEvents").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   // Last, so the company's history survives until everything else is gone.
   { table: "auditEvents", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("auditEvents").withIndex("by_company_and_created", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
 ];

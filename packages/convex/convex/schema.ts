@@ -184,7 +184,8 @@ export default defineSchema({
     primaryColor: v.optional(v.string()),
     accentColor: v.optional(v.string()),
     updatedAt: v.number(),
-  }).index("by_user", ["userId"]),
+  }).index("by_user", ["userId"])
+    .index("by_tenant", ["tenantId"]),
 
   users: defineTable({
     tenantId: v.id("tenants"),
@@ -994,7 +995,8 @@ export default defineSchema({
     /** Trial and free-grant ending reminders (owners). Missing = on. */
     billingEmails: v.optional(v.boolean()),
     updatedAt: v.number(),
-  }).index("by_user", ["userId"]),
+  }).index("by_user", ["userId"])
+    .index("by_tenant", ["tenantId"]),
 
   alertRules: defineTable({
     tenantId: v.id("tenants"),
@@ -1110,7 +1112,8 @@ export default defineSchema({
     revokedAt: v.optional(v.number()),
   })
     .index("by_credential_id", ["credentialId"])
-    .index("by_user", ["userId"]),
+    .index("by_user", ["userId"])
+    .index("by_tenant", ["tenantId"]),
 
   /**
    * Bug reports from anyone signed in to a company, to the platform operators.
@@ -1368,7 +1371,8 @@ export default defineSchema({
     .index("by_token_hash", ["tokenHash"])
     .index("by_user_and_purpose", ["userId", "purpose"])
     .index("by_operator_and_purpose", ["operatorId", "purpose"])
-    .index("by_expires", ["expiresAt"]),
+    .index("by_expires", ["expiresAt"])
+    .index("by_tenant", ["tenantId"]),
 
   /**
    * A company signup waiting for its email confirmation (#99, signup.ts).
@@ -1404,7 +1408,8 @@ export default defineSchema({
   })
     .index("by_token_hash", ["tokenHash"])
     .index("by_email", ["email"])
-    .index("by_created", ["createdAt"]),
+    .index("by_created", ["createdAt"])
+    .index("by_tenant", ["tenantId"]),
 
   /** Outbound email log: what was sent, to whom, and the provider id. Never the body. */
   emailLog: defineTable({
@@ -1596,7 +1601,8 @@ export default defineSchema({
     receivedAt: v.number(),
   })
     .index("by_event_id", ["eventId"])
-    .index("by_received", ["receivedAt"]),
+    .index("by_received", ["receivedAt"])
+    .index("by_tenant", ["tenantId"]),
 
   /**
    * An operator comp (#97): a plan or an add-on for free, until `endsAt` or
@@ -2239,7 +2245,8 @@ export default defineSchema({
     issuedByName: v.string(),
     email: v.optional(v.string()),
     emailStatus: v.union(v.literal("not_sent"), v.literal("sent"), v.literal("failed"), v.literal("not_configured")),
-  }).index("by_checklist", ["checklistId"]),
+  }).index("by_checklist", ["checklistId"])
+    .index("by_tenant", ["tenantId"]),
 
   lifecycleTasks: defineTable({
     tenantId: v.id("tenants"),
@@ -2250,7 +2257,8 @@ export default defineSchema({
     description: v.optional(v.string()),
     doneAt: v.optional(v.number()),
     doneByUserId: v.optional(v.id("users")),
-  }).index("by_checklist", ["checklistId"]),
+  }).index("by_checklist", ["checklistId"])
+    .index("by_tenant", ["tenantId"]),
 
   /** One repair, service, upgrade or inspection of one asset (module `maintenance`). */
   maintenanceRecords: defineTable({
@@ -2383,7 +2391,8 @@ export default defineSchema({
     deliveredAt: v.optional(v.number()),
   })
     .index("by_endpoint_and_created", ["endpointId", "createdAt"])
-    .index("by_created", ["createdAt"]),
+    .index("by_created", ["createdAt"])
+    .index("by_tenant", ["tenantId"]),
 
   /** iOS devices that can receive push notifications for a signed-in user (APNs). */
   pushDevices: defineTable({
@@ -2401,7 +2410,8 @@ export default defineSchema({
     disabledAt: v.optional(v.number()),
   })
     .index("by_user", ["userId"])
-    .index("by_token", ["token"]),
+    .index("by_token", ["token"])
+    .index("by_tenant", ["tenantId"]),
 
   /** Groups an identity provider pushes over SCIM, with their directory-people members. */
   scimGroups: defineTable({

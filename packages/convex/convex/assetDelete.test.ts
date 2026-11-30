@@ -193,6 +193,78 @@ describe("permanent asset delete", () => {
     });
   });
 
+  test("removes module rows for the asset and unlinks a vehicle, leaving other assets alone", async () => {
+    const booted = await boot();
+    const { admin, t, tenantId, adminUserId } = booted;
+    const create = (assetTag: string) =>
+      admin.mutation(api.assets.create, {
+        assetTag,
+        categoryId: booted.categoryId,
+        name: assetTag,
+        condition: "good",
+        status: "in_stock",
+        serials: [],
+        customFields: [],
+      });
+    const { assetId } = await create("LAP-1");
+    const { assetId: otherId } = await create("LAP-2");
+    const vehicleId = await t.run(async (ctx) => {
+      const now = Date.now();
+      const licenseId = await ctx.db.insert("softwareLicenses", {
+        tenantId, name: "Office", kind: "subscription", autoRenews: true, isArchived: false, createdAt: now, updatedAt: now,
+      });
+      const contractId = await ctx.db.insert("contracts", {
+        tenantId, name: "Support", kind: "support", autoRenews: false, isArchived: false, createdAt: now, updatedAt: now,
+      });
+      const projectId = await ctx.db.insert("projects", {
+        tenantId, name: "Refresh", status: "active", members: [], locationIds: [], searchText: "refresh", isArchived: false, createdAt: now, updatedAt: now,
+      });
+      for (const id of [assetId, otherId]) {
+        await ctx.db.insert("licenseSeats", { tenantId, licenseId, assetId: id, holderName: "LAP", assignedAt: now });
+        await ctx.db.insert("contractAssets", { tenantId, contractId, assetId: id, addedAt: now });
+        await ctx.db.insert("maintenanceRecords", {
+          tenantId, assetId: id, kind: "repair", status: "done", title: "Screen", openedAt: now, openedByUserId: adminUserId,
+        });
+        await ctx.db.insert("assetDisposals", {
+          tenantId, assetId: id, method: "recycled", disposedDay: "2026-11-01", wipeMethod: "nist_purge",
+          previousStatus: "in_stock", createdByUserId: adminUserId, createdAt: now,
+        });
+        await ctx.db.insert("loanerAssets", { tenantId, assetId: id, addedAt: now });
+        await ctx.db.insert("loans", {
+          tenantId, assetId: id, borrowerName: "Bo", startAt: now, endAt: now + 1000, status: "returned", createdByUserId: adminUserId, createdAt: now,
+        });
+        await ctx.db.insert("projectLinks", { tenantId, projectId, kind: "asset", targetId: id, createdAt: now });
+      }
+      const id = await ctx.db.insert("vehicles", {
+        tenantId, name: "Van", ownership: "company", unit: "mi", assetId, isArchived: false, createdAt: now, updatedAt: now,
+      });
+      return id;
+    });
+
+    await admin.mutation(api.assets.purge, { assetId });
+
+    const left = await t.run(async (ctx) => {
+      const tables = ["licenseSeats", "contractAssets", "maintenanceRecords", "assetDisposals", "loanerAssets", "loans"] as const;
+      const out: Record<string, string[]> = {};
+      for (const table of tables) {
+        out[table] = (await ctx.db.query(table).collect()).map((row) => String(row.assetId));
+      }
+      out.projectLinks = (await ctx.db.query("projectLinks").collect()).map((row) => row.targetId);
+      return out;
+    });
+    for (const ids of Object.values(left)) {
+      expect(ids).toEqual([String(otherId)]);
+    }
+    const vehicle = await t.run(async (ctx) => ctx.db.get(vehicleId));
+    expect(vehicle?.assetId).toBeUndefined();
+    const audit = await t.run(async (ctx) =>
+      ctx.db.query("auditEvents").withIndex("by_action", (q) => q.eq("action", "asset.deleted")).collect(),
+    );
+    expect(JSON.parse(audit[0]?.metadataJson ?? "{}").removed).toMatchObject({
+      licenseSeats: 1, contractLinks: 1, maintenance: 1, disposals: 1, loans: 1, loanerEntries: 1, projectLinks: 1, vehiclesUnlinked: 1,
+    });
+  });
+
   test("needs assets.archive (a tech cannot delete) and respects Soft archive only", async () => {
     const booted = await boot();
     const { admin, t } = booted;

@@ -1685,3 +1685,12 @@ Tests: `convex/locationScopeEndpoints.test.ts`.
 ## Mac desktop build in CI (2026-11-30)
 
 `desktop.yml` builds the Mac app on Blacksmith's `blacksmith-6vcpu-macos-27` runner: the invoice reader needs the macOS 27 SDK (`LanguageModelError`, `SystemLanguageModel.Error`), and GitHub's own Mac images stop at Xcode 26. It signs with the Developer ID Application certificate (secret `MAC_CERTIFICATE_P12`, only that identity, legacy-encrypted .p12, with `MAC_CERTIFICATE_PASSWORD`) and notarizes with an App Store Connect team API key (`APPLE_API_KEY_P8`, `APPLE_API_KEY_ID`, `APPLE_API_ISSUER`). The first run (2026-11-30) passed Gatekeeper: "accepted, source=Notarized Developer ID". Replace the certificate and its password together; a mismatch fails with "MAC verification failed during PKCS12 import".
+
+## Company and asset deletion cover every table (2026-11-30, #167)
+
+- **Company delete.** `tenantLifecycle.ts` `STEPS` now removes all 91 tables with a `tenantId`. Before, 42 were left behind, including API keys, SCIM tokens, webhook secrets, passkeys, push tokens, directory people, GPS trips, time entries and billing rows (so the usage and Stripe crons kept scanning deleted companies). Credentials and sign-in tokens go right after users. Module rows go child before parent, all before assets. Audit rows still go last.
+- **New `by_tenant` indexes** on ten tables that could only be read by user, parent or token: `userAppearance`, `notificationPreferences`, `companyPasskeys`, `emailTokens`, `signupRequests`, `stripeEvents`, `returnReceipts`, `lifecycleTasks`, `webhookDeliveries`, `pushDevices`.
+- **Feature requests are shared** by every company. Deleting a company removes its votes and lowers each request's `voteCount`, but keeps the request.
+- **R2 files** (disposal certificates and the rest) need no per-row step: every upload is checked to be under the company prefix, and `deleteTenantFiles` removes that prefix at the end.
+- **Guard test.** `tenantLifecycle.test.ts` reads `schema.tables` and fails if a table with a `tenantId` is not a deletion step. A table that is cleaned up another way goes in `NOT_A_DELETE_STEP` with the reason.
+- **Asset hard delete** (`lib/assetDelete.ts`) also removes the asset's license seats, contract links, maintenance records, disposals (and the certificate file), loans, loaner entry and project links. A vehicle linked to the asset keeps its row and loses the link. The `asset.deleted` audit row counts each.

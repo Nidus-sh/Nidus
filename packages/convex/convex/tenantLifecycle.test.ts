@@ -6,6 +6,7 @@ import { api, components, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { totpCode } from "./lib/totp";
 import schema from "./schema";
+import { TENANT_DATA_TABLES } from "./tenantLifecycle";
 
 const modules = import.meta.glob(["./**/*.ts", "!./**/*.test.ts", "!./auth.ts", "!./auth.config.ts", "!./convex.config.ts", "!./http.ts", "!./entra.ts"]);
 
@@ -326,6 +327,29 @@ describe("operator tenant controls: archive and restore", () => {
   });
 });
 
+/** Tables that hold a company id but are cleaned up some other way, with the reason. */
+const NOT_A_DELETE_STEP: Record<string, string> = {};
+
+function hasTenantField(validator: unknown): boolean {
+  const node = validator as { kind?: string; fields?: Record<string, unknown>; members?: unknown[] };
+  if (node.kind === "object") return Boolean(node.fields && "tenantId" in node.fields);
+  if (node.kind === "union") return (node.members ?? []).some(hasTenantField);
+  return false;
+}
+
+describe("operator tenant controls: deletion covers the schema", () => {
+  test("every table with a tenantId is a deletion step, unless it is listed with a reason", () => {
+    const tenantTables = Object.entries(schema.tables)
+      .filter(([, table]) => hasTenantField(table.validator))
+      .map(([name]) => name);
+    expect(tenantTables.length).toBeGreaterThan(80);
+    const missing = tenantTables.filter((name) => !TENANT_DATA_TABLES.includes(name) && !(name in NOT_A_DELETE_STEP));
+    expect(missing).toEqual([]);
+    expect(TENANT_DATA_TABLES.filter((name) => !tenantTables.includes(name))).toEqual([]);
+    expect(new Set(TENANT_DATA_TABLES).size).toBe(TENANT_DATA_TABLES.length);
+  });
+});
+
 describe("operator tenant controls: permanent delete", () => {
   test("deletes every row of the company, its storage, and Better Auth users, then frees the slug", async () => {
     await withEnv(async () => {
@@ -347,6 +371,41 @@ describe("operator tenant controls: permanent delete", () => {
         });
         const logo = await ctx.storage.store(new Blob(["logo"]));
         await ctx.db.patch(company._id, { logoStorageId: logo });
+        // Rows from tables the deletion used to miss.
+        const now = Date.now();
+        await ctx.db.insert("companyBilling", {
+          tenantId: company._id, plan: "business", interval: "month", addons: [], status: "active", createdAt: now, updatedAt: now,
+        });
+        await ctx.db.insert("apiKeys", {
+          tenantId: company._id, name: "CI", prefix: "nk_1", keyHash: "hash", scopes: ["assets:read"], createdByUserId: bob, createdAt: now,
+        });
+        await ctx.db.insert("pushDevices", {
+          tenantId: company._id, userId: bob, token: "apns-token", environment: "production", createdAt: now, lastSeenAt: now,
+        });
+        await ctx.db.insert("emailTokens", {
+          purpose: "company_invite", tokenHash: "invite-hash", email: "new@contoso.example", tenantId: company._id, expiresAt: now + 1000, createdAt: now,
+        });
+        const personId = await ctx.db.insert("directoryPeople", {
+          tenantId: company._id, entraObjectId: "obj-1", displayName: "Cara", accountEnabled: true, userType: "Member",
+          status: "active", excluded: false, lastSyncedAt: now, directoryValues: {}, overrides: {}, createdAt: now, updatedAt: now,
+        });
+        const checklistId = await ctx.db.insert("lifecycleChecklists", {
+          tenantId: company._id, kind: "offboarding", personId, personName: "Cara", status: "open", trigger: "manual", startedAt: now,
+        });
+        await ctx.db.insert("lifecycleTasks", { tenantId: company._id, checklistId, order: 0, kind: "manual", title: "Collect badge" });
+        return id;
+      });
+      // A feature request both companies voted for stays, with one vote fewer.
+      const fabrikamCompany = await t.run(async (ctx) => (await ctx.db.query("tenants").withIndex("by_slug", (q) => q.eq("slug", "fabrikam")).unique())!);
+      const fabrikamOwner = await ownerOf(t, fabrikamCompany._id);
+      const requestId = await t.run(async (ctx) => {
+        const now = Date.now();
+        const id = await ctx.db.insert("featureRequests", {
+          title: "Kits", description: "Hand out sets", searchText: "kits", status: "open", voteCount: 2,
+          createdByTenantId: fabrikamCompany._id, createdByUserId: fabrikamOwner._id, createdAt: now, updatedAt: now, lastVotedAt: now,
+        });
+        await ctx.db.insert("featureRequestVotes", { requestId: id, tenantId: fabrikamCompany._id, userId: fabrikamOwner._id, createdAt: now });
+        await ctx.db.insert("featureRequestVotes", { requestId: id, tenantId: company._id, userId: bob, createdAt: now });
         return id;
       });
 
@@ -379,6 +438,7 @@ describe("operator tenant controls: permanent delete", () => {
       expect(await authUserExists(t, baUserId)).toBe(false);
       expect(await sessionCount(t, baUserId)).toBe(0);
 
+      expect((await t.run(async (ctx) => ctx.db.get(requestId)))?.voteCount).toBe(1);
       const fabrikam = await operator.query(api.platformConsole.companyDetail, { slug: "fabrikam" });
       expect(fabrikam.userCount).toBe(1);
       const lifecycleAudit = await t.run(async (ctx) =>
