@@ -137,10 +137,10 @@ jobs:
 
   mac:
     name: Mac (Apple silicon)
-    # The app needs macOS 27 to run (Apple silicon), but the invoice reader's
-    # Apple Intelligence APIs are in the macOS 26 SDK too, so the newest Xcode
-    # on the runner builds it: Xcode 27 once GitHub's image has it, else 26.
-    runs-on: macos-26
+    # The invoice reader uses Apple Intelligence APIs from the macOS 27 SDK, so
+    # Xcode 27. GitHub's own Mac images stop at Xcode 26; Blacksmith's macOS 27
+    # runner has Xcode 27 selected by default.
+    runs-on: blacksmith-6vcpu-macos-27
     defaults:
       run:
         working-directory: apps/desktop
@@ -151,12 +151,14 @@ jobs:
           node-version: 24
           cache: npm
           cache-dependency-path: apps/desktop/package-lock.json
-      - name: Use the newest Xcode
+      - name: Use Xcode 27
         run: |
-          xcode=$(ls -d /Applications/Xcode_2[6-9]*.app 2>/dev/null | sed 's/.*Xcode_//; s/\.app$//' | sort -V | tail -1)
-          if [ -z "$xcode" ]; then echo "::error::This runner has no Xcode 26 or later."; ls -d /Applications/Xcode*.app; exit 1; fi
-          sudo xcode-select -s "/Applications/Xcode_$xcode.app"
+          xcode=$(ls -d /Applications/Xcode_27*.app 2>/dev/null | sed 's/.*Xcode_//; s/\.app$//' | sort -V | tail -1)
+          if [ -n "$xcode" ]; then sudo xcode-select -s "/Applications/Xcode_$xcode.app"; fi
           xcodebuild -version
+          if ! xcodebuild -version | head -1 | grep -qE '^Xcode (2[7-9]|[3-9][0-9])'; then
+            echo "::error::The invoice reader needs Xcode 27 (macOS 27 SDK)."; ls -d /Applications/Xcode*.app; exit 1
+          fi
       - run: npm ci
       - name: Tests
         run: npm test
