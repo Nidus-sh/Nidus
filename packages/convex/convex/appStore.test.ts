@@ -310,7 +310,7 @@ describe("in-app purchase", () => {
     expect(await billingRow(t, tenant._id)).toMatchObject({ plan: "team", status: "active", appleEnvironment: "Sandbox" });
   });
 
-  test("on prod a sandbox (free) purchase only counts for the review company or a listed test company", async () => {
+  test("on prod a sandbox (free) purchase only counts for the App Review company", async () => {
     process.env.CONVEX_CLOUD_URL = "https://tangible-hummingbird-508.convex.cloud";
     const t = setup();
     const { tenant, admin } = await company(t);
@@ -318,12 +318,8 @@ describe("in-app purchase", () => {
     fakeApple(() => ({ json: statuses({ token, environment: "Sandbox" }) }));
     expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "ignored" });
     expect((await billingRow(t, tenant._id)).status).toBe("trialing");
-    process.env.APPSTORE_SANDBOX_COMPANIES = "other, acme";
-    try {
-      expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "applied" });
-    } finally {
-      delete process.env.APPSTORE_SANDBOX_COMPANIES;
-    }
+    await t.run(async (ctx) => ctx.db.patch(tenant._id, { slug: "appreview" }));
+    expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "applied" });
   });
 
   test("forged or unsigned notifications are dropped without calling Apple", async () => {

@@ -108,24 +108,17 @@ export async function fetchAppStoreSubscription(
 /**
  * The environments a deployment accepts purchases from: prod takes Production
  * and (for App Review and TestFlight) Sandbox. On prod, `applySubscription`
- * applies a Sandbox purchase only to a company in `appStoreSandboxCompanies`.
+ * applies a Sandbox purchase only to `APPSTORE_SANDBOX_COMPANY`.
  */
 export function appStoreEnvironmentAccepted(config: AppStoreConfig, environment: AppStoreEnvironment) {
   return environment === config.environment || (config.environment === "Production" && environment === "Sandbox");
 }
 
 /**
- * Company slugs whose Sandbox (free) purchases count on prod: the App Review
- * company, plus any in `APPSTORE_SANDBOX_COMPANIES` (comma-separated, for
- * TestFlight testers).
+ * The only company whose Sandbox (free) purchases count on prod: the one
+ * Apple's reviewers use (`appReview.ts`).
  */
-export function appStoreSandboxCompanies() {
-  const extra = (process.env.APPSTORE_SANDBOX_COMPANIES ?? "")
-    .split(",")
-    .map((slug) => slug.trim().toLowerCase())
-    .filter(Boolean);
-  return new Set(["appreview", ...extra]);
-}
+export const APPSTORE_SANDBOX_COMPANY = "appreview";
 
 async function fetchSubscriptionIn(
   environment: AppStoreEnvironment,

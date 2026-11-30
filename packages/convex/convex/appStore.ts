@@ -31,7 +31,7 @@ import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { action, internalMutation, internalQuery, mutation, type MutationCtx } from "./_generated/server";
 import { requirePermission } from "./lib/access";
-import { AppStoreError, appStoreConfig, appStoreEnvironmentAccepted, appStoreSalesOpen, appStoreSandboxCompanies, fetchAppStoreSubscription } from "./lib/appStore";
+import { AppStoreError, appStoreConfig, appStoreEnvironmentAccepted, appStoreSalesOpen, APPSTORE_SANDBOX_COMPANY, fetchAppStoreSubscription } from "./lib/appStore";
 import { writeAudit } from "./lib/audit";
 import { loadBillingRow, syncSsoMirror } from "./lib/billing";
 import { itamError } from "./lib/errors";
@@ -169,10 +169,10 @@ export const applySubscription = internalMutation({
       console.warn(`[appstore] subscription ${snapshot.originalTransactionId} matches no company`);
       return { status: "ignored", message: "That purchase belongs to another company." };
     }
-    // Sandbox purchases are free, so on prod they only count for the review company (and any listed test companies).
+    // Sandbox purchases are free, so on prod they only count for the App Review company.
     if (config.environment === "Production" && snapshot.environment === "Sandbox") {
       const company = await ctx.db.get(row.tenantId);
-      if (!company || !appStoreSandboxCompanies().has(company.slug)) {
+      if (!company || company.slug !== APPSTORE_SANDBOX_COMPANY) {
         console.warn(`[appstore] sandbox purchase ${snapshot.originalTransactionId} for ${row.tenantId} ignored on prod`);
         return { status: "ignored", message: "That purchase is for another build of the app." };
       }
