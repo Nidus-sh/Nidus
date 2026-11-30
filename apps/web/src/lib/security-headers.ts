@@ -31,6 +31,15 @@ export const PERMISSIONS_POLICY = [
 export const CONTENT_SECURITY_POLICY = "frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'";
 
 /**
+ * DYMO Connect's web service on the user's own computer (`lib/dymo-connect.ts`
+ * probes ports 41951-41960 on 127.0.0.1, then localhost). CSP has no port
+ * ranges, so each port is listed.
+ */
+const DYMO_CONNECT_SOURCES = ["127.0.0.1", "localhost"]
+  .flatMap((host) => Array.from({ length: 10 }, (_, i) => `https://${host}:${41951 + i}`))
+  .join(" ");
+
+/**
  * The CSP for an HTML page. `strict-dynamic` lets the nonced scripts (the
  * router's own, the theme script, the marketing kit) load the rest of the app;
  * `wasm-unsafe-eval` is for the zxing barcode reader. Styles stay inline
@@ -44,7 +53,7 @@ export function pageContentSecurityPolicy(nonce: string) {
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob:",
-    "connect-src 'self' https://*.convex.cloud wss://*.convex.cloud https://*.convex.site https://*.posthog.com https://*.r2.cloudflarestorage.com",
+    `connect-src 'self' https://*.convex.cloud wss://*.convex.cloud https://*.convex.site https://*.posthog.com https://*.r2.cloudflarestorage.com ${DYMO_CONNECT_SOURCES}`,
     "worker-src 'self' blob:",
     "frame-src 'self' blob:",
     "manifest-src 'self'",
