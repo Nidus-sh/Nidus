@@ -23,6 +23,7 @@ import {
   FILE_PURPOSE_TYPES,
   filePurposeOf,
   isFileKey,
+  isDownloadOnlyPurpose,
   isPlainStoredPurpose,
   isTenantFilePrefix,
   normalizeFileContentType,
@@ -436,7 +437,9 @@ async function read(
     "x-content-type-options": "nosniff",
     "cross-origin-resource-policy": "cross-origin",
     "referrer-policy": "no-referrer",
-    "content-disposition": known ? "inline" : "attachment",
+    // Installers and exports always download, under their signed name when the link has one.
+    "content-disposition":
+      isDownloadOnlyPurpose(key) || !known ? (downloadName ? `attachment; filename="${downloadName}"` : "attachment") : "inline",
   };
   // Files are served from the app's own origin, so an SVG must never run script
   // there. Chrome's PDF viewer refuses sandboxed documents, and PDFs cannot run

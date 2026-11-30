@@ -68,7 +68,7 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - `ai.ts` + `lib/aiConfig.ts`: each company's own Anthropic/OpenAI key (Nidus supplies no AI)
   - `invoiceImport.ts` + `invoiceImportRead.ts` (Node action, Anthropic and OpenAI SDKs): read an invoice, review in `components/invoice-review.tsx`. The phone app and the Mac desktop app read on the device with Apple Foundation Models (`apps/mobile/modules/invoice-reader/ios/OnDeviceInvoiceReader.swift`) and saves with `invoiceImport:saveDeviceRead` (no company key)
   - `fiscal.ts` with `lib/fiscal.ts` and shared `fiscal.ts`: depreciation policy, fiscal year, cost center budgets (#70)
-  - `dataExports.ts` with shared `dataExport.ts` and `xlsx.ts`: export center (background CSV or XLSX jobs in file storage, 7-day retention)
+  - `dataExports.ts` with shared `dataExport.ts` and `xlsx.ts`: export center (background CSV or XLSX jobs, files in R2 under the `export` purpose, 7-day retention)
   - `reportSchedules.ts` with `lib/reportSchedules.ts`: scheduled reports (#71), run by the 15-minute cron as the owner
   - `monthEndReport.ts` with shared `monthEnd.ts`: month-end report (#72), an export kind with a `period`; scheduled monthly it covers the previous month
   - `lib/files.ts` + `files.ts`: uploaded photos/invoices/logos/favicons live in Cloudflare R2 (Worker `/files/*`, binding `FILES`), never Convex storage. See DECISIONS.md. Installers over 80 MB go straight to R2 with a presigned PUT (`/files/direct`, shared `r2Presign.ts`).
@@ -84,8 +84,10 @@ Read this first. Notable decisions live in `DECISIONS.md`; add to it when you ma
   - Modules from the Nov 2026 roadmap, each gated with `requireFeature`: `licenses.ts`, `contracts.ts` (renewals via the `renewals_due` alert rule), `lifecycle.ts` + `lib/lifecycle.ts` (checklists started by directory sync and SCIM), `maintenance.ts` (repairs, disposal certificates), `loaners.ts` (`loans_overdue` rule), `publicApi.ts` + `lib/webhooks.ts` (API keys, `/api/v1`, webhooks fed by `writeAudit`), `scim.ts` + `lib/scimModel.ts` (`/scim/v2`). Jamf/Kandji/Google discovery: `deviceSources.ts`, `lib/mdmSources.ts`, `lib/mdmFetch.ts`
   - `signup.ts` + `lib/signupPlugin.ts` with shared `signup.ts`: self-service signup (#99) at `/start`, emailed confirm link, 14-day Business trial by default; `onboarding.ts` is the dashboard checklist. `tenants.provision` is internal (tests and scripts only)
   - `demo.ts` + `lib/demoSeed.ts` + `lib/demoSignInPlugin.ts`: public demo company `demo.nidus.sh` (web `/demo`), shared Manager user, rebuilt nightly by cron. Run `demo:provision` once per deployment. Its data is the dev `acme` seed (`devSeed:run` uses the same `lib/demoSeed.ts`)
-  - `appReview.ts`: company `appreview` for Apple's reviewers, Admin `apple@nidus.sh` with the password in Convex env `DEMO_REVIEW_PASSWORD`, Business trial and demo data. Run `appReview:provision` once per deployment. Prod also accepts sandbox purchases (review and TestFlight)
-  - `lib/secretBox.ts`: integration, AI, TOTP and webhook secrets are sealed with `ITAM_SECRETS_KEY`; read them with `openSecret`, write with `sealSecret`
+  - `appReview.ts`: company `appreview` for Apple's reviewers, Admin `apple@nidus.sh` with the password in Convex env `DEMO_REVIEW_PASSWORD`, Business trial and demo data. Run `appReview:provision` once per deployment. On prod, sandbox purchases apply only to `appreview` and slugs in `APPSTORE_SANDBOX_COMPANIES` (TestFlight testers)
+  - `lib/secretBox.ts`: integration, AI, TOTP and webhook secrets are sealed with `ITAM_SECRETS_KEY`, bound to the company id (`platform` for operators); read them with `openSecret(value, purpose, tenantId)`, write with `sealSecret`. Sealing without the key fails on prod
+  - `lib/outbound.ts`: use `outboundFetch` for every call to another service (no redirects, timeout)
+  - `appStoreNotify.ts` (Node): verifies App Store notification signatures before anything else
 - `apps/web/src/lib/docs.ts` + `components/marketing/docs.tsx`: the user guide at `nidus.sh/doc` (#102). Update its page when a feature or UI label changes.
 - `apps/web/src/routes/_app/`: app pages (assets, people, people.directory, discovery, inventory, admin/…). Workers config is in `apps/web/wrangler.jsonc`.
 - `DECISIONS.md`: decision log and deploy notes.

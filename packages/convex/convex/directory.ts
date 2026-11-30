@@ -41,6 +41,7 @@ import {
 import { loadEntraAuthMaterialForCompany } from "./lib/entraSettings";
 import { itamError } from "./lib/errors";
 import { localDevBypassEnabled } from "./lib/localDevBypass";
+import { outboundFetch } from "./lib/outbound";
 
 const LEASE_MS = 10 * 60 * 1000;
 const MAX_ATTEMPTS_PER_RUN = 20;
@@ -76,7 +77,7 @@ function graphFetch(): typeof fetch {
   const mode = process.env.ITAM_DIRECTORY_FAKE?.trim();
   if (mode === "forbidden" || mode === "fixtures") return createFakeGraphFetch({ mode });
   if (localDevBypassEnabled()) return createFakeGraphFetch({});
-  return fetch;
+  return outboundFetch;
 }
 
 async function latestRun(ctx: QueryCtx | MutationCtx, tenantId: Id<"tenants">) {

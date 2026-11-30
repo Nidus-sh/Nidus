@@ -1,4 +1,5 @@
 import { encodeStripeForm, STRIPE_API_VERSION, stripeKeyAllowed, stripeKeyMode, type StripeParams } from "@itam/shared";
+import { outboundFetch } from "./outbound";
 
 /**
  * A small Stripe REST client over fetch (#98), so it runs in the default
@@ -50,7 +51,7 @@ export async function stripeRequest<T = Record<string, unknown>>(
   };
   if (method === "POST") headers["content-type"] = "application/x-www-form-urlencoded";
   if (options.idempotencyKey) headers["idempotency-key"] = options.idempotencyKey;
-  const response = await fetch(url, { method, headers, body: method === "POST" ? body : undefined });
+  const response = await outboundFetch(url, { method, headers, body: method === "POST" ? body : undefined });
   const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   if (!response.ok) {
     const error = (json?.error ?? {}) as { code?: string; message?: string };

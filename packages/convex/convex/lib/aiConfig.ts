@@ -32,7 +32,7 @@ export function resolveAi(row: Doc<"aiSettings"> | null): AiResolution {
   }
   return {
     enabled: true,
-    call: { provider: row.provider, model: row.model || DEFAULT_AI_MODELS[row.provider], apiKey: openSecret(row.apiKey, "ai_key") },
+    call: { provider: row.provider, model: row.model || DEFAULT_AI_MODELS[row.provider], apiKey: openSecret(row.apiKey, "ai_key", row.tenantId) },
   };
 }
 

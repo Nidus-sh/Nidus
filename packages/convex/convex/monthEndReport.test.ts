@@ -26,6 +26,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
+import { clearFakeFileWorker, useFakeFileWorker } from "../test/fileWorker";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -80,13 +81,13 @@ async function ids(t: Booted["t"]) {
   return { ...found, tag };
 }
 
+let files: ReturnType<typeof useFakeFileWorker>;
+
 async function fileText(t: Booted["t"], jobId: Id<"exportJobs">) {
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const job = await t.run(async (ctx) => await ctx.db.get(jobId));
   expect(job?.status).toBe("ready");
-  const bytes = new Uint8Array(
-    await t.run(async (ctx) => await (await ctx.storage.get(job!.storageId!))!.arrayBuffer()),
-  );
+  const { bytes } = await files.read(job!.fileKey!);
   return { job: job!, bytes, text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
 }
 
@@ -217,10 +218,13 @@ async function story() {
 }
 
 beforeEach(() => {
+  files = useFakeFileWorker();
   vi.useFakeTimers();
 });
 
 afterEach(() => {
+  clearFakeFileWorker();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -517,16 +521,14 @@ describe("month-end report", () => {
   });
 
   test("the download links each invoice file, for the person who ran it only", async () => {
-    process.env.ITAM_FILES_ORIGIN = "https://files.example.test";
-    process.env.ITAM_FILES_SECRET = "s".repeat(40);
-    try {
+    {
       const { t, admin } = await story();
       const { jobId } = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "xlsx", period: "2026-10" });
       await fileText(t, jobId);
       const links = await admin.query(api.dataExports.invoiceFiles, { jobId });
       expect(links.missing).toEqual([]);
       expect(links.files).toEqual([
-        { path: "invoices/2026-10-02_INV-1.pdf", invoiceNumber: "INV-1", url: expect.stringMatching(/^https:\/\/files\.example\.test\/files\/test\/inv-1\?exp=\d+&sig=/) },
+        { path: "invoices/2026-10-02_INV-1.pdf", invoiceNumber: "INV-1", url: expect.stringMatching(/^https:\/\/files\.test\/files\/test\/inv-1\?exp=\d+&sig=/) },
       ]);
       // A deleted invoice is reported missing rather than failing the download.
       await t.run(async (ctx) => {
@@ -536,9 +538,6 @@ describe("month-end report", () => {
       expect(await admin.query(api.dataExports.invoiceFiles, { jobId })).toEqual({ files: [], missing: ["invoices/2026-10-02_INV-1.pdf"] });
       // Not for anyone else.
       await expect(t.withIdentity({ subject: "ba-nobody" }).query(api.dataExports.invoiceFiles, { jobId })).rejects.toThrow();
-    } finally {
-      delete process.env.ITAM_FILES_ORIGIN;
-      delete process.env.ITAM_FILES_SECRET;
     }
   });
 

@@ -655,6 +655,9 @@ export default defineSchema({
     invoiceFiles: v.optional(v.array(v.object({ invoiceId: v.id("invoices"), path: v.string() }))),
     status: exportJobStatus,
     fileName: v.string(),
+    /** The finished file in R2 (`t/<tenantId>/export/...`, encrypted by the Worker). */
+    fileKey: v.optional(v.string()),
+    /** Legacy: files written to Convex storage before exports moved to R2. Expire with the job. */
     storageId: v.optional(v.id("_storage")),
     rowCount: v.optional(v.number()),
     byteSize: v.optional(v.number()),

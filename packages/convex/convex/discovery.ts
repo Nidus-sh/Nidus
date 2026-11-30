@@ -1606,7 +1606,7 @@ async function saveProvider(
     enabled: args.enabled,
     settingsJson: args.settingsJson,
     secretEnvName: args.secretEnvName,
-    ...(args.secretValue ? { secretValue: sealSecret(args.secretValue, "integration") } : { secretValue: undefined }),
+    ...(args.secretValue ? { secretValue: sealSecret(args.secretValue, "integration", args.tenantId) } : { secretValue: undefined }),
     updatedByUserId: args.actorUserId,
     updatedAt: args.now,
   };

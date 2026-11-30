@@ -92,9 +92,9 @@ describe("webhooks", () => {
         events: ["asset.created"],
       });
       const row = await t.run(async (ctx) => await ctx.db.get(endpointId));
-      expect(row!.secret.startsWith("enc:v1:")).toBe(true);
+      expect(row!.secret.startsWith("enc:v2:")).toBe(true);
       expect(row!.secret).not.toContain(secret);
-      expect(openSecret(row!.secret, "integration")).toBe(secret);
+      expect(openSecret(row!.secret, "integration", row!.tenantId)).toBe(secret);
       expect(JSON.stringify(await admin.query(api.publicApi.listWebhooks, {}))).not.toContain(secret);
     } finally {
       delete process.env.ITAM_SECRETS_KEY;
@@ -132,5 +132,28 @@ describe("API writes", () => {
     const audit = await t.run(async (ctx) => (await ctx.db.query("auditEvents").collect()).filter((row) => row.action.startsWith("catalog.asset_")));
     expect(audit.every((row) => row.actorUserId === undefined || row.metadataJson?.includes('"via":"api"'))).toBe(true);
     expect(audit[0]!.actorUserId).toBe(await userId("ba-admin"));
+  });
+
+  test("a key loses its writes when the admin who made it is demoted, or the company is suspended", async () => {
+    const { t, admin, userId } = await bootTwoCompanies(["api"]);
+    const writer = await admin.mutation(api.publicApi.createKey, { name: "Procurement", scopes: ["assets.read", "assets.write"] });
+    const body = { assetTag: "API-200", name: "MacBook Pro", category: "Laptops" };
+    const adminId = await userId("ba-admin");
+    const grants = await t.run(async (ctx) => {
+      const viewerRole = (await ctx.db.query("roles").withIndex("by_key", (q) => q.eq("key", "viewer")).unique())!;
+      const rows = await ctx.db.query("userRoleGrants").withIndex("by_user", (q) => q.eq("userId", adminId)).collect();
+      for (const row of rows) await ctx.db.patch(row._id, { roleId: viewerRole._id });
+      return rows;
+    });
+    expect(grants.length).toBeGreaterThan(0);
+    expect(await t.mutation(internal.publicApi.write, { keyId: writer.keyId, method: "POST", body })).toMatchObject({ status: 403 });
+
+    // Admin again, but the company is suspended.
+    await t.run(async (ctx) => {
+      for (const row of grants) await ctx.db.patch(row._id, { roleId: row.roleId });
+      const user = (await ctx.db.get(adminId))!;
+      await ctx.db.patch(user.tenantId, { status: "suspended" } as never);
+    });
+    expect(await t.mutation(internal.publicApi.write, { keyId: writer.keyId, method: "POST", body })).toMatchObject({ status: 403, body: { error: expect.stringMatching(/suspended/) } });
   });
 });

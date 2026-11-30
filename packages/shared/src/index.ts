@@ -492,6 +492,7 @@ export {
   normalizeFileContentType,
   readFileReceipt,
   sha256Hex,
+  isDownloadOnlyPurpose,
   isPlainStoredPurpose,
   downloadFileName,
   signedFileUrl,

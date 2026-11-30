@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { api } from "./_generated/api";
 import { action } from "./_generated/server";
 import { emailOutbound } from "./lib/notifyMode";
+import { outboundFetch } from "./lib/outbound";
 
 /** Sends the reset notice when outbound email is configured. No secret is included. */
 export const emailOwnerRecoveryReset = action({
@@ -13,7 +14,7 @@ export const emailOwnerRecoveryReset = action({
     if (!email || !outbound.configured) {
       return { emailed: false };
     }
-    const response = await fetch(outbound.url, {
+    const response = await outboundFetch(outbound.url, {
       method: "POST",
       headers: {
         authorization: `Bearer ${outbound.apiKey}`,

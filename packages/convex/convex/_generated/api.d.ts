@@ -16,6 +16,7 @@ import type * as alertsDispatch from "../alertsDispatch.js";
 import type * as appDownloads from "../appDownloads.js";
 import type * as appReview from "../appReview.js";
 import type * as appStore from "../appStore.js";
+import type * as appStoreNotify from "../appStoreNotify.js";
 import type * as approvals from "../approvals.js";
 import type * as assets from "../assets.js";
 import type * as attachments from "../attachments.js";
@@ -215,6 +216,7 @@ declare const fullApi: ApiFromModules<{
   appDownloads: typeof appDownloads;
   appReview: typeof appReview;
   appStore: typeof appStore;
+  appStoreNotify: typeof appStoreNotify;
   approvals: typeof approvals;
   assets: typeof assets;
   attachments: typeof attachments;

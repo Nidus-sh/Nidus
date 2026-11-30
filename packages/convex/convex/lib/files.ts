@@ -15,6 +15,7 @@ import { internal } from "../_generated/api";
 import type { Id } from "../_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { itamError } from "./errors";
+import { outboundFetchWithin } from "./outbound";
 
 /**
  * Uploaded images and invoices live in Cloudflare R2 behind the itam-web
@@ -77,6 +78,38 @@ export async function storedFileUrl(
     return await ctx.storage.getUrl(ref.storageId);
   }
   return null;
+}
+
+/**
+ * Stores a file an action made (an export) in R2 through the Worker, which
+ * encrypts it, and returns its key. The key must come back under this
+ * company and purpose. Throws when file storage is not set up: generated
+ * files never fall back to Convex storage.
+ */
+export async function storeGeneratedFile(tenantId: Id<"tenants">, purpose: FilePurpose, blob: Blob): Promise<string> {
+  const { secret } = requireFilesConfig();
+  const response = await outboundFetchWithin(GENERATED_UPLOAD_TIMEOUT_MS)(await fileUploadUrl(tenantId, purpose), {
+    method: "POST",
+    headers: { "content-type": normalizeFileContentType(blob.type) || "application/octet-stream" },
+    body: blob,
+  });
+  if (!response.ok) {
+    throw new Error(`File upload failed (${response.status}).`);
+  }
+  const { storageId: token } = (await response.json()) as { storageId: string };
+  const receipt = await readFileReceipt(secret, token);
+  if (!receipt || !receipt.key.startsWith(tenantFilePrefix(tenantId)) || filePurposeOf(receipt.key) !== purpose) {
+    throw new Error("File upload returned an invalid receipt.");
+  }
+  return receipt.key;
+}
+
+const GENERATED_UPLOAD_TIMEOUT_MS = 120_000;
+
+/** A read link that downloads under `fileName` (exports). Null when file storage is not set up. */
+export async function downloadFileUrl(fileKey: string, fileName: string): Promise<string | null> {
+  const config = filesConfig();
+  return config ? await signedFileUrl(config.origin, config.secret, fileKey, Date.now(), fileName) : null;
 }
 
 /** What a mutation learns about an upload, wherever it is stored. */

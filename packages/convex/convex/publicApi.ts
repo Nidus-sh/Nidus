@@ -30,7 +30,7 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
-import { requirePermission } from "./lib/access";
+import { grantsForUser, requirePermission } from "./lib/access";
 import { createAssetAs, updateAssetAs, type CreateAssetArgs, type UpdateAssetArgs } from "./assets";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
@@ -397,7 +397,7 @@ export const createWebhook = mutation({
     const endpointId = await ctx.db.insert("webhookEndpoints", {
       tenantId,
       url,
-      secret: sealSecret(secret, "integration"),
+      secret: sealSecret(secret, "integration", tenantId),
       events,
       enabled: true,
       description: args.description?.trim().slice(0, 120) || undefined,
@@ -469,7 +469,7 @@ export const deliveryMaterial = internalQuery({
     if (!delivery || delivery.status !== "pending") return null;
     const endpoint = await ctx.db.get(delivery.endpointId);
     if (!endpoint || !endpoint.enabled) return null;
-    return { url: endpoint.url, secret: openSecret(endpoint.secret, "integration"), payloadJson: delivery.payloadJson, event: delivery.event, attempts: delivery.attempts };
+    return { url: endpoint.url, secret: openSecret(endpoint.secret, "integration", endpoint.tenantId), payloadJson: delivery.payloadJson, event: delivery.event, attempts: delivery.attempts };
   },
 });
 
@@ -627,8 +627,15 @@ export const write = internalMutation({
     if (!key || key.revokedAt) return { status: 401, body: { error: "Invalid API key." } };
     if (!key.scopes.includes("assets.write")) return { status: 403, body: { error: "This key cannot change assets." } };
     const company = await ctx.db.get(key.tenantId);
+    if (!company || company.status !== "active") return { status: 403, body: { error: "This company is suspended." } };
     const user = await ctx.db.get(key.createdByUserId);
-    if (!company || !user || user.tenantId !== key.tenantId || user.isArchived || !user.accountEnabled) {
+    if (!user || user.tenantId !== key.tenantId || user.isArchived || !user.accountEnabled) {
+      return { status: 403, body: { error: "The admin who created this key no longer has access. Create a new key." } };
+    }
+    // The key writes as its creator, so it holds only what they hold now: an
+    // admin who was demoted (or lost asset write) takes the key's writes with them.
+    const { permissions } = await grantsForUser(ctx, user);
+    if (!permissions.includes("admin.access") || !permissions.includes("assets.write")) {
       return { status: 403, body: { error: "The admin who created this key no longer has access. Create a new key." } };
     }
     const actor = { company, user, scope: { all: true as const }, via: "api" as const };

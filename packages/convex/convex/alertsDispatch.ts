@@ -6,6 +6,7 @@ import { sendEmail as sendMail } from "./lib/email/send";
 import { isAlertRuleKey } from "@itam/shared";
 import { alertEmail, NIDUS_BRAND, type EmailBrand, type EmailFooter } from "./lib/email/templates";
 import { unsubscribeLinks } from "./lib/email/unsubscribe";
+import { outboundFetch } from "./lib/outbound";
 
 export const dispatchDeliveries = internalAction({
   args: { notificationId: v.id("notifications") },
@@ -189,7 +190,7 @@ async function sendTeams(bundle: { title: string; body: string; href: string | n
     return { status: "not_configured" as const, detail: "teams" };
   }
   try {
-    const response = await fetch(bundle.teamsWebhook, {
+    const response = await outboundFetch(bundle.teamsWebhook, {
       method: "POST",
       headers: { "content-type": "application/json" },
       body: JSON.stringify(teamsCard(bundle)),

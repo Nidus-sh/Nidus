@@ -1,4 +1,6 @@
+// @vitest-environment node
 /// <reference types="vite/client" />
+import { createPrivateKey, sign as signData } from "node:crypto";
 import {
   appStoreEnvironmentFor,
   appStoreProductId,
@@ -12,6 +14,7 @@ import { convexTest } from "convex-test";
 import { afterEach, beforeAll, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
+import { trustedAppleRoots } from "./appStoreNotify";
 import schema from "./schema";
 
 const modules = import.meta.glob(["./**/*.ts", "!./**/*.test.ts", "!./auth.ts", "!./auth.config.ts", "!./convex.config.ts", "!./http.ts", "!./entra.ts"]);
@@ -23,6 +26,7 @@ let saved: Record<string, string | undefined> = {};
 let privateKeyPem = "";
 
 beforeAll(async () => {
+  trustedAppleRoots.add(TEST_ROOT_SHA256);
   const pair = await crypto.subtle.generateKey({ name: "ECDSA", namedCurve: "P-256" }, true, ["sign", "verify"]);
   const pkcs8 = new Uint8Array(await crypto.subtle.exportKey("pkcs8", pair.privateKey));
   privateKeyPem = `-----BEGIN PRIVATE KEY-----\n${btoa(String.fromCharCode(...pkcs8))}\n-----END PRIVATE KEY-----`;
@@ -47,10 +51,50 @@ afterEach(() => {
   }
 });
 
-/** A JWS-shaped string; Convex never checks its signature, it refetches from Apple. */
+/** A JWS-shaped string with no signature, like the device sends to `claim` (which refetches from Apple). */
 function jws(payload: unknown) {
   const encode = (value: unknown) => bytesToBase64Url(new TextEncoder().encode(JSON.stringify(value)));
   return `${encode({ alg: "ES256" })}.${encode(payload)}.c2ln`;
+}
+
+/*
+ * A test-only chain shaped like Apple's (root, intermediate with the WWDR
+ * marker, leaf with the App Store marker), made with openssl. Its root is
+ * trusted only in this file. PLAIN_LEAF has the same key without the marker.
+ */
+const TEST_ROOT_SHA256 = "E5:AD:A9:5C:57:E3:1D:F0:BF:DA:6B:B0:7A:44:F7:9F:CB:14:32:93:BC:AA:64:20:8A:9D:B2:FA:1D:45:7A:81";
+const TEST_ROOT =
+  "MIIBXDCCAQGgAwIBAgIBATAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwIBcNMjYxMTMwMTk1NTAzWhgPMjEyNjExMDYxOTU1MDNaMBQxEjAQBgNVBAMMCVRlc3QgUm9vdDBZMBMGByqGSM49AgEGCCqGSM49AwEHA0IABJE2Sy1nlQVzpUucP2VMSKiwlgHD6xcH9D2MS8lXzbpYqqTLGzBtocMW/+t5vTfLRvCbMNK3Pfmr0MrbcmLiDnqjQjBAMA8GA1UdEwEB/wQFMAMBAf8wDgYDVR0PAQH/BAQDAgEGMB0GA1UdDgQWBBSHkzzz7hUL5GdEkCuDYRaV27lMXjAKBggqhkjOPQQDAgNJADBGAiEA0WQKpr71HqjW/Oogh+YhciT1fOMoZnWK77xKaI/luVQCIQC8jZizuB/aHOjKiXX3btihupxN6PHOpEcNCAXryEiKrA==";
+const TEST_INTERMEDIATE =
+  "MIIBmjCCAT+gAwIBAgIBAjAKBggqhkjOPQQDAjAUMRIwEAYDVQQDDAlUZXN0IFJvb3QwIBcNMjYxMTMwMTk1NTAzWhgPMjEyNjExMDYxOTU1MDNaMBwxGjAYBgNVBAMMEVRlc3QgSW50ZXJtZWRpYXRlMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEEitcqsKQjDFqD8VHvQMFk9fViK2JvLxtd+uUBrzqjKNG0r9x85Rf22lW32/lQYPnF0qIN74X1RYPEzQlFJq5f6N4MHYwEgYDVR0TAQH/BAgwBgEB/wIBADAOBgNVHQ8BAf8EBAMCAQYwHQYDVR0OBBYEFHmEUKNkwpZ+RJiceHB8oDQRaTLzMB8GA1UdIwQYMBaAFIeTPPPuFQvkZ0SQK4NhFpXbuUxeMBAGCiqGSIb3Y2QGAgEEAgUAMAoGCCqGSM49BAMCA0kAMEYCIQCQykwCPuMbvxniHadxDxTISEaa7qbJnTUQEDaGcSS8RwIhAOqmxN8Rzwvqw2hCL5bx2gpEcV5Haq53Z5TVUXRO/+0h";
+const TEST_LEAF =
+  "MIIBkzCCATmgAwIBAgIBAzAKBggqhkjOPQQDAjAcMRowGAYDVQQDDBFUZXN0IEludGVybWVkaWF0ZTAgFw0yNjExMzAxOTU1MDNaGA8yMTI2MTEwNjE5NTUwM1owFDESMBAGA1UEAwwJVGVzdCBMZWFmMFkwEwYHKoZIzj0CAQYIKoZIzj0DAQcDQgAEaJg3ysFeXgFjO/qcQYepIPXJh01INK/bIZTsGYQb0VIJdGSJ3VAPizSxMK4wSrTw0t52kb4Kh8DWCZxCa29iaaNyMHAwDAYDVR0TAQH/BAIwADAOBgNVHQ8BAf8EBAMCB4AwHQYDVR0OBBYEFNtrpyj+iiebH38NFYmtHOcWdz5QMB8GA1UdIwQYMBaAFHmEUKNkwpZ+RJiceHB8oDQRaTLzMBAGCiqGSIb3Y2QGCwEEAgUAMAoGCCqGSM49BAMCA0gAMEUCIFyEWyYCZzq0Q4pQ5HBpxKR09MjzBaKAg5vI5fbjzOTcAiEAzQ/bGu5Dej10xkykzuJilDiySad5BSLH/Z/33CCAuxY=";
+const PLAIN_LEAF =
+  "MIIBPzCB56ADAgECAgEEMAoGCCqGSM49BAMCMBwxGjAYBgNVBAMMEVRlc3QgSW50ZXJtZWRpYXRlMCAXDTI2MTEzMDE5NTUwM1oYDzIxMjYxMTA2MTk1NTAzWjAUMRIwEAYDVQQDDAlUZXN0IExlYWYwWTATBgcqhkjOPQIBBggqhkjOPQMBBwNCAARomDfKwV5eAWM7+pxBh6kg9cmHTUg0r9shlOwZhBvRUgl0ZIndUA+LNLEwrjBKtPDS3naRvgqHwNYJnEJrb2JpoyAwHjAMBgNVHRMBAf8EAjAAMA4GA1UdDwEB/wQEAwIHgDAKBggqhkjOPQQDAgNHADBEAiARCzGCMn981tkqk3/kRfESrj5zfwBBO/UxkppkYBbbCQIgQkrZbPqyWs7uJH6P83axfRp66m8bpTF/iJIbVHWpYDQ=";
+const TEST_LEAF_KEY = createPrivateKey(
+  "-----BEGIN PRIVATE KEY-----\nMIGHAgEAMBMGByqGSM49AgEGCCqGSM49AwEHBG0wawIBAQQghmC8iLA/ljCdOX0i\n1tKOPDwuv8X/9ei8fFN8cJT8qiqhRANCAARomDfKwV5eAWM7+pxBh6kg9cmHTUg0\nr9shlOwZhBvRUgl0ZIndUA+LNLEwrjBKtPDS3naRvgqHwNYJnEJrb2Jp\n-----END PRIVATE KEY-----",
+);
+
+/** A JWS signed by the test leaf, the way the App Store signs. */
+function signedJws(payload: Record<string, unknown>, chain = [TEST_LEAF, TEST_INTERMEDIATE, TEST_ROOT]) {
+  const encode = (value: unknown) => bytesToBase64Url(new TextEncoder().encode(JSON.stringify(value)));
+  const input = `${encode({ alg: "ES256", x5c: chain })}.${encode({ signedDate: Date.now(), ...payload })}`;
+  const signature = signData("sha256", Buffer.from(input), { key: TEST_LEAF_KEY, dsaEncoding: "ieee-p1363" });
+  return `${input}.${bytesToBase64Url(new Uint8Array(signature))}`;
+}
+
+/** A signed V2 server notification body for the test purchase. */
+function notification(type: string, options: { environment?: string; bundle?: string; chain?: string[] } = {}) {
+  const transaction = signedJws({ transactionId: "20000000000000019", originalTransactionId: "2000000000000001" }, options.chain);
+  const signedPayload = signedJws(
+    {
+      notificationType: type,
+      notificationUUID: crypto.randomUUID(),
+      data: { bundleId: options.bundle ?? BUNDLE, environment: options.environment ?? "Sandbox", signedTransactionInfo: transaction },
+    },
+    options.chain,
+  );
+  return JSON.stringify({ signedPayload });
 }
 
 type Sub = { original?: string; product?: string; status?: number; token?: string | null; autoRenew?: boolean; revoked?: number | null; bundle?: string; environment?: string };
@@ -193,8 +237,8 @@ describe("in-app purchase", () => {
     // Turned off again after a purchase: Apple's updates still apply to that subscription.
     await setSales(t, false);
     fakeApple(() => ({ json: statuses({ token }) }));
-    const body = JSON.stringify({ signedPayload: jws({ notificationType: "SUBSCRIBED", data: { signedTransactionInfo: PURCHASE } }) });
-    expect(await t.action(internal.appStore.receiveNotification, { body })).toEqual({ status: 200, message: "applied" });
+    const body = notification("SUBSCRIBED");
+    expect(await t.action(internal.appStoreNotify.receiveNotification, { body })).toEqual({ status: 200, message: "applied" });
     expect(await billingRow(t, tenant._id)).toMatchObject({ plan: "team", appleStatus: 1 });
   });
 
@@ -256,7 +300,7 @@ describe("in-app purchase", () => {
     process.env.CONVEX_CLOUD_URL = "https://tangible-hummingbird-508.convex.cloud";
     process.env.APPSTORE_BUNDLE_ID = BUNDLE;
     const t = setup();
-    const { tenant, admin } = await company(t);
+    const { tenant, admin } = await company(t, "appreview");
     const { token } = await admin.mutation(api.appStore.purchaseToken, {});
     const calls = fakeApple(() =>
       calls.length === 1 ? { status: 404, json: { errorCode: 4040010 } } : { json: statuses({ token, environment: "Sandbox" }) },
@@ -264,6 +308,52 @@ describe("in-app purchase", () => {
     expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "applied", plan: "team" });
     expect(calls.map((call) => new URL(call.url).host)).toEqual(["api.storekit.itunes.apple.com", "api.storekit-sandbox.itunes.apple.com"]);
     expect(await billingRow(t, tenant._id)).toMatchObject({ plan: "team", status: "active", appleEnvironment: "Sandbox" });
+  });
+
+  test("on prod a sandbox (free) purchase only counts for the review company or a listed test company", async () => {
+    process.env.CONVEX_CLOUD_URL = "https://tangible-hummingbird-508.convex.cloud";
+    const t = setup();
+    const { tenant, admin } = await company(t);
+    const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+    fakeApple(() => ({ json: statuses({ token, environment: "Sandbox" }) }));
+    expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "ignored" });
+    expect((await billingRow(t, tenant._id)).status).toBe("trialing");
+    process.env.APPSTORE_SANDBOX_COMPANIES = "other, acme";
+    try {
+      expect(await admin.action(api.appStore.claim, { signedTransaction: PURCHASE })).toMatchObject({ status: "applied" });
+    } finally {
+      delete process.env.APPSTORE_SANDBOX_COMPANIES;
+    }
+  });
+
+  test("forged or unsigned notifications are dropped without calling Apple", async () => {
+    const t = setup();
+    const { admin } = await company(t);
+    const { token } = await admin.mutation(api.appStore.purchaseToken, {});
+    const calls = fakeApple(() => ({ json: statuses({ token }) }));
+    const unsigned = JSON.stringify({ signedPayload: jws({ notificationType: "SUBSCRIBED", data: { bundleId: BUNDLE, environment: "Sandbox", signedTransactionInfo: PURCHASE } }) });
+    const tampered = (() => {
+      const body = JSON.parse(notification("SUBSCRIBED")) as { signedPayload: string };
+      const [header, , signature] = body.signedPayload.split(".");
+      const payload = bytesToBase64Url(new TextEncoder().encode(JSON.stringify({ notificationType: "SUBSCRIBED", data: { bundleId: BUNDLE, environment: "Sandbox", signedTransactionInfo: PURCHASE } })));
+      return JSON.stringify({ signedPayload: `${header}.${payload}.${signature}` });
+    })();
+    for (const body of [
+      unsigned,
+      tampered,
+      // The leaf lacks Apple's App Store marker.
+      notification("SUBSCRIBED", { chain: [PLAIN_LEAF, TEST_INTERMEDIATE, TEST_ROOT] }),
+      // The chain does not end in a trusted root (the intermediate posing as one).
+      notification("SUBSCRIBED", { chain: [TEST_LEAF, TEST_INTERMEDIATE, TEST_INTERMEDIATE] }),
+      // Signed, but for another app or environment.
+      notification("SUBSCRIBED", { bundle: "com.example.other" }),
+      notification("SUBSCRIBED", { environment: "Production" }),
+    ]) {
+      expect(await t.action(internal.appStoreNotify.receiveNotification, { body })).toEqual({ status: 200, message: "ignored" });
+    }
+    expect(calls).toHaveLength(0);
+    expect(await t.action(internal.appStoreNotify.receiveNotification, { body: notification("SUBSCRIBED") })).toEqual({ status: 200, message: "applied" });
+    expect(calls).toHaveLength(1);
   });
 
   test("notifications refetch: auto-renew off, then expiry drops to Free limits", async () => {
@@ -274,13 +364,13 @@ describe("in-app purchase", () => {
     fakeApple(() => ({ json: statuses(current) }));
     await admin.action(api.appStore.claim, { signedTransaction: PURCHASE });
 
-    const body = JSON.stringify({ signedPayload: jws({ notificationType: "DID_CHANGE_RENEWAL_STATUS", data: { signedTransactionInfo: PURCHASE } }) });
+    const body = notification("DID_CHANGE_RENEWAL_STATUS");
     current = { token, autoRenew: false };
-    expect(await t.action(internal.appStore.receiveNotification, { body })).toEqual({ status: 200, message: "applied" });
+    expect(await t.action(internal.appStoreNotify.receiveNotification, { body })).toEqual({ status: 200, message: "applied" });
     expect(await billingRow(t, tenant._id)).toMatchObject({ status: "active", cancelAtPeriodEnd: true, appleAutoRenew: false });
 
     current = { token, status: 2 };
-    await t.action(internal.appStore.receiveNotification, { body });
+    await t.action(internal.appStoreNotify.receiveNotification, { body });
     expect(await billingRow(t, tenant._id)).toMatchObject({ status: "canceled", appleStatus: 2 });
     expect((await admin.query(api.billing.mine, {})).payment.source).toBeNull();
   });
@@ -292,15 +382,15 @@ describe("in-app purchase", () => {
     let answer: { status?: number; json: unknown } = { json: statuses({ token }) };
     fakeApple(() => answer);
     await admin.action(api.appStore.claim, { signedTransaction: PURCHASE });
-    const body = JSON.stringify({ signedPayload: jws({ notificationType: "REFUND", data: { signedTransactionInfo: PURCHASE } }) });
+    const body = notification("REFUND");
 
     answer = { status: 500, json: { errorCode: 5000000 } };
-    expect(await t.action(internal.appStore.receiveNotification, { body })).toEqual({ status: 500, message: "retry" });
+    expect(await t.action(internal.appStoreNotify.receiveNotification, { body })).toEqual({ status: 500, message: "retry" });
 
     answer = { json: statuses({ token, status: 5, revoked: Date.now() }) };
-    await t.action(internal.appStore.receiveNotification, { body });
+    await t.action(internal.appStoreNotify.receiveNotification, { body });
     expect((await billingRow(t, tenant._id)).status).toBe("canceled");
-    expect(await t.action(internal.appStore.receiveNotification, { body: "{}" })).toEqual({ status: 200, message: "ignored" });
+    expect(await t.action(internal.appStoreNotify.receiveNotification, { body: "{}" })).toEqual({ status: 200, message: "ignored" });
   });
 
   test("Stripe checkout refuses while the App Store bills the company", async () => {

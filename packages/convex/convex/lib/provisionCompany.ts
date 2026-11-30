@@ -127,7 +127,7 @@ export async function provisionCompany(
       enabled: true,
       settingsJson: entra.settingsJson,
       secretEnvName: "MICROSOFT_CLIENT_SECRET",
-      secretValue: sealSecret(entra.clientSecret, "integration"),
+      secretValue: sealSecret(entra.clientSecret, "integration", companyId),
       updatedAt: now,
     });
   }

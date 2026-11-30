@@ -12,7 +12,7 @@ import { notifyDryRun } from "./lib/notifyMode";
 import { loadTenets, publicCompanyUrl, signupPolicy } from "./lib/tenets";
 import { canonicalTeamsWebhook, publicTeams, teamsWebhookForSend } from "./lib/teamsSettings";
 import { alertRuleKey, deliveryStatus, notificationSeverity } from "./validators";
-import { sealSecret } from "./lib/secretBox";
+import { openSecret, sealSecret } from "./lib/secretBox";
 
 export const listRules = query({
   args: {},
@@ -121,13 +121,16 @@ export const updateTeams = mutation({
       .take(1);
     const existing = rows[0] ?? null;
     const typed = args.webhookUrl.trim();
+    // A typed URL is sealed (lib/secretBox.ts); a blank one keeps the stored, already sealed value.
     let secret = existing?.secretValue;
+    let plain = openSecret(secret, "integration", access.company._id);
     if (typed) {
       const canonical = canonicalTeamsWebhook(typed);
       if (!canonical) {
-        throw itamError("BAD_REQUEST", "Teams webhook must be an https URL without a user or password.");
+        throw itamError("BAD_REQUEST", "Teams webhook must be a Microsoft Teams or Power Automate https URL.");
       }
-      secret = canonical;
+      plain = canonical;
+      secret = sealSecret(canonical, "integration", access.company._id);
     } else if (args.enabled && !secret) {
       throw itamError("BAD_REQUEST", "Paste the Teams webhook once. Leave it blank later to keep the saved URL.");
     }
@@ -137,7 +140,7 @@ export const updateTeams = mutation({
       provider: "teams" as const,
       enabled: args.enabled,
       settingsJson: "{}",
-      ...(secret ? { secretValue: sealSecret(secret, "integration") } : {}),
+      ...(secret ? { secretValue: secret } : {}),
       updatedByUserId: access.user._id,
       updatedAt: now,
     };
@@ -145,8 +148,8 @@ export const updateTeams = mutation({
     if (existing) {
       await ctx.db.patch(existing._id, next);
     }
-    const after = { enabled: args.enabled, webhook: auditSecret(secret) };
-    assertSecretOmitted(after, [secret, typed]);
+    const after = { enabled: args.enabled, webhook: auditSecret(plain) };
+    assertSecretOmitted(after, [plain, typed]);
     await writeAudit(ctx, {
       tenantId: access.company._id,
       actorUserId: access.user._id,

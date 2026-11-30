@@ -6,6 +6,7 @@
  */
 import { bytesToBase64Url } from "@itam/shared";
 import { DISCOVERY_DEVICE_CAP, DISCOVERY_PAGE_CAP, type SourceDevice } from "./discoveryModel";
+import { outboundFetch } from "./outbound";
 
 export type JamfRuntime = { provider: "jamf"; baseUrl: string; clientId: string; clientSecret: string };
 export type KandjiRuntime = { provider: "kandji"; apiUrl: string; apiToken: string };
@@ -90,7 +91,7 @@ export function parseJamfMobileDevices(body: unknown): { devices: SourceDevice[]
   return { devices, total: typeof page?.totalCount === "number" ? page.totalCount : devices.length };
 }
 
-export async function fetchJamfDevices(config: JamfRuntime, fetchImpl: typeof fetch = fetch) {
+export async function fetchJamfDevices(config: JamfRuntime, fetchImpl: typeof fetch = outboundFetch) {
   const token = await fetchImpl(`${config.baseUrl}/api/oauth/token`, {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -161,7 +162,7 @@ export function parseKandjiDevices(body: unknown): SourceDevice[] {
   return devices;
 }
 
-export async function fetchKandjiDevices(config: KandjiRuntime, fetchImpl: typeof fetch = fetch) {
+export async function fetchKandjiDevices(config: KandjiRuntime, fetchImpl: typeof fetch = outboundFetch) {
   const devices: SourceDevice[] = [];
   const limit = 100;
   for (let page = 0; page < DISCOVERY_PAGE_CAP && devices.length < DISCOVERY_DEVICE_CAP; page += 1) {
@@ -237,7 +238,7 @@ export async function googleAssertion(config: GoogleRuntime, nowSeconds: number)
   return `${header}.${claims}.${bytesToBase64Url(new Uint8Array(signature))}`;
 }
 
-export async function fetchGoogleDevices(config: GoogleRuntime, fetchImpl: typeof fetch = fetch) {
+export async function fetchGoogleDevices(config: GoogleRuntime, fetchImpl: typeof fetch = outboundFetch) {
   const token = await fetchImpl("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "Content-Type": "application/x-www-form-urlencoded" },
@@ -266,7 +267,7 @@ export async function fetchGoogleDevices(config: GoogleRuntime, fetchImpl: typeo
   return devices.slice(0, DISCOVERY_DEVICE_CAP);
 }
 
-export async function fetchMdmDevices(config: MdmRuntime, fetchImpl: typeof fetch = fetch) {
+export async function fetchMdmDevices(config: MdmRuntime, fetchImpl: typeof fetch = outboundFetch) {
   if (config.provider === "jamf") return await fetchJamfDevices(config, fetchImpl);
   if (config.provider === "kandji") return await fetchKandjiDevices(config, fetchImpl);
   return await fetchGoogleDevices(config, fetchImpl);

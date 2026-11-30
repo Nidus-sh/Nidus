@@ -15,7 +15,7 @@
  */
 import { base64UrlToBytes, bytesToBase64Url } from "./base64url";
 
-export const FILE_PURPOSES = ["photo", "invoice", "branding", "tax", "app"] as const;
+export const FILE_PURPOSES = ["photo", "invoice", "branding", "tax", "app", "export"] as const;
 export type FilePurpose = (typeof FILE_PURPOSES)[number];
 
 /** Installer content types. Browsers send several different ones for the same file, so all are accepted. */
@@ -38,6 +38,8 @@ export const FILE_PURPOSE_TYPES: Record<FilePurpose, readonly string[]> = {
   tax: ["application/pdf", "image/jpeg", "image/png", "image/webp"],
   /** Mac and Windows installers the operator publishes (see appDownloads.ts). */
   app: [...APP_INSTALLER_TYPES],
+  /** Export center files (CSV, XLSX, PDF reports), written by Convex, never uploaded by a browser. */
+  export: ["text/csv", "application/vnd.openxmlformats-officedocument.spreadsheetml.sheet", "application/pdf"],
 };
 
 /** Upper bound per purpose; mutations may be stricter (favicons are 256 KB). */
@@ -51,6 +53,7 @@ export const FILE_PURPOSE_MAX_BYTES: Record<FilePurpose, number> = {
    * below what one request body can hold. The Worker also caps request bodies at 100 MB.
    */
   app: 80 * 1024 * 1024,
+  export: 60 * 1024 * 1024,
 };
 
 /**
@@ -68,7 +71,7 @@ export const FILE_RECEIPT_PREFIX = "r2.";
 
 export type FileReceipt = { key: string; size: number; sha256: string; contentType: string };
 
-const KEY_PATTERN = /^t\/[a-z0-9]{1,64}\/(photo|invoice|branding|tax|app)\/[A-Za-z0-9-]{8,64}$/;
+const KEY_PATTERN = /^t\/[a-z0-9]{1,64}\/(photo|invoice|branding|tax|app|export)\/[A-Za-z0-9-]{8,64}$/;
 const PREFIX_PATTERN = /^t\/[a-z0-9]{1,64}\/$/;
 
 export function isFileKey(value: string): boolean {
@@ -161,13 +164,23 @@ export function isPlainStoredPurpose(key: string) {
   return filePurposeOf(key) === "app";
 }
 
+/**
+ * Files that always download, never open in the browser, under a file name
+ * signed into the link: installers and export center files.
+ */
+export function isDownloadOnlyPurpose(key: string) {
+  const purpose = filePurposeOf(key);
+  return purpose === "app" || purpose === "export";
+}
+
 function permanentReadPurpose(key: string) {
   return filePurposeOf(key) === "branding";
 }
 
 /**
- * A read link. `downloadName` (installers only) is signed into the link and
- * sent back as the download's file name, so a Windows installer saves as `.exe`.
+ * A read link. `downloadName` (installers and exports only) is signed into the
+ * link and sent back as the download's file name, so a Windows installer saves
+ * as `.exe` and an export keeps its `.csv` or `.xlsx` name.
  */
 export async function signedFileUrl(origin: string, secret: string, key: string, now = Date.now(), downloadName?: string): Promise<string> {
   const base = `${origin.replace(/\/+$/, "")}/files/${key}`;
@@ -175,7 +188,7 @@ export async function signedFileUrl(origin: string, secret: string, key: string,
     return `${base}?sig=${await sign(secret, readMessage(key))}`;
   }
   const expiresAt = fileReadExpiry(now);
-  const name = isPlainStoredPurpose(key) ? downloadFileName(downloadName) : null;
+  const name = isDownloadOnlyPurpose(key) ? downloadFileName(downloadName) : null;
   if (name) {
     return `${base}?exp=${expiresAt}&name=${encodeURIComponent(name)}&sig=${await sign(secret, readMessage(key, expiresAt, name))}`;
   }
@@ -205,7 +218,7 @@ export async function verifyFileRead(
     return false;
   }
   if (name) {
-    const clean = isPlainStoredPurpose(key) ? downloadFileName(name) : null;
+    const clean = isDownloadOnlyPurpose(key) ? downloadFileName(name) : null;
     return clean === name && (await verify(secret, readMessage(key, expiresAt, name), signature)) ? expiresAt : false;
   }
   return (await verify(secret, readMessage(key, expiresAt), signature)) ? expiresAt : false;

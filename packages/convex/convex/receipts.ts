@@ -21,6 +21,7 @@ import { receiptEmail, signedReceiptEmail } from "./lib/email/templates";
 import { buildSignedReceiptPdf, formatPdfWhen, toBase64 } from "./lib/receiptPdf";
 import { hashEmailToken, newEmailToken, plausibleToken } from "./lib/email/tokens";
 import { itamError } from "./lib/errors";
+import { consumeRateLimits } from "./lib/rateLimit";
 import { inScope, loadLocationScope, requireAnyScoped, requireScoped, type LocationScope } from "./lib/locationScope";
 import {
   buildLines,
@@ -811,23 +812,26 @@ function publicLine(line: ReceiptLine) {
       };
 }
 
-/** Public: the page behind the emailed link. The token is the only credential. */
+/**
+ * Public: the page behind the emailed link. The token is the only credential,
+ * so an expired link shows nothing from the receipt: no names, addresses,
+ * serials or costs. Only the company name, so the person knows whom to ask.
+ */
 export const byLink = query({
   args: { token: v.string() },
   handler: async (ctx, args) => {
     const found = await rowForToken(ctx, args.token);
     if (!found.row || !found.company) return { state: "invalid" as const };
     const { row, company } = found;
+    if (found.problem === "expired") return { state: "expired" as const, companyName: company.name };
     const changes = row.status === "pending" ? await changedLines(ctx, row) : [];
     const verification = await verifyReceipt(row);
     const signature = signatureView(row.signaturePayload);
-    const expired = found.problem === "expired";
     return {
       state: "ok" as const,
       companyName: company.name,
       reference: receiptReference(row.contentHash),
       status: row.status,
-      expired,
       recipientName: row.recipientName,
       emailedTo: row.emailedTo ?? null,
       lines: readLines(row).map(publicLine),
@@ -838,8 +842,8 @@ export const byLink = query({
       signedAt: row.signedAt ?? null,
       signerName: signature?.signerName ?? null,
       linkExpiresAt: row.linkExpiresAt ?? null,
-      canSign: row.status === "pending" && !expired && changes.length === 0 && verification.content,
-      canDownload: row.status === "signed" && !expired,
+      canSign: row.status === "pending" && changes.length === 0 && verification.content,
+      canDownload: row.status === "signed",
     };
   },
 });
@@ -1164,6 +1168,11 @@ export const resendSignedCopy = mutation({
 
 /** Most extra copies one receipt can be sent as. */
 const MAX_EXTRA_COPIES = 25;
+/** Most copies one person can send, across all receipts. */
+const COPIES_PER_HOUR = 10;
+const COPIES_PER_DAY = 30;
+const HOUR_MS = 60 * 60 * 1000;
+const DAY_MS = 24 * HOUR_MS;
 
 /**
  * Emails the signed PDF to an address someone chooses: a person found in the
@@ -1205,6 +1214,16 @@ export const sendSignedCopyTo = mutation({
     if (copies.length >= MAX_EXTRA_COPIES) {
       throw itamError("BAD_REQUEST", `This receipt was already sent ${MAX_EXTRA_COPIES} times. Download the PDF instead.`);
     }
+    // Per person across every receipt, so nobody can use Nidus to mail PDFs in bulk.
+    const limited = await consumeRateLimits(
+      ctx,
+      [
+        { key: `receipt-copy:user:${access.user._id}:hour`, windowMs: HOUR_MS, max: COPIES_PER_HOUR, message: "You sent a lot of copies this hour. Try again later, or download the PDF." },
+        { key: `receipt-copy:user:${access.user._id}:day`, windowMs: DAY_MS, max: COPIES_PER_DAY, message: "You sent a lot of copies today. Try again tomorrow, or download the PDF." },
+      ],
+      1,
+    );
+    if (!limited.ok) throw itamError("BAD_REQUEST", limited.message);
     const requestedAt = Math.max(Date.now(), (copies.at(-1)?.requestedAt ?? 0) + 1);
     await ctx.db.patch(row._id, {
       extraCopies: [...copies, { to, ...(name ? { name } : {}), requestedAt, byUserId: access.user._id, delivery: "queued" }],

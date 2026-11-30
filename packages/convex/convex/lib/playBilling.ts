@@ -2,6 +2,7 @@ import { readPlaySubscription, type PlaySubscriptionSnapshot } from "@itam/share
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { googleServiceAccessToken } from "./fcm";
 import { loadGlobalTenets } from "./tenets";
+import { outboundFetch } from "./outbound";
 
 /**
  * Google Play Developer API v3 client over fetch, mirroring `lib/appStore.ts`.
@@ -65,7 +66,7 @@ export async function fetchPlaySubscription(
     Math.floor(Date.now() / 1000),
   );
   const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(config.packageName)}/purchases/subscriptionsv2/tokens/${encodeURIComponent(purchaseToken)}`;
-  const response = await fetch(url, { headers: { authorization: `Bearer ${token}` } });
+  const response = await outboundFetch(url, { headers: { authorization: `Bearer ${token}` } });
   if (response.status === 404 || response.status === 410) return null;
   const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;
   if (!response.ok) throw new PlayBillingError(response.status);
@@ -84,7 +85,7 @@ export async function acknowledgePlaySubscription(
     Math.floor(Date.now() / 1000),
   );
   const url = `https://androidpublisher.googleapis.com/androidpublisher/v3/applications/${encodeURIComponent(config.packageName)}/purchases/subscriptions/${encodeURIComponent(subscriptionId)}/tokens/${encodeURIComponent(purchaseToken)}:acknowledge`;
-  await fetch(url, {
+  await outboundFetch(url, {
     method: "POST",
     headers: { authorization: `Bearer ${token}`, "content-type": "application/json" },
     body: JSON.stringify({}),

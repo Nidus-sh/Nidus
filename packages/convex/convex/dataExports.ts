@@ -2,7 +2,8 @@
  * Export center (issue #63). `start` checks the module permission and queues a
  * job. A background action reads the module one page at a time (each page is
  * its own query, so a large company never hits one query's read limit or a
- * Worker request timeout), writes one CSV to file storage, and marks the job
+ * Worker request timeout), writes one file to R2 (`lib/files.ts`, encrypted
+ * by the Worker, never Convex storage), and marks the job
  * ready. The page lists the person's recent jobs with a download link while
  * they still hold the permission. Files are deleted after EXPORT_RETENTION_MS.
  *
@@ -59,7 +60,7 @@ import { assertUnscoped, denialFor, loadLocationScope } from "./lib/locationScop
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { scheduledJobDone } from "./lib/reportSchedules";
-import { storedFileUrl } from "./lib/files";
+import { deleteStoredFile, downloadFileUrl, storedFileUrl, storeGeneratedFile } from "./lib/files";
 import { hasFeature, loadModules } from "./lib/features";
 import { buildMonthEnd } from "./monthEndReport";
 import { buildPersonalReport } from "./personalReports";
@@ -195,6 +196,16 @@ export async function queueExport(
   return { ok: true, jobId };
 }
 
+/**
+ * A signed, expiring R2 link that downloads under the job's file name. Jobs
+ * finished before exports moved to R2 keep their Convex storage link until
+ * they expire (EXPORT_RETENTION_MS).
+ */
+async function exportDownloadUrl(ctx: QueryCtx, job: Doc<"exportJobs">) {
+  if (job.fileKey) return await downloadFileUrl(job.fileKey, job.fileName);
+  return job.storageId ? await ctx.storage.getUrl(job.storageId) : null;
+}
+
 /** The signed-in person's recent exports, newest first. */
 export const listMine = query({
   args: {},
@@ -244,8 +255,7 @@ export const listMine = query({
         expiresAt: job.expiresAt,
         allowed,
         // The link is handed out only while the person can still view the module.
-        downloadUrl:
-          job.status === "ready" && job.storageId && allowed ? await ctx.storage.getUrl(job.storageId) : null,
+        downloadUrl: job.status === "ready" && allowed ? await exportDownloadUrl(ctx, job) : null,
       });
     }
     return { jobs };
@@ -308,10 +318,10 @@ export const build = internalAction({
       if (exportIsPersonal(job.kind)) {
         const companyName: string = await ctx.runQuery(internal.dataExports.companyName, { tenantId: job.tenantId });
         const built = await buildPersonalReport(ctx, job, companyName);
-        const storageId = await ctx.storage.store(built.blob);
+        const fileKey = await storeGeneratedFile(job.tenantId, "export", built.blob);
         await ctx.runMutation(internal.dataExports.finish, {
           jobId: args.jobId,
-          storageId,
+          fileKey,
           rowCount: built.rowCount,
           byteSize: built.blob.size,
           truncated: built.truncated,
@@ -321,10 +331,10 @@ export const build = internalAction({
       if (job.kind === "month_end") {
         const companyName: string = await ctx.runQuery(internal.dataExports.companyName, { tenantId: job.tenantId });
         const built = await buildMonthEnd(ctx, job, companyName);
-        const storageId = await ctx.storage.store(built.blob);
+        const fileKey = await storeGeneratedFile(job.tenantId, "export", built.blob);
         await ctx.runMutation(internal.dataExports.finish, {
           jobId: args.jobId,
-          storageId,
+          fileKey,
           rowCount: built.rowCount,
           byteSize: built.blob.size,
           truncated: built.truncated,
@@ -361,10 +371,10 @@ export const build = internalAction({
         return [...row.cells, ...customKeys.map((key) => custom.get(key) ?? "")];
       });
       const blob = exportBlob(job, headers, body);
-      const storageId = await ctx.storage.store(blob);
+      const fileKey = await storeGeneratedFile(job.tenantId, "export", blob);
       await ctx.runMutation(internal.dataExports.finish, {
         jobId: args.jobId,
-        storageId,
+        fileKey,
         rowCount: body.length,
         byteSize: blob.size,
         truncated,
@@ -420,7 +430,7 @@ export const markRunning = internalMutation({
 export const finish = internalMutation({
   args: {
     jobId: v.id("exportJobs"),
-    storageId: v.id("_storage"),
+    fileKey: v.string(),
     rowCount: v.number(),
     byteSize: v.number(),
     truncated: v.boolean(),
@@ -429,13 +439,13 @@ export const finish = internalMutation({
   handler: async (ctx, args) => {
     const job = await ctx.db.get(args.jobId);
     if (!job) {
-      await ctx.storage.delete(args.storageId);
+      await deleteStoredFile(ctx, { fileKey: args.fileKey });
       return;
     }
     await ctx.db.patch(job._id, {
       ...(args.invoiceFiles ? { invoiceFiles: args.invoiceFiles } : {}),
       status: "ready",
-      storageId: args.storageId,
+      fileKey: args.fileKey,
       rowCount: args.rowCount,
       byteSize: args.byteSize,
       truncated: args.truncated,
@@ -469,9 +479,7 @@ export const pruneExpired = internalMutation({
       .withIndex("by_expires", (q) => q.lt("expiresAt", Date.now()))
       .take(200);
     for (const job of expired) {
-      if (job.storageId) {
-        await ctx.storage.delete(job.storageId);
-      }
+      await deleteStoredFile(ctx, job);
       await ctx.db.delete(job._id);
     }
     if (expired.length === 200) {
