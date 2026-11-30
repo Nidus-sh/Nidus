@@ -77,7 +77,7 @@ export async function saveCompanyEntraSettings(
     enabled: true,
     settingsJson: next.settingsJson,
     secretEnvName: "MICROSOFT_CLIENT_SECRET",
-    secretValue: sealSecret(next.clientSecret, "integration"),
+    secretValue: sealSecret(next.clientSecret, "integration", company._id),
     ...(actor.actorUserId ? { updatedByUserId: actor.actorUserId } : {}),
     updatedAt: now,
   };

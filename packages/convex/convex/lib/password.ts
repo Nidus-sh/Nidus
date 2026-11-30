@@ -1,6 +1,14 @@
 import { base64UrlToBytes, bytesToBase64Url } from "@itam/shared";
 
 const PREFIX = "pbkdf2-sha256";
+/**
+ * PBKDF2-HMAC-SHA256 rounds for new hashes. Below OWASP's 600,000 on purpose:
+ * hashing and checking run inside Convex mutations (sign-in, password change,
+ * owner recovery), which get about one second of execution, and WebCrypto in
+ * the Convex runtime takes several hundred milliseconds at 600,000. The count
+ * is stored in each hash, so it can be raised later without breaking old
+ * ones; `verifyPassword` accepts up to MAX_ITERATIONS.
+ */
 const ITERATIONS = 100_000;
 const MIN_ITERATIONS = 100_000;
 const MAX_ITERATIONS = 500_000;

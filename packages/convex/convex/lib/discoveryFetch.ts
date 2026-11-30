@@ -4,6 +4,7 @@ import {
   type SourceDevice,
 } from "./discoveryModel";
 import type { DattoRuntime, IntuneRuntime } from "./discoverySettings";
+import { outboundFetch } from "./outbound";
 
 function asRecord(value: unknown) {
   if (!value || typeof value !== "object") {
@@ -137,7 +138,7 @@ async function statusError(response: Response, label: string) {
   throw new Error(`${label} failed (${response.status}).`);
 }
 
-export async function fetchIntuneDevices(config: IntuneRuntime, fetchImpl: typeof fetch = fetch) {
+export async function fetchIntuneDevices(config: IntuneRuntime, fetchImpl: typeof fetch = outboundFetch) {
   const tokenResponse = await fetchImpl(
     `https://login.microsoftonline.com/${encodeURIComponent(config.directoryId)}/oauth2/v2.0/token`,
     {
@@ -187,7 +188,7 @@ function basicAuth(apiKey: string, apiSecret: string) {
 
 const DATTO_AUDIT_CONCURRENCY = 4;
 
-export async function fetchDattoDevices(config: DattoRuntime, fetchImpl: typeof fetch = fetch) {
+export async function fetchDattoDevices(config: DattoRuntime, fetchImpl: typeof fetch = outboundFetch) {
   const origin = new URL(config.apiUrl).origin;
   // Datto RMM's token endpoint uses the fixed client `public-client`/`public`;
   // the API key and API secret key go in as the username and password.

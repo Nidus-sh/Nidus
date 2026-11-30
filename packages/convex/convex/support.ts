@@ -140,7 +140,7 @@ async function saveFreshdesk(
     enabled: args.enabled,
     settingsJson: args.settingsJson,
     secretEnvName: "FRESHDESK_API_KEY",
-    ...(args.secretValue ? { secretValue: sealSecret(args.secretValue, "integration") } : { secretValue: undefined }),
+    ...(args.secretValue ? { secretValue: sealSecret(args.secretValue, "integration", args.tenantId) } : { secretValue: undefined }),
     updatedByUserId: args.actorUserId,
     updatedAt: args.now,
   };

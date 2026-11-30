@@ -1,4 +1,5 @@
 import { bytesToBase64Url } from "@itam/shared";
+import { outboundFetch } from "./outbound";
 
 /**
  * Firebase Cloud Messaging (HTTP v1) auth and payload helpers for Android push.
@@ -71,7 +72,7 @@ export async function googleServiceAccessToken(
     grant_type: "urn:ietf:params:oauth:grant-type:jwt-bearer",
     assertion,
   });
-  const response = await fetch("https://oauth2.googleapis.com/token", {
+  const response = await outboundFetch("https://oauth2.googleapis.com/token", {
     method: "POST",
     headers: { "content-type": "application/x-www-form-urlencoded" },
     body: body.toString(),

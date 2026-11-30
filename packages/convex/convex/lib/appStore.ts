@@ -8,6 +8,7 @@ import {
 } from "@itam/shared";
 import type { MutationCtx, QueryCtx } from "../_generated/server";
 import { loadGlobalTenets } from "./tenets";
+import { outboundFetch } from "./outbound";
 
 /**
  * A small App Store Server API client over fetch (#100), in the default
@@ -84,24 +85,40 @@ export async function appStoreApiToken(config: AppStoreConfig, nowSeconds: numbe
 /**
  * The subscription a transaction belongs to, as Apple has it now
  * (`GET /inApps/v1/subscriptions/{transactionId}`). Null when Apple does not
- * know it in this deployment's environment.
+ * know it in this deployment's environment. A verified server notification
+ * names its environment, so only that one is asked.
  */
 export async function fetchAppStoreSubscription(
   config: AppStoreConfig,
   transactionId: string,
   originalTransactionId: string,
+  onlyEnvironment?: AppStoreEnvironment,
 ): Promise<AppStoreSubscriptionSnapshot | null> {
   if (!/^\d{1,30}$/.test(transactionId) || !/^\d{1,30}$/.test(originalTransactionId)) return null;
   const token = await appStoreApiToken(config, Math.floor(Date.now() / 1000));
+  if (onlyEnvironment) {
+    if (!appStoreEnvironmentAccepted(config, onlyEnvironment)) return null;
+    return await fetchSubscriptionIn(onlyEnvironment, token, transactionId, originalTransactionId);
+  }
   const found = await fetchSubscriptionIn(config.environment, token, transactionId, originalTransactionId);
   if (found || config.environment !== "Production") return found;
   return await fetchSubscriptionIn("Sandbox", token, transactionId, originalTransactionId);
 }
 
-/** The environments a deployment accepts purchases from: prod takes Production and (for review and TestFlight) Sandbox. */
+/**
+ * The environments a deployment accepts purchases from: prod takes Production
+ * and (for App Review and TestFlight) Sandbox. On prod, `applySubscription`
+ * applies a Sandbox purchase only to `APPSTORE_SANDBOX_COMPANY`.
+ */
 export function appStoreEnvironmentAccepted(config: AppStoreConfig, environment: AppStoreEnvironment) {
   return environment === config.environment || (config.environment === "Production" && environment === "Sandbox");
 }
+
+/**
+ * The only company whose Sandbox (free) purchases count on prod: the one
+ * Apple's reviewers use (`appReview.ts`).
+ */
+export const APPSTORE_SANDBOX_COMPANY = "appreview";
 
 async function fetchSubscriptionIn(
   environment: AppStoreEnvironment,
@@ -109,7 +126,7 @@ async function fetchSubscriptionIn(
   transactionId: string,
   originalTransactionId: string,
 ): Promise<AppStoreSubscriptionSnapshot | null> {
-  const response = await fetch(`${appStoreApiBase(environment)}/inApps/v1/subscriptions/${transactionId}`, {
+  const response = await outboundFetch(`${appStoreApiBase(environment)}/inApps/v1/subscriptions/${transactionId}`, {
     headers: { authorization: `Bearer ${token}` },
   });
   const json = (await response.json().catch(() => null)) as Record<string, unknown> | null;

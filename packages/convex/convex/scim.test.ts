@@ -1,4 +1,4 @@
-import { describe, expect, test } from "vitest";
+import { describe, expect, test, vi, onTestFinished } from "vitest";
 import { bootTwoCompanies } from "../test/kit";
 import { api, internal } from "./_generated/api";
 import { SCIM_ENTERPRISE_SCHEMA, applyScimPatch, parseScimUser, scimOriginFor } from "./lib/scimModel";
@@ -115,6 +115,19 @@ describe("SCIM groups", () => {
 
 describe("SCIM base URL", () => {
   const CONVEX = "https://example.convex.site/scim/v2/Users";
+  test("each token is rate limited per minute", async () => {
+    vi.useFakeTimers({ toFake: ["Date"] });
+    vi.setSystemTime(new Date("2026-11-30T12:00:00Z"));
+    onTestFinished(() => void vi.useRealTimers());
+    const { t, admin } = await bootTwoCompanies(["scim"]);
+    const { token } = await admin.mutation(api.scim.createToken, {});
+    const tokenHash = await (await import("@itam/shared")).sha256Hex(new TextEncoder().encode(token));
+    for (let call = 0; call < 600; call += 1) {
+      expect((await t.mutation(internal.scim.authorize, { tokenHash })).ok).toBe(true);
+    }
+    expect(await t.mutation(internal.scim.authorize, { tokenHash })).toMatchObject({ ok: false, status: 429 });
+  });
+
   test("x-forwarded-host is used only with the Worker's proof and an allowed host", () => {
     expect(scimOriginFor(CONVEX, "evil.example", false, "nidus.sh")).toBe("https://example.convex.site");
     expect(scimOriginFor(CONVEX, "acme.nidus.sh", false, "nidus.sh")).toBe("https://example.convex.site");

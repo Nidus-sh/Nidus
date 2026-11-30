@@ -280,7 +280,7 @@ export function describeIntuneRow(row: Doc<"integrationConfigs"> | null): Public
   const credentialSource = parsed.credentialSource === "custom" ? "custom" : "entra";
   const directoryId = typeof parsed.directoryId === "string" ? parsed.directoryId : null;
   const clientId = typeof parsed.clientId === "string" ? parsed.clientId : null;
-  const secret = openSecret(row.secretValue, "integration")?.trim() || null;
+  const secret = openSecret(row.secretValue, "integration", row.tenantId)?.trim() || null;
   let problem: string | null = null;
   if (row.enabled && credentialSource === "custom") {
     if (!directoryId || !isOrganizationTenantId(directoryId) || !clientId || !isEntraGuid(clientId)) {
@@ -345,7 +345,7 @@ export function describeDattoRow(row: Doc<"integrationConfigs"> | null): PublicD
   } catch {
     apiUrl = null;
   }
-  const secrets = parseDattoSecrets(openSecret(row.secretValue, "integration"));
+  const secrets = parseDattoSecrets(openSecret(row.secretValue, "integration", row.tenantId));
   let problem: string | null = null;
   if (row.enabled) {
     if (!apiUrl || !isAllowedDattoUrl(apiUrl)) {
@@ -372,11 +372,11 @@ export function describeDattoRow(row: Doc<"integrationConfigs"> | null): PublicD
 }
 
 export function existingIntuneSecret(row: Doc<"integrationConfigs"> | null) {
-  return openSecret(row?.secretValue, "integration")?.trim() || null;
+  return openSecret(row?.secretValue, "integration", row?.tenantId)?.trim() || null;
 }
 
 export function existingDattoSecrets(row: Doc<"integrationConfigs"> | null) {
-  return parseDattoSecrets(openSecret(row?.secretValue, "integration"));
+  return parseDattoSecrets(openSecret(row?.secretValue, "integration", row?.tenantId));
 }
 
 export function readIntuneEnv(): IntuneRuntime | null {
@@ -420,7 +420,7 @@ export function intuneRuntimeFromRow(row: Doc<"integrationConfigs">): IntuneRunt
   if (!row.enabled || described.problem || described.credentialSource !== "custom") {
     return null;
   }
-  const secret = openSecret(row.secretValue, "integration")?.trim() ?? "";
+  const secret = openSecret(row.secretValue, "integration", row.tenantId)?.trim() ?? "";
   if (!described.directoryId || !described.clientId || secret.length < MIN_SECRET) {
     return null;
   }
@@ -436,7 +436,7 @@ export function dattoRuntimeFromRow(row: Doc<"integrationConfigs">): DattoRuntim
   if (!row.enabled || described.problem || !described.apiUrl) {
     return null;
   }
-  const secrets = parseDattoSecrets(openSecret(row.secretValue, "integration"));
+  const secrets = parseDattoSecrets(openSecret(row.secretValue, "integration", row.tenantId));
   if (!secrets.apiKey || !secrets.apiSecret) {
     return null;
   }

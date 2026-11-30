@@ -1,6 +1,7 @@
 import { DEMO_EMAIL_DOMAIN } from "@itam/shared";
 import { localDevBypassEnabled } from "../localDevBypass";
 import { emailOutbound, notifyDryRun } from "../notifyMode";
+import { outboundFetch } from "../outbound";
 
 export type EmailMessage = {
   to: string;
@@ -129,7 +130,7 @@ async function deliver(message: EmailMessage): Promise<EmailResult> {
   let last: EmailResult = { status: "failed", reason: "network" };
   for (let attempt = 1; attempt <= MAX_ATTEMPTS; attempt += 1) {
     try {
-      const response = await fetch(outbound.url, { method: "POST", headers, body });
+      const response = await outboundFetch(outbound.url, { method: "POST", headers, body });
       const raw = await response.text();
       if (response.ok) {
         let id = "";

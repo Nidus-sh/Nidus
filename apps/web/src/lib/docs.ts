@@ -516,7 +516,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "However they sign, Nidus emails them a signed copy as a PDF: the items, the statement, their signature, how and when they signed, and the receipt's fingerprints. The receipt page shows whether it was sent; **Resend their copy** sends it again.",
           ),
           list(
-            "**Download PDF** on a signed receipt saves the signed PDF. In the app it opens in Quick Look, where you can share, print, or save it to Files. The person can also download it from their emailed link while the link works.",
+            "**Download PDF** on a signed receipt saves the signed PDF. In the app it opens in Quick Look, where you can share, print, or save it to Files. The person can also download it from their emailed link while the link works. An expired link shows nothing from the receipt; ask IT to send it again.",
             "**Send a copy** emails the PDF to anyone: search your people and directory (their address on file is used) or type an address. IT and the person who signed can send copies. The receipt lists every copy sent, to whom, and by whom.",
           ),
           note("Do not forward the email: whoever holds the link can sign. This is a basic audit record, not a certified e-signature."),
@@ -1136,7 +1136,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "A failed Intune, Datto RMM, Jamf Pro, Kandji, Google Workspace, or Freshdesk sync.",
           ),
           p(
-            "Informational email and Teams messages wait during quiet hours. Held emails arrive in one morning digest, and held Teams posts go out at the same time. Urgent alerts send right away. Teams needs a webhook URL: in the channel, add the Workflows template \"Post to a channel when a webhook request is received\" and paste its URL. Each alert posts once to the channel, however many people receive it.",
+            "Informational email and Teams messages wait during quiet hours. Held emails arrive in one morning digest, and held Teams posts go out at the same time. Urgent alerts send right away. Teams needs a webhook URL: in the channel, add the Workflows template \"Post to a channel when a webhook request is received\" and paste its URL. Only Teams and Power Automate webhook addresses are accepted. Each alert posts once to the channel, however many people receive it.",
           ),
         ],
       },

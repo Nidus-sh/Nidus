@@ -3,8 +3,8 @@ import { crc32, describeReportCadence, nextReportRun, reportCadenceError, toXlsx
 import { convexTest } from "convex-test";
 import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
-import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
+import { clearFakeFileWorker, useFakeFileWorker } from "../test/fileWorker";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -102,20 +102,21 @@ function unzipStored(bytes: Uint8Array) {
   return files;
 }
 
-async function storedBytes(t: Booted["t"], storageId: Id<"_storage">) {
-  const stored = await t.run(async (ctx) => {
-    const blob = await ctx.storage.get(storageId);
-    return { buffer: await blob!.arrayBuffer(), type: blob!.type };
-  });
-  return { bytes: new Uint8Array(stored.buffer), type: stored.type };
+let files: ReturnType<typeof useFakeFileWorker>;
+
+async function storedBytes(fileKey: string) {
+  return await files.read(fileKey);
 }
 
 beforeEach(() => {
+  files = useFakeFileWorker();
   vi.useFakeTimers();
   vi.setSystemTime(MONDAY);
 });
 
 afterEach(() => {
+  clearFakeFileWorker();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -197,7 +198,7 @@ describe("XLSX exports", () => {
     expect(job).toMatchObject({ status: "ready", format: "xlsx", rowCount: 1 });
     expect(job.fileName).toMatch(/^nidus-.+-assets-2026-11-09-0830-utc\.xlsx$/);
     expect(job.fileName.endsWith(".xlsx")).toBe(true);
-    const { bytes, type } = await storedBytes(b.t, job.storageId!);
+    const { bytes, type } = await storedBytes(job.fileKey!);
     expect(type).toBe(XLSX_CONTENT_TYPE);
     const sheet = unzipStored(bytes).get("xl/worksheets/sheet1.xml")!;
     expect(sheet).toContain("<v>1299.5</v>");

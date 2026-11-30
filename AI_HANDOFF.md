@@ -45,6 +45,8 @@ For any AI agent picking up work here. Read `AGENTS.md` first (stack, rules, whe
 
 ## Open loose ends
 
+- **#170 backend hardening** (branch `fix/170-backend-hardening`, not yet merged). After it deploys: run `npx convex run secrets:encryptExisting '{"table":"<t>"}'` (repeat with the cursor until done) for `integrationConfigs`, `aiSettings`, `platformOperators`, `companyCredentials`, `ownerRecovery`, `webhookEndpoints`, on dev and then with `--prod`, to rewrite `enc:v1:` secrets as company-bound `enc:v2:`. v1 keeps opening until then.
+- **Prod Convex has `ITAM_EXTRA_TRUSTED_ORIGINS` set** (seen 2026-11-30, names only). It does nothing there because prod's `SITE_URL` is public, but AGENTS.md says never to set it on prod. Remove it when Jonathen agrees.
 - **Stripe overage setup**: `npx convex run stripe:syncCatalog` (and with `--prod`) must have run once after the overage deploy. Check before touching billing. Paying customers were to get 30 days' notice of the new overage charge.
 - **picomatch audit ignore** (`pnpm.auditConfig.ignoreGhsas`, GHSA-fc5q-39xc-vjpf): remove it once a patched picomatch or tinyglobby ships.
 - **Cloudflare's own Git build** for `nidus-web` should stay disconnected, so only GitHub Actions deploys.

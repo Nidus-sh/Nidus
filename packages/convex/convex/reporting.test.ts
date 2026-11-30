@@ -429,7 +429,7 @@ describe("reporting and alerts", () => {
 
   test("redacts the Teams webhook and scopes recovery checks", async () => {
     process.env.ITAM_TEAMS_COMPANY_SLUG = "northwind";
-    process.env.ITAM_TEAMS_WEBHOOK_URL = "https://example.com/webhook/secret-value-1234";
+    process.env.ITAM_TEAMS_WEBHOOK_URL = "https://contoso.webhook.office.com/webhookb2/secret-value-1234";
     try {
       const { t, admin, other } = await boot();
       const north = await other.query(api.alerts.listRules, {});
@@ -437,14 +437,26 @@ describe("reporting and alerts", () => {
       expect(north.teams.last4).toBe("1234");
       expect(JSON.stringify(north.teams)).not.toContain("secret-value");
       expect((await admin.query(api.alerts.listRules, {})).teams.source).toBe("unconfigured");
+      // Only Teams and Power Automate hosts: never a private, loopback or metadata address.
+      for (const webhookUrl of [
+        "https://example.com/hooks/x",
+        "https://169.254.169.254/latest/meta-data",
+        "https://localhost/hook",
+        "https://[::1]/hook",
+        "http://contoso.webhook.office.com/webhookb2/x",
+        "https://contoso.webhook.office.com:8443/webhookb2/x",
+      ]) {
+        await expect(other.mutation(api.alerts.updateTeams, { enabled: true, webhookUrl })).rejects.toThrow(/Teams or Power Automate/);
+      }
       const saved = await other.mutation(api.alerts.updateTeams, {
         enabled: true,
-        webhookUrl: "https://example.com/hooks/company-north-9999",
+        webhookUrl: "https://prod-01.westus.logic.azure.com/workflows/company-north-9999",
       });
       expect(saved.last4).toBe("9999");
       const audits = await t.run(async (ctx) => ctx.db.query("auditEvents").take(40));
       const webhookAudit = audits.find((event) => event.action === "admin.teams_webhook_updated");
-      expect(webhookAudit?.afterJson ?? "").not.toContain("https://example.com/hooks/company-north-9999");
+      expect(webhookAudit?.afterJson ?? "").not.toContain("company-north-9999/");
+      expect(webhookAudit?.afterJson ?? "").not.toContain("logic.azure.com/workflows");
       expect(webhookAudit?.afterJson ?? "").toContain("9999");
 
       const kept = await asset(admin, { assetTag: "LAP-1", name: "Ada laptop" });

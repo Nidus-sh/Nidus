@@ -189,7 +189,7 @@ export async function loadTotpMaterial(
   }
   const pending =
     purpose === "enroll" ? !operator.totpEnrolled : operator.totpEnrolled;
-  return { pending, secret: pending ? (openSecret(operator.totpSecret, "totp") ?? null) : null };
+  return { pending, secret: pending ? (openSecret(operator.totpSecret, "totp", "platform") ?? null) : null };
 }
 
 export async function commitTotpAttempt(

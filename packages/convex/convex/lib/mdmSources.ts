@@ -135,7 +135,7 @@ export function describeMdmRow(provider: MdmSource, row: Doc<"integrationConfigs
   const parsed = parseFields(row);
   const fields: Record<string, string | null> = {};
   for (const key of FIELD_KEYS[provider]) fields[key] = typeof parsed[key] === "string" ? (parsed[key] as string) : null;
-  const secret = openSecret(row?.secretValue, "integration")?.trim() ?? "";
+  const secret = openSecret(row?.secretValue, "integration", row?.tenantId)?.trim() ?? "";
   const runtime = row ? mdmRuntimeFromRow(provider, row) : null;
   return {
     provider,
@@ -151,7 +151,7 @@ export function describeMdmRow(provider: MdmSource, row: Doc<"integrationConfigs
 /** Everything a sync needs, or null when anything is missing or invalid. */
 export function mdmRuntimeFromRow(provider: MdmSource, row: Doc<"integrationConfigs">): MdmRuntime | null {
   const parsed = parseFields(row);
-  const secret = openSecret(row.secretValue, "integration")?.trim() ?? "";
+  const secret = openSecret(row.secretValue, "integration", row.tenantId)?.trim() ?? "";
   if (secret.length < MIN_SECRET) return null;
   try {
     if (provider === "jamf") {

@@ -10,6 +10,7 @@ import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalAction, internalMutation, internalQuery } from "./_generated/server";
 import { fileUploadUrl, filesConfig } from "./lib/files";
+import { outboundFetch } from "./lib/outbound";
 
 /**
  * R2 housekeeping for uploaded files (see lib/files.ts). The Worker owns the
@@ -24,7 +25,7 @@ export const deleteObjects = internalAction({
     }
     const request: FileDeleteRequest = { keys: args.keys, prefixes: args.prefixes, expiresAt: Date.now() + 5 * 60 * 1000 };
     const body = JSON.stringify(request);
-    const response = await fetch(`${config.origin}/files/delete`, {
+    const response = await outboundFetch(`${config.origin}/files/delete`, {
       method: "POST",
       headers: { "content-type": "application/json", "x-itam-signature": await signFileDelete(config.secret, body) },
       body,

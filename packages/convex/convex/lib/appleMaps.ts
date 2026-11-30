@@ -10,6 +10,7 @@
  * /v1/token for a 30-minute access token (cached while this isolate lives),
  * then call /v1/directions once per leg.
  */
+import { outboundFetch } from "./outbound";
 
 const API = "https://maps-api.apple.com";
 const AUTH_TOKEN_SECONDS = 10 * 60;
@@ -150,7 +151,7 @@ async function legMeters(token: string, origin: string, destination: string, fet
 export async function drivingLegsMeters(
   config: AppleMapsConfig,
   places: readonly string[],
-  fetchImpl: Fetch = fetch,
+  fetchImpl: Fetch = outboundFetch,
   now = Date.now(),
 ): Promise<number[]> {
   const token = await accessToken(config, fetchImpl, now);

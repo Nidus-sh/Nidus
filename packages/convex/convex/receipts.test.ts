@@ -311,6 +311,13 @@ describe("staff receipts", () => {
     const after = await admin.query(api.receipts.get, { receiptId });
     expect(after!.extraCopies.map((copy) => copy.delivery)).toEqual(["not_configured", "queued"]);
     expect(after!.signedCopy.to).toBe("vera@contoso.example");
+
+    // One person can send only so many copies an hour, across receipts.
+    for (let sent = 1; sent < 10; sent += 1) {
+      await vera.mutation(api.receipts.sendSignedCopyTo, { receiptId, email: `copy${sent}@example.com` });
+    }
+    await expect(vera.mutation(api.receipts.sendSignedCopyTo, { receiptId, email: "one.more@example.com" })).rejects.toThrow(/this hour/);
+    await admin.mutation(api.receipts.sendSignedCopyTo, { receiptId, email: "admin.still.can@example.com" });
   });
 
   test("an in-person receipt can still be declined on the device", async () => {
@@ -611,7 +618,8 @@ describe("staff receipts", () => {
     await t.run(async (ctx) => {
       await ctx.db.patch(receiptId!, { linkExpiresAt: Date.now() - 1 });
     });
-    expect(await t.query(api.receipts.byLink, { token: first })).toMatchObject({ state: "ok", expired: true, canSign: false });
+    // An expired link shows nothing from the receipt.
+    expect(await t.query(api.receipts.byLink, { token: first })).toEqual({ state: "expired", companyName: expect.any(String) });
     await expect(t.mutation(api.receipts.signByLink, { token: first, signerName: "Vera", confirmed: true })).rejects.toThrow(
       /expired/i,
     );

@@ -1,5 +1,6 @@
 import { FRESHDESK_PAGE_CAP, FRESHDESK_PAGE_SIZE, parseFreshdeskTicket, parseFreshdeskTicketList, type ParsedFreshdeskTicket } from "./freshdeskModel";
 import type { FreshdeskRuntime } from "./freshdeskSettings";
+import { outboundFetch } from "./outbound";
 
 function basicAuth(apiKey: string) {
   const bytes = new TextEncoder().encode(`${apiKey}:X`);
@@ -19,7 +20,7 @@ function headers(apiKey: string) {
 
 export async function fetchFreshdeskTickets(
   config: Pick<FreshdeskRuntime, "domain" | "apiKey" | "ingestSince" | "assetTagField">,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = outboundFetch,
 ) {
   const since = new Date(config.ingestSince).toISOString();
   const tickets = [];
@@ -63,7 +64,7 @@ function retryAfter(response: Response) {
 export async function fetchFreshdeskTicket(
   config: Pick<FreshdeskRuntime, "domain" | "apiKey" | "assetTagField">,
   freshdeskTicketId: string,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = outboundFetch,
 ): Promise<FreshdeskLookup> {
   if (!/^\d{1,20}$/.test(freshdeskTicketId)) {
     return failure("not_found", null);
@@ -112,7 +113,7 @@ export type FreshdeskConnectionCheck =
 /** Confirms the domain answers and the API key belongs to an agent. */
 export async function checkFreshdeskConnection(
   config: Pick<FreshdeskRuntime, "domain" | "apiKey">,
-  fetchImpl: typeof fetch = fetch,
+  fetchImpl: typeof fetch = outboundFetch,
 ): Promise<FreshdeskConnectionCheck> {
   let response: Response;
   try {

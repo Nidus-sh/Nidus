@@ -410,7 +410,7 @@ export function normalizeEntraWrite(
 
 export function parseEntraRow(row: Doc<"integrationConfigs">): ParsedRow {
   const updatedAt = row.updatedAt;
-  const clientSecret = openSecret(row.secretValue, "integration")?.trim() || null;
+  const clientSecret = openSecret(row.secretValue, "integration", row.tenantId)?.trim() || null;
   const fallback = {
     tenantId: null as string | null,
     clientId: null as string | null,

@@ -49,7 +49,7 @@ export const saveSettings = mutation({
     const fields = cleanMdmFields(args.provider, args.fields);
     const typed = args.secret?.trim() ? cleanMdmSecret(args.provider, args.secret) : null;
     // Stored encrypted when ITAM_SECRETS_KEY is set (lib/secretBox.ts).
-    const secretValue = typed ? sealSecret(typed, "integration") : current?.secretValue;
+    const secretValue = typed ? sealSecret(typed, "integration", tenantId) : current?.secretValue;
     if (args.enabled && !secretValue) {
       throw itamError("BAD_REQUEST", `Enter the ${args.provider === "google" ? "service account key" : args.provider === "jamf" ? "client secret" : "API token"} once.`);
     }

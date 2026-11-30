@@ -5,6 +5,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
+import { clearFakeFileWorker, useFakeFileWorker } from "../test/fileWorker";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -153,11 +154,13 @@ async function enable(admin: Booted["admin"], features: string[] = ["projects", 
   });
 }
 
+let files: ReturnType<typeof useFakeFileWorker>;
+
 async function file(t: Booted["t"], jobId: Id<"exportJobs">) {
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const job = await t.run(async (ctx) => await ctx.db.get(jobId));
   expect(job?.status).toBe("ready");
-  const bytes = new Uint8Array(await t.run(async (ctx) => await (await ctx.storage.get(job!.storageId!))!.arrayBuffer()));
+  const { bytes } = await files.read(job!.fileKey!);
   return { job: job!, text: new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes) };
 }
 
@@ -169,11 +172,14 @@ function records(text: string) {
 }
 
 beforeEach(() => {
+  files = useFakeFileWorker();
   vi.useFakeTimers();
   vi.setSystemTime(new Date("2026-10-20T12:00:00Z"));
 });
 
 afterEach(() => {
+  clearFakeFileWorker();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 

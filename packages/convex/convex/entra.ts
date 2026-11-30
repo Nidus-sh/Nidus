@@ -5,6 +5,7 @@ import { action } from "./_generated/server";
 import { authComponent, createAuth } from "./auth";
 import { INVALID_ENTRA_SETTINGS_MESSAGE } from "./lib/entraSettings";
 import { localAdminRefreshPlan } from "./lib/localDevBypass";
+import { outboundFetch } from "./lib/outbound";
 
 const GRAPH_MEMBER_OBJECTS = "https://graph.microsoft.com/v1.0/me/getMemberObjects";
 const NO_TENANT_MESSAGE = "This deployment has no organization tenant id configured.";
@@ -320,7 +321,7 @@ function readGroups(payload: Record<string, unknown>) {
 }
 
 async function fetchMemberObjectIds(accessToken: string) {
-  const response = await fetch(GRAPH_MEMBER_OBJECTS, {
+  const response = await outboundFetch(GRAPH_MEMBER_OBJECTS, {
     method: "POST",
     headers: {
       Authorization: `Bearer ${accessToken}`,
@@ -344,7 +345,7 @@ async function fetchMemberObjectIds(accessToken: string) {
 }
 
 async function fetchMe(accessToken: string): Promise<GraphProfile> {
-  const response = await fetch(GRAPH_ME, {
+  const response = await outboundFetch(GRAPH_ME, {
     headers: { Authorization: `Bearer ${accessToken}` },
   });
   if (!response.ok) {

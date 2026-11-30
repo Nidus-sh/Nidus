@@ -11,6 +11,7 @@ import { internal } from "./_generated/api";
 import { action, internalAction, type ActionCtx } from "./_generated/server";
 import { apnsConfig, apnsPayload, apnsProviderToken, apnsTopic } from "./lib/apns";
 import { fcmConfig, fcmPayload, googleServiceAccessToken } from "./lib/fcm";
+import { outboundFetch } from "./lib/outbound";
 
 let cachedApnsToken: { value: string; at: number } | null = null;
 let cachedFcmToken: { value: string; at: number } | null = null;
@@ -160,7 +161,7 @@ async function send(
       const url = `https://fcm.googleapis.com/v1/projects/${encodeURIComponent(fcm.projectId)}/messages:send`;
       for (const device of androidDevices) {
         attempted += 1;
-        const response = await fetch(url, {
+        const response = await outboundFetch(url, {
           method: "POST",
           headers: {
             authorization: `Bearer ${cachedFcmToken.value}`,

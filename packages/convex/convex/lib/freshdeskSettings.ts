@@ -215,7 +215,7 @@ export function describeFreshdeskRow(
     };
   }
   const stored = parseFreshdeskSettings(row.settingsJson);
-  const secrets = parseSecrets(openSecret(row.secretValue, "integration"));
+  const secrets = parseSecrets(openSecret(row.secretValue, "integration", row.tenantId));
   let problem: string | null = null;
   if (row.enabled) {
     if (!stored.domain) {
@@ -246,7 +246,7 @@ export function describeFreshdeskRow(
 }
 
 export function existingFreshdeskSecrets(row: Doc<"integrationConfigs"> | null) {
-  return parseSecrets(openSecret(row?.secretValue, "integration"));
+  return parseSecrets(openSecret(row?.secretValue, "integration", row?.tenantId));
 }
 
 export function readFreshdeskEnv(): Omit<FreshdeskRuntime, "ingestSince" | "persistWatermark"> | null {
@@ -278,7 +278,7 @@ export function freshdeskRuntimeFromRow(row: Doc<"integrationConfigs">, now: num
   if (described.problem || !described.domain) {
     return null;
   }
-  const secrets = parseSecrets(openSecret(row.secretValue, "integration"));
+  const secrets = parseSecrets(openSecret(row.secretValue, "integration", row.tenantId));
   if (!secrets.apiKey || !secrets.webhookSecret) {
     return null;
   }

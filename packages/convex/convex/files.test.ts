@@ -8,6 +8,7 @@ import {
   presignS3Url,
   readFileReceipt,
   sha256Hex,
+  signedFileUrl,
   signedUploadUrl,
   type FileBucket,
   type FileObject,
@@ -214,6 +215,27 @@ describe("R2 file uploads", () => {
     expect((await call(pushed)).status).toBe(403);
     // Without an expiry a private file link is refused.
     expect((await call(url.replace(/exp=\d+&/, ""))).status).toBe(403);
+  });
+
+  test("an export downloads as an attachment under its signed name; the name cannot be swapped", async () => {
+    const { bucket } = fakeBucket();
+    const call = worker(bucket);
+    const key = newFileKey("tenant1", "export");
+    const upload = await signedUploadUrl(ORIGIN, SECRET, { key, maxBytes: 1024, expiresAt: Date.now() + 60_000 });
+    await uploadTo(call, upload, "tag,name\nLT-1,Laptop\n", "text/csv;charset=utf-8");
+    const url = await signedFileUrl(ORIGIN, SECRET, key, Date.now(), "nidus-acme-assets.csv");
+    const response = await call(url);
+    expect(response.status).toBe(200);
+    expect(response.headers.get("content-type")).toBe("text/csv");
+    expect(response.headers.get("content-disposition")).toBe('attachment; filename="nidus-acme-assets.csv"');
+    expect(await response.text()).toContain("LT-1");
+    // Stored encrypted, like every private file.
+    const stored = await bucket.get(key);
+    expect(new TextDecoder().decode(await new Response(stored!.body).arrayBuffer())).not.toContain("LT-1");
+    expect((await call(url.replace("nidus-acme-assets.csv", "evil.html"))).status).toBe(403);
+    // A browser cannot upload an export: the Worker accepts only the export types.
+    const other = await signedUploadUrl(ORIGIN, SECRET, { key: newFileKey("tenant1", "export"), maxBytes: 1024, expiresAt: Date.now() + 60_000 });
+    expect((await call(other, { method: "POST", headers: { "content-type": "text/html" }, body: "<script>" })).status).toBe(415);
   });
 
   test("a plain Convex storage id is refused outside tests", async () => {

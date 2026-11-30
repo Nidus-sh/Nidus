@@ -114,15 +114,15 @@ http.route({
 
 /**
  * App Store Server Notifications V2 (#100). Set this URL in App Store
- * Connect (production and sandbox). `appStore.receiveNotification` refetches
- * the subscription from Apple instead of trusting the body.
+ * Connect (production and sandbox). `appStoreNotify.receiveNotification`
+ * verifies Apple's signature, then refetches the subscription from Apple.
  */
 http.route({
   path: "/appstore/notifications",
   method: "POST",
   handler: httpAction(async (ctx, request) => {
     const body = await request.text();
-    const result = await ctx.runAction(internal.appStore.receiveNotification, { body: body.slice(0, 200_000) });
+    const result = await ctx.runAction(internal.appStoreNotify.receiveNotification, { body: body.slice(0, 200_000) });
     return new Response(JSON.stringify({ message: result.message }), {
       status: result.status,
       headers: { "content-type": "application/json" },

@@ -35,6 +35,7 @@ import {
   scimError,
   type ScimUserInput,
 } from "./lib/scimModel";
+import { consumeRateLimits } from "./lib/rateLimit";
 
 const TOKEN_PREFIX = "scim_";
 
@@ -90,6 +91,12 @@ export const revokeToken = mutation({
   },
 });
 
+/**
+ * Requests one SCIM token may make a minute. Entra provisions in cycles of a
+ * few requests a second, well under this; it backs off and retries on 429.
+ */
+const SCIM_RATE_PER_MINUTE = 600;
+
 export const authorize = internalMutation({
   args: { tokenHash: v.string() },
   handler: async (ctx, args): Promise<{ ok: true; tenantId: Id<"tenants"> } | { ok: false; status: number; detail: string }> => {
@@ -99,6 +106,12 @@ export const authorize = internalMutation({
     if (!company || company.status !== "active" || !hasFeature(await loadModules(ctx, row.tenantId), "scim")) {
       return { ok: false, status: 403, detail: "SCIM provisioning is not turned on for this company." };
     }
+    const limited = await consumeRateLimits(
+      ctx,
+      [{ key: `scim:token:${row._id}`, windowMs: 60_000, max: SCIM_RATE_PER_MINUTE, message: `Too many requests. Slow down to ${SCIM_RATE_PER_MINUTE} a minute.` }],
+      1,
+    );
+    if (!limited.ok) return { ok: false, status: 429, detail: limited.message };
     if (!row.lastUsedAt || Date.now() - row.lastUsedAt > 60_000) await ctx.db.patch(row._id, { lastUsedAt: Date.now() });
     return { ok: true, tenantId: row.tenantId };
   },

@@ -61,7 +61,7 @@ export const save = mutation({
     }
     const kept = existing?.apiKey && existing.apiKeyProvider === args.provider ? existing : null;
     const key = newKey
-      ? { apiKey: sealSecret(newKey, "ai_key"), apiKeyProvider: args.provider, apiKeyLast4: keyLast4(newKey) }
+      ? { apiKey: sealSecret(newKey, "ai_key", access.company._id), apiKeyProvider: args.provider, apiKeyLast4: keyLast4(newKey) }
       : kept
         ? { apiKey: kept.apiKey, apiKeyProvider: kept.apiKeyProvider, apiKeyLast4: kept.apiKeyLast4 }
         : { apiKey: undefined, apiKeyProvider: undefined, apiKeyLast4: undefined };

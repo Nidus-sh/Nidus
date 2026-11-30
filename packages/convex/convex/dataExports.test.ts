@@ -15,6 +15,7 @@ import { afterEach, beforeEach, describe, expect, test, vi } from "vitest";
 import { api, internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import schema from "./schema";
+import { clearFakeFileWorker, useFakeFileWorker } from "../test/fileWorker";
 
 const modules = import.meta.glob([
   "./**/*.ts",
@@ -96,18 +97,14 @@ async function inventoryUser(t: Awaited<ReturnType<typeof boot>>["t"], admin: Aw
 }
 
 type Booted = Awaited<ReturnType<typeof boot>>;
+let files: ReturnType<typeof useFakeFileWorker>;
 
 /** Run the queued background work, then return the parsed file for the job. */
 async function finished(t: Booted["t"], jobId: Id<"exportJobs">) {
   await t.finishAllScheduledFunctions(vi.runAllTimers);
   const job = await t.run(async (ctx) => await ctx.db.get(jobId));
   expect(job?.status).toBe("ready");
-  const bytes = new Uint8Array(
-    await t.run(async (ctx) => {
-      const blob = await ctx.storage.get(job!.storageId!);
-      return await blob!.arrayBuffer();
-    }),
-  );
+  const { bytes } = await files.read(job!.fileKey!);
   // UTF-8 byte order mark first, so Excel reads accents correctly.
   expect([...bytes.slice(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
   const text = new TextDecoder("utf-8", { ignoreBOM: true }).decode(bytes);
@@ -121,10 +118,13 @@ async function finished(t: Booted["t"], jobId: Id<"exportJobs">) {
 }
 
 beforeEach(() => {
+  files = useFakeFileWorker();
   vi.useFakeTimers();
 });
 
 afterEach(() => {
+  clearFakeFileWorker();
+  vi.unstubAllGlobals();
   vi.useRealTimers();
 });
 
@@ -214,7 +214,9 @@ describe("export jobs", () => {
 
     const ready = await admin.query(api.dataExports.listMine, {});
     expect(ready.jobs[0]).toMatchObject({ status: "ready", rowCount: 2, truncated: false });
-    expect(ready.jobs[0]?.downloadUrl).toEqual(expect.any(String));
+    // A signed, expiring R2 link that downloads under the job's file name; nothing in Convex storage.
+    expect(ready.jobs[0]?.downloadUrl).toMatch(/^https:\/\/files\.test\/files\/t\/[a-z0-9]+\/export\/[\w-]+\?exp=\d+&name=nidus-[\w.-]+&sig=/);
+    expect(await t.run(async (ctx) => (await ctx.db.system.query("_storage").collect()).length)).toBe(0);
 
     const audits = await t.run(async (ctx) =>
       (await ctx.db.query("auditEvents").collect()).filter((event) => event.action === "export.requested"),
@@ -340,6 +342,7 @@ describe("export jobs", () => {
     expect((await admin.query(api.dataExports.listMine, {})).jobs).toHaveLength(0);
     await t.mutation(internal.dataExports.pruneExpired, {});
     expect(await t.run(async (ctx) => await ctx.db.get(jobId))).toBeNull();
-    expect(await t.run(async (ctx) => await ctx.storage.getUrl(job.storageId!))).toBeNull();
+    await t.finishAllScheduledFunctions(vi.runAllTimers);
+    expect(files.objects.has(job.fileKey!)).toBe(false);
   });
 });

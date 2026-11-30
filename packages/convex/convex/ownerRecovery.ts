@@ -437,7 +437,7 @@ export const beginTotpEnrollment = mutation({
     }
     const secret = generateTotpSecret();
     await ctx.db.patch(row._id, {
-      totpSecret: sealSecret(secret, "totp"),
+      totpSecret: sealSecret(secret, "totp", row.tenantId),
       totpLastCounter: undefined,
       totpVerifiedAt: undefined,
       updatedAt: Date.now(),
@@ -497,7 +497,7 @@ export const enrollmentMaterial = internalQuery({
     const pending = Boolean(
       row && !row.disabledAt && row.passwordHash && row.totpSecret && !row.totpEnrolled && row.userId === found.user._id,
     );
-    return { pending, totpSecret: pending ? (openSecret(row?.totpSecret, "totp") ?? null) : null };
+    return { pending, totpSecret: pending ? (openSecret(row?.totpSecret, "totp", row?.tenantId) ?? null) : null };
   },
 });
 
@@ -620,7 +620,7 @@ export const signInMaterial = internalQuery({
       ready: true,
       email: loaded.row.email,
       passwordHash: loaded.row.passwordHash ?? null,
-      totpSecret: openSecret(loaded.row.totpSecret, "totp") ?? null,
+      totpSecret: openSecret(loaded.row.totpSecret, "totp", loaded.row.tenantId) ?? null,
     };
   },
 });

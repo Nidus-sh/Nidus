@@ -1,6 +1,6 @@
 import { v } from "convex/values";
 import { internalMutation } from "./_generated/server";
-import { isSealed, sealSecret, secretsKeyConfigured } from "./lib/secretBox";
+import { isCurrentlySealed, isSealed, openSecret, sealSecret, secretsKeyConfigured, type SecretPurpose } from "./lib/secretBox";
 
 const BATCH = 100;
 
@@ -13,13 +13,24 @@ const tables = v.union(
   v.literal("webhookEndpoints"),
 );
 
+/** The value sealed in the current format, or null when it already is. */
+function upgraded(value: string | undefined, purpose: SecretPurpose, scope: string): string | null {
+  if (!value || isCurrentlySealed(value)) {
+    return null;
+  }
+  const plain = isSealed(value) ? openSecret(value, purpose, scope) : value;
+  return sealSecret(plain, purpose, scope);
+}
+
 /**
- * Seals secrets stored before ITAM_SECRETS_KEY was set. Run once per table
- * after setting the key, repeating with the returned cursor until `done`:
+ * Seals secrets stored before ITAM_SECRETS_KEY was set, and rewrites `enc:v1:`
+ * values as `enc:v2:` (bound to the company). Run once per table after
+ * setting the key or deploying a new format, repeating with the returned
+ * cursor until `done`:
  *
  *   npx convex run secrets:encryptExisting '{"table":"integrationConfigs"}'
  *
- * Already-sealed values are left alone, so it is safe to run again.
+ * Values already in the current format are left alone, so it is safe to run again.
  */
 export const encryptExisting = internalMutation({
   args: { table: tables, cursor: v.optional(v.union(v.string(), v.null())) },
@@ -31,19 +42,20 @@ export const encryptExisting = internalMutation({
     const page = await ctx.db.query(args.table).paginate({ numItems: BATCH, cursor: args.cursor ?? null });
     let sealed = 0;
     for (const row of page.page) {
+      const scope = args.table === "platformOperators" ? "platform" : (row as { tenantId: string }).tenantId;
       const patch: Record<string, string> = {};
       if (args.table === "integrationConfigs") {
-        const value = (row as { secretValue?: string }).secretValue;
-        if (value && !isSealed(value)) patch.secretValue = sealSecret(value, "integration");
+        const next = upgraded((row as { secretValue?: string }).secretValue, "integration", scope);
+        if (next) patch.secretValue = next;
       } else if (args.table === "webhookEndpoints") {
-        const value = (row as { secret?: string }).secret;
-        if (value && !isSealed(value)) patch.secret = sealSecret(value, "integration");
+        const next = upgraded((row as { secret?: string }).secret, "integration", scope);
+        if (next) patch.secret = next;
       } else if (args.table === "aiSettings") {
-        const value = (row as { apiKey?: string }).apiKey;
-        if (value && !isSealed(value)) patch.apiKey = sealSecret(value, "ai_key");
+        const next = upgraded((row as { apiKey?: string }).apiKey, "ai_key", scope);
+        if (next) patch.apiKey = next;
       } else {
-        const value = (row as { totpSecret?: string }).totpSecret;
-        if (value && !isSealed(value)) patch.totpSecret = sealSecret(value, "totp");
+        const next = upgraded((row as { totpSecret?: string }).totpSecret, "totp", scope);
+        if (next) patch.totpSecret = next;
       }
       if (Object.keys(patch).length > 0) {
         await ctx.db.patch(row._id, patch as never);

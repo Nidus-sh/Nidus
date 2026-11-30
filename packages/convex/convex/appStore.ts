@@ -9,15 +9,15 @@
  * 2. The app sends the finished transaction to `claim`. Convex reads only
  *    its ids, fetches the subscription from the App Store Server API, checks
  *    the app, environment, product and company token, and writes the plan.
- * 3. Apple's server notifications (`/appstore/notifications`, http.ts) do the
- *    same for renewals, billing retry, expiry and refunds. Refetching means
- *    order and replays never matter.
+ * 3. Apple's server notifications (`/appstore/notifications`, http.ts,
+ *    `appStoreNotify.ts`) do the same for renewals, billing retry, expiry and
+ *    refunds once their signature is verified. Refetching means order and
+ *    replays never matter.
  *
  * An expired or refunded subscription drops the company to Free limits
  * (status `canceled`), the same as a Stripe cancel. Nothing is deleted.
  */
 import {
-  appStoreNotificationTransaction,
   appStoreProductPlan,
   appStoreSubscriptionIsLive,
   appStoreTransactionIds,
@@ -29,9 +29,9 @@ import {
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { action, internalAction, internalMutation, internalQuery, mutation, type MutationCtx } from "./_generated/server";
+import { action, internalMutation, internalQuery, mutation, type MutationCtx } from "./_generated/server";
 import { requirePermission } from "./lib/access";
-import { AppStoreError, appStoreConfig, appStoreEnvironmentAccepted, appStoreSalesOpen, fetchAppStoreSubscription } from "./lib/appStore";
+import { AppStoreError, appStoreConfig, appStoreEnvironmentAccepted, appStoreSalesOpen, APPSTORE_SANDBOX_COMPANY, fetchAppStoreSubscription } from "./lib/appStore";
 import { writeAudit } from "./lib/audit";
 import { loadBillingRow, syncSsoMirror } from "./lib/billing";
 import { itamError } from "./lib/errors";
@@ -169,6 +169,14 @@ export const applySubscription = internalMutation({
       console.warn(`[appstore] subscription ${snapshot.originalTransactionId} matches no company`);
       return { status: "ignored", message: "That purchase belongs to another company." };
     }
+    // Sandbox purchases are free, so on prod they only count for the App Review company.
+    if (config.environment === "Production" && snapshot.environment === "Sandbox") {
+      const company = await ctx.db.get(row.tenantId);
+      if (!company || company.slug !== APPSTORE_SANDBOX_COMPANY) {
+        console.warn(`[appstore] sandbox purchase ${snapshot.originalTransactionId} for ${row.tenantId} ignored on prod`);
+        return { status: "ignored", message: "That purchase is for another build of the app." };
+      }
+    }
     const live = appStoreSubscriptionIsLive(snapshot.status) && snapshot.revokedAt === null;
     // An older, finished subscription never replaces a newer live one.
     if (
@@ -227,39 +235,5 @@ export const applySubscription = internalMutation({
       await ctx.scheduler.runAfter(0, internal.billing.refreshUsage, { tenantId: row.tenantId });
     }
     return { status: "applied", plan: product.plan };
-  },
-});
-
-/**
- * App Store Server Notifications V2. The body is not trusted: only the
- * transaction id is read from it, and the subscription is refetched from
- * Apple. Answers 200 for anything it cannot use, so Apple stops retrying;
- * 500 when Apple's API failed, so it retries.
- */
-export const receiveNotification = internalAction({
-  args: { body: v.string() },
-  handler: async (ctx, args): Promise<{ status: number; message: string }> => {
-    const config = appStoreConfig();
-    if (!config) return { status: 503, message: "not configured" };
-    let signedPayload: unknown = null;
-    try {
-      signedPayload = (JSON.parse(args.body) as { signedPayload?: unknown }).signedPayload;
-    } catch {
-      return { status: 400, message: "bad body" };
-    }
-    const found = typeof signedPayload === "string" && signedPayload.length <= 100_000 ? appStoreNotificationTransaction(signedPayload) : null;
-    if (!found) return { status: 200, message: "ignored" };
-    try {
-      const snapshot = await fetchAppStoreSubscription(config, found.originalTransactionId, found.originalTransactionId);
-      if (!snapshot) return { status: 200, message: "unknown subscription" };
-      const result = await ctx.runMutation(internal.appStore.applySubscription, { snapshot, tenantId: null });
-      return { status: 200, message: result.status };
-    } catch (error) {
-      if (error instanceof AppStoreError) {
-        console.error(`[appstore] notification ${found.type ?? "?"}: ${error.message}`);
-        return { status: 500, message: "retry" };
-      }
-      throw error;
-    }
   },
 });

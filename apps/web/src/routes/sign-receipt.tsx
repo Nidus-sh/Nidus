@@ -67,6 +67,18 @@ function SignReceiptPage() {
       </Shell>
     );
   }
+  if (receipt.state === "expired") {
+    return (
+      <Shell>
+        <p className="text-sm text-muted-foreground">{receipt.companyName}</p>
+        <Alert variant="destructive">
+          <ShieldAlert />
+          <AlertTitle>This link has expired</AlertTitle>
+          <AlertDescription>Ask IT to send the receipt again.</AlertDescription>
+        </Alert>
+      </Shell>
+    );
+  }
 
   return (
     <Shell>
@@ -148,15 +160,6 @@ function StatusNotice({ receipt, token }: { receipt: Opened; token: string }) {
               ? "You told IT something was wrong. They can send a corrected receipt."
               : "IT withdrew this receipt. There is nothing to sign."}
         </AlertDescription>
-      </Alert>
-    );
-  }
-  if (receipt.expired) {
-    return (
-      <Alert variant="destructive">
-        <ShieldAlert />
-        <AlertTitle>This link has expired</AlertTitle>
-        <AlertDescription>Ask IT to send the receipt again.</AlertDescription>
       </Alert>
     );
   }

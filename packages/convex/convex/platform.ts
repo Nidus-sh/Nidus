@@ -236,7 +236,7 @@ export const beginTotpEnrollment = mutation({
     }
     const secret = generateTotpSecret();
     await ctx.db.patch(operator._id, {
-      totpSecret: sealSecret(secret, "totp"),
+      totpSecret: sealSecret(secret, "totp", "platform"),
       totpVerifiedAt: undefined,
       updatedAt: Date.now(),
     });
@@ -255,7 +255,7 @@ export const confirmTotp = mutation({
       throw itamError("BAD_REQUEST", "Start two-factor setup before confirming a code.");
     }
     const now = Date.now();
-    const counter = await totpMatchCounter(openSecret(operator.totpSecret, "totp"), args.code, now);
+    const counter = await totpMatchCounter(openSecret(operator.totpSecret, "totp", "platform"), args.code, now);
     const result = await commitTotpAttempt(ctx, {
       email: operator.email,
       purpose: "enroll",
@@ -277,7 +277,7 @@ export const verifyTotp = mutation({
       throw itamError("BAD_REQUEST", "Enroll a verification app first.");
     }
     const now = Date.now();
-    const counter = await totpMatchCounter(openSecret(operator.totpSecret, "totp"), args.code, now);
+    const counter = await totpMatchCounter(openSecret(operator.totpSecret, "totp", "platform"), args.code, now);
     const result = await commitTotpAttempt(ctx, {
       email: operator.email,
       purpose: "verify",

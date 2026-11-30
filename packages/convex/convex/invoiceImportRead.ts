@@ -10,6 +10,7 @@ import { zodTextFormat } from "openai/helpers/zod";
 import { z } from "zod";
 import { internal } from "./_generated/api";
 import { internalAction } from "./_generated/server";
+import { outboundFetch } from "./lib/outbound";
 
 /** Claude models that take `output_config.effort` and server-side refusal fallbacks. */
 const CLAUDE_EFFORT = /^claude-(fable|mythos|opus|sonnet|haiku)-5|^claude-opus-4-[5-8]|^claude-sonnet-4-6/;
@@ -74,7 +75,7 @@ export const read = internalAction({
 
     let bytes: ArrayBuffer;
     try {
-      const response = await fetch(job.url);
+      const response = await outboundFetch(job.url);
       if (!response.ok) {
         await fail(`The invoice file could not be downloaded (${response.status}).`);
         return;
