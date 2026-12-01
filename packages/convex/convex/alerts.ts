@@ -1,5 +1,6 @@
 import { ALERT_RULE_DEFAULTS, alertRuleDefault, isDigestRunDue, isValidReorderPoint } from "@itam/shared";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import { internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requirePermission } from "./lib/access";
 import { runDigest, runEvaluation } from "./lib/alertEval";
@@ -213,19 +214,25 @@ export const evaluateCompany = internalMutation({
   },
 });
 
+/** Companies read per cron step. Each company then runs in its own mutation, so one failure stays with it. */
+const CRON_BATCH = 50;
+
+/** Hourly: schedules one evaluation per active company, a page at a time. */
 export const evaluateAll = internalMutation({
-  args: {},
-  handler: async (ctx) => {
-    const companies = await ctx.db.query("tenants").take(50);
-    const now = Date.now();
-    let created = 0;
-    for (const company of companies) {
-      if (company.status !== "active") {
-        continue;
-      }
-      created += (await runEvaluation(ctx, company._id, now)).created;
+  args: { cursor: v.optional(v.union(v.string(), v.null())), now: v.optional(v.number()) },
+  handler: async (ctx, args) => {
+    const now = args.now ?? Date.now();
+    const page = await ctx.db.query("tenants").paginate({ numItems: CRON_BATCH, cursor: args.cursor ?? null });
+    let scheduled = 0;
+    for (const company of page.page) {
+      if (company.status !== "active") continue;
+      await ctx.scheduler.runAfter(0, internal.alerts.evaluateCompany, { tenantId: company._id, now });
+      scheduled += 1;
     }
-    return { created };
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.alerts.evaluateAll, { cursor: page.continueCursor, now });
+    }
+    return { scheduled };
   },
 });
 
@@ -236,23 +243,24 @@ export const digestCompany = internalMutation({
   },
 });
 
+/** Every 15 minutes: schedules a digest for each active company whose digest is due, a page at a time. */
 export const digestAll = internalMutation({
-  args: { now: v.optional(v.number()) },
+  args: { cursor: v.optional(v.union(v.string(), v.null())), now: v.optional(v.number()) },
   handler: async (ctx, args) => {
-    const companies = await ctx.db.query("tenants").take(50);
     const now = args.now ?? Date.now();
-    let created = 0;
-    for (const company of companies) {
-      if (company.status !== "active") {
-        continue;
-      }
+    const page = await ctx.db.query("tenants").paginate({ numItems: CRON_BATCH, cursor: args.cursor ?? null });
+    let scheduled = 0;
+    for (const company of page.page) {
+      if (company.status !== "active") continue;
       const tenets = await loadTenets(ctx, company._id);
-      if (!isDigestRunDue(now, tenets.notifications)) {
-        continue;
-      }
-      created += (await runDigest(ctx, company._id, now)).created;
+      if (!isDigestRunDue(now, tenets.notifications)) continue;
+      await ctx.scheduler.runAfter(0, internal.alerts.digestCompany, { tenantId: company._id, now });
+      scheduled += 1;
     }
-    return { created };
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.alerts.digestAll, { cursor: page.continueCursor, now });
+    }
+    return { scheduled };
   },
 });
 

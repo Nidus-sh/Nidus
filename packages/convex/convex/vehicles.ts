@@ -5,6 +5,7 @@
  */
 import { isDay, NOTES_MAX, roundDistance, vehicleServiceDue } from "@itam/shared";
 import { v } from "convex/values";
+import { internal } from "./_generated/api";
 import type { Id } from "./_generated/dataModel";
 import { internalMutation, mutation, query } from "./_generated/server";
 import { writeAudit } from "./lib/audit";
@@ -299,11 +300,12 @@ export const setArchived = mutation({
 
 /** Daily: one in-app and email reminder per vehicle when its service falls due. */
 export const remindService = internalMutation({
-  args: {},
-  handler: async (ctx) => {
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args) => {
     const day = today();
     const now = Date.now();
-    const rows = await ctx.db.query("vehicles").take(5000);
+    const page = await ctx.db.query("vehicles").paginate({ numItems: 200, cursor: args.cursor ?? null });
+    const rows = page.page;
     let reminded = 0;
     const companyOn = new Map<string, boolean>();
     for (const vehicle of rows) {
@@ -334,6 +336,9 @@ export const remindService = internalMutation({
       }
       await ctx.db.patch(vehicle._id, { serviceNotifiedAt: now });
       reminded += 1;
+    }
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.vehicles.remindService, { cursor: page.continueCursor });
     }
     return { reminded };
   },

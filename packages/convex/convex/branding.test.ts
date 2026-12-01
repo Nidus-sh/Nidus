@@ -168,12 +168,13 @@ describe("legacy default color migration", () => {
     const custom = await insert("custom", "#5b2333", "#be3455");
 
     const dry = await t.mutation(internal.tenants.migrateLegacyDefaultColors, { dryRun: true });
-    expect(dry).toEqual({ migrated: ["old-default"], dryRun: true });
+    expect(dry).toEqual({ migrated: ["old-default"], dryRun: true, nextCursor: null });
     expect((await t.run((ctx) => ctx.db.get(untouched)))?.primaryColor).toBe("#143531");
 
     await expect(t.mutation(internal.tenants.migrateLegacyDefaultColors, {})).resolves.toEqual({
       migrated: ["old-default"],
       dryRun: false,
+      nextCursor: null,
     });
     const after = await t.run(async (ctx) => ({
       untouched: await ctx.db.get(untouched),
@@ -186,6 +187,6 @@ describe("legacy default color migration", () => {
     expect([after.custom?.primaryColor, after.custom?.accentColor]).toEqual(["#5b2333", "#be3455"]);
     expect(after.audits).toHaveLength(1);
 
-    await expect(t.mutation(internal.tenants.migrateLegacyDefaultColors, {})).resolves.toEqual({ migrated: [], dryRun: false });
+    await expect(t.mutation(internal.tenants.migrateLegacyDefaultColors, {})).resolves.toEqual({ migrated: [], dryRun: false, nextCursor: null });
   });
 });

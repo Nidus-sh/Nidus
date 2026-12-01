@@ -56,6 +56,12 @@ export function isTokenLive(row: Doc<"emailTokens"> | null, now: number): row is
 }
 
 /**
+ * Newest token rows read per user (or operator) and purpose when revoking.
+ * Each new link revokes the ones before it, so older rows are never live.
+ */
+const LIVE_TOKEN_SCAN = 50;
+
+/**
  * Stores a token row (no hash yet), revokes older live links of the same
  * purpose for the same person, and schedules the delivery action, which
  * generates the token, stores its hash, and sends the email. The plaintext
@@ -80,12 +86,14 @@ export async function issueEmailToken(
     ? await ctx.db
         .query("emailTokens")
         .withIndex("by_user_and_purpose", (q) => q.eq("userId", input.userId).eq("purpose", input.purpose))
-        .collect()
+        .order("desc")
+        .take(LIVE_TOKEN_SCAN)
     : input.operatorId
       ? await ctx.db
           .query("emailTokens")
           .withIndex("by_operator_and_purpose", (q) => q.eq("operatorId", input.operatorId).eq("purpose", input.purpose))
-          .collect()
+          .order("desc")
+          .take(LIVE_TOKEN_SCAN)
       : [];
   for (const row of previous) {
     if (!row.usedAt && !row.revokedAt && row.expiresAt > now) {
@@ -115,7 +123,8 @@ export async function revokeUserTokens(ctx: MutationCtx, userId: Id<"users">, pu
     const rows = await ctx.db
       .query("emailTokens")
       .withIndex("by_user_and_purpose", (q) => q.eq("userId", userId).eq("purpose", purpose))
-      .collect();
+      .order("desc")
+      .take(LIVE_TOKEN_SCAN);
     for (const row of rows) {
       if (!row.usedAt && !row.revokedAt && row.expiresAt > now) await ctx.db.patch(row._id, { revokedAt: now });
     }
@@ -127,7 +136,8 @@ export async function revokeOperatorTokens(ctx: MutationCtx, operatorId: Id<"pla
     const rows = await ctx.db
       .query("emailTokens")
       .withIndex("by_operator_and_purpose", (q) => q.eq("operatorId", operatorId).eq("purpose", purpose))
-      .collect();
+      .order("desc")
+      .take(LIVE_TOKEN_SCAN);
     for (const row of rows) {
       if (!row.usedAt && !row.revokedAt && row.expiresAt > now) await ctx.db.patch(row._id, { revokedAt: now });
     }

@@ -461,7 +461,7 @@ describe("directory toggles", () => {
     const b = await boot();
     await b.owner.mutation(api.directory.updateSettings, { syncEnabled: false });
     expect(await b.t.mutation(internal.directory.startRun, { tenantId: b.tenantId, trigger: "cron" })).toEqual({ skipped: "Directory sync is turned off for this company." });
-    expect(await b.t.query(internal.directory.listSyncTargets, {})).not.toContain(b.tenantId);
+    expect((await b.t.query(internal.directory.listSyncTargets, {})).targets).not.toContain(b.tenantId);
     const audit = await b.t.run(async (ctx) => await ctx.db.query("auditEvents").collect());
     expect(audit.some((e) => e.action === "directory.settings_changed")).toBe(true);
   });

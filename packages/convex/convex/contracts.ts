@@ -18,8 +18,10 @@ import {
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { writeAudit } from "./lib/audit";
+import { bumpContractAssetCount, contractAssetCount, countContractAssets } from "./lib/childCounts";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
 import { inScope } from "./lib/locationScope";
@@ -105,7 +107,7 @@ export const list = query({
     }
     const day = today();
     const contracts = [];
-    for (const row of rows) contracts.push(summary(row, (await coveredRows(ctx, row._id)).length, day));
+    for (const row of rows) contracts.push(summary(row, await contractAssetCount(ctx, row), day));
     contracts.sort((left, right) => (left.decisionDay ?? "9999").localeCompare(right.decisionDay ?? "9999") || left.name.localeCompare(right.name));
     const active = contracts.filter((contract) => !contract.isArchived);
     return {
@@ -265,7 +267,7 @@ export const create = mutation({
     const tenantId = access.company._id;
     const clean = await cleanContract(ctx, tenantId, args);
     const now = Date.now();
-    const contractId = await ctx.db.insert("contracts", { tenantId, ...clean, isArchived: false, createdAt: now, updatedAt: now });
+    const contractId = await ctx.db.insert("contracts", { tenantId, ...clean, assetCount: 0, isArchived: false, createdAt: now, updatedAt: now });
     await writeAudit(ctx, {
       tenantId,
       actorUserId: access.user._id,
@@ -339,6 +341,7 @@ export const addAssets = mutation({
       added += 1;
     }
     if (added > 0) {
+      await bumpContractAssetCount(ctx, contract._id, added);
       await writeAudit(ctx, {
         tenantId,
         actorUserId: access.user._id,
@@ -360,6 +363,7 @@ export const removeAsset = mutation({
     const link = await ctx.db.get(args.linkId);
     if (!link || link.tenantId !== tenantId) throw itamError("NOT_FOUND", "That asset is not on this contract.");
     await ctx.db.delete(link._id);
+    await bumpContractAssetCount(ctx, link.contractId, -1);
     await writeAudit(ctx, {
       tenantId,
       actorUserId: access.user._id,
@@ -369,5 +373,21 @@ export const removeAsset = mutation({
       beforeJson: JSON.stringify({ assetId: link.assetId }),
     });
     return { ok: true };
+  },
+});
+
+/** One-off after #172: stores `assetCount` on every contract that lacks it. Run until it stops rescheduling. */
+export const backfillAssetCount = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.query("contracts").paginate({ numItems: 100, cursor: args.cursor ?? null });
+    let filled = 0;
+    for (const contract of page.page) {
+      if (contract.assetCount !== undefined) continue;
+      await ctx.db.patch(contract._id, { assetCount: await countContractAssets(ctx, contract._id) });
+      filled += 1;
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.contracts.backfillAssetCount, { cursor: page.continueCursor });
+    return { filled };
   },
 });

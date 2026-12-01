@@ -35,6 +35,47 @@ export async function heldAssets(ctx: Reader, person: Doc<"directoryPeople">) {
   return assets.sort((left, right) => left.assetTag.localeCompare(right.assetTag));
 }
 
+/** Whether the person still holds any asset. Stops at the first active custody row (#172). */
+export async function holdsAnyAsset(ctx: Reader, person: Doc<"directoryPeople">) {
+  const queries = [
+    ctx.db
+      .query("custodyAssignments")
+      .withIndex("by_company_and_assignee_person", (q) => q.eq("tenantId", person.tenantId).eq("assigneePersonId", person._id)),
+  ];
+  if (person.userId) {
+    const userId = person.userId;
+    queries.push(
+      ctx.db
+        .query("custodyAssignments")
+        .withIndex("by_company_and_assignee", (q) => q.eq("tenantId", person.tenantId).eq("assigneeId", userId)),
+    );
+  }
+  for (const query of queries) {
+    for await (const row of query) {
+      if (row.status !== "active") continue;
+      const asset = await ctx.db.get(row.assetId);
+      if (asset && asset.tenantId === person.tenantId) return true;
+    }
+  }
+  return false;
+}
+
+/** Whether the person still holds any license seat, through their directory id or account. */
+export async function holdsAnySeat(ctx: Reader, person: Doc<"directoryPeople">) {
+  const byPerson = await ctx.db
+    .query("licenseSeats")
+    .withIndex("by_company_and_person", (q) => q.eq("tenantId", person.tenantId).eq("personId", person._id))
+    .first();
+  if (byPerson) return true;
+  if (!person.userId) return false;
+  const userId = person.userId;
+  const byUser = await ctx.db
+    .query("licenseSeats")
+    .withIndex("by_company_and_user", (q) => q.eq("tenantId", person.tenantId).eq("userId", userId))
+    .first();
+  return byUser !== null;
+}
+
 /** Custody the person returned since `since`, newest first, each asset once. */
 export async function returnedAssetsSince(ctx: Reader, person: Doc<"directoryPeople">, since: number) {
   const rows: Doc<"custodyAssignments">[] = [];

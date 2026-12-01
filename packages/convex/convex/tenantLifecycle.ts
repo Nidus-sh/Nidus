@@ -310,6 +310,7 @@ const STEPS: Step[] = [
   { table: "companyPasskeys", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("companyPasskeys").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "emailTokens", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("emailTokens").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "pushDevices", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("pushDevices").withIndex("by_tenant", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
+  { table: "apiRateShards", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("apiRateShards").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "apiKeys", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("apiKeys").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "scimTokens", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("scimTokens").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },
   { table: "scimGroups", run: async (ctx, id) => deleteRows(ctx, await ctx.db.query("scimGroups").withIndex("by_company", (q) => q.eq("tenantId", id)).take(ROW_BATCH)) },

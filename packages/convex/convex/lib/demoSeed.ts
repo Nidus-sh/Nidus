@@ -231,7 +231,7 @@ export function seedIdentities(count: number, domain?: string): FakeIdentity[] {
 async function writeFakeDirectory(ctx: MutationCtx, tenantId: Id<"tenants">, now: number, domain?: string) {
   const { users } = parseDeltaPage({ value: fakeDirectory(undefined, domain) });
   const accounts = new Map<string, Id<"users">>();
-  for (const account of await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).collect()) {
+  for (const account of await ctx.db.query("users").withIndex("by_tenant", (q) => q.eq("tenantId", tenantId)).take(1000)) {
     if (account.entraObjectId) accounts.set(account.entraObjectId, account._id);
   }
   const ids = new Map<string, Id<"directoryPeople">>();

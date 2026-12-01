@@ -767,26 +767,37 @@ export const finishSyncRun = internalMutation({
   },
 });
 
-export const listSyncTargets = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const targets: Array<{ tenantId: Id<"tenants">; provider: DiscoveryProvider }> = [];
-    for (const provider of EXTERNAL_SOURCES) {
-      const rows = await ctx.db
-        .query("integrationConfigs")
-        .withIndex("by_provider", (q) => q.eq("provider", provider))
-        .take(40);
-      for (const row of rows) {
-        if (!row.enabled) {
-          continue;
-        }
-        const company = await ctx.db.get(row.tenantId);
-        if (company?.status === "active" && (await hasEntitlement(ctx, company, entitlementFor(provider)))) {
-          targets.push({ tenantId: row.tenantId, provider });
-        }
-      }
+/** Config rows read per cron step. Each sync then runs as its own action, so one failure stays with it. */
+const SYNC_BATCH = 50;
+
+/**
+ * Hourly: walks every provider's config rows a page at a time and schedules one
+ * sync per enabled, active, entitled company. Each step schedules the next.
+ */
+export const syncAll = internalMutation({
+  args: { providerIndex: v.optional(v.number()), cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args): Promise<{ scheduled: number }> => {
+    const index = args.providerIndex ?? 0;
+    const provider = EXTERNAL_SOURCES[index];
+    if (!provider) return { scheduled: 0 };
+    const page = await ctx.db
+      .query("integrationConfigs")
+      .withIndex("by_provider", (q) => q.eq("provider", provider))
+      .paginate({ numItems: SYNC_BATCH, cursor: args.cursor ?? null });
+    let scheduled = 0;
+    for (const row of page.page) {
+      if (!row.enabled) continue;
+      const company = await ctx.db.get(row.tenantId);
+      if (company?.status !== "active" || !(await hasEntitlement(ctx, company, entitlementFor(provider)))) continue;
+      await ctx.scheduler.runAfter(0, internal.discovery.syncProvider, { tenantId: row.tenantId, provider });
+      scheduled += 1;
     }
-    return targets;
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.discovery.syncAll, { providerIndex: index, cursor: page.continueCursor });
+    } else if (index + 1 < EXTERNAL_SOURCES.length) {
+      await ctx.scheduler.runAfter(0, internal.discovery.syncAll, { providerIndex: index + 1, cursor: null });
+    }
+    return { scheduled };
   },
 });
 
@@ -855,19 +866,6 @@ export const syncProvider = internalAction({
       });
       return { ok: false as const, skipped: false as const };
     }
-  },
-});
-
-export const syncAll = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ ran: number }> => {
-    const targets = await ctx.runQuery(internal.discovery.listSyncTargets, {});
-    let ran = 0;
-    for (const target of targets) {
-      await ctx.runAction(internal.discovery.syncProvider, target);
-      ran += 1;
-    }
-    return { ran };
   },
 });
 

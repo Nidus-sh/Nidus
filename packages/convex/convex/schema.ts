@@ -2141,6 +2141,8 @@ export default defineSchema({
     vendor: v.optional(v.string()),
     kind: v.union(v.literal("subscription"), v.literal("perpetual"), v.literal("saas")),
     seats: v.optional(v.number()),
+    /** Seats assigned, kept by `lib/childCounts.ts`. Missing on old rows: count the seats. */
+    seatsUsed: v.optional(v.number()),
     costMinor: v.optional(v.number()),
     currency: v.optional(v.string()),
     billing: v.optional(v.union(v.literal("monthly"), v.literal("yearly"), v.literal("one_time"))),
@@ -2182,6 +2184,8 @@ export default defineSchema({
     billing: v.optional(v.union(v.literal("monthly"), v.literal("yearly"), v.literal("one_time"))),
     ownerUserId: v.optional(v.id("users")),
     notes: v.optional(v.string()),
+    /** Covered assets, kept by `lib/childCounts.ts`. Missing on old rows: count the links. */
+    assetCount: v.optional(v.number()),
     isArchived: v.boolean(),
     createdAt: v.number(),
     updatedAt: v.number(),
@@ -2360,11 +2364,26 @@ export default defineSchema({
     createdAt: v.number(),
     lastUsedAt: v.optional(v.number()),
     revokedAt: v.optional(v.number()),
-    /** Requests in the current minute window, for the per-key rate limit. */
+    /** Old per-key rate limit window. No longer written; see `apiRateShards` (#172). */
     windowStart: v.optional(v.number()),
     windowCount: v.optional(v.number()),
   })
     .index("by_hash", ["keyHash"])
+    .index("by_company", ["tenantId"]),
+
+  /**
+   * Per-key rate limit counters, split across a few rows (#172). A request
+   * writes one shard, so parallel requests with one key rarely conflict and
+   * the `apiKeys` row is not written on every request.
+   */
+  apiRateShards: defineTable({
+    tenantId: v.id("tenants"),
+    keyId: v.id("apiKeys"),
+    shard: v.number(),
+    windowStart: v.number(),
+    count: v.number(),
+  })
+    .index("by_key_and_shard", ["keyId", "shard"])
     .index("by_company", ["tenantId"]),
 
   /** Outbound webhook subscriptions. `secret` signs each delivery (HMAC-SHA256). */

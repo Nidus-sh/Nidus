@@ -58,6 +58,26 @@ async function activeLoans(ctx: Reader, assetId: Id<"assets">) {
   return rows.filter((row) => isLoanActive(row.status));
 }
 
+/** Most open loans (reserved or out) read for the pool page, per status. */
+const OPEN_LOAN_CAP = 2000;
+
+/** Every open loan in the company, grouped by asset: two index reads instead of one per pool asset (#172). */
+async function openLoansByAsset(ctx: Reader, tenantId: Id<"tenants">) {
+  const byAsset = new Map<Id<"assets">, Doc<"loans">[]>();
+  for (const status of ["reserved", "checked_out"] as const) {
+    const rows = await ctx.db
+      .query("loans")
+      .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", status))
+      .take(OPEN_LOAN_CAP);
+    for (const loan of rows) {
+      const list = byAsset.get(loan.assetId);
+      if (list) list.push(loan);
+      else byAsset.set(loan.assetId, [loan]);
+    }
+  }
+  return byAsset;
+}
+
 function assertWindow(startAt: number, endAt: number, now: number) {
   if (!Number.isFinite(startAt) || !Number.isFinite(endAt) || endAt <= startAt) {
     throw itamError("BAD_REQUEST", "The return time must be after the start.");
@@ -118,11 +138,12 @@ export const pool = query({
       .query("loanerAssets")
       .withIndex("by_company", (q) => q.eq("tenantId", tenantId))
       .take(POOL_CAP);
+    const openByAsset = await openLoansByAsset(ctx, tenantId);
     const loaners = [];
     for (const row of rows) {
       const asset = await ctx.db.get(row.assetId);
       if (!asset || asset.tenantId !== tenantId || asset.isArchived || !inScope(access.scope, asset.locationId)) continue;
-      const active = (await activeLoans(ctx, asset._id)).sort((left, right) => left.startAt - right.startAt);
+      const active = (openByAsset.get(asset._id) ?? []).sort((left, right) => left.startAt - right.startAt);
       const out = active.find((loan) => loan.status === "checked_out") ?? null;
       const upcoming = active.filter((loan) => loan.status === "reserved");
       const reservedNow = upcoming.find((loan) => loan.startAt <= now && loan.endAt > now) ?? null;

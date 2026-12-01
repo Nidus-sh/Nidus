@@ -388,14 +388,16 @@ export const provision = internalMutation({
  * (#143531 / #1f8a7b, both untouched) to the graphite + amber defaults.
  * A company that changed either color keeps both. Idempotent; run with
  * `npx convex run tenants:migrateLegacyDefaultColors '{"dryRun":true}'` first.
+ * Reads 200 companies per call; pass back `nextCursor` until it is null.
  */
 export const migrateLegacyDefaultColors = internalMutation({
-  args: { dryRun: v.optional(v.boolean()) },
-  returns: v.object({ migrated: v.array(v.string()), dryRun: v.boolean() }),
+  args: { dryRun: v.optional(v.boolean()), cursor: v.optional(v.union(v.string(), v.null())) },
+  returns: v.object({ migrated: v.array(v.string()), dryRun: v.boolean(), nextCursor: v.union(v.string(), v.null()) }),
   handler: async (ctx, args) => {
     const dryRun = args.dryRun ?? false;
     const migrated: string[] = [];
-    for (const company of await ctx.db.query("tenants").collect()) {
+    const page = await ctx.db.query("tenants").paginate({ numItems: 200, cursor: args.cursor ?? null });
+    for (const company of page.page) {
       if (
         company.primaryColor.toLowerCase() !== LEGACY_DEFAULT_PRIMARY_COLOR ||
         company.accentColor.toLowerCase() !== LEGACY_DEFAULT_ACCENT_COLOR
@@ -420,7 +422,7 @@ export const migrateLegacyDefaultColors = internalMutation({
         afterJson: JSON.stringify({ primaryColor: DEFAULT_PRIMARY_COLOR, accentColor: DEFAULT_ACCENT_COLOR }),
       });
     }
-    return { migrated, dryRun };
+    return { migrated, dryRun, nextCursor: page.isDone ? null : page.continueCursor };
   },
 });
 

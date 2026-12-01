@@ -482,28 +482,35 @@ export const sweepSettings = internalMutation({
   },
 });
 
+/** Companies read per cron step. Each company's sync starts in its own mutation. */
+const SYNC_BATCH = 50;
+
+async function syncTargetsPage(ctx: QueryCtx | MutationCtx, cursor: string | null) {
+  const page = await ctx.db.query("tenants").paginate({ numItems: SYNC_BATCH, cursor });
+  const targets: Id<"tenants">[] = [];
+  for (const company of page.page) {
+    if (!(await directorySyncBlocker(ctx, company))) targets.push(company._id);
+  }
+  return { targets, isDone: page.isDone, continueCursor: page.continueCursor };
+}
+
 export const listSyncTargets = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const companies = await ctx.db.query("tenants").take(500);
-    const targets: Id<"tenants">[] = [];
-    for (const company of companies) {
-      if (!(await directorySyncBlocker(ctx, company))) targets.push(company._id);
-    }
-    return targets;
-  },
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args) => await syncTargetsPage(ctx, args.cursor ?? null),
 });
 
-export const syncAll = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ started: number }> => {
-    const targets = await ctx.runQuery(internal.directory.listSyncTargets, {});
-    let started = 0;
-    for (const tenantId of targets) {
-      const result = await ctx.runMutation(internal.directory.startRun, { tenantId, trigger: "cron" });
-      if ("runId" in result) started += 1;
+/** Hourly: starts a sync for every company that can sync, a page of companies at a time. */
+export const syncAll = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args): Promise<{ scheduled: number }> => {
+    const page = await syncTargetsPage(ctx, args.cursor ?? null);
+    for (const tenantId of page.targets) {
+      await ctx.scheduler.runAfter(0, internal.directory.startRun, { tenantId, trigger: "cron" });
     }
-    return { started };
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.directory.syncAll, { cursor: page.continueCursor });
+    }
+    return { scheduled: page.targets.length };
   },
 });
 

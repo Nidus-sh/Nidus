@@ -19,9 +19,11 @@ import {
 } from "@itam/shared";
 import { v } from "convex/values";
 import type { Doc, Id } from "./_generated/dataModel";
-import { mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
+import { internal } from "./_generated/api";
 import { resolveHolder } from "./lib/assignees";
 import { writeAudit } from "./lib/audit";
+import { bumpSeatsUsed, countSeats, seatsUsed } from "./lib/childCounts";
 import { itamError } from "./lib/errors";
 import { requireFeature } from "./lib/features";
 import { inScope } from "./lib/locationScope";
@@ -101,7 +103,7 @@ export const list = query({
     const day = today();
     const licenses = [];
     for (const row of rows) {
-      licenses.push(summary(row, (await seatsOf(ctx, row._id)).length, day));
+      licenses.push(summary(row, await seatsUsed(ctx, row), day));
     }
     licenses.sort((left, right) => left.name.localeCompare(right.name));
     const active = licenses.filter((license) => !license.isArchived);
@@ -283,6 +285,7 @@ export const create = mutation({
     const licenseId = await ctx.db.insert("softwareLicenses", {
       tenantId,
       ...clean,
+      seatsUsed: 0,
       isArchived: false,
       createdAt: now,
       updatedAt: now,
@@ -383,6 +386,7 @@ export const assignSeat = mutation({
       assignedAt: now,
       assignedByUserId: access.user._id,
     });
+    await bumpSeatsUsed(ctx, license._id, 1);
     await writeAudit(ctx, {
       tenantId,
       actorUserId: access.user._id,
@@ -410,6 +414,7 @@ export const releaseSeat = mutation({
       }
     }
     await ctx.db.delete(seat._id);
+    await bumpSeatsUsed(ctx, seat.licenseId, -1);
     await writeAudit(ctx, {
       tenantId,
       actorUserId: access.user._id,
@@ -445,6 +450,25 @@ export async function releaseSeatsForPerson(
       if (!rows.some((row) => row._id === seat._id)) rows.push(seat);
     }
   }
-  for (const seat of rows) await ctx.db.delete(seat._id);
+  for (const seat of rows) {
+    await ctx.db.delete(seat._id);
+    await bumpSeatsUsed(ctx, seat.licenseId, -1);
+  }
   return rows.length;
 }
+
+/** One-off after #172: stores `seatsUsed` on every license that lacks it. Run until it stops rescheduling. */
+export const backfillSeatsUsed = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args) => {
+    const page = await ctx.db.query("softwareLicenses").paginate({ numItems: 100, cursor: args.cursor ?? null });
+    let filled = 0;
+    for (const license of page.page) {
+      if (license.seatsUsed !== undefined) continue;
+      await ctx.db.patch(license._id, { seatsUsed: await countSeats(ctx, license._id) });
+      filled += 1;
+    }
+    if (!page.isDone) await ctx.scheduler.runAfter(0, internal.licenses.backfillSeatsUsed, { cursor: page.continueCursor });
+    return { filled };
+  },
+});

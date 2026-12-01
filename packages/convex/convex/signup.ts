@@ -303,6 +303,7 @@ export const pruneRequests = internalMutation({
       .withIndex("by_created", (q) => q.lt("createdAt", Date.now() - KEEP_MS))
       .take(500);
     for (const row of rows) await ctx.db.delete(row._id);
+    if (rows.length === 500) await ctx.scheduler.runAfter(0, internal.signup.pruneRequests, {});
     return { removed: rows.length };
   },
 });
