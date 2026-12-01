@@ -45,6 +45,8 @@ For any AI agent picking up work here. Read `AGENTS.md` first (stack, rules, whe
 
 ## Open loose ends
 
+- **#172 cron ceilings and read limits** (branch `fix/cron-ceilings-n-plus-one`, 2026-11-30): see DECISIONS.md. After it deploys, run `npx convex run licenses:backfillSeatsUsed` and `contracts:backfillAssetCount` on dev and with `--prod`. Exact asset status counts past 8,000 active assets would need stored counters (not done).
+- **Same branch, 2026-12-01**: company pages could not fetch or frame signed `nidus.sh/files` links since the #187 CSP (month-end invoices all missing, likely uploads and PDF previews too); the CSP now allows the apex. Month-end invoice files now follow the invoice date unless the item was given out. `cross-spawn` pinned to 7.1.2 (critical advisory via expo).
 - **#170 backend hardening** shipped 2026-11-30 (PR #191). `secrets:encryptExisting` ran on dev and prod; every stored secret is now `enc:v2:`.
 - **Prod Convex has `ITAM_EXTRA_TRUSTED_ORIGINS` set** (seen 2026-11-30, names only). It does nothing there because prod's `SITE_URL` is public, but AGENTS.md says never to set it on prod. Remove it when Jonathen agrees.
 - **Stripe overage setup**: `npx convex run stripe:syncCatalog` (and with `--prod`) must have run once after the overage deploy. Check before touching billing. Paying customers were to get 30 days' notice of the new overage charge.

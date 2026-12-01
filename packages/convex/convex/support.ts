@@ -234,12 +234,37 @@ async function presentTicket(ctx: Reader, ticket: Doc<"tickets">, scope: Locatio
 }
 
 /** A reliability review, or null when its asset is gone or outside `scope` (#66). */
-async function presentReview(ctx: Reader, review: Doc<"reliabilityReviews">, now: number, scope: LocationScope) {
+type LiveOf = (assetId: Id<"assets">) => Promise<Awaited<ReturnType<typeof liveReliability>>>;
+
+/** One live reliability lookup per asset for the length of a query (#172). */
+function memoLive(ctx: Reader, tenantId: Id<"tenants">, now: number): LiveOf {
+  const cache = new Map<Id<"assets">, ReturnType<typeof liveReliability>>();
+  return (assetId) => {
+    let found = cache.get(assetId);
+    if (!found) {
+      found = liveReliability(ctx, tenantId, assetId, now);
+      cache.set(assetId, found);
+    }
+    return found;
+  };
+}
+
+async function presentReview(
+  ctx: Reader,
+  review: Doc<"reliabilityReviews">,
+  now: number,
+  scope: LocationScope,
+  liveOf: LiveOf = memoLive(ctx, review.tenantId, now),
+) {
   const asset = await ctx.db.get(review.assetId);
   if (!asset || asset.tenantId !== review.tenantId || !inScope(scope, asset.locationId)) {
     return null;
   }
-  const live = await liveReliability(ctx, review.tenantId, asset._id, now);
+  // A decided review shows its recorded counts, so only open ones need the live window.
+  const live =
+    review.status === "open"
+      ? (await liveOf(asset._id)).snapshot
+      : { qualifyingTicketCount: review.qualifyingTicketCount, recurringIncidentCount: review.recurringIncidentCount ?? 0 };
   return {
     id: review._id,
     assetId: asset._id,
@@ -254,8 +279,8 @@ async function presentReview(ctx: Reader, review: Doc<"reliabilityReviews">, now
     windowEnd: review.windowEnd,
     openedAt: review.openedAt,
     resolvedAt: review.resolvedAt ?? null,
-    liveQualifyingTicketCount: live.snapshot.qualifyingTicketCount,
-    liveRecurringIncidentCount: live.snapshot.recurringIncidentCount,
+    liveQualifyingTicketCount: live.qualifyingTicketCount,
+    liveRecurringIncidentCount: live.recurringIncidentCount,
     recordKind: "itam" as const,
   };
 }
@@ -362,6 +387,7 @@ export const overview = query({
     const access = await requirePermission(ctx, "support.read");
     const scope = await loadLocationScope(ctx, access);
     const now = Date.now();
+    const liveOf = memoLive(ctx, access.company._id, now);
     const rows = await ctx.db
       .query("tickets")
       .withIndex("by_company_and_opened", (q) => q.eq("tenantId", access.company._id))
@@ -379,7 +405,7 @@ export const overview = query({
         .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", status))
         .take(LIST_CAP);
       for (const review of found) {
-        const presented = await presentReview(ctx, review, now, scope);
+        const presented = await presentReview(ctx, review, now, scope, liveOf);
         if (presented) {
           reviews.push(presented);
         }
@@ -393,7 +419,7 @@ export const overview = query({
           continue;
         }
         seenAssets.add(link.assetId);
-        const live = await liveReliability(ctx, access.company._id, link.assetId, now);
+        const live = await liveOf(link.assetId);
         if (
           live.snapshot.recurringIncidentCount >= RELIABILITY_RECURRING_THRESHOLD &&
           !live.snapshot.reviewRequired
@@ -509,7 +535,7 @@ export const forAsset = query({
     const live = await liveReliability(ctx, access.company._id, asset._id, now);
     const reviews = [];
     for (const review of live.reviews) {
-      const presented = await presentReview(ctx, review, now, scope);
+      const presented = await presentReview(ctx, review, now, scope, async () => live);
       if (presented) {
         reviews.push(presented);
       }
@@ -1074,27 +1100,6 @@ export const persistWatermark = internalMutation({
   },
 });
 
-export const listSyncTargets = internalQuery({
-  args: {},
-  handler: async (ctx) => {
-    const rows = await ctx.db
-      .query("integrationConfigs")
-      .withIndex("by_provider", (q) => q.eq("provider", "freshdesk"))
-      .take(40);
-    const targets: Array<Id<"tenants">> = [];
-    for (const row of rows) {
-      if (!row.enabled) {
-        continue;
-      }
-      const company = await ctx.db.get(row.tenantId);
-      if (company?.status === "active" && (await hasEntitlement(ctx, company, "freshdesk"))) {
-        targets.push(row.tenantId);
-      }
-    }
-    return targets;
-  },
-});
-
 export const loadRuntime = internalQuery({
   args: { tenantId: v.id("tenants") },
   handler: async (ctx, args) => {
@@ -1171,15 +1176,28 @@ export const syncCompany = internalAction({
   },
 });
 
-export const syncAll = internalAction({
-  args: {},
-  handler: async (ctx): Promise<{ ran: number }> => {
-    const targets = await ctx.runQuery(internal.support.listSyncTargets, {});
-    let ran = 0;
-    for (const tenantId of targets) {
-      await ctx.runAction(internal.support.syncCompany, { tenantId });
-      ran += 1;
+/** Freshdesk config rows read per cron step. Each company syncs in its own action. */
+const SYNC_BATCH = 50;
+
+/** Hourly: schedules one Freshdesk sync per enabled, active, entitled company, a page at a time. */
+export const syncAll = internalMutation({
+  args: { cursor: v.optional(v.union(v.string(), v.null())) },
+  handler: async (ctx, args): Promise<{ scheduled: number }> => {
+    const page = await ctx.db
+      .query("integrationConfigs")
+      .withIndex("by_provider", (q) => q.eq("provider", "freshdesk"))
+      .paginate({ numItems: SYNC_BATCH, cursor: args.cursor ?? null });
+    let scheduled = 0;
+    for (const row of page.page) {
+      if (!row.enabled) continue;
+      const company = await ctx.db.get(row.tenantId);
+      if (company?.status !== "active" || !(await hasEntitlement(ctx, company, "freshdesk"))) continue;
+      await ctx.scheduler.runAfter(0, internal.support.syncCompany, { tenantId: row.tenantId });
+      scheduled += 1;
     }
-    return { ran };
+    if (!page.isDone) {
+      await ctx.scheduler.runAfter(0, internal.support.syncAll, { cursor: page.continueCursor });
+    }
+    return { scheduled };
   },
 });

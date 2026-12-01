@@ -754,14 +754,23 @@ export const dailyPass = internalMutation({
     if (!page.isDone) {
       await ctx.scheduler.runAfter(0, internal.stripe.dailyPass, { cursor: page.continueCursor });
     } else {
-      // Webhook ids are only needed while Stripe may retry (three days).
-      const old = await ctx.db
-        .query("stripeEvents")
-        .withIndex("by_received", (q) => q.lt("receivedAt", now - EVENT_KEEP_DAYS * DAY_MS))
-        .take(500);
-      for (const event of old) await ctx.db.delete(event._id);
+      await ctx.scheduler.runAfter(0, internal.stripe.pruneEvents, {});
     }
     return null;
+  },
+});
+
+/** Webhook ids are only needed while Stripe may retry (three days). Runs until drained. */
+export const pruneEvents = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    const old = await ctx.db
+      .query("stripeEvents")
+      .withIndex("by_received", (q) => q.lt("receivedAt", Date.now() - EVENT_KEEP_DAYS * DAY_MS))
+      .take(500);
+    for (const event of old) await ctx.db.delete(event._id);
+    if (old.length === 500) await ctx.scheduler.runAfter(0, internal.stripe.pruneEvents, {});
+    return { deleted: old.length };
   },
 });
 

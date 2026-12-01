@@ -300,6 +300,8 @@ export const listPage = query({
 });
 
 const COUNT_CAP = 5000;
+/** Most active assets read across all statuses on the unscoped path, to stay well under Convex read limits. */
+const COUNT_BUDGET = 8000;
 
 /** Active (not archived) asset counts per status, for the list page tiles. */
 export const statusCounts = query({
@@ -307,7 +309,6 @@ export const statusCounts = query({
   handler: async (ctx) => {
     const access = await requireScoped(ctx, "assets.read");
     const counts: Partial<Record<Doc<"assets">["status"], number>> = {};
-    let capped = false;
     if (!access.scope.all) {
       const scoped = await scopedAssets(ctx, access.company._id, access.scope, COUNT_CAP);
       for (const status of ASSET_STATUSES) {
@@ -315,13 +316,24 @@ export const statusCounts = query({
       }
       return { counts, capped: scoped.capped };
     }
+    // The archived index skips archived rows, so old retired assets never use up the budget.
+    let left = COUNT_BUDGET;
+    let capped = false;
     for (const status of ASSET_STATUSES) {
+      if (left <= 0) {
+        counts[status] = 0;
+        capped = true;
+        continue;
+      }
       const rows = await ctx.db
         .query("assets")
-        .withIndex("by_company_and_status", (q) => q.eq("tenantId", access.company._id).eq("status", status))
-        .take(COUNT_CAP + 1);
-      if (rows.length > COUNT_CAP) capped = true;
-      counts[status] = rows.slice(0, COUNT_CAP).filter((asset) => !asset.isArchived).length;
+        .withIndex("by_company_archived_and_status", (q) =>
+          q.eq("tenantId", access.company._id).eq("isArchived", false).eq("status", status),
+        )
+        .take(left + 1);
+      if (rows.length > left) capped = true;
+      counts[status] = Math.min(rows.length, left);
+      left -= counts[status];
     }
     return { counts, capped };
   },

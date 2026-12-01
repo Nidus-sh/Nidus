@@ -1093,6 +1093,9 @@ export const DOC_PAGES: readonly DocPage[] = [
           p(
             "The month-end report covers one month: what was received and what went out, with costs, cost centers, and the invoices behind each unit. You can print the current month too; it covers what is dated so far. Scheduled monthly, it covers the previous month.",
           ),
+          p(
+            "**Download with invoices** saves a .zip with the report and an `invoices` folder. It holds the invoices dated in the month, plus the invoice behind anything given out to staff that month, even when that invoice is older. A receipt with nothing given out still names its invoice, but an invoice dated in another month is not in the folder.",
+          ),
         ],
       },
       {

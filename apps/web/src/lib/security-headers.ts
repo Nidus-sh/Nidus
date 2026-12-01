@@ -10,7 +10,7 @@
  * - Forms only post back to this site.
  * - Pages get a full CSP (`pageContentSecurityPolicy`): scripts only with this
  *   response's nonce (and what they load), connections only to Convex,
- *   PostHog and R2. Uploaded files (`/files/*`) set their own headers and can
+ *   PostHog, R2 and the apex that serves signed file links. Uploaded files (`/files/*`) set their own headers and can
  *   be framed by our own pages (the invoice PDF preview).
  */
 export const PERMISSIONS_POLICY = [
@@ -40,12 +40,31 @@ const DYMO_CONNECT_SOURCES = ["127.0.0.1", "localhost"]
   .join(" ");
 
 /**
+ * Where signed file links point: Convex signs them for the apex
+ * (`ITAM_FILES_ORIGIN`, https://nidus.sh on prod), and company pages live on
+ * `{slug}.nidus.sh`. Without it a company page cannot fetch an invoice for the
+ * month-end zip, upload a photo or frame a PDF preview. The links are signed,
+ * and the apex is our own Worker.
+ */
+function filesOrigin() {
+  let apex: unknown;
+  try {
+    // Vite inlines this value; under plain Node (the tests) `import.meta.env` is undefined.
+    apex = import.meta.env.VITE_APEX_DOMAIN;
+  } catch {
+    apex = undefined;
+  }
+  return `https://${(typeof apex === "string" && apex.trim().toLowerCase()) || "nidus.sh"}`;
+}
+
+/**
  * The CSP for an HTML page. `strict-dynamic` lets the nonced scripts (the
  * router's own, the theme script, the marketing kit) load the rest of the app;
  * `wasm-unsafe-eval` is for the zxing barcode reader. Styles stay inline
  * because React writes `style` attributes.
  */
 export function pageContentSecurityPolicy(nonce: string) {
+  const files = filesOrigin();
   return [
     "default-src 'self'",
     `script-src 'self' 'nonce-${nonce}' 'strict-dynamic' 'wasm-unsafe-eval'`,
@@ -53,9 +72,9 @@ export function pageContentSecurityPolicy(nonce: string) {
     "font-src 'self' data: https://fonts.gstatic.com",
     "img-src 'self' data: blob: https:",
     "media-src 'self' blob:",
-    `connect-src 'self' https://*.convex.cloud wss://*.convex.cloud https://*.convex.site https://*.posthog.com https://*.r2.cloudflarestorage.com ${DYMO_CONNECT_SOURCES}`,
+    `connect-src 'self' ${files} https://*.convex.cloud wss://*.convex.cloud https://*.convex.site https://*.posthog.com https://*.r2.cloudflarestorage.com ${DYMO_CONNECT_SOURCES}`,
     "worker-src 'self' blob:",
-    "frame-src 'self' blob:",
+    `frame-src 'self' ${files} blob:`,
     "manifest-src 'self'",
     CONTENT_SECURITY_POLICY,
   ].join("; ");

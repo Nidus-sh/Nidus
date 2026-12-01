@@ -29,7 +29,7 @@ import {
 import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
-import { internalAction, internalMutation, internalQuery, mutation, query, type QueryCtx } from "./_generated/server";
+import { internalAction, internalMutation, internalQuery, mutation, query, type MutationCtx, type QueryCtx } from "./_generated/server";
 import { grantsForUser, requirePermission } from "./lib/access";
 import { createAssetAs, updateAssetAs, type CreateAssetArgs, type UpdateAssetArgs } from "./assets";
 import { writeAudit } from "./lib/audit";
@@ -37,6 +37,7 @@ import { itamError } from "./lib/errors";
 import { assertFeature, hasFeature, loadModules } from "./lib/features";
 import { publicHttpsOrigin } from "./lib/mdmSources";
 import { queueDeliveries } from "./lib/webhooks";
+import { seatsUsed } from "./lib/childCounts";
 import { openSecret, sealSecret } from "./lib/secretBox";
 
 const DISABLE_AFTER_FAILURES = 50;
@@ -133,6 +134,35 @@ export const revokeKey = mutation({
   },
 });
 
+/** Rate limit shards per key. Each holds a quarter of the per-minute limit, so the total never goes over it. */
+const RATE_SHARDS = 4;
+const RATE_PER_SHARD = Math.floor(API_RATE_PER_MINUTE / RATE_SHARDS);
+/** `lastUsedAt` is written at most this often, so reads don't all write the key row. */
+const LAST_USED_EVERY_MS = 60_000;
+
+/**
+ * Takes one request from a shard of the key's per-minute limit. Starts at a
+ * random shard so parallel requests touch different rows (#172), and moves on
+ * only when that shard is full, so the key still gets its whole limit.
+ */
+async function takeRateSlot(ctx: MutationCtx, key: Doc<"apiKeys">, now: number) {
+  const first = Math.floor(Math.random() * RATE_SHARDS);
+  for (let step = 0; step < RATE_SHARDS; step += 1) {
+    const shard = (first + step) % RATE_SHARDS;
+    const row = await ctx.db
+      .query("apiRateShards")
+      .withIndex("by_key_and_shard", (q) => q.eq("keyId", key._id).eq("shard", shard))
+      .unique();
+    const sameWindow = row !== null && now - row.windowStart < 60_000;
+    const count = sameWindow ? row.count + 1 : 1;
+    if (count > RATE_PER_SHARD) continue;
+    if (row) await ctx.db.patch(row._id, { windowStart: sameWindow ? row.windowStart : now, count });
+    else await ctx.db.insert("apiRateShards", { tenantId: key.tenantId, keyId: key._id, shard, windowStart: now, count });
+    return true;
+  }
+  return false;
+}
+
 /** Checks a key for one request: active, module on, and within the per-minute limit. */
 export const authorize = internalMutation({
   args: { keyHash: v.string() },
@@ -150,10 +180,12 @@ export const authorize = internalMutation({
       return { ok: false, status: 403, message: "The API is not turned on for this company." };
     }
     const now = Date.now();
-    const sameWindow = row.windowStart !== undefined && now - row.windowStart < 60_000;
-    const count = sameWindow ? (row.windowCount ?? 0) + 1 : 1;
-    if (count > API_RATE_PER_MINUTE) return { ok: false, status: 429, message: "Too many requests. Slow down to 120 a minute." };
-    await ctx.db.patch(row._id, { windowStart: sameWindow ? row.windowStart : now, windowCount: count, lastUsedAt: now });
+    if (!(await takeRateSlot(ctx, row, now))) {
+      return { ok: false, status: 429, message: `Too many requests. Slow down to ${API_RATE_PER_MINUTE} a minute.` };
+    }
+    if (row.lastUsedAt === undefined || now - row.lastUsedAt >= LAST_USED_EVERY_MS) {
+      await ctx.db.patch(row._id, { lastUsedAt: now });
+    }
     return { ok: true, tenantId: row.tenantId, scopes: row.scopes, keyId: row._id };
   },
 });
@@ -299,14 +331,13 @@ export const read = internalQuery({
         .paginate(paginationOpts);
       const data = [];
       for (const license of page.page) {
-        const seats = await ctx.db.query("licenseSeats").withIndex("by_license", (q) => q.eq("licenseId", license._id)).take(5000);
         data.push({
           id: license._id,
           name: license.name,
           vendor: license.vendor ?? null,
           kind: license.kind,
           seats: license.seats ?? null,
-          seatsUsed: seats.length,
+          seatsUsed: await seatsUsed(ctx, license),
           renewalDay: license.renewalDay ?? null,
           autoRenews: license.autoRenews,
           costMinor: license.costMinor ?? null,
@@ -554,6 +585,7 @@ export const pruneDeliveries = internalMutation({
       .withIndex("by_created", (q) => q.lt("createdAt", Date.now() - 30 * 86_400_000))
       .take(500);
     for (const row of old) await ctx.db.delete(row._id);
+    if (old.length === 500) await ctx.scheduler.runAfter(0, internal.publicApi.pruneDeliveries, {});
     return { deleted: old.length };
   },
 });

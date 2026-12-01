@@ -42,8 +42,14 @@ describe("API keys", () => {
     const { t, admin } = await bootTwoCompanies(["api"]);
     const { key } = await admin.mutation(api.publicApi.createKey, { name: "Script", scopes: ["assets.read"] });
     const keyHash = await hash(key);
-    for (let index = 0; index < 120; index += 1) await t.mutation(internal.publicApi.authorize, { keyHash });
+    for (let index = 0; index < 120; index += 1) {
+      expect(await t.mutation(internal.publicApi.authorize, { keyHash })).toMatchObject({ ok: true });
+    }
     expect(await t.mutation(internal.publicApi.authorize, { keyHash })).toMatchObject({ ok: false, status: 429 });
+    // The count lives in a few shard rows, and the key row is not rewritten per request (#172).
+    const shards = await t.run(async (ctx) => await ctx.db.query("apiRateShards").collect());
+    expect(shards.length).toBeLessThanOrEqual(4);
+    expect(shards.reduce((sum, row) => sum + row.count, 0)).toBe(120);
   });
 });
 

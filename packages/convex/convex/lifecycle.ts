@@ -24,7 +24,7 @@ import { returnReceiptEmail } from "./lib/email/templates";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { hasFeature, requireFeature } from "./lib/features";
-import { heldAssets, heldSeats, openChecklistFor, returnedAssetsSince, startChecklist } from "./lib/lifecycle";
+import { heldAssets, heldSeats, holdsAnyAsset, holdsAnySeat, openChecklistFor, returnedAssetsSince, startChecklist } from "./lib/lifecycle";
 import { releaseSeatsForPerson } from "./licenses";
 
 type Reader = QueryCtx | MutationCtx;
@@ -77,6 +77,29 @@ async function presentTasks(ctx: Reader, checklist: Doc<"lifecycleChecklists">, 
       heldSeats: row.kind === "free_licenses" ? seats.length : 0,
     };
   });
+}
+
+/** Done and total for the list page: the same rules as presentTasks, with existence checks only (#172). */
+async function taskProgress(ctx: Reader, checklist: Doc<"lifecycleChecklists">, person: Doc<"directoryPeople"> | null) {
+  const rows = await tasksOf(ctx, checklist._id);
+  const live = new Map<string, boolean>();
+  const isLive = async (kind: string) => {
+    const known = live.get(kind);
+    if (known !== undefined) return known;
+    const value =
+      kind === "return_assets"
+        ? person === null || !(await holdsAnyAsset(ctx, person))
+        : kind === "free_licenses"
+          ? person === null || !(await holdsAnySeat(ctx, person))
+          : kind === "return_receipt"
+            ? (await ctx.db.query("returnReceipts").withIndex("by_checklist", (q) => q.eq("checklistId", checklist._id)).first()) !== null
+            : false;
+    live.set(kind, value);
+    return value;
+  };
+  const tasks = [];
+  for (const row of rows) tasks.push({ done: Boolean(row.doneAt) || (await isLive(row.kind)) });
+  return checklistProgress(tasks);
 }
 
 async function receiptsOf(ctx: Reader, checklistId: Id<"lifecycleChecklists">) {
@@ -195,7 +218,7 @@ export const list = query({
     const checklists = [];
     for (const row of rows) {
       const person = await ctx.db.get(row.personId);
-      const tasks = await presentTasks(ctx, row, person && person.tenantId === tenantId ? person : null);
+      const progress = await taskProgress(ctx, row, person && person.tenantId === tenantId ? person : null);
       const owner = row.ownerUserId ? await ctx.db.get(row.ownerUserId) : null;
       checklists.push({
         id: row._id,
@@ -207,7 +230,7 @@ export const list = query({
         dueDay: row.dueDay ?? null,
         ownerName: owner && owner.tenantId === tenantId ? owner.displayName : null,
         startedAt: row.startedAt,
-        progress: checklistProgress(tasks),
+        progress,
       });
     }
     return { checklists, canManage: access.permissions.includes("people.write") };

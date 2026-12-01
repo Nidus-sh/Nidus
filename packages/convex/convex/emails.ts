@@ -305,7 +305,8 @@ export const requestEmailVerification = mutation({
     const recent = await ctx.db
       .query("emailTokens")
       .withIndex("by_user_and_purpose", (q) => q.eq("userId", actor.user._id).eq("purpose", "company_email_verify"))
-      .collect();
+      .order("desc")
+      .take(5);
     const now = Date.now();
     if (recent.some((row) => now - row.createdAt < 60_000)) {
       throw itamError("BAD_REQUEST", "A confirmation email was just sent. Wait a minute before asking again.");
@@ -336,6 +337,7 @@ export const pruneTokens = internalMutation({
       .withIndex("by_created", (q) => q.lt("createdAt", logCutoff))
       .take(500);
     for (const row of logs) await ctx.db.delete(row._id);
+    if (tokens.length === 500 || logs.length === 500) await ctx.scheduler.runAfter(0, internal.emails.pruneTokens, {});
     return { tokens: tokens.length, logs: logs.length };
   },
 });

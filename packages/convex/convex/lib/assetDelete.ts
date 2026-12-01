@@ -1,5 +1,6 @@
 import type { Doc, Id } from "../_generated/dataModel";
 import type { MutationCtx } from "../_generated/server";
+import { bumpContractAssetCount, bumpSeatsUsed } from "./childCounts";
 import { DISCOVERY_DEVICE_CAP } from "./discoveryModel";
 import { deleteStoredFile } from "./files";
 
@@ -222,10 +223,12 @@ export async function deleteAssetCascade(ctx: MutationCtx, asset: Doc<"assets">,
 
   for (const seat of mine(licenseSeats)) {
     await ctx.db.delete(seat._id);
+    await bumpSeatsUsed(ctx, seat.licenseId, -1);
     counts.licenseSeats += 1;
   }
   for (const link of mine(contractLinks)) {
     await ctx.db.delete(link._id);
+    await bumpContractAssetCount(ctx, link.contractId, -1);
     counts.contractLinks += 1;
   }
   for (const record of mine(maintenance)) {
