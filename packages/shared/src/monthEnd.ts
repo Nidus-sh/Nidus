@@ -126,7 +126,7 @@ export const MONTH_END_SECTIONS: Record<MonthEndSectionKey, SectionSpec> = {
   received: {
     title: "Received",
     description:
-      "Stock received or returned, and assets added or returned, during the month. `invoice` is the invoice the receipt was recorded against; `invoice_file` is where it is in the download.",
+      "Stock received or returned, and assets added or returned, during the month. `invoice` is the invoice the receipt was recorded against; `invoice_file` is where it is in the download, when that invoice is dated in the month.",
     columns: [
       "date",
       "type",
@@ -173,7 +173,7 @@ export const MONTH_END_SECTIONS: Record<MonthEndSectionKey, SectionSpec> = {
   received_out: {
     title: "Received and issued",
     description:
-      "Each stock receipt and asset added this month, with its invoice, and what of it went out to staff this month (first in, first out). A receipt with nothing out shows one row.",
+      "Each stock receipt and asset added this month, with its invoice, and what of it went out to staff this month (first in, first out). A receipt with nothing out shows one row. `invoice_file` is set for a row with something out, or when the invoice is dated in the month.",
     columns: [
       "reference",
       "name",

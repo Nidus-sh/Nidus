@@ -784,7 +784,14 @@ export const stockPage = internalQuery({
 
 type Reader = (cursor: string | null) => Promise<Page>;
 
-/** Pulls the invoice cell off each row and fills `invoice` / `invoice_file` (or `file`) with names in the download. */
+/**
+ * Pulls the invoice cell off each row and fills `invoice` / `invoice_file` (or
+ * `file`) with names in the download. The download holds the invoices dated in
+ * the month, plus the invoice behind anything given out to staff this month
+ * (Issued from older stock, and Received and issued rows with something out).
+ * A receipt with nothing given out names its invoice but gets a file only when
+ * that invoice is already in the download by its date.
+ */
 function nameInvoiceFiles(rows: MonthEndRows) {
   const used = new Set<string>();
   const paths = new Map<string, string>();
@@ -798,6 +805,9 @@ function nameInvoiceFiles(rows: MonthEndRows) {
     }
     return path;
   };
+  const outAt = MONTH_END_SECTIONS.received_out.columns.indexOf("out_quantity");
+  const given = (key: MonthEndSectionKey, row: string[]) => key === "out" || (key === "received_out" && row[outAt] !== "");
+  const pending: Array<{ row: string[]; fileAt: number; metas: InvoiceMeta[] }> = [];
   // The month's own invoices first, so their names do not depend on the other sheets.
   const order: MonthEndSectionKey[] = ["invoices", "received", "received_out", "out"];
   for (const key of order) {
@@ -810,8 +820,13 @@ function nameInvoiceFiles(rows: MonthEndRows) {
       row.pop();
       const metas = JSON.parse(last.slice(INVOICE_CELL.length)) as InvoiceMeta[];
       if (numberAt >= 0) row[numberAt] = numbers(metas);
-      row[fileAt] = metas.map(pathFor).join("; ");
+      if (key === "invoices" || given(key, row)) row[fileAt] = metas.map(pathFor).join("; ");
+      else pending.push({ row, fileAt, metas });
     }
+  }
+  // Receipts with nothing given out: link only invoices the download already holds.
+  for (const { row, fileAt, metas } of pending) {
+    row[fileAt] = metas.flatMap((meta) => paths.get(meta.id) ?? []).join("; ");
   }
   return files;
 }

@@ -520,6 +520,41 @@ describe("month-end report", () => {
     ).rejects.toThrow(/Only a receipt/);
   });
 
+  test("a receipt on an older invoice, with nothing given out, names the invoice but leaves its file out", async () => {
+    const { t, admin, refs } = await story();
+    // November: 2 cables received against INV-3, dated in October; none handed out in November.
+    at("2026-11-10T12:00:00Z");
+    const inv3 = await t.run(async (ctx) =>
+      ctx.db.insert("invoices", {
+        tenantId: refs.tenantId,
+        invoiceNumber: "INV-3",
+        fileName: "inv-3.pdf",
+        contentType: "application/pdf",
+        fileKey: "test/inv-3",
+        contentSha256: "jkl",
+        invoiceDate: Date.UTC(2026, 9, 20),
+        searchText: "inv-3",
+        createdAt: Date.now(),
+      }),
+    );
+    await admin.mutation(api.stock.move, {
+      stockItemId: refs.itemId,
+      movementType: "receipt",
+      quantity: 2,
+      toLocationId: refs.hq._id,
+      invoiceId: inv3,
+    });
+    at("2026-12-02T12:00:00Z");
+    const { jobId } = await admin.mutation(api.dataExports.start, { kind: "month_end", format: "csv", period: "2026-11" });
+    const { job, text } = await fileText(t, jobId);
+    const { out } = sections(text);
+    const receipt = out.received!.find((row) => row.date === "2026-11-10");
+    expect(receipt).toMatchObject({ invoice: "INV-3", invoice_file: "" });
+    expect(out.received_out!.find((row) => row.received_date === "2026-11-10")).toMatchObject({ invoice: "INV-3", invoice_file: "", out_quantity: "" });
+    // INV-3 is dated in October and nothing it paid for went out in November.
+    expect((job.invoiceFiles ?? []).map((row) => row.path)).not.toContain("invoices/2026-10-20_INV-3.pdf");
+  });
+
   test("the download links each invoice file, for the person who ran it only", async () => {
     {
       const { t, admin } = await story();

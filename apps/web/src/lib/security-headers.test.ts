@@ -69,6 +69,9 @@ test("pages get a nonce CSP that blocks other scripts", () => {
   // DYMO Connect's local web service (lib/dymo-connect.ts).
   assert.match(csp, /connect-src [^;]*https:\/\/127\.0\.0\.1:41951 /);
   assert.match(csp, /connect-src [^;]*https:\/\/localhost:41960/);
+  // Company pages ({slug}.nidus.sh) fetch and frame signed file links on the apex (month-end invoices, uploads, PDF previews).
+  assert.match(csp, /connect-src 'self' https:\/\/nidus\.sh /);
+  assert.match(csp, /frame-src 'self' https:\/\/nidus\.sh blob:/);
   assert.match(csp, /frame-ancestors 'none'/);
   assert.equal(csp, pageContentSecurityPolicy(nonce));
 });
