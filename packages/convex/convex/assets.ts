@@ -291,7 +291,8 @@ export const listPage = query({
       .paginate(paginationOpts);
     const rows = [
       ...(args.paginationOpts.cursor === null ? [...exact.values()] : []),
-      ...result.page.filter((asset) => !exact.has(asset._id) && inScope(access.scope, asset.locationId)),
+      // `keep` also checks ownership, which the search index can't filter on (#173).
+      ...result.page.filter((asset) => !exact.has(asset._id) && keep(asset)),
     ];
     const page = [];
     for (const asset of rows) page.push(await toListItem(ctx, asset));

@@ -162,6 +162,7 @@ export {
 export {
   resolveHostWithPreview,
   resolveRequestHost,
+  safeDecodeURIComponent,
   type HostResolution,
 } from "./host";
 export {

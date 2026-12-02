@@ -148,6 +148,7 @@ import type * as lib_seed from "../lib/seed.js";
 import type * as lib_signatureEvidence from "../lib/signatureEvidence.js";
 import type * as lib_signupPlugin from "../lib/signupPlugin.js";
 import type * as lib_sso from "../lib/sso.js";
+import type * as lib_stockBalances from "../lib/stockBalances.js";
 import type * as lib_stripe from "../lib/stripe.js";
 import type * as lib_teamsSettings from "../lib/teamsSettings.js";
 import type * as lib_tempPassword from "../lib/tempPassword.js";
@@ -348,6 +349,7 @@ declare const fullApi: ApiFromModules<{
   "lib/signatureEvidence": typeof lib_signatureEvidence;
   "lib/signupPlugin": typeof lib_signupPlugin;
   "lib/sso": typeof lib_sso;
+  "lib/stockBalances": typeof lib_stockBalances;
   "lib/stripe": typeof lib_stripe;
   "lib/teamsSettings": typeof lib_teamsSettings;
   "lib/tempPassword": typeof lib_tempPassword;

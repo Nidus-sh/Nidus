@@ -1727,3 +1727,13 @@ The page CSP from #187 (2026-11-29) limited `connect-src` and `frame-src` to the
 ## 2026-12-01: Month-end invoice files follow the invoice date, unless the item was given out
 
 The month-end zip holds the invoices dated in the month, plus the invoice behind anything given out to staff that month (Issued from older stock, and Received and issued rows with something out), even when that invoice is older. A receipt or return with nothing given out still names its invoice, but gets an `invoice_file` only when that invoice is already in the zip by its date (`nameInvoiceFiles` in `monthEndReport.ts`).
+
+## 2026-12-01: Backend logic fixes (#173)
+
+- **Loaners**: open loans of an asset are read by status through a new `loans.by_asset_and_status` index, not the newest 200 loans by start. More than 200 later returned or cancelled loans could hide a checked-out loan, so the asset could be booked twice and could not be checked in (`loaners.ts` `activeLoans`).
+- **Asset search** applies the whole `keep` filter, ownership included, to search results. The search index can't filter on ownership, so a search with an ownership filter showed every ownership (`assets.listPage`).
+- **SCIM**: replace and patch return 409 when a user's new `externalId` or a group's new `displayName` is already taken, like create does. An unfiltered user list reads only SCIM rows (an index range on `scim:` object ids, up to 8,000) instead of the first 5,000 people in the directory, where Entra-synced people crowded SCIM people out (`scim.ts`).
+- **Stock on hand** reads up to 200 balance rows (one per location) per item through `lib/stockBalances.ts` `itemBalances`, the same as the Public API. It read 40, so totals left out locations past the 40th (`stock.ts`, `scan.ts`).
+- **Bad percent-encoding** no longer throws a 500. Shared `safeDecodeURIComponent` returns null: the Public API answers 400 for a bad path, a bad cookie counts as missing, and a bad preview query value is ignored (`http.ts`, shared `host.ts`).
+- Regression tests: `logicFixes173.test.ts`.
+- `ws` is pinned to 8.23.1 through a pnpm override (high advisory, via `convex` in `apps/mobile`), so `pnpm audit` passes.
