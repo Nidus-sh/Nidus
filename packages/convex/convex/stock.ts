@@ -40,6 +40,7 @@ import { findAssetByTag, nextFreeAssetTags } from "./lib/assetTags";
 import { createAssetAs } from "./assets";
 import { assignAsset } from "./custody";
 import { autoLinkSerialMatches } from "./discovery";
+import { itemBalances } from "./lib/stockBalances";
 
 const MAX_QTY = 1_000_000;
 
@@ -56,10 +57,7 @@ export const list = query({
     const categoryNames = new Map<string, string | null>();
     const items = [];
     for (const row of rows.slice(0, LIST_CAP)) {
-      const balances = await ctx.db
-        .query("stockBalances")
-        .withIndex("by_item", (q) => q.eq("stockItemId", row._id))
-        .take(40);
+      const balances = await itemBalances(ctx, row._id);
       const companyRows = balances.filter((balance) => balance.tenantId === access.company._id);
       if (!itemVisible(access.scope, companyRows)) continue;
       const own = companyRows.filter((balance) => inScope(access.scope, balance.locationId));
@@ -146,10 +144,7 @@ export const get = query({
       access.company._id,
       "Stock item was not found.",
     );
-    const balances = await ctx.db
-      .query("stockBalances")
-      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
-      .take(40);
+    const balances = await itemBalances(ctx, item._id);
     if (!itemVisible(access.scope, balances.filter((row) => row.tenantId === access.company._id))) {
       throw itamError("NOT_FOUND", "Stock item was not found.");
     }
@@ -468,10 +463,7 @@ export const archive = mutation({
     if (item.isArchived) {
       return { stockItemId: item._id, writtenOff: 0 };
     }
-    const balances = await ctx.db
-      .query("stockBalances")
-      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
-      .take(40);
+    const balances = await itemBalances(ctx, item._id);
     const remaining = balances.filter((row) => row.tenantId === item.tenantId && row.quantity > 0);
     if (remaining.length > 0 && args.writeOffRemaining !== true) {
       throw itamError("BAD_REQUEST", "Move the remaining quantity before archiving this item.");
@@ -1318,10 +1310,7 @@ async function visibleItems(ctx: QueryCtx, scope: LocationScope, items: Doc<"sto
   if (scope.all) return items;
   const visible = [];
   for (const item of items) {
-    const balances = await ctx.db
-      .query("stockBalances")
-      .withIndex("by_item", (q) => q.eq("stockItemId", item._id))
-      .take(40);
+    const balances = await itemBalances(ctx, item._id);
     if (itemVisible(scope, balances.filter((row) => row.tenantId === item.tenantId))) visible.push(item);
   }
   return visible;

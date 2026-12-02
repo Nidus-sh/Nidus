@@ -2,6 +2,7 @@ import { v } from "convex/values";
 import { query } from "./_generated/server";
 import { identifyInCompany } from "./lib/identify";
 import { inScope, requireAnyScoped } from "./lib/locationScope";
+import { itemBalances } from "./lib/stockBalances";
 
 export const identify = query({
   args: { code: v.string() },
@@ -18,10 +19,7 @@ export const identify = query({
         const asset = await ctx.db.get(hit.assetId);
         if (asset && inScope(access.scope, asset.locationId)) matches.push(hit);
       } else {
-        const balances = await ctx.db
-          .query("stockBalances")
-          .withIndex("by_item", (q) => q.eq("stockItemId", hit.stockItemId))
-          .take(40);
+        const balances = await itemBalances(ctx, hit.stockItemId);
         const own = balances.filter((row) => row.tenantId === access.company._id);
         if (own.length === 0 || own.some((row) => inScope(access.scope, row.locationId))) matches.push(hit);
       }

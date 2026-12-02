@@ -49,13 +49,18 @@ async function loanerAsset(ctx: Reader, tenantId: Id<"tenants">, scope: Location
   return asset;
 }
 
+/** Open loans (reserved or out) of one asset, read by status so old returned or cancelled loans can't hide them (#173). */
 async function activeLoans(ctx: Reader, assetId: Id<"assets">) {
-  const rows = await ctx.db
-    .query("loans")
-    .withIndex("by_asset_and_start", (q) => q.eq("assetId", assetId))
-    .order("desc")
-    .take(200);
-  return rows.filter((row) => isLoanActive(row.status));
+  const rows: Doc<"loans">[] = [];
+  for (const status of ["reserved", "checked_out"] as const) {
+    rows.push(
+      ...(await ctx.db
+        .query("loans")
+        .withIndex("by_asset_and_status", (q) => q.eq("assetId", assetId).eq("status", status))
+        .take(500)),
+    );
+  }
+  return rows;
 }
 
 /** Most open loans (reserved or out) read for the pool page, per status. */

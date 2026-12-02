@@ -2349,6 +2349,7 @@ export default defineSchema({
     returnNotes: v.optional(v.string()),
   })
     .index("by_asset_and_start", ["assetId", "startAt"])
+    .index("by_asset_and_status", ["assetId", "status"])
     .index("by_company_and_status", ["tenantId", "status"])
     .index("by_company_and_user", ["tenantId", "userId"]),
 

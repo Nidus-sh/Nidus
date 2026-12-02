@@ -1,4 +1,4 @@
-import { canonicalAssetTag, isCompanySlug, sha256Hex, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost } from "@itam/shared";
+import { canonicalAssetTag, isCompanySlug, sha256Hex, LOCAL_PREVIEW_SLUG, normalizeCompanySlug, resolveRequestHost, safeDecodeURIComponent } from "@itam/shared";
 import { httpRouter } from "convex/server";
 import { internal } from "./_generated/api";
 import { httpAction, type ActionCtx } from "./_generated/server";
@@ -440,7 +440,9 @@ async function apiWrite(
   const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash: await sha256Hex(new TextEncoder().encode(key)) });
   if (!auth.ok) return apiJson(auth.status, { error: auth.message });
   const url = new URL(request.url);
-  const [resource = "", id] = url.pathname.slice("/api/v1/".length).split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+  const parts = apiPathParts(url.pathname);
+  if (!parts) return apiJson(400, { error: "The path is not valid." });
+  const [resource = "", id] = parts;
   if (resource !== "assets") return apiJson(405, { error: "Only assets can be created or changed." });
   const text = await request.text();
   if (text.length > 50_000) return apiJson(413, { error: "Request is too large." });
@@ -459,6 +461,17 @@ async function apiWrite(
   }
 }
 
+/** Decoded `/api/v1/` path segments, or null when one has malformed percent-encoding (#173). */
+function apiPathParts(pathname: string): string[] | null {
+  const parts: string[] = [];
+  for (const raw of pathname.slice("/api/v1/".length).split("/").filter(Boolean)) {
+    const part = safeDecodeURIComponent(raw);
+    if (part === null) return null;
+    parts.push(part);
+  }
+  return parts;
+}
+
 http.route({ pathPrefix: "/api/v1/", method: "POST", handler: httpAction(async (ctx, request) => apiWrite(ctx, request, "POST")) });
 http.route({ pathPrefix: "/api/v1/", method: "PATCH", handler: httpAction(async (ctx, request) => apiWrite(ctx, request, "PATCH")) });
 
@@ -475,7 +488,9 @@ http.route({
     const auth = await ctx.runMutation(internal.publicApi.authorize, { keyHash });
     if (!auth.ok) return apiJson(auth.status, { error: auth.message });
     const url = new URL(request.url);
-    const [resource = "", id] = url.pathname.slice("/api/v1/".length).split("/").filter(Boolean).map((part) => decodeURIComponent(part));
+    const parts = apiPathParts(url.pathname);
+    if (!parts) return apiJson(400, { error: "The path is not valid." });
+    const [resource = "", id] = parts;
     const limit = Number(url.searchParams.get("limit") ?? "");
     const result = await ctx.runQuery(internal.publicApi.read, {
       tenantId: auth.tenantId,
@@ -619,7 +634,7 @@ function readCookie(request: Request, name: string) {
   for (const part of header.split(";")) {
     const [rawKey, ...rest] = part.trim().split("=");
     if (rawKey === name) {
-      return decodeURIComponent(rest.join("="));
+      return safeDecodeURIComponent(rest.join("="));
     }
   }
   return null;

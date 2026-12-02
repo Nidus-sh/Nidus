@@ -127,6 +127,9 @@ async function loadScimPerson(ctx: QueryCtx | MutationCtx, tenantId: Id<"tenants
   return person && person.tenantId === tenantId && person.entraObjectId.startsWith("scim:") ? person : null;
 }
 
+/** Most SCIM people read for an unfiltered user list. */
+const SCIM_LIST_SCAN_CAP = 8000;
+
 export const listUsers = internalQuery({
   args: { tenantId: v.id("tenants"), baseUrl: v.string(), filter: v.optional(v.string()), startIndex: v.optional(v.number()), count: v.optional(v.number()) },
   handler: async (ctx, args) => {
@@ -146,7 +149,14 @@ export const listUsers = internalQuery({
         .withIndex("by_tenant_and_object", (q) => q.eq("tenantId", args.tenantId).eq("entraObjectId", `scim:${match[2]}`))
         .take(10);
     } else {
-      rows = await ctx.db.query("directoryPeople").withIndex("by_tenant", (q) => q.eq("tenantId", args.tenantId)).take(5000);
+      // Only SCIM rows ("scim:…" object ids sort between "scim:" and "scim;"), so a large
+      // Entra-synced directory no longer crowds them out (#173).
+      rows = await ctx.db
+        .query("directoryPeople")
+        .withIndex("by_tenant_and_object", (q) =>
+          q.eq("tenantId", args.tenantId).gte("entraObjectId", "scim:").lt("entraObjectId", "scim;"),
+        )
+        .take(SCIM_LIST_SCAN_CAP);
     }
     const scimRows = rows.filter((row) => row.entraObjectId.startsWith("scim:") && row.status !== "departed");
     const page = scimRows.slice(startIndex - 1, startIndex - 1 + count);
@@ -187,6 +197,15 @@ async function writePerson(
     .take(5);
   if (clash.some((row) => row._id !== existing?._id && row.entraObjectId.startsWith("scim:") && row.status !== "departed")) {
     return { error: scimError(409, "A user with that userName already exists.", "uniqueness") };
+  }
+  if (existing && input.externalId && existing.entraObjectId !== `scim:${input.externalId}`) {
+    const taken = await ctx.db
+      .query("directoryPeople")
+      .withIndex("by_tenant_and_object", (q) => q.eq("tenantId", tenantId).eq("entraObjectId", `scim:${input.externalId}`))
+      .take(5);
+    if (taken.some((row) => row._id !== existing._id && row.status !== "departed")) {
+      return { error: scimError(409, "A user with that externalId already exists.", "uniqueness") };
+    }
   }
   const displayName =
     input.displayName ?? ([input.givenName, input.familyName].filter(Boolean).join(" ") || input.email || userName);
@@ -295,6 +314,12 @@ async function validMembers(ctx: QueryCtx | MutationCtx, tenantId: Id<"tenants">
   return members;
 }
 
+/** Whether another group in the company already uses this displayName. */
+async function groupNameTaken(ctx: QueryCtx | MutationCtx, tenantId: Id<"tenants">, displayName: string, ignore?: Id<"scimGroups">) {
+  const rows = await ctx.db.query("scimGroups").withIndex("by_company", (q) => q.eq("tenantId", tenantId)).take(1000);
+  return rows.some((row) => row._id !== ignore && row.displayName === displayName);
+}
+
 async function loadGroup(ctx: QueryCtx | MutationCtx, tenantId: Id<"tenants">, id: string) {
   const groupId = ctx.db.normalizeId("scimGroups", id);
   const group = groupId ? await ctx.db.get(groupId) : null;
@@ -335,8 +360,7 @@ export const createGroup = internalMutation({
     const body = args.body && typeof args.body === "object" ? (args.body as Record<string, unknown>) : {};
     const displayName = typeof body.displayName === "string" ? body.displayName.trim().slice(0, 200) : "";
     if (!displayName) return scimError(400, "displayName is required.", "invalidValue");
-    const existing = await ctx.db.query("scimGroups").withIndex("by_company", (q) => q.eq("tenantId", args.tenantId)).take(1000);
-    if (existing.some((row) => row.displayName === displayName)) return scimError(409, "A group with that displayName already exists.", "uniqueness");
+    if (await groupNameTaken(ctx, args.tenantId, displayName)) return scimError(409, "A group with that displayName already exists.", "uniqueness");
     const now = Date.now();
     const groupId = await ctx.db.insert("scimGroups", {
       tenantId: args.tenantId,
@@ -357,6 +381,9 @@ export const replaceGroup = internalMutation({
     if (!group) return scimError(404, "Group not found.");
     const body = args.body && typeof args.body === "object" ? (args.body as Record<string, unknown>) : {};
     const displayName = typeof body.displayName === "string" && body.displayName.trim() ? body.displayName.trim().slice(0, 200) : group.displayName;
+    if (displayName !== group.displayName && (await groupNameTaken(ctx, args.tenantId, displayName, group._id))) {
+      return scimError(409, "A group with that displayName already exists.", "uniqueness");
+    }
     await ctx.db.patch(group._id, { displayName, memberIds: await validMembers(ctx, args.tenantId, memberIdsFrom(body.members)), updatedAt: Date.now() });
     return { status: 200, body: presentScimGroup((await ctx.db.get(group._id))!, args.baseUrl) };
   },
@@ -369,6 +396,9 @@ export const patchGroup = internalMutation({
     if (!group) return scimError(404, "Group not found.");
     const body = args.body && typeof args.body === "object" ? (args.body as Record<string, unknown>) : {};
     const next = applyGroupPatch({ displayName: group.displayName, members: group.memberIds }, body.Operations);
+    if (next.displayName !== group.displayName && (await groupNameTaken(ctx, args.tenantId, next.displayName, group._id))) {
+      return scimError(409, "A group with that displayName already exists.", "uniqueness");
+    }
     await ctx.db.patch(group._id, { displayName: next.displayName, memberIds: await validMembers(ctx, args.tenantId, next.members), updatedAt: Date.now() });
     // Entra expects 204 for a group PATCH; returning the group is also allowed.
     return { status: 200, body: presentScimGroup((await ctx.db.get(group._id))!, args.baseUrl) };

@@ -9,6 +9,15 @@ export type HostResolution =
 const PLATFORM_LABELS = new Set(["platform", "admin"]);
 const APEX_LABELS = new Set(["www", "app"]);
 
+/** `decodeURIComponent` that returns null on malformed percent-encoding instead of throwing (#173). */
+export function safeDecodeURIComponent(value: string): string | null {
+  try {
+    return decodeURIComponent(value);
+  } catch {
+    return null;
+  }
+}
+
 function firstHost(value: string) {
   return value.split(",")[0]?.trim().toLowerCase() ?? "";
 }
@@ -20,9 +29,10 @@ function queryValue(search: string, key: string) {
       continue;
     }
     const eq = part.indexOf("=");
-    const name = decodeURIComponent(eq === -1 ? part : part.slice(0, eq));
+    const name = safeDecodeURIComponent(eq === -1 ? part : part.slice(0, eq));
     if (name === key) {
-      return decodeURIComponent(eq === -1 ? "" : part.slice(eq + 1));
+      // A malformed value counts as missing.
+      return safeDecodeURIComponent(eq === -1 ? "" : part.slice(eq + 1));
     }
   }
   return null;
