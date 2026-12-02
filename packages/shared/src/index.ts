@@ -600,6 +600,7 @@ export {
   hasBackendWording,
   normalizeErrorCode,
   readError,
+  reportFailure,
   setErrorReporter,
   stripBackendWording,
   type ErrorReport,

@@ -2,7 +2,7 @@ import { createFileRoute, useRouterState } from "@tanstack/react-router";
 import { AuthHeading, AuthLayout } from "~/components/auth/auth-layout";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
-import { authClient } from "~/lib/auth-client";
+import { signOutAndGo } from "~/lib/sign-out";
 
 declare module "@tanstack/react-router" {
   interface HistoryState {
@@ -38,13 +38,7 @@ function AccessDeniedPage() {
         variant="outline"
         className="w-fit"
         onClick={() => {
-          void authClient.signOut({
-            fetchOptions: {
-              onSuccess: () => {
-                window.location.assign("/sign-in");
-              },
-            },
-          });
+          void signOutAndGo("/sign-in");
         }}
       >
         Sign out

@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import {
   bytesToBase64,
+  redirectMaxAge,
   companyIconLinks,
   companyIconPath,
   DEFAULT_ICON_LINKS,
@@ -130,4 +131,13 @@ test("manifest icon plan: default PNGs without an icon, own background first, th
   assert.equal(own.kind === "tile" && own.backgroundColor, "#ffeedd");
   const noBrand = manifestIconPlan(logo, "maskable", "not-a-color");
   assert.equal(noBrand.kind === "tile" && noBrand.backgroundColor, "#ffffff");
+});
+
+test("a redirect to an expiring file link is not cached past its expiry", () => {
+  const now = 1_000_000_000_000;
+  assert.equal(redirectMaxAge("https://nidus.sh/files/branding/a.png?sig=x", 86400, now), 86400);
+  assert.equal(redirectMaxAge(`https://nidus.sh/files/k?exp=${now + 3_600_000}&sig=x`, 86400, now), 3540);
+  assert.equal(redirectMaxAge(`https://nidus.sh/files/k?exp=${now + 30_000}&sig=x`, 86400, now), 0);
+  assert.equal(redirectMaxAge(`https://nidus.sh/files/k?exp=${now - 1}&sig=x`, 300, now), 0);
+  assert.equal(redirectMaxAge("/favicon.svg", 300, now), 300);
 });

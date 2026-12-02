@@ -38,6 +38,7 @@ import { Breadcrumb, BreadcrumbItem, BreadcrumbLink, BreadcrumbList, BreadcrumbP
 import { Separator } from "~/components/ui/separator";
 import { Tooltip, TooltipContent, TooltipTrigger } from "~/components/ui/tooltip";
 import { authClient } from "~/lib/auth-client";
+import { signOutAndGo } from "~/lib/sign-out";
 import { CompanyLogo } from "~/components/company-logo";
 import { MyColorsContext, type MyColorsValue } from "~/lib/my-colors";
 import { useCompanyTheme } from "~/hooks/use-company-theme";
@@ -625,7 +626,7 @@ function UserMenu({
 }
 
 function signOutToSignIn() {
-  void authClient.signOut({ fetchOptions: { onSuccess: () => window.location.assign("/sign-in") } });
+  void signOutAndGo("/sign-in");
 }
 
 /** Ends the demo session and goes back to the marketing home, even if sign-out fails. */

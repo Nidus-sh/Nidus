@@ -79,3 +79,10 @@ test("Help & docs links to the apex from a company host and stays relative elsew
     "http://nidus.localhost:43123/doc/people",
   );
 });
+
+test("the longest matching app path wins", () => {
+  assert.equal(docSlugForAppPath("/admin/api"), "api");
+  assert.equal(docSlugForAppPath("/admin/api/keys"), "api");
+  assert.equal(docSlugForAppPath("/admin/billing"), "billing");
+  assert.equal(docSlugForAppPath("/admin"), "admin");
+});

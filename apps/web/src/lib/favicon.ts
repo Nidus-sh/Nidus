@@ -182,3 +182,19 @@ export function manifestIconPlan(
   }
   return { kind: "tile", url: icon.url, contentType: type, backgroundColor: own, tile: MANIFEST_ANY_TILE };
 }
+
+/**
+ * Cache time for a redirect to `location`. A signed file link with `exp`
+ * (milliseconds) must not be cached past its expiry, so the time is clamped
+ * to end a minute before it. Branding links have no `exp` and keep `maxAge`.
+ */
+export function redirectMaxAge(location: string, maxAge: number, now = Date.now()): number {
+  let exp: number;
+  try {
+    exp = Number(new URL(location, "https://nidus.invalid").searchParams.get("exp") ?? NaN);
+  } catch {
+    return maxAge;
+  }
+  if (!Number.isFinite(exp)) return maxAge;
+  return Math.max(0, Math.min(maxAge, Math.floor((exp - now) / 1000) - 60));
+}

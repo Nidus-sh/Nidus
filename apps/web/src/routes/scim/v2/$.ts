@@ -1,4 +1,5 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { readLimitedText } from "~/lib/request-body";
 import { WORKER_PROOF_HEADER, workerProof } from "~/lib/worker-proxy";
 
 /**
@@ -13,8 +14,8 @@ async function forward(request: Request) {
   }
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
-  const body = method === "GET" || method === "DELETE" ? undefined : await request.text();
-  if (body && body.length > 100_000) {
+  const body = method === "GET" || method === "DELETE" ? undefined : await readLimitedText(request, 100_000);
+  if (body === null) {
     return new Response(JSON.stringify({ detail: "Request is too large." }), { status: 413, headers: { "content-type": "application/scim+json" } });
   }
   // Convex trusts x-forwarded-host (for SCIM meta.location) only with the Worker's proof.

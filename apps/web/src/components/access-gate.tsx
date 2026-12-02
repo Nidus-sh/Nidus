@@ -2,13 +2,14 @@ import { api } from "@itam/convex/api";
 import { sanitizeReturnPath } from "@itam/shared";
 import type { ReactNode } from "react";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
-import { useEffect, useRef, useState } from "react";
+import { useCallback, useEffect, useRef, useState } from "react";
 import { Navigate, useLoaderData, useRouteContext, useRouterState } from "@tanstack/react-router";
 import { effectiveColors } from "~/lib/brand-theme";
 import { AppShell } from "~/components/app-shell";
 import { ChangePasswordScreen } from "~/components/change-password-screen";
 import { accessGateDecision, backgroundRefreshFailure, cleanRefreshError, revokedSessionAction } from "~/lib/access-gate-state";
 import { authClient } from "~/lib/auth-client";
+import { signOutAndGo } from "~/lib/sign-out";
 import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { identifyAnalyticsUser } from "~/lib/analytics";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
@@ -59,8 +60,25 @@ export function AccessGate({ children }: { children: ReactNode }) {
     }
   }, [access?.status, access?.user, access?.company]);
 
+  // A result is handled the same way wherever the refresh started: "synced"
+  // clears the warning, "denied" and "error" show the server's reason.
+  const applyResult = useCallback((result: { status: "synced" | "denied" | "error"; message?: string }) => {
+    if (!mounted.current) return;
+    setRefreshError(result.status === "synced" ? null : (result.message ?? "Access check failed."));
+  }, []);
+  const showThrown = useCallback((error: unknown) => {
+    if (!mounted.current) return;
+    setRefreshError(cleanRefreshError(error instanceof Error ? error.message : "Access check failed."));
+  }, []);
+  // Stable, so the shell's 15-minute timer is not restarted on every render.
+  const refreshAccess = useCallback(() => {
+    void refresh({}).then(applyResult, showThrown);
+  }, [refresh, applyResult, showThrown]);
+
   useEffect(() => {
-    if (access === undefined || access.status === "signed_out" || access.status === "password_change_required" || attempted) {
+    // Wait for the browser's Convex session: with the server snapshot in hand,
+    // `access` is known before the token attaches, and the action would run signed out.
+    if (authLoading || access === undefined || access.status === "signed_out" || access.status === "password_change_required" || attempted) {
       return;
     }
     setAttempted(true);
@@ -70,9 +88,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         .then((result) => {
           // "denied" (for example a platform operator session on a company page)
           // never turns into a role, so leave the spinner and show the reason.
-          if (mounted.current && result.status !== "synced") {
-            setRefreshError(result.message);
-          }
+          if (result.status !== "synced") applyResult(result);
         })
         .catch((error: unknown) => {
           if (!mounted.current) return;
@@ -92,7 +108,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
         });
     };
     run(0);
-  }, [access, attempted, refresh]);
+  }, [access, attempted, authLoading, refresh, applyResult]);
 
   if (decision === "loading" || !access || (access.status === "pending" && !refreshError)) {
     return (
@@ -133,11 +149,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
       company={access.company ? effectiveColors(access.company, access.appearance) : null}
       companyColors={access.company ? { primaryColor: access.company.primaryColor, accentColor: access.company.accentColor } : null}
       appearance={access.appearance ?? null}
-      onRefreshAccess={() => {
-        void refresh({}).catch((error: unknown) => {
-          setRefreshError(cleanRefreshError(error instanceof Error ? error.message : "Access check failed."));
-        });
-      }}
+      onRefreshAccess={refreshAccess}
     >
       {refreshError ? (
         <Alert className="mb-4">
@@ -151,15 +163,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
                 size="sm"
                 onClick={() => {
                   setRefreshError(null);
-                  void refresh({})
-                    .then((result) => {
-                      if (result.status === "error") {
-                        setRefreshError(result.message);
-                      }
-                    })
-                    .catch((error: unknown) => {
-                      setRefreshError(cleanRefreshError(error instanceof Error ? error.message : "Access check failed."));
-                    });
+                  refreshAccess();
                 }}
               >
                 Check again
@@ -169,13 +173,7 @@ export function AccessGate({ children }: { children: ReactNode }) {
                 variant="ghost"
                 size="sm"
                 onClick={() => {
-                  void authClient.signOut({
-                    fetchOptions: {
-                      onSuccess: () => {
-                        window.location.assign("/sign-in");
-                      },
-                    },
-                  });
+                  void signOutAndGo("/sign-in");
                 }}
               >
                 Sign out
