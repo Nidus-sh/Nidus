@@ -9,6 +9,7 @@ import { Platform } from "react-native";
 import { ActionRow, Field, FormScreen, Note, PrimaryButton, Section, SectionFooter } from "~/components/ui";
 import * as Auth from "~/lib/auth";
 import { errorMessage } from "~/lib/data";
+import { cleanCompanySlug } from "~/lib/safety";
 import { LAST_COMPANY_KEY, LAST_EMAIL_KEY, signupToken, useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 
@@ -46,7 +47,7 @@ export default function CreateCompanyScreen() {
   const [sentTo, setSentTo] = useState<string | null>(null);
   const [pastedLink, setPastedLink] = useState("");
 
-  const cleanSlug = slug.trim().toLowerCase();
+  const cleanSlug = cleanCompanySlug(slug);
   const cleanEmail = email.trim().toLowerCase();
   const emailLooksValid = cleanEmail.includes("@") && cleanEmail.includes(".") && !cleanEmail.includes(" ");
   const problem = passwordProblem(password, cleanEmail);

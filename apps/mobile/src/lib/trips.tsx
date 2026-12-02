@@ -3,6 +3,7 @@ import * as Location from "expo-location";
 import * as TaskManager from "expo-task-manager";
 import { useSyncExternalStore } from "react";
 import { Platform } from "react-native";
+import { boundCache } from "./safety";
 import { endTripActivity, showTripActivity } from "./trip-activity";
 
 /**
@@ -20,6 +21,8 @@ const TASK = "nidus-gps-trip";
 /** About 200 ft: a stop this close to a company location uses that location. */
 const NEARBY_METERS = 61;
 export const MAX_STOPS = 10;
+/** Geocoded company addresses kept on the device. */
+const MAX_CACHED_PLACES = 200;
 
 export type Phase = "idle" | "starting" | "tracking" | "paused" | "stopped" | "denied" | "unavailable";
 export type PlaceDraft = { name: string; address?: string | null; locationId?: string | null };
@@ -142,10 +145,15 @@ TaskManager.defineTask<{ locations: Location.LocationObject[] }>(TASK, async ({ 
   for (const location of data?.locations ?? []) add(location);
 });
 
+/** True while the trip that asked for updates is still the one starting or tracking (not stopped or reset meanwhile). */
+const stillRunning = (startedAt: number | null) => running() && state.startedAt === startedAt;
+
 async function beginUpdates() {
+  const startedAt = state.startedAt;
   const foreground = await Location.requestForegroundPermissionsAsync();
   if (!foreground.granted) {
-    set({ phase: "denied", error: "Allow location for Nidus in Settings to track a trip." });
+    // A failure only marks the trip that asked; one stopped meanwhile keeps its distance and stays saveable.
+    if (stillRunning(startedAt)) set({ phase: "denied", error: "Allow location for Nidus in Settings to track a trip." });
     return false;
   }
   // Background ("Always" on iOS) keeps counting with the screen off; without it the trip still counts while Nidus is open.
@@ -163,9 +171,14 @@ async function beginUpdates() {
         killServiceOnDestroy: false,
       },
     });
+    // Stopped (or reset) while the updates were starting: turn them back off.
+    if (!stillRunning(startedAt)) {
+      await endUpdates();
+      return false;
+    }
     return true;
   } catch (caught) {
-    set({ phase: "unavailable", error: caught instanceof Error ? caught.message : String(caught) });
+    if (stillRunning(startedAt)) set({ phase: "unavailable", error: caught instanceof Error ? caught.message : String(caught) });
     return false;
   }
 }
@@ -219,7 +232,8 @@ async function companyPlace(point: TripPoint) {
     const meters = metersBetween(point, { latitude: spot[0], longitude: spot[1] });
     if (meters <= NEARBY_METERS && meters < (best?.meters ?? Number.POSITIVE_INFINITY)) best = { place, meters };
   }
-  await AsyncStorage.setItem(COORDINATES_KEY, JSON.stringify(cache)).catch(() => undefined);
+  // Only found addresses are cached (a failed lookup is tried again), and the cache stays bounded.
+  await AsyncStorage.setItem(COORDINATES_KEY, JSON.stringify(boundCache(cache, MAX_CACHED_PLACES))).catch(() => undefined);
   return best?.place ?? null;
 }
 
@@ -278,6 +292,13 @@ export const trips = {
   },
   /** Forgets the trip (after it was saved or discarded). */
   reset,
+  /** Sign-out: forgets the trip, the company's places and their cached coordinates. */
+  async clearForSignOut() {
+    await reset();
+    places = null;
+    loadPlaces = null;
+    await AsyncStorage.removeItem(COORDINATES_KEY).catch(() => undefined);
+  },
   setFormOpen(open: boolean) {
     set({ formOpen: open }, false);
   },

@@ -4,7 +4,7 @@ import { Picker, Switch } from "@expo/ui";
 import { useAction, useConvex } from "convex/react";
 import * as ImagePicker from "expo-image-picker";
 import { Stack, useLocalSearchParams, useRouter } from "expo-router";
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import { Alert } from "react-native";
 import { DateRow } from "~/components/date-row";
 import { GpsTripSection } from "~/components/gps-trip";
@@ -63,6 +63,7 @@ export default function TripFormSheet() {
   const [notes, setNotes] = useState("");
   const [tolls, setTolls] = useState("");
   const [photos, setPhotos] = useState<string[]>([]);
+  const savedProgress = useRef<{ tripId?: string; photosDone: number }>({ photosDone: 0 });
   const [calculating, setCalculating] = useState(false);
   const [calculated, setCalculated] = useState<string[] | null>(null);
   const [formKey, setFormKey] = useState(0);
@@ -207,19 +208,25 @@ export default function TripFormSheet() {
       expenseMinor: tollsMinor && tollsMinor > 0 ? Math.round(tollsMinor * 100) : undefined,
       submit: submit || undefined,
     };
+    // How far this save got: a retry (or the offline draft) carries on instead of saving the trip twice.
+    const progress = savedProgress.current;
     try {
-      const saved = await convex.mutation(api.mileage.create, input as never);
-      const tripId = (saved as { tripId: string }).tripId;
-      for (const [index, uri] of photos.entries()) {
-        const { uploadUrl } = await convex.mutation(api.mileage.uploadUrl, { tripId: tripId as Id<"mileageTrips">, kind: "photo" });
-        const storageId = await uploadToSignedUrl(uploadUrl, uri, "image/jpeg");
-        await convex.mutation(api.mileage.recordFile, { tripId: tripId as Id<"mileageTrips">, kind: "photo", storageId, fileName: `trip-${index + 1}.jpg`, contentType: "image/jpeg" });
+      if (!progress.tripId) {
+        const saved = await convex.mutation(api.mileage.create, input as never);
+        progress.tripId = (saved as { tripId: string }).tripId;
+      }
+      const tripId = progress.tripId as Id<"mileageTrips">;
+      for (let index = progress.photosDone; index < photos.length; index += 1) {
+        const { uploadUrl } = await convex.mutation(api.mileage.uploadUrl, { tripId, kind: "photo" });
+        const storageId = await uploadToSignedUrl(uploadUrl, photos[index], "image/jpeg");
+        await convex.mutation(api.mileage.recordFile, { tripId, kind: "photo", storageId, fileName: `trip-${index + 1}.jpg`, contentType: "image/jpeg" });
+        progress.photosDone = index + 1;
       }
       if (measure === "gps") await trip.reset();
       router.back();
     } catch (caught) {
       if (isOffline(caught) && draftAccount) {
-        await addDraft("trip", draftAccount, input, photos);
+        await addDraft("trip", draftAccount, input, photos, { tripId: progress.tripId, photosDone: progress.photosDone });
         if (measure === "gps") await trip.reset();
         Alert.alert("Saved on this device", "Nidus couldn't be reached. The trip is sent when you're back online.");
         router.back();

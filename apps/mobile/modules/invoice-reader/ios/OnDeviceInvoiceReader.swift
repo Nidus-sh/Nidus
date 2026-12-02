@@ -303,7 +303,10 @@ enum OnDeviceInvoiceReader {
             let t = value.trimmingCharacters(in: .whitespacesAndNewlines)
             return t.isEmpty ? nil : t
         }
-        func amount(_ value: Double) -> Double? { value.isFinite && value > 0 ? value : nil }
+        /// Model output is checked before use: a NaN, infinite, negative or absurd amount is dropped.
+        func amount(_ value: Double) -> Double? { value.isFinite && value > 0 && value < 1_000_000_000 ? value : nil }
+        /// A quantity the model made up (NaN, infinite, zero, negative, huge) counts as one, so `Int(_:)` can't trap.
+        func count(_ value: Double) -> Double { value.isFinite && value >= 1 && value <= 100_000 ? value.rounded(.down) : 1 }
 
         var seen = Set<String>()
         var out: [DeviceInvoiceRead.Line] = []
@@ -313,17 +316,18 @@ enum OnDeviceInvoiceReader {
             let serials = Array(NSOrderedSet(array: line.serialNumbers.compactMap(text).filter(appears))) as? [String] ?? []
             var part = text(line.partNumber).flatMap { appears($0) ? $0 : nil }
             // Rows read without column breaks run the quantity into the part number ("6 HP-CF259A").
-            let quantityPrefix = "\(Int(line.quantity)) "
+            let readQuantity = count(line.quantity)
+            let quantityPrefix = "\(Int(readQuantity)) "
             if let p = part, p.hasPrefix(quantityPrefix) { part = text(String(p.dropFirst(quantityPrefix.count))) }
             for prefix in [quantityPrefix, part.map { "\($0) " }].compactMap({ $0 }) where description.hasPrefix(prefix) {
                 description = text(String(description.dropFirst(prefix.count))) ?? description
             }
-            var quantity = line.quantity
+            var quantity = readQuantity
             let (unitPrice, lineTotal) = rescale(unit: amount(line.unitPrice), total: amount(line.lineTotal), quantity: quantity, printed: printed)
             // OCR often drops a lone digit in the quantity column; the amounts still say how many there were.
             if let unitPrice, let lineTotal, unitPrice > 0, abs(unitPrice * quantity - lineTotal) > max(0.02, lineTotal * 0.01) {
                 let derived = (lineTotal / unitPrice).rounded()
-                if derived >= 1, abs(derived * unitPrice - lineTotal) <= max(0.02, lineTotal * 0.005) { quantity = derived }
+                if derived >= 1, derived <= 100_000, abs(derived * unitPrice - lineTotal) <= max(0.02, lineTotal * 0.005) { quantity = derived }
             }
             let key = "\(description.lowercased())|\(part ?? "")|\(line.quantity)|\(line.lineTotal)"
             if !seen.insert(key).inserted { continue }
@@ -373,9 +377,10 @@ enum OnDeviceInvoiceReader {
 
 // MARK: - Text extraction
 
-enum InvoiceText {
+/// Off the main actor: parsing, rendering and OCR of up to 12 pages would otherwise freeze the screen.
+nonisolated enum InvoiceText {
     /// The invoice's text, one printed row per line. PDFs use their own text layer; scanned pages and photos use OCR.
-    static func extract(data: Data, contentType: String) async throws -> String {
+    @concurrent static func extract(data: Data, contentType: String) async throws -> String {
         if contentType == "application/pdf" {
             guard let document = PDFDocument(data: data) else {
                 throw NidusError(message: "This PDF could not be opened.")

@@ -15,6 +15,9 @@ import {
 } from "react";
 import * as Auth from "./auth";
 import { type Backend, saveBackend, savedBackend } from "./backend";
+import { clearAccountDrafts } from "./drafts";
+import { countDraftKey, endsSession, singleFlight } from "./safety";
+import { trips } from "./trips";
 import { clearLegacySession, readLegacySession } from "../../modules/nidus-native/src";
 
 export type MyAccess = FunctionReturnType<typeof api.authz.getMyAccess>;
@@ -150,6 +153,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const jwt = useRef<{ value: string; expires: number } | null>(null);
   // Queries wait until Convex has accepted this session's JWT; before that they run signed out.
   const [authed, setAuthed] = useState<string | null>(null);
+  // Bumped to hand Convex the fetcher again after a temporary failure (no signal, a 5xx, a 403).
+  const [authAttempt, setAuthAttempt] = useState(0);
+  const authFailures = useRef(0);
   useEffect(() => {
     jwt.current = null;
     setAuthed(null);
@@ -158,25 +164,49 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       client.clearAuth();
       return;
     }
+    // Why the last fetch failed: only a 401 ends the session.
+    let failure: "unauthorized" | "temporary" | null = null;
+    let retry: ReturnType<typeof setTimeout> | null = null;
+    // Requests that start together after expiry share one call to convex/token.
+    const fetchFresh = singleFlight(async () => {
+      const value = await Auth.convexToken(backend, token);
+      jwt.current = { value, expires: jwtExpiry(value) ?? Date.now() + 5 * 60_000 };
+      return value;
+    });
     client.setAuth(
       async ({ forceRefreshToken }) => {
-      const cached = jwt.current;
-      if (!forceRefreshToken && cached && cached.expires - Date.now() > 60_000) return cached.value;
-      try {
-        const value = await Auth.convexToken(backend, token);
-        jwt.current = { value, expires: jwtExpiry(value) ?? Date.now() + 5 * 60_000 };
-        return value;
-      } catch (error) {
-        if (error instanceof Auth.NidusError && error.status === 401) void endSession(false);
-        return null;
-      }
+        const cached = jwt.current;
+        if (!forceRefreshToken && cached && cached.expires - Date.now() > 60_000) return cached.value;
+        try {
+          const value = await fetchFresh();
+          failure = null;
+          return value;
+        } catch (error) {
+          failure = endsSession(error) ? "unauthorized" : "temporary";
+          return null;
+        }
       },
       (isAuthenticated) => {
-        if (isAuthenticated) setAuthed(token);
-        else void endSession(false);
+        if (isAuthenticated) {
+          authFailures.current = 0;
+          setAuthed(token);
+          return;
+        }
+        if (failure === "temporary") {
+          // Keep the session; try again in a while (5 s, then up to a minute).
+          const delay = Math.min(60_000, 5_000 * 2 ** Math.min(authFailures.current, 4));
+          authFailures.current += 1;
+          retry = setTimeout(() => setAuthAttempt((n) => n + 1), delay);
+          return;
+        }
+        // A 401, or Convex refused a fresh token: the session is over.
+        void endSession(false);
       },
     );
-  }, [backend, client, token, endSession]);
+    return () => {
+      if (retry) clearTimeout(retry);
+    };
+  }, [backend, client, token, endSession, authAttempt]);
 
   if (!backend || !client || !restored) {
     return null;
@@ -285,7 +315,16 @@ function AccessProvider(props: {
         const rotated = await Auth.changePassword(backend, token, currentPassword, next);
         if (rotated) await persist(rotated, demo);
       },
-      signOut: () => endSession(true),
+      signOut: async () => {
+        // Nothing of this person's stays on the device: the trip, cached company places, and unsent drafts.
+        const account = current?.user?.id ? `${backend.id}:${current.user.id}` : null;
+        await trips.clearForSignOut().catch(() => undefined);
+        if (account) {
+          await clearAccountDrafts(account).catch(() => undefined);
+          await AsyncStorage.removeItem(countDraftKey(account)).catch(() => undefined);
+        }
+        await endSession(true);
+      },
       pushToken: props.pushToken,
       pendingSignupToken: props.pendingSignupToken,
       setPendingSignupToken: props.setPendingSignupToken,
@@ -295,14 +334,4 @@ function AccessProvider(props: {
   return <SessionContext.Provider value={value}>{props.children}</SessionContext.Provider>;
 }
 
-/** The token in a `https://nidus.sh/start/confirm?token=…` link, or null for any other URL. */
-export function signupToken(url: string) {
-  try {
-    const parsed = new URL(url);
-    if (parsed.pathname !== "/start/confirm") return null;
-    const token = parsed.searchParams.get("token");
-    return token && token.length >= 20 && token.length <= 128 ? token : null;
-  } catch {
-    return null;
-  }
-}
+export { signupToken } from "./safety";

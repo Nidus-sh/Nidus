@@ -1737,3 +1737,21 @@ The month-end zip holds the invoices dated in the month, plus the invoice behind
 - **Bad percent-encoding** no longer throws a 500. Shared `safeDecodeURIComponent` returns null: the Public API answers 400 for a bad path, a bad cookie counts as missing, and a bad preview query value is ignored (`http.ts`, shared `host.ts`).
 - Regression tests: `logicFixes173.test.ts`.
 - `ws` is pinned to 8.23.1 through a pnpm override (high advisory, via `convex` in `apps/mobile`), so `pnpm audit` passes.
+
+## 2026-12-01: Expo app checked against the Swift app's bugs (#175)
+
+Each item from the Swift audit was checked in `apps/mobile` (2.1.2, build 51). Pure checks live in `src/lib/safety.ts` with tests in `safety.test.ts` (vitest).
+
+1. **Typed and server data**: company slugs go through `cleanCompanySlug` (`a-z`, `0-9`, inner dashes) before any URL (sign-in, create company, `ssoOrigin`). A person's email opens Mail only when `mailtoUrl` sees a plain address.
+2. **403 is not sign-out**: the Convex token fetcher ends the session only on a 401 (`endsSession`), or when Convex refuses a fresh token. A network failure, 5xx or 403 keeps the session and tries again after 5 s, doubling up to a minute.
+3. **Cancelled requests**: an aborted fetch is passed on as is (not "Could not reach Nidus"), and `useRun` shows no alert for it.
+4. **One refresh at a time**: `singleFlight` shares one `convex/token` call between callers.
+5. **Drafts per account**: the stock count draft is now keyed `backend:userId` (`countDraftKey`), like offline drafts. It was keyed by backend only.
+6. **Sign-out** deletes this person's tracked trip, the company places and their geocoded coordinates (`trips.clearForSignOut`), unsent drafts and the count draft. The account screen asks first when there is unsent work. A session that expires (401) keeps them, so the person can sign back in and send them. A trip stopped while location updates are still starting keeps its state and turns the updates off. The geocode cache holds at most 200 addresses and never stores a failed lookup.
+7. **No photo loss**: offline trip sync deleted the draft's photos before uploading them. Each photo is now deleted only after `recordFile` succeeds. The draft records `tripId` and `photosDone`, so a retry sends only what is left and never saves the trip twice. The trip form does the same when a photo fails after the trip was saved.
+8. **Deep links**: signup confirm links and the Microsoft return are accepted only on `https://nidus.sh` (exact host, no port), or `nidus://sso` on dev builds.
+9. **PKCE** uses `expo-crypto` and fails with a message if the device gives no random bytes. No fallback.
+10. **Camera**: the torch turns on only after the camera is ready. A busy camera shows a message (`onMountError`). Scan codes already used the shared `normalizeScanCode`.
+11. **Invoice reading**: `InvoiceText.extract` is `nonisolated` and `@concurrent`, so PDF parsing, page rendering and OCR run off the main actor. Model output is checked: a NaN, infinite, zero or huge quantity counts as 1 (Swift's `Int(_:)` trapped on NaN), and an amount outside 0 to 1 billion is dropped. The desktop helper compiles the same file.
+
+Not done yet: running these on an iOS and an Android device before the first Expo release.

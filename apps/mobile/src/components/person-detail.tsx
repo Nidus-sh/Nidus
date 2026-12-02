@@ -8,6 +8,7 @@ import { useLive, useMutation, useRun } from "~/lib/data";
 import { formatDate, whole } from "~/lib/format";
 import { useRecents } from "~/lib/recents";
 import { routes } from "~/lib/routes";
+import { mailtoUrl } from "~/lib/safety";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 import { PersonReceipts } from "./receipts";
@@ -52,6 +53,8 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
   const past = data.history.filter((row) => row.status !== "active");
   const hasAccount = subject.kind === "account" ? true : (directoryHoldings.data?.hasAccount ?? false);
   const email = person?.email ?? person?.userPrincipalName ?? dir?.person.mail ?? dir?.person.userPrincipalName ?? null;
+  // Directory data comes from Entra; open Mail only for a plain address.
+  const mailto = mailtoUrl(email);
 
   const editField = (key: string, label: string, value: string | null) => {
     if (!dir?.canEdit || !personId) return;
@@ -88,7 +91,7 @@ export function PersonDetail({ subject, personId }: { subject: Subject; personId
         </Section>
 
         <Section>
-          {email ? <InfoRow label="Email" value={email} onPress={() => void Linking.openURL(`mailto:${email}`)} /> : null}
+          {email ? <InfoRow label="Email" value={email} onPress={mailto ? () => void Linking.openURL(mailto).catch(() => undefined) : undefined} /> : null}
           {person?.lifecycle && subject.kind === "account" ? (
             can("assets.assign") ? (
               <Picker

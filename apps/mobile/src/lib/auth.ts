@@ -1,5 +1,6 @@
 import * as Crypto from "expo-crypto";
 import { type Backend, ssoOrigin, usesUniversalLinkCallback } from "./backend";
+import { isCancelled } from "./safety";
 
 /**
  * Better Auth on the Convex site (`https://<deployment>.convex.site/api/auth`).
@@ -39,7 +40,9 @@ async function send(backend: Backend, path: string, options: SendOptions = {}) {
       body: options.json === undefined ? undefined : JSON.stringify(options.json),
       credentials: "omit",
     });
-  } catch {
+  } catch (error) {
+    // Called off on purpose: pass it on as is, so it isn't shown as "Could not reach Nidus".
+    if (isCancelled(error)) throw error;
     throw new NidusError(NETWORK_ERROR);
   }
   const text = await response.text();
@@ -119,8 +122,18 @@ function base64Url(bytes: Uint8Array) {
   return btoa(binary).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 
+/** Fails loudly: there is no fallback to a weaker random source. */
 export async function createPkce() {
-  const verifier = base64Url(Crypto.getRandomBytes(32));
+  let bytes: Uint8Array;
+  try {
+    bytes = Crypto.getRandomBytes(32);
+  } catch {
+    throw new NidusError("This device could not start a secure sign-in. Try again.");
+  }
+  if (!(bytes instanceof Uint8Array) || bytes.length !== 32) {
+    throw new NidusError("This device could not start a secure sign-in. Try again.");
+  }
+  const verifier = base64Url(bytes);
   const digest = await Crypto.digest(Crypto.CryptoDigestAlgorithm.SHA256, new TextEncoder().encode(verifier));
   return { verifier, challenge: base64Url(new Uint8Array(digest)) };
 }
