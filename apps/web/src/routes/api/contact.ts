@@ -7,6 +7,7 @@ import {
   handleContact,
   type ContactMail,
 } from "~/lib/contact-request";
+import { readLimitedText } from "~/lib/request-body";
 import { WORKER_PROOF_HEADER, workerProof } from "~/lib/worker-proxy";
 
 type MailBinding = { send: (message: ContactMail) => Promise<unknown> };
@@ -72,12 +73,8 @@ async function post(request: Request) {
   if (origin && !sameHost(origin, request.url)) {
     return json(403, { ok: false, message: "Cross-site form posts are not allowed." });
   }
-  const length = Number(request.headers.get("content-length") ?? "0");
-  if (length > CONTACT_BODY_MAX_BYTES) {
-    return json(413, { ok: false, message: "That message is too long." });
-  }
-  const raw = await request.text();
-  if (raw.length > CONTACT_BODY_MAX_BYTES) {
+  const raw = await readLimitedText(request, CONTACT_BODY_MAX_BYTES);
+  if (raw === null) {
     return json(413, { ok: false, message: "That message is too long." });
   }
   let body: unknown;

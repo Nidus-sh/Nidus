@@ -53,12 +53,11 @@ export function isIosSafari(userAgent: string, maxTouchPoints: number): boolean 
 export function startPwa() {
   if (started || typeof window === "undefined") return;
   started = true;
-  state = {
-    canPrompt: false,
+  // Through set(), so components that subscribed before this ran (the shell's install item) see it.
+  set({
     standalone: isStandalone(),
     iosSafari: isIosSafari(navigator.userAgent, navigator.maxTouchPoints ?? 0),
-    updateReady: false,
-  };
+  });
   window.addEventListener("beforeinstallprompt", (event) => {
     event.preventDefault();
     deferredPrompt = event as BeforeInstallPromptEvent;

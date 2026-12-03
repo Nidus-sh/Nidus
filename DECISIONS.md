@@ -1737,3 +1737,16 @@ The month-end zip holds the invoices dated in the month, plus the invoice behind
 - **Bad percent-encoding** no longer throws a 500. Shared `safeDecodeURIComponent` returns null: the Public API answers 400 for a bad path, a bad cookie counts as missing, and a bad preview query value is ignored (`http.ts`, shared `host.ts`).
 - Regression tests: `logicFixes173.test.ts`.
 - `ws` is pinned to 8.23.1 through a pnpm override (high advisory, via `convex` in `apps/mobile`), so `pnpm audit` passes.
+
+## 2026-12-01: Web bug fixes (#174)
+
+- **Access refresh**: `AccessGate` waits for the browser's Convex session before its first `refreshMyAccess`, so the server snapshot no longer fires it signed out. The callback it hands `AppShell` is stable, so the 15-minute refresh timer is no longer restarted on every render. Every refresh (on mount, the timer, "Check again") treats the result the same: `synced` clears the warning, `denied` and `error` show the reason.
+- **iOS install**: `startPwa()` updates state through `set()`, so the shell's "Install app" item sees iOS Safari and opens the Add to Home Screen hint (`lib/pwa-client.ts`).
+- **Help & docs** picks the longest matching app path, so `/admin/api` opens the API page, not the admin page, whatever the list order (`docSlugForAppPath`).
+- **Theme**: leaving a marketing page by a client-side link puts the stored theme back (`marketing/kit/shell.tsx`, like `auth-layout.tsx`).
+- **Sign-out** goes through `lib/sign-out.ts` `signOutAndGo`: a failed sign-out shows a toast instead of doing nothing (shell menu, access gate, access denied, change password).
+- **Error page** reports every crash it shows to `clientErrors.report` (shared `reportFailure`), with an error code, and its button goes home (`/`), which sends signed-in people to the dashboard and others to sign-in.
+- **Company icon** redirects are never cached past the `exp` of a signed file link (`redirectMaxAge` in `lib/favicon.ts`). Branding links have no `exp`, so they keep their cache time.
+- **Sign-in** waits 250 ms after typing before querying the company, treats the answer as loading until it matches the typed slug, sends the normalized slug to the SSO callback, and sizes the input's right padding to the `.{apex}` suffix.
+- **Global search** counts invoices as loading, so "No results." no longer flashes.
+- **Worker proxies** (`/api/v1`, `/scim/v2`, `/api/contact`) refuse a declared Content-Length over the limit before reading, and count UTF-8 bytes as the body streams (`lib/request-body.ts`). `/api/v1` now sends the Worker proof and visitor IP, like SCIM.

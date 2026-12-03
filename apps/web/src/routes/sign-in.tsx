@@ -2,6 +2,7 @@ import { api } from "@itam/convex/api";
 import {
   DEFAULT_APEX_DOMAIN,
   sanitizeReturnPath,
+  normalizeCompanySlug,
   signInCallbackUrl, readConvexError } from "@itam/shared";
 import { convexQuery } from "@convex-dev/react-query";
 import { useQuery, type QueryClient } from "@tanstack/react-query";
@@ -23,6 +24,7 @@ import { useCompanyFavicon } from "~/hooks/use-company-favicon";
 import { authClient } from "~/lib/auth-client";
 import { getPasskey, passkeyErrorMessage, passkeysSupported } from "~/lib/passkey-browser";
 import { setCompanySlug } from "~/lib/company-session";
+import { useDebounced } from "~/lib/use-debounced";
 import { initialSignInCompany } from "~/lib/sign-in-company";
 import { signInMode } from "~/lib/sign-in-mode";
 import { passwordFailureMessage } from "~/lib/sign-in-errors";
@@ -89,7 +91,7 @@ function MicrosoftLogo() {
 }
 
 function slugQueryArgs(company: string) {
-  const slug = company.trim();
+  const slug = normalizeCompanySlug(company);
   return slug.length < 2 ? ("skip" as const) : { slug };
 }
 
@@ -142,7 +144,9 @@ function SignInPage() {
   const [recoveryPassword, setRecoveryPassword] = useState("");
   const [recoveryCode, setRecoveryCode] = useState("");
   const placeholder = convexIsPlaceholder();
-  const slugArgs = placeholder ? ("skip" as const) : slugQueryArgs(company);
+  // Typing waits a moment before asking the server, instead of three queries per keystroke.
+  const queriedCompany = useDebounced(company, 250);
+  const slugArgs = placeholder ? ("skip" as const) : slugQueryArgs(queriedCompany);
   const { data: signup } = useQuery(convexQuery(api.system.signupAvailable, placeholder ? "skip" : {}));
   const { data: branding } = useQuery(convexQuery(api.tenants.previewBySlug, slugArgs));
   const { data: recovery } = useQuery(convexQuery(api.ownerRecovery.signInAvailable, slugArgs));
@@ -197,7 +201,7 @@ function SignInPage() {
   }
 
   const apexDomain = signup?.apexDomain || DEFAULT_APEX_DOMAIN;
-  const slug = company.trim().toLowerCase();
+  const slug = normalizeCompanySlug(company);
   const companyFound = signInOptions?.found === true;
 
   function submitPassword() {
@@ -248,7 +252,7 @@ function SignInPage() {
       .social({
         provider: SSO_PROVIDER.id,
         callbackURL: signInCallbackUrl({
-          slug: company,
+          slug,
           apexDomain,
           pageUrl: window.location.href,
           returnTo,
@@ -301,7 +305,8 @@ function SignInPage() {
 
   const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signInEmail.trim());
   // Still asking Convex what this slug supports: wait before choosing SSO or password.
-  const optionsLoading = !placeholder && slug.length >= 2 && signInOptions === undefined;
+  // Still loading while the answer on screen is for a slug the person has since changed.
+  const optionsLoading = !placeholder && slug.length >= 2 && (signInOptions === undefined || normalizeCompanySlug(queriedCompany) !== slug);
   // SSO companies sign in at Microsoft, so they only need the company slug.
   // "platform" (or "admin") is never a company: it is how an operator gets to the console's sign-in.
   const isOperator = OPERATOR_SLUGS.has(slug);
@@ -423,7 +428,8 @@ function SignInPage() {
                   spellCheck={false}
                   enterKeyHint="next"
                   placeholder="northwind"
-                  className="pr-24"
+                  // Room for the ".apex" suffix, whatever its length (xs mono is about 0.45rem a character).
+                  style={{ paddingRight: `calc(${apexDomain.length + 1} * 0.45rem + 1.25rem)` }}
                   onChange={(event) => setCompany(event.target.value)}
                   required
                 />

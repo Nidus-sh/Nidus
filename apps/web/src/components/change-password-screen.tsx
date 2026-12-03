@@ -7,6 +7,7 @@ import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/com
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 import { authClient } from "~/lib/auth-client";
+import { signOutAndGo } from "~/lib/sign-out";
 import { localPasswordProblem } from "~/lib/password-policy";
 
 /**
@@ -89,7 +90,7 @@ export function ChangePasswordScreen({ email }: { email: string | null }) {
               type="button"
               variant="ghost"
               onClick={() => {
-                void authClient.signOut({ fetchOptions: { onSuccess: () => window.location.assign("/sign-in") } });
+                void signOutAndGo("/sign-in");
               }}
             >
               Sign out

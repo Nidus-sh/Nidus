@@ -128,5 +128,24 @@ export function readConvexError(error: unknown, fallback: string) {
   return shown;
 }
 
+/**
+ * Records a failure whatever its message, for crashes a person sees on an
+ * error page (our own messages are not reported by `readConvexError`).
+ * Returns the code to show.
+ */
+export function reportFailure(error: unknown, shown: string) {
+  const failure = describeFailure(error);
+  const code = errorCodeFor(failure.requestId);
+  if (reporter && !reported.has(code)) {
+    reported.add(code);
+    try {
+      reporter({ code, ...failure, shown });
+    } catch {
+      // Reporting never gets in the way of showing the error.
+    }
+  }
+  return code;
+}
+
 /** Same as `readConvexError`, named for code that is not about the backend. */
 export const readError = readConvexError;

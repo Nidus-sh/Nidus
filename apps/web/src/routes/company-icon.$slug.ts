@@ -3,15 +3,16 @@ import { normalizeCompanySlug } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { ConvexHttpClient } from "convex/browser";
 import { fetchStoredFile } from "~/lib/file-store-server";
-import { bytesToBase64, faviconTileSvg, iconPlan, defaultManifestIcon, iconTileSvg, manifestIconPlan, type CompanyIcon } from "~/lib/favicon";
+import { bytesToBase64, faviconTileSvg, iconPlan, defaultManifestIcon, iconTileSvg, manifestIconPlan, type CompanyIcon, redirectMaxAge } from "~/lib/favicon";
 
 /** Largest image we inline into a background tile; bigger files are served as-is. */
 const TILE_SOURCE_MAX_BYTES = 1024 * 1024;
 
 function redirectTo(location: string, maxAge: number) {
+  const seconds = redirectMaxAge(location, maxAge);
   return new Response(null, {
     status: 302,
-    headers: { location, "cache-control": `public, max-age=${maxAge}` },
+    headers: { location, "cache-control": seconds > 0 ? `public, max-age=${seconds}` : "no-store" },
   });
 }
 
