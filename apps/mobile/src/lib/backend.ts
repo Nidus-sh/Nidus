@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import { cleanCompanySlug } from "./safety";
 
 /**
  * The Convex deployment the app talks to. Release builds contain only
@@ -63,7 +64,7 @@ export async function saveBackend(backend: Backend) {
  * local web dev server and works only in a simulator or emulator.
  */
 export function ssoOrigin(backend: Backend, slug: string) {
-  return backend.id === "production" ? `https://${slug}.nidus.sh` : "http://127.0.0.1:43123";
+  return backend.id === "production" ? `https://${cleanCompanySlug(slug)}.nidus.sh` : "http://127.0.0.1:43123";
 }
 
 /** Production returns through the https App Link / Universal Link only this app can claim. */

@@ -36,6 +36,7 @@ export default function ScanScreen() {
   const insets = useSafeAreaInsets();
   const [permission, requestPermission] = useCameraPermissions();
   const [torch, setTorch] = useState(false);
+  const [cameraReady, setCameraReady] = useState(false);
   const [typing, setTyping] = useState(false);
   const [typed, setTyped] = useState("");
   const [code, setCode] = useState<string | null>(null);
@@ -112,7 +113,14 @@ export default function ScanScreen() {
         <CameraView
           style={StyleSheet.absoluteFill}
           facing="back"
-          enableTorch={torch}
+          // The light only goes on once the camera is running; a busy camera reports an error instead of throwing.
+          enableTorch={torch && cameraReady}
+          onCameraReady={() => setCameraReady(true)}
+          onMountError={(event) => {
+            setCameraReady(false);
+            setTorch(false);
+            setMessage(event.message ? `The camera could not start: ${event.message}` : "The camera could not start. Close other apps using it and try again.");
+          }}
           barcodeScannerSettings={{ barcodeTypes: [...SCAN_BARCODE_TYPES] }}
           onBarcodeScanned={onBarcode}
         />

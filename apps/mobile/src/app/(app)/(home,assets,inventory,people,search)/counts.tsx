@@ -21,18 +21,18 @@ import { ActionRow, Field, FormScreen, NavRow, Note, PrimaryButton, Section, Sec
 import { errorMessage, useMutation } from "~/lib/data";
 import { whole } from "~/lib/format";
 import { pickCode, startMultiScan } from "~/lib/scan-bus";
+import { countDraftKey } from "~/lib/safety";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
 
 export { RouteError as ErrorBoundary } from "~/components/ui";
 
-const draftKey = (backend: string) => `nidus.countDraft.${backend}`;
-
 /** Count stock by scanning. The count lives on this device until it syncs, so it survives no signal. */
 export default function CountScreen() {
   const router = useRouter();
   const theme = useTheme();
-  const { backend } = useSession();
+  // The count belongs to one person on one backend, so switching company never syncs it into the wrong one.
+  const { draftAccount } = useSession();
   const sync = useMutation(api.counts.sync);
   const [draft, setDraft] = useState<OfflineCountDraft | null>(null);
   const [typed, setTyped] = useState("");
@@ -42,17 +42,20 @@ export default function CountScreen() {
   const latest = useRef<OfflineCountDraft | null>(null);
 
   useEffect(() => {
-    void AsyncStorage.getItem(draftKey(backend.id)).then((raw) => {
+    latest.current = null;
+    setDraft(null);
+    if (!draftAccount) return;
+    void AsyncStorage.getItem(countDraftKey(draftAccount)).then((raw) => {
       const loaded = parseOfflineCountDraft(raw);
       latest.current = loaded;
       setDraft(loaded);
     });
-  }, [backend.id]);
+  }, [draftAccount]);
 
   const update = (next: OfflineCountDraft) => {
     latest.current = next;
     setDraft(next);
-    void AsyncStorage.setItem(draftKey(backend.id), JSON.stringify(next));
+    if (draftAccount) void AsyncStorage.setItem(countDraftKey(draftAccount), JSON.stringify(next));
   };
 
   if (!draft) return null;

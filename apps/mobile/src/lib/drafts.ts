@@ -22,6 +22,10 @@ export type Draft = {
   input: Record<string, unknown>;
   photoCount: number;
   lastError?: string;
+  /** Set once the trip itself is saved, so a retry sends only the photos left. */
+  tripId?: string;
+  /** Photos already uploaded and recorded (and deleted from the device). */
+  photosDone?: number;
 };
 
 const KEY = "nidus.offlineDrafts";
@@ -57,12 +61,26 @@ export function isOffline(error: unknown) {
   return message === NETWORK_ERROR || /network|fetch|connection|offline|timed out/i.test(message);
 }
 
-export async function addDraft(kind: "trip" | "time", account: string, input: Record<string, unknown>, photoUris: string[] = []) {
+/**
+ * Keeps an entry to send later. `progress` says how far a trip already got
+ * (saved as `tripId`, with `photosDone` photos recorded), so it is not saved twice;
+ * only the photos after those are copied.
+ */
+export async function addDraft(
+  kind: "trip" | "time",
+  account: string,
+  input: Record<string, unknown>,
+  photoUris: string[] = [],
+  progress: { tripId?: string; photosDone?: number } = {},
+) {
   await load();
   const id = Math.random().toString(36).slice(2, 12);
-  if (photoUris.length && !folder.exists) folder.create({ intermediates: true });
-  photoUris.forEach((uri, index) => new File(uri).copy(photo(id, index)));
-  drafts = [...drafts, { id, kind, account, createdAt: Date.now(), input, photoCount: photoUris.length }];
+  const done = progress.photosDone ?? 0;
+  if (photoUris.length > done && !folder.exists) folder.create({ intermediates: true });
+  photoUris.forEach((uri, index) => {
+    if (index >= done) new File(uri).copy(photo(id, index));
+  });
+  drafts = [...drafts, { id, kind, account, createdAt: Date.now(), input, photoCount: photoUris.length, ...progress }];
   await persist();
 }
 
@@ -71,6 +89,23 @@ export async function discardDraft(id: string) {
   if (draft) for (let i = 0; i < draft.photoCount; i += 1) if (photo(id, i).exists) photo(id, i).delete();
   drafts = drafts.filter((row) => row.id !== id);
   await persist();
+}
+
+function patchDraft(id: string, patch: Partial<Draft>) {
+  drafts = drafts.map((row) => (row.id === id ? { ...row, ...patch } : row));
+  return persist();
+}
+
+/** How many entries this account has not sent yet. */
+export async function unsentDraftCount(account: string) {
+  await load();
+  return drafts.filter((row) => row.account === account).length;
+}
+
+/** Deletes this account's drafts and their photos (sign-out). */
+export async function clearAccountDrafts(account: string) {
+  await load();
+  for (const draft of drafts.filter((row) => row.account === account)) await discardDraft(draft.id);
 }
 
 /** Sends this account's drafts, oldest first. Stops at the first network failure. Returns how many went. */
@@ -84,19 +119,30 @@ export async function syncDrafts(convex: ConvexReactClient, account: string | nu
     for (const draft of drafts.filter((row) => row.account === account).sort((a, b) => a.createdAt - b.createdAt)) {
       try {
         if (draft.kind === "trip") {
-          const saved = await convex.mutation(api.mileage.create, draft.input as never);
-          const tripId = (saved as { tripId: string }).tripId;
-          const photos = Array.from({ length: draft.photoCount }, (_, i) => photo(draft.id, i)).filter((file) => file.exists);
-          await discardDraft(draft.id);
-          for (const [index, file] of photos.entries()) {
-            const { uploadUrl } = await convex.mutation(api.mileage.uploadUrl, { tripId: tripId as never, kind: "photo" });
-            const storageId = await uploadToSignedUrl(uploadUrl, file.uri, "image/jpeg").catch(() => null);
-            if (storageId) {
-              await convex
-                .mutation(api.mileage.recordFile, { tripId: tripId as never, kind: "photo", storageId, fileName: `trip-${index + 1}.jpg`, contentType: "image/jpeg" })
-                .catch(() => undefined);
-            }
+          let tripId = draft.tripId;
+          if (!tripId) {
+            const saved = await convex.mutation(api.mileage.create, draft.input as never);
+            tripId = (saved as { tripId: string }).tripId;
+            await patchDraft(draft.id, { tripId, lastError: undefined });
           }
+          // A photo leaves the device only after the server has recorded it; a failure keeps the rest for the next try.
+          for (let index = draft.photosDone ?? 0; index < draft.photoCount; index += 1) {
+            const file = photo(draft.id, index);
+            if (file.exists) {
+              const { uploadUrl } = await convex.mutation(api.mileage.uploadUrl, { tripId: tripId as never, kind: "photo" });
+              const storageId = await uploadToSignedUrl(uploadUrl, file.uri, "image/jpeg");
+              await convex.mutation(api.mileage.recordFile, {
+                tripId: tripId as never,
+                kind: "photo",
+                storageId,
+                fileName: `trip-${index + 1}.jpg`,
+                contentType: "image/jpeg",
+              });
+              file.delete();
+            }
+            await patchDraft(draft.id, { photosDone: index + 1 });
+          }
+          await discardDraft(draft.id);
         } else {
           await convex.mutation(api.timeEntries.create, draft.input as never);
           await discardDraft(draft.id);
@@ -104,8 +150,7 @@ export async function syncDrafts(convex: ConvexReactClient, account: string | nu
         sent += 1;
       } catch (error) {
         if (isOffline(error)) break;
-        drafts = drafts.map((row) => (row.id === draft.id ? { ...row, lastError: errorMessage(error) } : row));
-        await persist();
+        await patchDraft(draft.id, { lastError: errorMessage(error) });
       }
     }
   } finally {

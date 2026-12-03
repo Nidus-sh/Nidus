@@ -4,13 +4,14 @@ import { Switch } from "@expo/ui";
 import * as Application from "expo-application";
 import { Stack, useRouter } from "expo-router";
 import { useEffect, useState } from "react";
-import { Linking } from "react-native";
+import { Alert, Linking } from "react-native";
 import { HeaderTextButton } from "~/components/sheet";
 import { ActionRow, Field, FormScreen, InfoRow, NavRow, Note, Section, SectionFooter } from "~/components/ui";
 import { errorMessage, useMutation } from "~/lib/data";
+import { unsentDraftCount } from "~/lib/drafts";
 import { useSession } from "~/lib/session";
 import { useTheme } from "~/lib/theme";
-import { USE_COMPANY_LOCATIONS_KEY } from "~/lib/trips";
+import { USE_COMPANY_LOCATIONS_KEY, useTrips } from "~/lib/trips";
 
 export default function AccountScreen() {
   const session = useSession();
@@ -23,6 +24,7 @@ export default function AccountScreen() {
   const [message, setMessage] = useState<string | null>(null);
   const [saving, setSaving] = useState(false);
   const [signingOut, setSigningOut] = useState(false);
+  const trip = useTrips();
   const [useCompanyLocations, setUseCompanyLocations] = useState(true);
 
   useEffect(() => {
@@ -139,8 +141,24 @@ export default function AccountScreen() {
             destructive
             disabled={signingOut}
             onPress={() => {
-              setSigningOut(true);
-              void session.signOut().finally(() => setSigningOut(false));
+              const leave = () => {
+                setSigningOut(true);
+                void session.signOut().finally(() => setSigningOut(false));
+              };
+              // Sign-out deletes this person's unsent entries and tracked trip from the device, so say so first.
+              void (async () => {
+                const unsent = session.draftAccount ? await unsentDraftCount(session.draftAccount) : 0;
+                const tripOpen = trip.active || trip.phase === "stopped";
+                if (!unsent && !tripOpen) return leave();
+                const parts = [
+                  unsent ? `${unsent} ${unsent === 1 ? "entry" : "entries"} not sent yet` : null,
+                  tripOpen ? "a tracked trip that is not saved" : null,
+                ].filter(Boolean);
+                Alert.alert("Delete unsent work?", `This device has ${parts.join(" and ")}. Signing out deletes ${unsent + (tripOpen ? 1 : 0) === 1 ? "it" : "them"}.`, [
+                  { text: "Cancel", style: "cancel" },
+                  { text: "Sign out", style: "destructive", onPress: leave },
+                ]);
+              })();
             }}
           />
         </Section>

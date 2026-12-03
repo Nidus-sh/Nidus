@@ -2,6 +2,7 @@ import { useMutation, useAction, useQueries } from "convex/react";
 import { type FunctionArgs, type FunctionReference, type FunctionReturnType, getFunctionName } from "convex/server";
 import { useCallback, useMemo, useState } from "react";
 import { Alert } from "react-native";
+import { isCancelled } from "./safety";
 
 type AnyQuery = FunctionReference<"query">;
 
@@ -56,7 +57,7 @@ export function useRun() {
     try {
       return await work();
     } catch (error) {
-      Alert.alert(failureTitle, errorMessage(error));
+      if (!isCancelled(error)) Alert.alert(failureTitle, errorMessage(error));
       return undefined;
     } finally {
       setBusy(false);

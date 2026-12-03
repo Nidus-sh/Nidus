@@ -10,6 +10,7 @@ import { Platform } from "react-native";
 import { ActionRow, Field, FormScreen, NavRow, Note, PrimaryButton, Section, SectionFooter, SectionHeader } from "~/components/ui";
 import * as Auth from "~/lib/auth";
 import { BACKENDS, backendById, backendSelectable } from "~/lib/backend";
+import { cleanCompanySlug, isSsoCallback } from "~/lib/safety";
 import { LAST_COMPANY_KEY, LAST_EMAIL_KEY, useSession } from "~/lib/session";
 import { ThemeProvider, useTheme } from "~/lib/theme";
 
@@ -45,7 +46,7 @@ function SignIn() {
   // Remounts the uncontrolled fields when a value is set from code.
   const [formKey, setFormKey] = useState(0);
 
-  const slug = company.trim().toLowerCase();
+  const slug = cleanCompanySlug(company);
   const emailLooksValid = email.includes("@") && email.includes(".") && !email.includes(" ");
 
   useEffect(() => {
@@ -102,6 +103,10 @@ function SignIn() {
       { preferEphemeralSession: true, preferUniversalLinks: true },
     );
     if (result.type !== "success") return; // Closed: the Microsoft step offers a retry.
+    // Only the callback this app asked for (https://nidus.sh in production) may finish the sign-in.
+    if (!isSsoCallback(result.url, Auth.microsoftCallbackUrl(session.backend))) {
+      throw new Error("Microsoft sign-in did not complete. Try again.");
+    }
     const params = new URL(result.url).searchParams;
     const failure = params.get("error");
     if (failure) throw new Error(Auth.microsoftMessage(failure));
