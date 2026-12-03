@@ -1,4 +1,6 @@
 import { createFileRoute } from "@tanstack/react-router";
+import { readLimitedText } from "~/lib/request-body";
+import { workerProofHeaders } from "~/lib/worker-proxy";
 
 /**
  * Public API v1 (module `api`). Forwards GET, POST and PATCH with the caller's API
@@ -12,14 +14,16 @@ async function forward(request: Request) {
   }
   const url = new URL(request.url);
   const method = request.method.toUpperCase();
-  const body = method === "GET" ? undefined : await request.text();
-  if (body && body.length > 50_000) {
+  const body = method === "GET" ? undefined : await readLimitedText(request, 50_000);
+  if (body === null) {
     return new Response(JSON.stringify({ error: "Request is too large." }), { status: 413, headers: { "content-type": "application/json" } });
   }
   const upstream = await fetch(`${siteUrl.replace(/\/+$/, "")}${url.pathname}${url.search}`, {
     method,
     headers: {
       accept: "application/json",
+      // Convex trusts the visitor IP (per-key rate limits) only with the Worker's proof.
+      ...(await workerProofHeaders(request)),
       ...(body !== undefined ? { "content-type": "application/json" } : {}),
       ...(request.headers.get("authorization") ? { authorization: request.headers.get("authorization")! } : {}),
     },

@@ -1,5 +1,6 @@
 import { useEffect, type ReactNode } from "react";
 import type React from "react";
+import { applyStoredTheme } from "~/components/theme-toggle";
 import { KIT_HTML_ATTRS } from "~/lib/kit-head";
 import { useSignupCta } from "~/lib/signup-cta";
 
@@ -45,6 +46,8 @@ function useKitRuntime() {
       for (const name of Object.keys(KIT_HTML_ATTRS)) html.removeAttribute(name);
       html.classList.remove("m-enter", "m-enter-done", "mo-js", "mo-safe");
       html.style.colorScheme = "";
+      // The kit is light only; leaving it by a client-side link puts the visitor's theme back.
+      applyStoredTheme();
     };
   }, []);
 }

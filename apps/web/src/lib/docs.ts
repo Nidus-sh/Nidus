@@ -1512,7 +1512,7 @@ export function docsByGroup(): { key: DocGroupKey; label: string; pages: DocPage
   }));
 }
 
-/** App pages and the guide page that explains them, longest prefix first. */
+/** App pages and the guide page that explains them. The longest matching prefix wins, whatever the order. */
 const APP_PATH_DOCS: readonly [string, string][] = [
   ["/admin/billing", "billing"],
   ["/admin", "admin"],
@@ -1549,7 +1549,12 @@ const APP_PATH_DOCS: readonly [string, string][] = [
 
 /** The guide page for an app path ("/assets/abc" → "assets"), or undefined for the guide's home. */
 export function docSlugForAppPath(pathname: string): string | undefined {
-  const match = APP_PATH_DOCS.find(([prefix]) => pathname === prefix || pathname.startsWith(`${prefix}/`) || pathname.startsWith(`${prefix}_`));
+  let match: readonly [string, string] | undefined;
+  for (const entry of APP_PATH_DOCS) {
+    const [prefix] = entry;
+    const hit = pathname === prefix || pathname.startsWith(`${prefix}/`) || pathname.startsWith(`${prefix}_`);
+    if (hit && (!match || prefix.length > match[0].length)) match = entry;
+  }
   return match?.[1];
 }
 

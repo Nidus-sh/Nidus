@@ -128,6 +128,7 @@ function SearchBody({
     (Boolean(term) &&
     ((canAssets && assets === undefined) ||
       (canStock && stock === undefined) ||
+      (invoicesOn && (canAssets || canStock) && invoices === undefined) ||
       (canPeople && (facets === undefined || (facets.hasDirectory ? directory === undefined : accounts === undefined)))));
 
   const go = (run: () => void) => {

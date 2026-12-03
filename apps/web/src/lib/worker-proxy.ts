@@ -46,3 +46,12 @@ export async function withWorkerProof(request: Request): Promise<Request> {
   }
   return new Request(request, { headers });
 }
+
+/** The proof and visitor IP headers alone, for a proxy that builds its own request (no cookies). */
+export async function workerProofHeaders(request: Request): Promise<Record<string, string>> {
+  const proof = await workerProof();
+  if (!proof) return {};
+  const ip = request.headers.get("cf-connecting-ip")?.trim();
+  return { [WORKER_PROOF_HEADER]: proof, ...(ip ? { [WORKER_CLIENT_IP_HEADER]: ip } : {}) };
+}
+
