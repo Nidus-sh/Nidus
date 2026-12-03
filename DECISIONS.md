@@ -1768,3 +1768,14 @@ Each item from the Swift audit was checked in `apps/mobile` (2.1.2, build 51). P
 11. **Invoice reading**: `InvoiceText.extract` is `nonisolated` and `@concurrent`, so PDF parsing, page rendering and OCR run off the main actor. Model output is checked: a NaN, infinite, zero or huge quantity counts as 1 (Swift's `Int(_:)` trapped on NaN), and an amount outside 0 to 1 billion is dropped. The desktop helper compiles the same file.
 
 Not done yet: running these on an iOS and an Android device before the first Expo release.
+
+## 2026-12-03: Dependabot alerts cleared with overrides
+
+GitHub flagged 16 high and 6 moderate alerts on `main`. None ship to users: all come from build tools.
+
+- **`tar` (16 high, 1 moderate)** in `apps/desktop`, via `electron-builder` → `app-builder-lib` and `node-gyp`. The fix is tar 8, and no electron-builder release (26.18.1, 27 alpha) asks for it yet, so `apps/desktop/package.json` overrides `tar` to 8.1.0 (needs Node 22+; CI uses 24). Checked: an unsigned `--mac dir` build, and tar 8's `extract({ file, cwd, strip })` as `electronGet.js` calls it. Drop the override once electron-builder depends on tar 8.
+- **`minimatch` 7 to 11.0.7** (desktop and root, via `@expo/fingerprint`, `@electron/universal`, `app-builder-lib`) is overridden to 11.0.10. minimatch 3 and 5 are not affected and stay. Checked: Expo fingerprint runs with it.
+- **`terser` below 5.51.3** (root, via Metro) is overridden to 5.51.3.
+- Dependabot's own update PRs failed because these are transitive pins it could not move.
+
+Now `pnpm audit` and `npm audit` in `apps/desktop` both report nothing.
