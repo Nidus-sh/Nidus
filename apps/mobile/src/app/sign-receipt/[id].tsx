@@ -47,6 +47,7 @@ export default function SignReceiptScreen() {
   const [error, setError] = useState<string | null>(null);
   const [outcome, setOutcome] = useState<{ kind: "signed"; copyTo: string | null } | { kind: "declined" } | null>(null);
   const [padKey, setPadKey] = useState(0);
+  const [signing, setSigning] = useState(false);
   const witness = access?.user?.displayName ?? "IT";
   const inPerson = mode === "inPerson";
   const r = receipt.data;
@@ -180,6 +181,7 @@ export default function SignReceiptScreen() {
         <KeyboardAwareScrollView
           style={{ flex: 1 }}
           bottomOffset={24}
+          scrollEnabled={!signing}
           keyboardShouldPersistTaps="handled"
           contentContainerStyle={styles.scroll}
           contentInsetAdjustmentBehavior="automatic"
@@ -259,7 +261,7 @@ export default function SignReceiptScreen() {
                   </Pressable>
                 ) : null}
               </View>
-              <SignaturePad key={padKey} strokes={strokes} onChange={setStrokes} />
+              <SignaturePad key={padKey} strokes={strokes} onChange={setStrokes} onDrawingChange={setSigning} />
               <Text style={[styles.hint, { color: theme.tertiaryText }]}>Your typed name is your signature. Drawing one is optional.</Text>
             </Card>
 

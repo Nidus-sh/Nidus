@@ -99,10 +99,11 @@ async function desktopDownloadsEnabled(ctx: QueryCtx | MutationCtx): Promise<boo
   return row?.desktopDownloadsEnabled !== false;
 }
 
+const platformValidator = v.union(v.literal("mac"), v.literal("windows"), v.literal("linux"), v.literal("android"));
+
 /**
- * Per-platform switch. Mac is shown unless it is turned off (it shipped before
- * the switch existed); Windows and Linux stay hidden until they are turned on,
- * so a build can be staged first.
+ * Per-platform switch. Mac and Android are shown unless turned off; Windows
+ * and Linux stay hidden until they are turned on, so a build can be staged first.
  */
 async function platformEnabled(ctx: QueryCtx | MutationCtx, platform: DownloadPlatform): Promise<boolean> {
   const row = await ctx.db
@@ -110,6 +111,7 @@ async function platformEnabled(ctx: QueryCtx | MutationCtx, platform: DownloadPl
     .withIndex("by_key", (q) => q.eq("key", "global"))
     .unique();
   if (platform === "mac") return row?.macDownloadsEnabled !== false;
+  if (platform === "android") return row?.androidDownloadsEnabled !== false;
   if (platform === "windows") return row?.windowsDownloadsEnabled === true;
   return row?.linuxDownloadsEnabled === true;
 }
@@ -118,6 +120,7 @@ const PLATFORM_SETTING = {
   mac: "macDownloadsEnabled",
   windows: "windowsDownloadsEnabled",
   linux: "linuxDownloadsEnabled",
+  android: "androidDownloadsEnabled",
 } as const satisfies Record<DownloadPlatform, string>;
 
 async function latestRelease(ctx: QueryCtx | MutationCtx, platform: DownloadPlatform): Promise<ReleaseRow | null> {
@@ -157,18 +160,22 @@ export const downloads = query({
     const showMac = on && (await platformEnabled(ctx, "mac"));
     const showWindows = on && (await platformEnabled(ctx, "windows"));
     const showLinux = on && (await platformEnabled(ctx, "linux"));
+    const showAndroid = await platformEnabled(ctx, "android");
     const mac = showMac ? await latestRelease(ctx, "mac") : null;
     const windows = showWindows ? await latestRelease(ctx, "windows") : null;
     const linux = showLinux ? await latestRelease(ctx, "linux") : null;
+    const android = showAndroid ? await latestRelease(ctx, "android") : null;
     return {
       appStoreUrl: await appStoreLink(ctx),
       downloadsEnabled: on,
       macEnabled: showMac,
       windowsEnabled: showWindows,
       linuxEnabled: showLinux,
+      androidEnabled: showAndroid,
       mac: summarize(mac),
       windows: summarize(windows),
       linux: summarize(linux),
+      android: summarize(android),
     };
   },
 });
@@ -178,10 +185,10 @@ export const downloads = query({
  * never served from the query cache, where it could outlive its expiry.
  */
 export const downloadLink = mutation({
-  args: { platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")) },
+  args: { platform: platformValidator },
   handler: async (ctx, args) => {
     await requireActor(ctx);
-    if (!(await desktopDownloadsEnabled(ctx))) {
+    if (args.platform !== "android" && !(await desktopDownloadsEnabled(ctx))) {
       throw itamError("NOT_FOUND", "Downloads are paused. Ask your IT team for a copy.");
     }
     if (!(await platformEnabled(ctx, args.platform))) {
@@ -209,7 +216,7 @@ export const downloadLink = mutation({
  */
 export const publishLink = mutation({
   args: {
-    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    platform: platformValidator,
     version: v.string(),
     url: v.string(),
     notes: v.optional(v.string()),
@@ -271,6 +278,7 @@ export const operatorView = query({
       windowsEnabled: await windowsEnabled(ctx),
       macEnabled: await platformEnabled(ctx, "mac"),
       linuxEnabled: await platformEnabled(ctx, "linux"),
+      androidEnabled: await platformEnabled(ctx, "android"),
       desktopDownloadsEnabled: await desktopDownloadsEnabled(ctx),
       releases: releases.map((row) => ({ ...summarize(row)!, id: row._id, publishedBy: row.publishedBy })),
       uploadsEnabled: filesConfig() !== null,
@@ -377,10 +385,10 @@ export const setWindowsEnabled = mutation({
   },
 });
 
-/** Shows or hides one platform's app for people (Mac, Windows or Linux). Uploads work either way. */
+/** Shows or hides one platform's app for people (Mac, Windows, Linux or Android). Uploads work either way. */
 export const setPlatformEnabled = mutation({
   args: {
-    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    platform: platformValidator,
     enabled: v.boolean(),
   },
   handler: async (ctx, args) => {
@@ -432,7 +440,7 @@ export const uploadUrl = mutation({
 /** Publishes an uploaded installer as the platform's current download. */
 export const publish = mutation({
   args: {
-    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    platform: platformValidator,
     version: v.string(),
     fileName: v.string(),
     upload: v.string(),
@@ -532,7 +540,7 @@ export const assertOperator = internalQuery({
 });
 
 const syncedReleaseValidator = v.object({
-  platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+  platform: platformValidator,
   version: v.string(),
   fileName: v.string(),
   externalUrl: v.string(),

@@ -1,6 +1,6 @@
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
-import { Pressable, Text, View } from "react-native";
+import { Platform, Pressable, Text, View } from "react-native";
 import { routes } from "~/lib/routes";
 import { useSession } from "~/lib/session";
 import { foregroundOn, parseHex, toHex, useTheme } from "~/lib/theme";
@@ -40,7 +40,13 @@ export function HeaderAccountButton() {
   // The wide layout's sidebar holds the account button; when it is hidden, this opens it.
   if (wide) return <SidebarButton />;
   return (
-    <Pressable accessibilityRole="button" accessibilityLabel="Account" hitSlop={10} onPress={() => router.push(routes.account)}>
+    <Pressable
+      accessibilityRole="button"
+      accessibilityLabel="Account"
+      hitSlop={10}
+      style={Platform.OS === "android" ? { marginRight: 12 } : undefined}
+      onPress={() => router.push(routes.account)}
+    >
       <BrandMark size={30} />
     </Pressable>
   );

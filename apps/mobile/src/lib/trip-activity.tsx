@@ -72,7 +72,9 @@ function withBrand(props: TripActivityProps): TripActivityProps {
   return { ...props, tintLight: brandTint.light, tintDark: brandTint.dark };
 }
 
-const TripLiveActivity = widgets?.createLiveActivity<TripActivityProps>(
+const TripLiveActivity =
+  Platform.OS === "ios"
+    ? widgets?.createLiveActivity<TripActivityProps>(
   "TripActivity",
   (props) => {
     "widget";
@@ -263,9 +265,12 @@ const TripLiveActivity = widgets?.createLiveActivity<TripActivityProps>(
       ),
     };
   },
-);
+)
+    : null;
 
-const TripNotification = widgets?.createCustomNotification<TripActivityProps>(
+const TripNotification =
+  Platform.OS === "android"
+    ? widgets?.createCustomNotification<TripActivityProps>(
   "TripNotification",
   (props) => {
     "widget";
@@ -301,7 +306,8 @@ const TripNotification = widgets?.createCustomNotification<TripActivityProps>(
       ),
     };
   },
-);
+)
+    : null;
 
 let current: LiveActivity<TripActivityProps> | null = null;
 let lastShown = { distance: -1, at: 0, phase: "", stops: -1 };

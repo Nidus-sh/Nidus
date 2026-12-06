@@ -28,6 +28,16 @@ export function toHex(rgb: Rgb) {
   return `#${channel(rgb.r)}${channel(rgb.g)}${channel(rgb.b)}`;
 }
 
+/** Applies alpha (0–1) to a hex or rgb/rgba color string safely for both iOS and Android. */
+export function withAlpha(color: string, alpha: number): string {
+  const clamped = Math.max(0, Math.min(1, alpha));
+  const hex = parseHex(color);
+  if (hex) return `rgba(${hex.r},${hex.g},${hex.b},${clamped})`;
+  const rgba = /^rgba?\(\s*(\d+)\s*,\s*(\d+)\s*,\s*(\d+)/i.exec(color.trim());
+  if (rgba) return `rgba(${rgba[1]},${rgba[2]},${rgba[3]},${clamped})`;
+  return `rgba(118,118,128,${clamped})`;
+}
+
 function luminance(rgb: Rgb) {
   const linear = (c: number) => {
     const v = c / 255;

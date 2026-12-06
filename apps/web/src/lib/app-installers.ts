@@ -25,6 +25,7 @@ const TYPE_BY_EXTENSION: Record<string, string> = {
   ".tar.gz": "application/octet-stream",
   ".appimage": "application/octet-stream",
   ".deb": "application/octet-stream",
+  ".apk": "application/octet-stream",
 };
 
 export function installerAccept(platform: DownloadPlatform): string {

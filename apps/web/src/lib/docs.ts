@@ -285,7 +285,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Get the apps",
         blocks: [
           p(
-            "Open the user menu and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Mac, Windows, and Linux downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+            "Open the user menu and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Android (APK), Mac, Windows, and Linux downloads are on the same page, with the version and a SHA-256 checksum for each file.",
           ),
           p(
             "To check a download, compare its checksum with the one on the page. On a Mac, run `shasum -a 256` on the file in Terminal. On Windows, run `certutil -hashfile <file> SHA256` in PowerShell.",

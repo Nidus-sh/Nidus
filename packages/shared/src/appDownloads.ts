@@ -4,25 +4,28 @@
  * operator and downloaded from the dashboard.
  */
 
-export const DOWNLOAD_PLATFORMS = ["mac", "windows", "linux"] as const;
+export const DOWNLOAD_PLATFORMS = ["mac", "windows", "linux", "android"] as const;
 export type DownloadPlatform = (typeof DOWNLOAD_PLATFORMS)[number];
 
-/** Public GitHub repository and tag prefix for desktop releases. */
+/** Public GitHub repository and tag prefixes for app releases. */
 export const GITHUB_DESKTOP_REPO = "Nidus-sh/Nidus";
 export const GITHUB_DESKTOP_TAG_PREFIX = "desktop-v";
+export const GITHUB_ANDROID_TAG_PREFIX = "android-v";
 export const GITHUB_DESKTOP_RELEASES_URL = `https://github.com/${GITHUB_DESKTOP_REPO}/releases`;
 
 export const DOWNLOAD_PLATFORM_LABELS: Record<DownloadPlatform, string> = {
   mac: "Mac",
   windows: "Windows",
   linux: "Linux",
+  android: "Android",
 };
 
-/** File extensions the operator may upload for each platform. Linux is link-only. */
+/** File extensions the operator may upload for each platform. */
 export const DOWNLOAD_EXTENSIONS: Record<DownloadPlatform, readonly string[]> = {
   mac: [".dmg", ".pkg", ".zip"],
   windows: [".exe", ".msi", ".msix", ".msixbundle", ".zip"],
   linux: [".tar.gz", ".appimage", ".deb"],
+  android: [".apk"],
 };
 
 /**
