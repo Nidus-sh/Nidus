@@ -6,6 +6,7 @@
 
 const APEX = "nidus.sh";
 const DEFAULT_START = `https://${APEX}/sign-in`;
+const GITHUB_REPO = "Nidus-sh/Nidus";
 
 /** Microsoft Entra sign-in (company SSO) runs inside the window. */
 const SIGN_IN_HOSTS = [
@@ -152,5 +153,15 @@ function marketingTarget(raw, override) {
   return null;
 }
 
+/**
+ * A desktop release asset hosted on GitHub Releases for this repo.
+ * @param {string} raw
+ */
+function isGitHubReleaseUrl(raw) {
+  const url = parse(raw);
+  if (!url || url.protocol !== "https:" || url.hostname !== "github.com") return false;
+  return /^\/Nidus-sh\/Nidus\/releases\/download\/[^/]+\/[^/]+$/.test(url.pathname);
+}
+
 module.exports = {
-  marketingTarget, APEX, DEFAULT_START, isAppUrl, isSignInUrl, staysInWindow, keepsNavigation, keepsRedirect, opensExternally, startUrl, worthRemembering };
+  marketingTarget, APEX, DEFAULT_START, GITHUB_REPO, isAppUrl, isGitHubReleaseUrl, isSignInUrl, staysInWindow, keepsNavigation, keepsRedirect, opensExternally, startUrl, worthRemembering };

@@ -18,9 +18,9 @@
 # workflow artifacts. Pushing a tag named desktop-vX.Y.Z also publishes a
 # GitHub release. The release job is the only one with write access.
 #
-# Nothing here deploys to Convex or Cloudflare. The repo is private, so
-# operators download the artifacts and upload them on Platform console → Apps
-# for people to get.
+# Nothing here deploys to Convex or Cloudflare. Pushing a desktop-v* tag
+# publishes a public GitHub release with SHA256SUMS.txt, which Nidus syncs
+# automatically for the Get apps page and the desktop app's updater.
 #
 # Windows signing (Azure Trusted Signing). Unsigned installers get Windows
 # SmartScreen's "Windows protected your PC" warning, so the Windows build signs
@@ -208,6 +208,10 @@ jobs:
         with:
           path: downloads
           merge-multiple: true
+      - name: Generate SHA-256 checksums
+        run: |
+          cd downloads
+          sha256sum * > SHA256SUMS.txt
       - name: Create release
         env:
           GH_TOKEN: ${{ github.token }}

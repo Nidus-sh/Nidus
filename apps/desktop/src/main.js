@@ -495,6 +495,11 @@ function isNidusFile(url) {
   return !!DEV_FILES && url.startsWith(`${DEV_FILES.replace(/\/+$/, "")}/files/`);
 }
 
+/** Allowed update sources: Nidus GitHub Releases or signed Nidus file links. @param {string} url */
+function isUpdateUrl(url) {
+  return urls.isGitHubReleaseUrl(url) || isNidusFile(url);
+}
+
 let updating = false;
 
 function registerIpc() {
@@ -535,7 +540,7 @@ function registerIpc() {
     if (updating) return { ok: false, message: "An update is already downloading." };
     updating = true;
     try {
-      return await updater.install(release, isNidusFile, (fraction) => event.sender.send("updates:progress", fraction));
+      return await updater.install(release, isUpdateUrl, (fraction) => event.sender.send("updates:progress", fraction));
     } finally {
       updating = false;
     }

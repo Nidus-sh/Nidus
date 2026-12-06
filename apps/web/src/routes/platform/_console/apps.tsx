@@ -1,7 +1,14 @@
 import { api } from "@itam/convex/api";
-import { DOWNLOAD_PLATFORM_LABELS, formatInstallerSize, readConvexError, type DownloadPlatform } from "@itam/shared";
+import {
+  DOWNLOAD_PLATFORM_LABELS,
+  formatInstallerSize,
+  GITHUB_DESKTOP_RELEASES_URL,
+  GITHUB_DESKTOP_REPO,
+  readConvexError,
+  type DownloadPlatform,
+} from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
-import { useMutation, useQuery } from "convex/react";
+import { useAction, useMutation, useQuery } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { formatWhen } from "~/components/operator/format";
@@ -36,7 +43,8 @@ function AppsPage() {
           <AppStoreSection current={view.appStoreUrl} />
           <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
           <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled }} />
-          <Section title="Installers" description="Each upload becomes the current download for its platform. Older installer files are removed from storage after 24 hours; version history stays below.">
+          <GitHubSyncSection />
+          <Section title="Installers (manual upload)" description="Optional fallback. Each upload becomes the current download for its platform. Older installer files are removed from storage after 24 hours; version history stays below.">
             {view.uploadsEnabled ? null : (
               <p className="text-sm text-destructive">File uploads are not set up on this deployment (ITAM_FILES_ORIGIN and ITAM_FILES_SECRET).</p>
             )}
@@ -53,7 +61,7 @@ function AppsPage() {
           </Section>
           <Section
             title="Linked releases (GitHub)"
-            description="Optional. Point a platform at a file on a public GitHub release instead of uploading it. A private repository's release files cannot be downloaded by people outside it, so use uploads for those."
+            description="Optional manual override. Point a platform at a specific GitHub release file link instead of waiting for automatic sync."
           >
             <div className="grid gap-4 lg:grid-cols-3">
               {ALL_PLATFORMS.map((platform) => (
@@ -177,6 +185,49 @@ function PlatformToggle({ platform, enabled }: { platform: DownloadPlatform; ena
         onCheckedChange={change}
       />
     </div>
+  );
+}
+
+function GitHubSyncSection() {
+  const sync = useAction(api.appDownloads.syncFromGitHub);
+  const [pending, setPending] = useState(false);
+
+  const run = () => {
+    setPending(true);
+    void sync({})
+      .then((result) => {
+        if (!result.version) {
+          toast.message("No desktop-v* releases found on GitHub yet.");
+        } else if (result.updated.length > 0) {
+          const names = result.updated.map((p) => DOWNLOAD_PLATFORM_LABELS[p]).join(", ");
+          toast.success(`Synced v${result.version} from GitHub (${names}).`);
+        } else {
+          toast.success(`Already up to date with GitHub v${result.version}.`);
+        }
+      })
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "GitHub sync failed.")))
+      .finally(() => setPending(false));
+  };
+
+  return (
+    <Section
+      title="GitHub Releases"
+      description={`Desktop builds sync automatically every 15 minutes from ${GITHUB_DESKTOP_REPO} (desktop-v* tags). Get apps and the desktop updater both download directly from GitHub.`}
+    >
+      <Card>
+        <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
+          <div className="text-sm text-muted-foreground">
+            Source:{" "}
+            <a href={GITHUB_DESKTOP_RELEASES_URL} target="_blank" rel="noopener noreferrer" className="font-medium text-foreground underline underline-offset-4">
+              {GITHUB_DESKTOP_REPO}
+            </a>
+          </div>
+          <Button type="button" variant="outline" disabled={pending} onClick={run}>
+            {pending ? "Syncing…" : "Sync from GitHub now"}
+          </Button>
+        </CardContent>
+      </Card>
+    </Section>
   );
 }
 

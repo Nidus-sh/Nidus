@@ -66,3 +66,12 @@ test("a dev server on an IP or workers.dev is a single host", () => {
   assert.ok(urls.isAppUrl(`${preview}/files/x`, preview));
   assert.ok(!urls.isAppUrl("https://evil.workers.dev/", preview));
 });
+
+test("only Nidus-sh/Nidus GitHub release asset links are allowed for updates", () => {
+  assert.ok(urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.1/nidus-desktop-2.0.1-mac-arm64.dmg"));
+  assert.ok(!urls.isGitHubReleaseUrl("http://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.1/app.dmg"));
+  assert.ok(!urls.isGitHubReleaseUrl("https://github.com/other/repo/releases/download/v1.0.0/app.dmg"));
+  assert.ok(!urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/Nidus/releases/tag/desktop-v2.0.1"));
+  assert.ok(!urls.isGitHubReleaseUrl("https://github.com/Nidus-sh/Nidus/releases/download/../../other/repo/releases/download/v1/app.dmg"));
+  assert.ok(!urls.isGitHubReleaseUrl("https://github.com.evil.example/Nidus-sh/Nidus/releases/download/desktop-v2.0.1/app.dmg"));
+});

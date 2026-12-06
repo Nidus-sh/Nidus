@@ -1,8 +1,8 @@
 // @ts-check
 // Installs a new build of the app. The web page finds it (appDownloads:downloads,
-// the release an operator published on Platform console → Apps) and hands over
-// a signed download link with the published size and SHA-256. Here the file is
-// downloaded, checked against that SHA-256, and installed:
+// synced from GitHub Releases on Nidus-sh/Nidus or published on Platform console
+// → Apps) and hands over the download link with the published size and SHA-256.
+// Here the file is downloaded, checked against that SHA-256, and installed:
 //   Mac      .zip or .dmg: the app inside must be signed by the same Developer ID
 //            team with the same bundle id; it replaces this copy after the app
 //            quits, then opens (as the Swift Mac app's updater did).
@@ -31,6 +31,7 @@ function exec(file, args) {
 async function download(url, target, size, onProgress) {
   const response = await net.fetch(url);
   if (!response.ok || !response.body) throw new Error(`The download failed (${response.status}).`);
+  const expectedSize = size > 0 ? size : Number(response.headers.get("content-length")) || 0;
   const hash = crypto.createHash("sha256");
   const out = fs.createWriteStream(target);
   let received = 0;
@@ -41,7 +42,7 @@ async function download(url, target, size, onProgress) {
     hash.update(value);
     received += value.byteLength;
     if (!out.write(value)) await new Promise((resolve) => out.once("drain", resolve));
-    if (size > 0) onProgress(Math.min(0.99, received / size));
+    if (expectedSize > 0) onProgress(Math.min(0.99, received / expectedSize));
   }
   await new Promise((resolve, reject) => out.end((/** @type {any} */ error) => (error ? reject(error) : resolve(undefined))));
   return hash.digest("hex");
@@ -145,7 +146,7 @@ function installLinux(file) {
 
 /**
  * @param {{ url: string, fileName: string, sha256: string, size: number }} release
- * @param {(url: string) => boolean} allowed  only Nidus download links
+ * @param {(url: string) => boolean} allowed  only Nidus GitHub release or signed Nidus file links
  * @param {(fraction: number) => void} onProgress
  * @returns {Promise<{ ok: boolean, message?: string }>}
  */

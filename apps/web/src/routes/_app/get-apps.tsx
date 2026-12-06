@@ -22,7 +22,7 @@ function GetAppsPage() {
     <Page>
       <PageHeader
         title="Get the apps"
-        description="Nidus runs on iPhone, iPad, and Mac. Sign in with your company account on each one."
+        description="Nidus runs on iPhone, iPad, Mac, Windows, and Linux. Sign in with your company account on each one."
       />
       {view ? (
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">

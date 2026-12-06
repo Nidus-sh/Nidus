@@ -22,11 +22,12 @@ import { v } from "convex/values";
 import { internal } from "./_generated/api";
 import type { Doc, Id } from "./_generated/dataModel";
 import type { MutationCtx, QueryCtx } from "./_generated/server";
-import { internalMutation, mutation, query } from "./_generated/server";
+import { action, internalAction, internalMutation, internalQuery, mutation, query } from "./_generated/server";
 import { requireActor } from "./lib/access";
 import { writeAudit } from "./lib/audit";
 import { itamError } from "./lib/errors";
 import { filesConfig, requireFilesConfig } from "./lib/files";
+import { fetchLatestGitHubDesktopReleases } from "./lib/githubReleases";
 import { requireReadyOperator } from "./platform";
 
 /**
@@ -507,5 +508,138 @@ export const pruneOldFiles = internalMutation({
       deleted += keys.length;
     }
     return { deleted };
+  },
+});
+
+/** Compares dotted numeric versions (e.g. "2.0.10" > "2.0.2"). */
+function compareVersions(a: string, b: string): number {
+  const parts = (value: string) => value.split(/[-+]/)[0]!.split(".").map((part) => Number.parseInt(part, 10) || 0);
+  const pa = parts(a);
+  const pb = parts(b);
+  for (let i = 0; i < Math.max(pa.length, pb.length); i += 1) {
+    const diff = (pa[i] ?? 0) - (pb[i] ?? 0);
+    if (diff !== 0) return diff;
+  }
+  return 0;
+}
+
+export const assertOperator = internalQuery({
+  args: {},
+  handler: async (ctx) => {
+    const { operator } = await requireReadyOperator(ctx);
+    return { operatorId: operator._id };
+  },
+});
+
+const syncedReleaseValidator = v.object({
+  platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+  version: v.string(),
+  fileName: v.string(),
+  externalUrl: v.string(),
+  size: v.number(),
+  sha256: v.optional(v.string()),
+  notes: v.optional(v.string()),
+  publishedAt: v.number(),
+});
+
+/**
+ * Records desktop releases synced from GitHub (`Nidus-sh/Nidus`). Skips any
+ * platform that is already on the same release or a newer version.
+ */
+export const applyGitHubReleases = internalMutation({
+  args: {
+    releases: v.array(syncedReleaseValidator),
+    actorOperatorId: v.optional(v.id("platformOperators")),
+  },
+  handler: async (ctx, args) => {
+    const updated: DownloadPlatform[] = [];
+    const skipped: DownloadPlatform[] = [];
+    const now = Date.now();
+    for (const entry of args.releases) {
+      const latest = await latestRelease(ctx, entry.platform);
+      if (latest) {
+        const cmp = compareVersions(entry.version, latest.version);
+        if (cmp < 0) {
+          skipped.push(entry.platform);
+          continue;
+        }
+        if (
+          cmp === 0 &&
+          latest.externalUrl === entry.externalUrl &&
+          latest.fileName === entry.fileName &&
+          latest.size === entry.size &&
+          latest.sha256 === entry.sha256
+        ) {
+          skipped.push(entry.platform);
+          continue;
+        }
+      }
+      const id = await ctx.db.insert("appReleases", {
+        platform: entry.platform,
+        version: entry.version,
+        fileName: entry.fileName,
+        externalUrl: entry.externalUrl,
+        size: entry.size,
+        sha256: entry.sha256,
+        notes: entry.notes,
+        publishedAt: now,
+        publishedBy: "github",
+      });
+      await pruneSupersededFiles(ctx, entry.platform, id, SUPERSEDED_DELETE_DELAY_MS);
+      await writeAudit(ctx, {
+        actorOperatorId: args.actorOperatorId,
+        action: "platform.app_synced_github",
+        entityTable: "appReleases",
+        entityId: id,
+        afterJson: JSON.stringify({
+          platform: entry.platform,
+          version: entry.version,
+          fileName: entry.fileName,
+          url: entry.externalUrl,
+          size: entry.size,
+          sha256: entry.sha256,
+        }),
+      });
+      updated.push(entry.platform);
+    }
+    return { updated, skipped };
+  },
+});
+
+/** Cron job: pulls the latest `desktop-v*` release from GitHub into `appReleases`. */
+export const syncGitHubReleases = internalAction({
+  args: {},
+  handler: async (ctx): Promise<{ version: string | null; updated: DownloadPlatform[]; skipped: DownloadPlatform[] }> => {
+    const { version, releases } = await fetchLatestGitHubDesktopReleases();
+    if (releases.length === 0) {
+      return { version, updated: [], skipped: [] };
+    }
+    const result: { updated: DownloadPlatform[]; skipped: DownloadPlatform[] } = await ctx.runMutation(
+      internal.appDownloads.applyGitHubReleases,
+      { releases },
+    );
+    return { version, ...result };
+  },
+});
+
+/** Operator console button: syncs the latest `desktop-v*` release from GitHub immediately. */
+export const syncFromGitHub = action({
+  args: {},
+  handler: async (ctx): Promise<{ version: string | null; updated: DownloadPlatform[]; skipped: DownloadPlatform[] }> => {
+    const { operatorId } = await ctx.runQuery(internal.appDownloads.assertOperator, {});
+    let fetched: Awaited<ReturnType<typeof fetchLatestGitHubDesktopReleases>>;
+    try {
+      fetched = await fetchLatestGitHubDesktopReleases();
+    } catch (error: unknown) {
+      throw itamError("BAD_REQUEST", error instanceof Error ? error.message : "Could not reach GitHub Releases.");
+    }
+    if (fetched.releases.length === 0) {
+      return { version: fetched.version, updated: [], skipped: [] };
+    }
+    const result: { updated: DownloadPlatform[]; skipped: DownloadPlatform[] } = await ctx.runMutation(
+      internal.appDownloads.applyGitHubReleases,
+      { releases: fetched.releases, actorOperatorId: operatorId },
+    );
+    return { version: fetched.version, ...result };
   },
 });

@@ -7,6 +7,11 @@
 export const DOWNLOAD_PLATFORMS = ["mac", "windows", "linux"] as const;
 export type DownloadPlatform = (typeof DOWNLOAD_PLATFORMS)[number];
 
+/** Public GitHub repository and tag prefix for desktop releases. */
+export const GITHUB_DESKTOP_REPO = "Nidus-sh/Nidus";
+export const GITHUB_DESKTOP_TAG_PREFIX = "desktop-v";
+export const GITHUB_DESKTOP_RELEASES_URL = `https://github.com/${GITHUB_DESKTOP_REPO}/releases`;
+
 export const DOWNLOAD_PLATFORM_LABELS: Record<DownloadPlatform, string> = {
   mac: "Mac",
   windows: "Windows",
@@ -48,6 +53,42 @@ export function cleanReleaseUrl(value: string): string | null {
 export function releaseFileName(value: string): string {
   const last = new URL(value).pathname.split("/").filter(Boolean).pop() ?? "download";
   return decodeURIComponent(last).slice(0, 200);
+}
+
+const GITHUB_RELEASE_DOWNLOAD_RE = /^\/Nidus-sh\/Nidus\/releases\/download\/([^/]+)\/([^/]+)$/;
+
+/**
+ * Converts a `Nidus-sh/Nidus` GitHub release download URL into a same-origin
+ * `/files/github-release/<tag>/<fileName>` redirect path so older desktop
+ * builds (whose updater only allows `<nidus>/files/*`) can download it.
+ */
+export function githubReleaseRedirectPath(externalUrl: string): string | null {
+  let url: URL;
+  try {
+    url = new URL(externalUrl);
+  } catch {
+    return null;
+  }
+  if (url.protocol !== "https:" || url.hostname !== "github.com") return null;
+  const match = GITHUB_RELEASE_DOWNLOAD_RE.exec(url.pathname);
+  if (!match) return null;
+  const tag = match[1]!;
+  const file = match[2]!;
+  if (!tag.startsWith(GITHUB_DESKTOP_TAG_PREFIX) || tag.includes("..") || file.includes("..")) return null;
+  return `/files/github-release/${tag}/${file}`;
+}
+
+/**
+ * Resolves `/files/github-release/<tag>/<fileName>` back into the GitHub
+ * release download URL on `Nidus-sh/Nidus`. Returns null for anything else.
+ */
+export function githubReleaseFromRedirectPath(pathname: string): string | null {
+  const match = /^\/files\/github-release\/([^/]+)\/([^/]+)$/.exec(pathname);
+  if (!match) return null;
+  const tag = match[1]!;
+  const file = match[2]!;
+  if (!tag.startsWith(GITHUB_DESKTOP_TAG_PREFIX) || tag.includes("..") || file.includes("..")) return null;
+  return `https://github.com/${GITHUB_DESKTOP_REPO}/releases/download/${tag}/${file}`;
 }
 
 export const DOWNLOAD_VERSION_PATTERN = /^\d+(\.\d+){0,3}([-+][0-9A-Za-z.-]{1,32})?$/;

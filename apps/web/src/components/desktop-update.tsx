@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { readConvexError } from "@itam/shared";
+import { githubReleaseRedirectPath, readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
@@ -10,10 +10,11 @@ import { desktop, desktopPlatform, isNewerVersion } from "~/lib/desktop";
 const DISMISS_KEY = "nidus.desktopUpdateLater";
 
 /**
- * In the desktop app only: offers the newest build the operator published for
- * this OS (Platform console → Apps). The app downloads it, checks it against
- * the published SHA-256, installs it and relaunches (apps/desktop/src/updater.js).
- * "Later" hides that version until the next launch.
+ * In the desktop app only: offers the newest build for this OS (synced from
+ * GitHub Releases on Nidus-sh/Nidus, or published on Platform console → Apps).
+ * The app downloads it, checks it against the published SHA-256, installs it
+ * and relaunches (apps/desktop/src/updater.js). "Later" hides that version
+ * until the next launch.
  */
 export function DesktopUpdateBanner() {
   const [bridge, setBridge] = useState<ReturnType<typeof desktop>>(null);
@@ -33,7 +34,7 @@ export function DesktopUpdateBanner() {
 
   if (!bridge?.updates || !platform || !downloads) return null;
   const release = downloads[platform];
-  if (!release || !release.sha256 || release.size == null || release.externalUrl) return null;
+  if (!release || !release.sha256 || release.size == null) return null;
   if (!isNewerVersion(release.version, bridge.version) || dismissed === release.version) return null;
 
   const install = async () => {
@@ -43,7 +44,9 @@ export function DesktopUpdateBanner() {
     const stop = updates.onProgress((fraction) => setProgress(fraction));
     try {
       const link = await downloadLink({ platform });
-      const outcome = await updates.install({ url: link.url, fileName: link.fileName, sha256: release.sha256!, size: release.size! });
+      const redirectPath = githubReleaseRedirectPath(link.url);
+      const url = redirectPath ? new URL(redirectPath, window.location.origin).toString() : link.url;
+      const outcome = await updates.install({ url, fileName: link.fileName, sha256: release.sha256!, size: release.size! });
       if (!outcome.ok) toast.error(outcome.message ?? "The update could not be installed.");
     } catch (error: unknown) {
       toast.error(readConvexError(error, "The update could not be downloaded."));

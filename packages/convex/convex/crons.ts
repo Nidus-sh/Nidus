@@ -20,6 +20,7 @@ crons.interval("billing usage recount", { hours: 1 }, internal.billing.refreshAl
 crons.interval("billing grant expiry and reminders", { hours: 1 }, internal.billing.processGrants, {});
 crons.interval("billing trial end and reminders", { hours: 1 }, internal.stripe.processTrials, {});
 crons.interval("stripe reconcile and tax exempt expiry", { hours: 24 }, internal.stripe.dailyPass, {});
+crons.interval("github desktop releases sync", { minutes: 15 }, internal.appDownloads.syncGitHubReleases, {});
 // 08:00 UTC, 3–4 am in New York: the public demo starts over (demo.ts).
 crons.cron("demo company reset", "0 8 * * *", internal.demo.reset, {});
 

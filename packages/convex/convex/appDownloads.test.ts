@@ -7,6 +7,8 @@ import {
   downloadExtensionOk,
   downloadFileName,
   formatInstallerSize,
+  githubReleaseFromRedirectPath,
+  githubReleaseRedirectPath,
   isAppStoreUrl,
   newFileKey,
   releaseFileName,
@@ -15,6 +17,7 @@ import {
   verifyFileRead,
 } from "@itam/shared";
 import { api, internal } from "./_generated/api";
+import { findLatestDesktopRelease, parseAssetDigest, parseSha256Sums, pickPlatformAsset } from "./lib/githubReleases";
 import { totpCode } from "./lib/totp";
 import schema from "./schema";
 
@@ -139,6 +142,17 @@ describe("GitHub release links", () => {
 
   test("the file name comes from the link", () => {
     expect(releaseFileName("https://github.com/Nidus-sh/Nidus/releases/download/desktop-v0.1.1/nidus%20app.tar.gz?x=1")).toBe("nidus app.tar.gz");
+  });
+
+  test("GitHub release redirect paths round-trip for Nidus desktop tags only", () => {
+    const asset = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg";
+    const path = githubReleaseRedirectPath(asset);
+    expect(path).toBe("/files/github-release/desktop-v2.1.0/nidus-desktop-2.1.0-mac-arm64.dmg");
+    expect(githubReleaseFromRedirectPath(path!)).toBe(asset);
+    expect(githubReleaseRedirectPath("https://github.com/other/repo/releases/download/desktop-v2.1.0/a.dmg")).toBeNull();
+    expect(githubReleaseRedirectPath("https://github.com/Nidus-sh/Nidus/releases/download/v1.0.0/a.dmg")).toBeNull();
+    expect(githubReleaseFromRedirectPath("/files/github-release/v1.0.0/a.dmg")).toBeNull();
+    expect(githubReleaseFromRedirectPath("/files/github-release/desktop-v2.1.0/..")).toBeNull();
   });
 });
 
@@ -267,6 +281,137 @@ describe("old installer cleanup", () => {
       const deleteJobs = after.jobs.filter((job) => job.name.includes("deleteObjects"));
       expect(deleteJobs).toHaveLength(1);
       expect(deleteJobs[0]!.args).toEqual([{ keys: [oldMacKey], prefixes: [] }]);
+    });
+  });
+});
+
+describe("GitHub desktop release sync", () => {
+  test("parses SHA256SUMS.txt and GitHub asset digests", () => {
+    const hashA = "a".repeat(64);
+    const hashB = "b".repeat(64);
+    const sums = parseSha256Sums(`# checksums\n${hashA}  nidus-desktop-2.1.0-mac-arm64.dmg\n${hashB} *downloads/nidus-desktop-2.1.0-win-x64.exe\ninvalid line\n`);
+    expect(sums.get("nidus-desktop-2.1.0-mac-arm64.dmg")).toBe(hashA);
+    expect(sums.get("nidus-desktop-2.1.0-win-x64.exe")).toBe(hashB);
+    expect(parseAssetDigest(`sha256:${hashA.toUpperCase()}`)).toBe(hashA);
+    expect(parseAssetDigest("md5:1234")).toBeUndefined();
+  });
+
+  test("picks the primary installer per platform from GitHub release assets", () => {
+    const base = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0";
+    const assets = [
+      { name: "nidus-desktop-2.1.0-mac-arm64.zip", browser_download_url: `${base}/nidus-desktop-2.1.0-mac-arm64.zip`, size: 100 },
+      { name: "nidus-desktop-2.1.0-mac-arm64.dmg", browser_download_url: `${base}/nidus-desktop-2.1.0-mac-arm64.dmg`, size: 110 },
+      { name: "nidus-desktop-2.1.0-win-x64.zip", browser_download_url: `${base}/nidus-desktop-2.1.0-win-x64.zip`, size: 120 },
+      { name: "nidus-desktop-2.1.0-win-x64.exe", browser_download_url: `${base}/nidus-desktop-2.1.0-win-x64.exe`, size: 130 },
+      { name: "nidus-desktop-2.1.0-linux-x64.tar.gz", browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.tar.gz`, size: 140 },
+      { name: "nidus-desktop-2.1.0-linux-x64.AppImage", browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.AppImage`, size: 150 },
+      { name: "SHA256SUMS.txt", browser_download_url: `${base}/SHA256SUMS.txt`, size: 500 },
+    ];
+    expect(pickPlatformAsset(assets, "mac")?.name).toBe("nidus-desktop-2.1.0-mac-arm64.dmg");
+    expect(pickPlatformAsset(assets, "windows")?.name).toBe("nidus-desktop-2.1.0-win-x64.exe");
+    expect(pickPlatformAsset(assets, "linux")?.name).toBe("nidus-desktop-2.1.0-linux-x64.AppImage");
+  });
+
+  test("ignores drafts, prereleases, and non-desktop tags", () => {
+    const found = findLatestDesktopRelease([
+      { tag_name: "desktop-v2.2.0", draft: true },
+      { tag_name: "desktop-v2.2.0-rc.1", prerelease: true },
+      { tag_name: "v1.0.0" },
+      { tag_name: "desktop-v2.1.0", published_at: "2026-12-06T12:00:00Z" },
+    ]);
+    expect(found?.version).toBe("2.1.0");
+  });
+
+  test("syncFromGitHub records releases with SHA-256, is idempotent, and never downgrades", async () => {
+    await withOperatorEnv(async () => {
+      const { t, operator } = await setupOperator();
+      const macHash = "1".repeat(64);
+      const winHash = "2".repeat(64);
+      const linuxHash = "3".repeat(64);
+      const base = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0";
+      const originalFetch = globalThis.fetch;
+      globalThis.fetch = (async (input: string | URL | Request) => {
+        const url = typeof input === "string" ? input : input instanceof URL ? input.toString() : input.url;
+        if (url.startsWith("https://api.github.com/repos/Nidus-sh/Nidus/releases")) {
+          return new Response(
+            JSON.stringify([
+              {
+                tag_name: "desktop-v2.1.0",
+                body: "Desktop 2.1.0 notes",
+                published_at: "2026-12-06T12:00:00Z",
+                assets: [
+                  {
+                    name: "nidus-desktop-2.1.0-mac-arm64.dmg",
+                    browser_download_url: `${base}/nidus-desktop-2.1.0-mac-arm64.dmg`,
+                    size: 115_000_000,
+                    digest: `sha256:${macHash}`,
+                  },
+                  {
+                    name: "nidus-desktop-2.1.0-win-x64.exe",
+                    browser_download_url: `${base}/nidus-desktop-2.1.0-win-x64.exe`,
+                    size: 105_000_000,
+                  },
+                  {
+                    name: "nidus-desktop-2.1.0-linux-x64.AppImage",
+                    browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.AppImage`,
+                    size: 120_000_000,
+                    digest: `sha256:${linuxHash}`,
+                  },
+                  {
+                    name: "SHA256SUMS.txt",
+                    browser_download_url: `${base}/SHA256SUMS.txt`,
+                    size: 300,
+                  },
+                ],
+              },
+            ]),
+            { status: 200, headers: { "content-type": "application/json" } },
+          );
+        }
+        if (url === `${base}/SHA256SUMS.txt`) {
+          return new Response(null, {
+            status: 302,
+            headers: { location: "https://objects.githubusercontent.com/nidus/SHA256SUMS.txt" },
+          });
+        }
+        if (url === "https://objects.githubusercontent.com/nidus/SHA256SUMS.txt") {
+          return new Response(`${winHash}  nidus-desktop-2.1.0-win-x64.exe\n`, { status: 200 });
+        }
+        return new Response("not found", { status: 404 });
+      }) as typeof fetch;
+
+      try {
+        const first = await operator.action(api.appDownloads.syncFromGitHub, {});
+        expect(first).toEqual({ version: "2.1.0", updated: ["mac", "windows", "linux"], skipped: [] });
+
+        const view = await operator.query(api.appDownloads.operatorView, {});
+        const mac = view.releases.find((r) => r.platform === "mac");
+        const win = view.releases.find((r) => r.platform === "windows");
+        const linux = view.releases.find((r) => r.platform === "linux");
+        expect(mac?.sha256).toBe(macHash);
+        expect(win?.sha256).toBe(winHash);
+        expect(linux?.sha256).toBe(linuxHash);
+        expect(mac?.externalUrl).toBe(`${base}/nidus-desktop-2.1.0-mac-arm64.dmg`);
+        expect(mac?.size).toBe(115_000_000);
+        expect(mac?.publishedBy).toBe("github");
+
+        // Second sync is a no-op.
+        const second = await operator.action(api.appDownloads.syncFromGitHub, {});
+        expect(second).toEqual({ version: "2.1.0", updated: [], skipped: ["mac", "windows", "linux"] });
+
+        // A newer manual release on Mac is not downgraded by an older GitHub release.
+        const newerMac = await fakeUploadReceipt("application/zip");
+        await operator.mutation(api.appDownloads.publish, {
+          platform: "mac",
+          version: "2.2.0",
+          fileName: "nidus-desktop-2.2.0-mac-arm64.zip",
+          upload: newerMac.receipt,
+        });
+        const third = await t.action(internal.appDownloads.syncGitHubReleases, {});
+        expect(third).toEqual({ version: "2.1.0", updated: [], skipped: ["mac", "windows", "linux"] });
+      } finally {
+        globalThis.fetch = originalFetch;
+      }
     });
   });
 });

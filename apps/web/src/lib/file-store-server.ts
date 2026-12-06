@@ -1,4 +1,4 @@
-import { handleFileRequest, type FileBucket } from "@itam/shared";
+import { githubReleaseFromRedirectPath, handleFileRequest, type FileBucket } from "@itam/shared";
 import { directUploadCredentials, fileSecrets } from "./file-secrets";
 
 /**
@@ -17,6 +17,18 @@ async function fileStoreDeps() {
 }
 
 export async function serveFileRequest(request: Request): Promise<Response> {
+  const pathname = new URL(request.url).pathname;
+  if (pathname.startsWith("/files/github-release/")) {
+    if (request.method !== "GET" && request.method !== "HEAD") {
+      return new Response(null, { status: 405, headers: { Allow: "GET, HEAD" } });
+    }
+    const target = githubReleaseFromRedirectPath(pathname);
+    if (!target) return new Response("Not found", { status: 404 });
+    return new Response(null, {
+      status: 302,
+      headers: { Location: target, "Cache-Control": "public, max-age=300" },
+    });
+  }
   return await handleFileRequest(request, await fileStoreDeps());
 }
 
