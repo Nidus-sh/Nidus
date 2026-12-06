@@ -1,0 +1,16 @@
+/*
+  X-Frame-Options: DENY
+  Content-Security-Policy: frame-ancestors 'none'; base-uri 'self'; object-src 'none'; form-action 'self'
+  Strict-Transport-Security: max-age=31536000; includeSubDomains
+  Referrer-Policy: strict-origin-when-cross-origin
+  Permissions-Policy: camera=(self), microphone=(), geolocation=(), payment=(), usb=(), serial=(), bluetooth=(), magnetometer=(), gyroscope=(), accelerometer=(), interest-cohort=()
+  X-Content-Type-Options: nosniff
+/sw.js
+  Cache-Control: no-cache
+  Service-Worker-Allowed: /
+/offline.html
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow
+/offline
+  Cache-Control: no-cache
+  X-Robots-Tag: noindex, nofollow

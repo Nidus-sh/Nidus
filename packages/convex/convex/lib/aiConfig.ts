@@ -1,0 +1,41 @@
+import { DEFAULT_AI_MODELS } from "@itam/shared";
+import type { Doc, Id } from "../_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "../_generated/server";
+import { openSecret } from "./secretBox";
+
+type Reader = QueryCtx | MutationCtx;
+
+export type AiCall = { provider: "anthropic" | "openai"; model: string; apiKey: string };
+
+export type AiResolution =
+  | { enabled: true; call: AiCall }
+  | { enabled: false; reason: string };
+
+export async function aiSettingsRow(ctx: Reader, tenantId: Id<"tenants">) {
+  return await ctx.db
+    .query("aiSettings")
+    .withIndex("by_tenant", (q) => q.eq("tenantId", tenantId))
+    .unique();
+}
+
+/**
+ * Which provider, model and key read this company's invoices. Nidus supplies
+ * no AI, so without the company's own key reading is off. Holds the key, so
+ * only internal functions (the read action) may hand it on.
+ */
+export function resolveAi(row: Doc<"aiSettings"> | null): AiResolution {
+  if (!row?.invoiceReading) {
+    return { enabled: false, reason: "Invoice reading is off. An admin can turn it on with an Anthropic or OpenAI key in Administration → AI." };
+  }
+  if (!row.apiKey || row.apiKeyProvider !== row.provider) {
+    return { enabled: false, reason: "Add an API key in Administration → AI." };
+  }
+  return {
+    enabled: true,
+    call: { provider: row.provider, model: row.model || DEFAULT_AI_MODELS[row.provider], apiKey: openSecret(row.apiKey, "ai_key", row.tenantId) },
+  };
+}
+
+export async function resolveAiFor(ctx: Reader, tenantId: Id<"tenants">) {
+  return resolveAi(await aiSettingsRow(ctx, tenantId));
+}

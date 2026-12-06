@@ -1,0 +1,511 @@
+import {
+  APP_INSTALLER_TYPES,
+  cleanAppStoreUrl,
+  cleanReleaseUrl,
+  releaseFileName,
+  DOWNLOAD_EXTENSIONS,
+  DOWNLOAD_PLATFORM_LABELS,
+  DOWNLOAD_PLATFORMS,
+  downloadExtensionOk,
+  DOWNLOAD_VERSION_PATTERN,
+  APP_DIRECT_MAX_BYTES,
+  FILE_UPLOAD_TTL_MS,
+  isAppStoreUrl,
+  newFileKey,
+  normalizeFileContentType,
+  readFileReceipt,
+  signedFileUrl,
+  signedUploadUrl,
+  type DownloadPlatform,
+} from "@itam/shared";
+import { v } from "convex/values";
+import { internal } from "./_generated/api";
+import type { Doc, Id } from "./_generated/dataModel";
+import type { MutationCtx, QueryCtx } from "./_generated/server";
+import { internalMutation, mutation, query } from "./_generated/server";
+import { requireActor } from "./lib/access";
+import { writeAudit } from "./lib/audit";
+import { itamError } from "./lib/errors";
+import { filesConfig, requireFilesConfig } from "./lib/files";
+import { requireReadyOperator } from "./platform";
+
+/**
+ * The Nidus apps for people to get. The App Store link (iPhone and iPad) is set
+ * by the operator and shown on the marketing site and the dashboard. Mac and
+ * Windows installers are uploaded by the operator to R2 under a platform
+ * prefix and downloaded from the dashboard's Get apps page.
+ */
+
+/** Installers belong to no company, so they sit under this fixed prefix. */
+const PLATFORM_PREFIX = "platform";
+const APP_KEY_PREFIX = `t/${PLATFORM_PREFIX}/app/`;
+const NOTES_MAX = 1000;
+const HISTORY_PER_PLATFORM = 20;
+/** Wait 24 hours before deleting superseded installers so in-flight signed links finish cleanly. */
+const SUPERSEDED_DELETE_DELAY_MS = 24 * 60 * 60 * 1000;
+
+type ReleaseRow = Doc<"appReleases">;
+
+/**
+ * Clears `fileKey` on every older release for a platform and schedules R2 deletion
+ * of those objects. Version history rows stay for auditing; only the old files go.
+ */
+async function pruneSupersededFiles(
+  ctx: MutationCtx,
+  platform: DownloadPlatform,
+  keepId: Id<"appReleases">,
+  delayMs: number,
+): Promise<string[]> {
+  const rows = await ctx.db
+    .query("appReleases")
+    .withIndex("by_platform", (q) => q.eq("platform", platform))
+    .collect();
+  const keys: string[] = [];
+  for (const row of rows) {
+    if (row._id !== keepId && row.fileKey) {
+      keys.push(row.fileKey);
+      await ctx.db.patch(row._id, { fileKey: undefined });
+    }
+  }
+  if (keys.length > 0) {
+    await ctx.scheduler.runAfter(delayMs, internal.files.deleteObjects, { keys, prefixes: [] });
+  }
+  return keys;
+}
+
+async function appStoreLink(ctx: QueryCtx | MutationCtx): Promise<string | null> {
+  const row = await ctx.db
+    .query("platformSettings")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+  return cleanAppStoreUrl(row?.appStoreUrl);
+}
+
+async function windowsEnabled(ctx: QueryCtx | MutationCtx): Promise<boolean> {
+  const row = await ctx.db
+    .query("platformSettings")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+  return row?.windowsDownloadsEnabled === true;
+}
+
+/** Master switch for every desktop download (Mac, Windows, Linux). Unset means on. */
+async function desktopDownloadsEnabled(ctx: QueryCtx | MutationCtx): Promise<boolean> {
+  const row = await ctx.db
+    .query("platformSettings")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+  return row?.desktopDownloadsEnabled !== false;
+}
+
+/**
+ * Per-platform switch. Mac is shown unless it is turned off (it shipped before
+ * the switch existed); Windows and Linux stay hidden until they are turned on,
+ * so a build can be staged first.
+ */
+async function platformEnabled(ctx: QueryCtx | MutationCtx, platform: DownloadPlatform): Promise<boolean> {
+  const row = await ctx.db
+    .query("platformSettings")
+    .withIndex("by_key", (q) => q.eq("key", "global"))
+    .unique();
+  if (platform === "mac") return row?.macDownloadsEnabled !== false;
+  if (platform === "windows") return row?.windowsDownloadsEnabled === true;
+  return row?.linuxDownloadsEnabled === true;
+}
+
+const PLATFORM_SETTING = {
+  mac: "macDownloadsEnabled",
+  windows: "windowsDownloadsEnabled",
+  linux: "linuxDownloadsEnabled",
+} as const satisfies Record<DownloadPlatform, string>;
+
+async function latestRelease(ctx: QueryCtx | MutationCtx, platform: DownloadPlatform): Promise<ReleaseRow | null> {
+  return await ctx.db
+    .query("appReleases")
+    .withIndex("by_platform", (q) => q.eq("platform", platform))
+    .order("desc")
+    .first();
+}
+
+function summarize(row: ReleaseRow | null) {
+  if (!row) return null;
+  return {
+    platform: row.platform,
+    version: row.version,
+    fileName: row.fileName,
+    size: row.size ?? null,
+    sha256: row.sha256 ?? null,
+    externalUrl: row.externalUrl ?? null,
+    notes: row.notes ?? null,
+    publishedAt: row.publishedAt,
+  };
+}
+
+/** The App Store link only, for the public marketing site. */
+export const publicLinks = query({
+  args: {},
+  handler: async (ctx) => ({ appStoreUrl: await appStoreLink(ctx), windowsEnabled: await windowsEnabled(ctx) }),
+});
+
+/** Everything the signed-in Get apps page shows. Any signed-in company user may read it. */
+export const downloads = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireActor(ctx);
+    const on = await desktopDownloadsEnabled(ctx);
+    const showMac = on && (await platformEnabled(ctx, "mac"));
+    const showWindows = on && (await platformEnabled(ctx, "windows"));
+    const showLinux = on && (await platformEnabled(ctx, "linux"));
+    const mac = showMac ? await latestRelease(ctx, "mac") : null;
+    const windows = showWindows ? await latestRelease(ctx, "windows") : null;
+    const linux = showLinux ? await latestRelease(ctx, "linux") : null;
+    return {
+      appStoreUrl: await appStoreLink(ctx),
+      downloadsEnabled: on,
+      macEnabled: showMac,
+      windowsEnabled: showWindows,
+      linuxEnabled: showLinux,
+      mac: summarize(mac),
+      windows: summarize(windows),
+      linux: summarize(linux),
+    };
+  },
+});
+
+/**
+ * A fresh, short-lived link to the current installer. A mutation so the link is
+ * never served from the query cache, where it could outlive its expiry.
+ */
+export const downloadLink = mutation({
+  args: { platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")) },
+  handler: async (ctx, args) => {
+    await requireActor(ctx);
+    if (!(await desktopDownloadsEnabled(ctx))) {
+      throw itamError("NOT_FOUND", "Downloads are paused. Ask your IT team for a copy.");
+    }
+    if (!(await platformEnabled(ctx, args.platform))) {
+      throw itamError("NOT_FOUND", "That app is not published yet.");
+    }
+    const row = await latestRelease(ctx, args.platform);
+    if (!row) {
+      throw itamError("NOT_FOUND", "That app is not published yet.");
+    }
+    if (row.externalUrl) {
+      return { url: row.externalUrl, fileName: row.fileName };
+    }
+    if (!row.fileKey) {
+      throw itamError("NOT_FOUND", "That app is not published yet.");
+    }
+    const config = requireFilesConfig();
+    return { url: await signedFileUrl(config.origin, config.secret, row.fileKey, Date.now(), row.fileName), fileName: row.fileName };
+  },
+});
+
+/**
+ * Publishes a release that lives on GitHub. Nothing is uploaded: the link is
+ * stored as the current download for the platform, and it must be a GitHub
+ * release asset (see isReleaseUrl).
+ */
+export const publishLink = mutation({
+  args: {
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    version: v.string(),
+    url: v.string(),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const version = args.version.trim();
+    if (!DOWNLOAD_VERSION_PATTERN.test(version)) {
+      throw itamError("BAD_REQUEST", "The version looks like 1.14 or 1.14.2.");
+    }
+    const url = cleanReleaseUrl(args.url);
+    if (!url) {
+      throw itamError("BAD_REQUEST", "Use the GitHub release file link, such as https://github.com/owner/repo/releases/download/v1.0.0/app.zip.");
+    }
+    const notes = args.notes?.trim() || undefined;
+    if (notes && notes.length > NOTES_MAX) {
+      throw itamError("BAD_REQUEST", `Release notes are limited to ${NOTES_MAX} characters.`);
+    }
+    const now = Date.now();
+    const id = await ctx.db.insert("appReleases", {
+      platform: args.platform,
+      version,
+      fileName: releaseFileName(url),
+      externalUrl: url,
+      notes,
+      publishedAt: now,
+      publishedBy: operator.email,
+    });
+    await pruneSupersededFiles(ctx, args.platform, id, SUPERSEDED_DELETE_DELAY_MS);
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.app_linked",
+      entityTable: "appReleases",
+      entityId: id,
+      afterJson: JSON.stringify({ platform: args.platform, version, url }),
+    });
+    return { id, version };
+  },
+});
+
+/** Operator console: the App Store link and every installer published so far. */
+export const operatorView = query({
+  args: {},
+  handler: async (ctx) => {
+    await requireReadyOperator(ctx);
+    const releases: ReleaseRow[] = [];
+    for (const platform of DOWNLOAD_PLATFORMS) {
+      releases.push(
+        ...(await ctx.db
+          .query("appReleases")
+          .withIndex("by_platform", (q) => q.eq("platform", platform))
+          .order("desc")
+          .take(HISTORY_PER_PLATFORM)),
+      );
+    }
+    releases.sort((a, b) => b.publishedAt - a.publishedAt);
+    return {
+      appStoreUrl: await appStoreLink(ctx),
+      windowsEnabled: await windowsEnabled(ctx),
+      macEnabled: await platformEnabled(ctx, "mac"),
+      linuxEnabled: await platformEnabled(ctx, "linux"),
+      desktopDownloadsEnabled: await desktopDownloadsEnabled(ctx),
+      releases: releases.map((row) => ({ ...summarize(row)!, id: row._id, publishedBy: row.publishedBy })),
+      uploadsEnabled: filesConfig() !== null,
+    };
+  },
+});
+
+/** Sets or clears the App Store link. Only apps.apple.com product pages are accepted. */
+export const setAppStoreUrl = mutation({
+  args: { url: v.union(v.string(), v.null()) },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const trimmed = (args.url ?? "").trim();
+    if (trimmed && !isAppStoreUrl(trimmed)) {
+      throw itamError("BAD_REQUEST", "Use the App Store product page, such as https://apps.apple.com/app/nidus/id1234567890.");
+    }
+    const next = trimmed || null;
+    const row = await ctx.db
+      .query("platformSettings")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const before = row?.appStoreUrl ?? null;
+    const now = Date.now();
+    let id;
+    if (row) {
+      await ctx.db.patch(row._id, { appStoreUrl: next ?? undefined, updatedAt: now });
+      id = row._id;
+    } else {
+      id = await ctx.db.insert("platformSettings", { key: "global", settingsJson: "{}", appStoreUrl: next ?? undefined, updatedAt: now });
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.app_store_url_set",
+      entityTable: "platformSettings",
+      entityId: id,
+      beforeJson: JSON.stringify({ appStoreUrl: before }),
+      afterJson: JSON.stringify({ appStoreUrl: next }),
+    });
+    return { appStoreUrl: next };
+  },
+});
+
+/**
+ * Pauses or resumes every desktop download (Mac, Windows, Linux) for people.
+ * Uploads and history are untouched, so the paused builds can be restored
+ * with a single switch.
+ */
+export const setDesktopDownloadsEnabled = mutation({
+  args: { enabled: v.boolean() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const before = await desktopDownloadsEnabled(ctx);
+    const row = await ctx.db
+      .query("platformSettings")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const now = Date.now();
+    let id;
+    if (row) {
+      await ctx.db.patch(row._id, { desktopDownloadsEnabled: args.enabled, updatedAt: now });
+      id = row._id;
+    } else {
+      id = await ctx.db.insert("platformSettings", { key: "global", settingsJson: "{}", desktopDownloadsEnabled: args.enabled, updatedAt: now });
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.desktop_downloads_set",
+      entityTable: "platformSettings",
+      entityId: id,
+      beforeJson: JSON.stringify({ enabled: before }),
+      afterJson: JSON.stringify({ enabled: args.enabled }),
+    });
+    return { enabled: args.enabled };
+  },
+});
+
+/** Shows or hides the Windows app for people. Uploads work either way, so a build can be staged first. */
+export const setWindowsEnabled = mutation({
+  args: { enabled: v.boolean() },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const before = await windowsEnabled(ctx);
+    const row = await ctx.db
+      .query("platformSettings")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const now = Date.now();
+    let id;
+    if (row) {
+      await ctx.db.patch(row._id, { windowsDownloadsEnabled: args.enabled, updatedAt: now });
+      id = row._id;
+    } else {
+      id = await ctx.db.insert("platformSettings", { key: "global", settingsJson: "{}", windowsDownloadsEnabled: args.enabled, updatedAt: now });
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.windows_downloads_set",
+      entityTable: "platformSettings",
+      entityId: id,
+      beforeJson: JSON.stringify({ enabled: before }),
+      afterJson: JSON.stringify({ enabled: args.enabled }),
+    });
+    return { enabled: args.enabled };
+  },
+});
+
+/** Shows or hides one platform's app for people (Mac, Windows or Linux). Uploads work either way. */
+export const setPlatformEnabled = mutation({
+  args: {
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    enabled: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const before = await platformEnabled(ctx, args.platform);
+    const field = PLATFORM_SETTING[args.platform];
+    const row = await ctx.db
+      .query("platformSettings")
+      .withIndex("by_key", (q) => q.eq("key", "global"))
+      .unique();
+    const now = Date.now();
+    let id;
+    if (row) {
+      await ctx.db.patch(row._id, { [field]: args.enabled, updatedAt: now });
+      id = row._id;
+    } else {
+      id = await ctx.db.insert("platformSettings", { key: "global", settingsJson: "{}", [field]: args.enabled, updatedAt: now });
+    }
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: `platform.${args.platform}_downloads_set`,
+      entityTable: "platformSettings",
+      entityId: id,
+      beforeJson: JSON.stringify({ enabled: before }),
+      afterJson: JSON.stringify({ enabled: args.enabled }),
+    });
+    return { platform: args.platform, enabled: args.enabled };
+  },
+});
+
+/** A one-time upload ticket for an installer (Worker upload up to 80 MB, direct to R2 up to 500 MB). The publish step checks the file's name and type. */
+export const uploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    await requireReadyOperator(ctx);
+    const config = requireFilesConfig();
+    return {
+      uploadUrl: await signedUploadUrl(config.origin, config.secret, {
+        key: newFileKey(PLATFORM_PREFIX, "app"),
+        // Up to 80 MB can go through the Worker; larger installers use the same
+        // ticket for a presigned upload straight to R2 (/files/direct).
+        maxBytes: APP_DIRECT_MAX_BYTES,
+        expiresAt: Date.now() + FILE_UPLOAD_TTL_MS,
+      }),
+    };
+  },
+});
+
+/** Publishes an uploaded installer as the platform's current download. */
+export const publish = mutation({
+  args: {
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    version: v.string(),
+    fileName: v.string(),
+    upload: v.string(),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const { operator } = await requireReadyOperator(ctx);
+    const config = requireFilesConfig();
+    const version = args.version.trim();
+    if (!DOWNLOAD_VERSION_PATTERN.test(version)) {
+      throw itamError("BAD_REQUEST", "The version looks like 1.14 or 1.14.2.");
+    }
+    const fileName = args.fileName.trim();
+    if (!fileName || fileName.length > 200 || /[\\/]/.test(fileName) || !downloadExtensionOk(args.platform, fileName)) {
+      throw itamError("BAD_REQUEST", `${DOWNLOAD_PLATFORM_LABELS[args.platform]} installers must be ${DOWNLOAD_EXTENSIONS[args.platform].join(", ")}.`);
+    }
+    const receipt = await readFileReceipt(config.secret, args.upload);
+    if (!receipt || !receipt.key.startsWith(APP_KEY_PREFIX)) {
+      throw itamError("BAD_REQUEST", "That upload is not valid. Try again.");
+    }
+    const contentType = normalizeFileContentType(receipt.contentType);
+    if (!(APP_INSTALLER_TYPES as readonly string[]).includes(contentType)) {
+      throw itamError("BAD_REQUEST", "That file type is not an installer.");
+    }
+    const notes = args.notes?.trim() || undefined;
+    if (notes && notes.length > NOTES_MAX) {
+      throw itamError("BAD_REQUEST", `Release notes are limited to ${NOTES_MAX} characters.`);
+    }
+    const already = await ctx.db
+      .query("appReleases")
+      .withIndex("by_platform", (q) => q.eq("platform", args.platform))
+      .collect();
+    if (already.some((row) => row.fileKey === receipt.key)) {
+      throw itamError("CONFLICT", "That file is already published.");
+    }
+    const now = Date.now();
+    const id = await ctx.db.insert("appReleases", {
+      platform: args.platform,
+      version,
+      fileKey: receipt.key,
+      fileName,
+      size: receipt.size,
+      sha256: receipt.sha256,
+      contentType,
+      notes,
+      publishedAt: now,
+      publishedBy: operator.email,
+    });
+    await pruneSupersededFiles(ctx, args.platform, id, SUPERSEDED_DELETE_DELAY_MS);
+    await writeAudit(ctx, {
+      actorOperatorId: operator._id,
+      action: "platform.app_published",
+      entityTable: "appReleases",
+      entityId: id,
+      afterJson: JSON.stringify({ platform: args.platform, version, fileName, size: receipt.size, sha256: receipt.sha256 }),
+    });
+    return { id, version };
+  },
+});
+
+/**
+ * Deletes R2 files for any already-superseded releases across every platform,
+ * keeping each platform's latest build intact. Run manually via Convex CLI if needed.
+ */
+export const pruneOldFiles = internalMutation({
+  args: {},
+  handler: async (ctx) => {
+    let deleted = 0;
+    for (const platform of DOWNLOAD_PLATFORMS) {
+      const latest = await latestRelease(ctx, platform);
+      if (!latest) continue;
+      const keys = await pruneSupersededFiles(ctx, platform, latest._id, 0);
+      deleted += keys.length;
+    }
+    return { deleted };
+  },
+});

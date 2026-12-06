@@ -1,0 +1,260 @@
+# PR preview: Convex DEV (vars.DEV_CONVEX_DEPLOYMENT) + a preview-only version of the
+# prod Worker nidus-web, served at the stable alias
+# https://preview-nidus-web.<account>.workers.dev. The upload is
+# `wrangler versions upload --preview-alias preview`, which never takes
+# traffic: nidus.sh and *.nidus.sh keep serving the active deployment, and the
+# job checks that the active deployment is unchanged afterwards. It never runs
+# `wrangler deploy`. Never touches prod Convex.
+# Merging the PR to main promotes to prod via deploy.yml.
+#
+# One alias for every PR: dev Convex is ONE shared deployment, so the last
+# preview push wins anyway, and a stable host lets dev Convex SITE_URL and
+# ITAM_FILES_ORIGIN point at it.
+#
+# The version carries its own bindings: dev R2 bucket nidus-files-dev, its own
+# rate-limit namespace, VITE_SITE_URL, and ITAM_FILES_SET=dev. Worker secrets
+# are shared by every version (and a secret uploaded with one version can be
+# inherited by the next prod deploy), so this job never uploads secrets. The
+# dev file secrets live on nidus-web as DEV_ITAM_FILES_SECRET and
+# DEV_ITAM_FILES_ENCRYPTION_KEY (set once with `wrangler secret put`), and
+# ITAM_FILES_SET=dev makes the preview read those (apps/web/src/lib/file-secrets.ts).
+#
+# Secrets (on the `preview` environment): CONVEX_DEV_DEPLOY_KEY
+# (dev:<DEV_CONVEX_DEPLOYMENT>|…), CLOUDFLARE_PREVIEW_API_TOKEN (Workers Scripts
+# edit on the account that owns nidus-web), CLOUDFLARE_PREVIEW_ACCOUNT_ID.
+# Variables (preview environment or repo): DEV_CONVEX_DEPLOYMENT.
+#
+# Trade-off: this job runs code from the PR branch, and its Cloudflare token
+# can edit nidus-web, so anyone who can push a same-repo branch could deploy
+# prod with it. Fork PRs get no secrets and are skipped. The prod
+# CONVEX_DEPLOY_KEY is never referenced.
+name: Preview (dev)
+
+on:
+  pull_request:
+    types: [opened, synchronize, reopened]
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "packages/convex/**"
+      - "packages/shared/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/preview.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: preview-dev
+  cancel-in-progress: true
+
+permissions:
+  contents: read
+  pull-requests: write
+
+env:
+  NODE_VERSION: "22"
+  WORKER: nidus-web
+  PREVIEW_ALIAS: preview
+
+jobs:
+  preview:
+    name: Check + deploy preview
+    # Forks get no secrets; skip them entirely.
+    if: github.event_name != 'pull_request' || github.event.pull_request.head.repo.full_name == github.repository
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 30
+    environment: preview
+    steps:
+      - uses: useblacksmith/checkout@v1 # v4.2.2
+      - uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.33.4
+      - uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+      - run: pnpm install --frozen-lockfile
+
+      - name: Lint (oxlint, errors fail)
+        run: pnpm lint
+
+      - name: Audit production dependencies (high and critical)
+        # Ignored advisories and why: package.json pnpm.auditConfig and DECISIONS.md.
+        run: pnpm audit --prod --audit-level high
+
+      - name: Typecheck
+        run: |
+          pnpm --filter @itam/shared typecheck
+          pnpm --filter @itam/convex typecheck
+          pnpm --filter @itam/web typecheck
+      - name: Test
+        run: |
+          pnpm --filter @itam/convex test
+          pnpm --filter @itam/web test
+
+      - name: Guard dev deploy key targets dev deployment
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
+          DEV_CONVEX: ${{ vars.DEV_CONVEX_DEPLOYMENT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${DEV_CONVEX:-}" ]; then
+            echo "DEV_CONVEX_DEPLOYMENT variable is missing" >&2; exit 1
+          fi
+          if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
+            echo "CONVEX_DEV_DEPLOY_KEY secret is missing" >&2; exit 1
+          fi
+          case "${CONVEX_DEPLOY_KEY}" in
+            "dev:${DEV_CONVEX}|"*) echo "Dev key targets ${DEV_CONVEX}" ;;
+            *)
+              name_part="${CONVEX_DEPLOY_KEY%%|*}"
+              case "$name_part" in prod:*|dev:*|preview:*) ;; *) name_part="(not a deploy key)";; esac
+              echo "CONVEX_DEV_DEPLOY_KEY targets ${name_part}, expected dev:${DEV_CONVEX}" >&2
+              exit 1 ;;
+          esac
+
+      - name: Deploy Convex DEV
+        working-directory: packages/convex
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
+        run: npx convex deploy -y
+
+      - name: Add new role permissions on DEV (idempotent)
+        working-directory: packages/convex
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEV_DEPLOY_KEY }}
+        run: npx convex run authz:reseedRoles
+
+      # TanStack Start writes the deployable config to dist/server/wrangler.json.
+      # Resolve the account workers.dev subdomain, build against the preview
+      # alias host, then patch that config's bindings for dev before upload.
+      - name: Resolve workers.dev subdomain
+        id: cfsub
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+        run: |
+          set -euo pipefail
+          if [ -z "${CLOUDFLARE_API_TOKEN:-}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID:-}" ]; then
+            echo "CLOUDFLARE_PREVIEW_API_TOKEN and CLOUDFLARE_PREVIEW_ACCOUNT_ID secrets are required on the preview environment" >&2
+            exit 1
+          fi
+          sub=$(curl -fsS \
+            -H "Authorization: Bearer ${CLOUDFLARE_API_TOKEN}" \
+            "https://api.cloudflare.com/client/v4/accounts/${CLOUDFLARE_ACCOUNT_ID}/workers/subdomain" \
+            | python3 -c "import sys,json; r=json.load(sys.stdin); s=(r.get('result') or {}).get('subdomain') or ''; assert s, r; print(s)")
+          echo "subdomain=$sub" >> "$GITHUB_OUTPUT"
+          echo "url=https://${PREVIEW_ALIAS}-${WORKER}.${sub}.workers.dev" >> "$GITHUB_OUTPUT"
+          echo "Resolved workers.dev subdomain (${#sub} chars)"
+
+      - name: Build web against dev Convex
+        working-directory: apps/web
+        env:
+          VITE_CONVEX_URL: https://${{ vars.DEV_CONVEX_DEPLOYMENT }}.convex.cloud
+          VITE_CONVEX_SITE_URL: https://${{ vars.DEV_CONVEX_DEPLOYMENT }}.convex.site
+          VITE_SITE_URL: ${{ steps.cfsub.outputs.url }}
+          VITE_APEX_DOMAIN: nidus.sh
+          VITE_POSTHOG_HOST: https://us.i.posthog.com
+          VITE_POSTHOG_KEY: ""   # keep preview traffic out of prod analytics
+        run: pnpm run build
+
+      - name: Upload preview version of nidus-web (no traffic)
+        id: cf
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_PREVIEW_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_PREVIEW_ACCOUNT_ID }}
+          PREVIEW_URL: ${{ steps.cfsub.outputs.url }}
+          SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+          PR: ${{ github.event.pull_request.number || 'manual' }}
+        run: |
+          set -euo pipefail
+          # The preview reads the DEV_ file secrets; refuse if they are not on the Worker.
+          names=$(npx wrangler secret list --format json | python3 -c "import sys,json; print(' '.join(s['name'] for s in json.load(sys.stdin)))")
+          for n in DEV_ITAM_FILES_SECRET DEV_ITAM_FILES_ENCRYPTION_KEY; do
+            case " $names " in *" $n "*) ;; *) echo "Secret $n is missing on ${WORKER}: run wrangler secret put $n with the dev value" >&2; exit 1 ;; esac
+          done
+
+          # Patch the built config: dev bucket, own rate-limit namespace, preview URL.
+          PREVIEW_URL="$PREVIEW_URL" python3 -c '
+          import json, os, sys
+          path = "dist/server/wrangler.json"
+          with open(path) as f:
+              d = json.load(f)
+          worker = os.environ["WORKER"]
+          name = d.get("name")
+          if name != worker or d.get("topLevelName", name) != worker:
+              print("Refusing: config targets %r, expected %r" % (name, worker), file=sys.stderr)
+              sys.exit(1)
+          d["preview_urls"] = True
+          d.pop("env", None)
+          # Previews use dev Convex, so they must use the dev files bucket, never prod.
+          d["r2_buckets"] = [{"binding": "FILES", "bucket_name": "nidus-files-dev"}]
+          for rl in d.get("ratelimits") or []:
+              if rl.get("name") == "CONTACT_RATE_LIMITER":
+                  rl["namespace_id"] = "4272"
+          vars_ = d.setdefault("vars", {})
+          vars_["VITE_SITE_URL"] = os.environ["PREVIEW_URL"]
+          vars_["ITAM_FILES_SET"] = "dev"  # read DEV_ file secrets (lib/file-secrets.ts)
+          with open(path, "w") as f:
+              json.dump(d, f)
+          buckets = [b.get("bucket_name") for b in d["r2_buckets"]]
+          assert buckets == ["nidus-files-dev"], buckets
+          print("Patched dist/server/wrangler.json: bucket nidus-files-dev, VITE_SITE_URL preview")
+          '
+
+          active() {
+            npx wrangler deployments status --json 2>/dev/null \
+              | python3 -c "import sys,json; d=json.load(sys.stdin); print(json.dumps(sorted((v.get('version_id'), v.get('percentage')) for v in d.get('versions', []))))"
+          }
+          before=$(active)
+          echo "Active deployment before: $before"
+          if [ -z "$before" ] || [ "$before" = "[]" ]; then
+            echo "Could not read the active nidus-web deployment; refusing to upload" >&2
+            exit 1
+          fi
+
+          # Upload only. `versions upload` never shifts traffic; never call `wrangler deploy` here.
+          npx wrangler versions upload \
+            --preview-alias "$PREVIEW_ALIAS" \
+            --tag "pr-${PR}" \
+            --message "Preview PR ${PR} ${SHA:0:7}" | tee /tmp/upload.log
+
+          after=$(active)
+          echo "Active deployment after: $after"
+          if [ "$before" != "$after" ]; then
+            echo "::error::Active nidus-web deployment changed during the preview upload. Roll back in Cloudflare (Workers > nidus-web > Deployments) now." >&2
+            exit 1
+          fi
+
+          url=$(grep -oE "https://${PREVIEW_ALIAS}-${WORKER}\.[a-z0-9-]+\.workers\.dev" /tmp/upload.log | head -1 || true)
+          [ -n "$url" ] || url="$PREVIEW_URL"
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "Preview URL: $url"
+
+      - name: Smoke preview
+        run: |
+          set -euo pipefail
+          url="${{ steps.cf.outputs.url }}"
+          if [ -z "$url" ]; then echo "Preview URL missing" >&2; exit 1; fi
+          curl -fsS -o /dev/null --retry 5 --retry-delay 5 --retry-all-errors "$url"
+
+      - name: Sticky PR comment
+        if: github.event_name == 'pull_request'
+        uses: actions/github-script@f28e40c7f34bde8b3046d885e986cb6290c5673b # v7.1.0
+        env:
+          URL: ${{ steps.cf.outputs.url }}
+        with:
+          script: |
+            const marker = '<!-- nidus-preview -->';
+            const body = `${marker}
+            **Preview:** ${process.env.URL || '(URL not found in wrangler output, see run log)'}
+            Commit \`${context.sha.slice(0,7)}\` · preview-only version of \`nidus-web\` (no prod traffic) · Convex **dev**. One preview URL for all PRs: the last push wins.
+            Limits: workers.dev host, so company subdomains and Microsoft SSO don't work here; sign-in only with an account on dev Convex. Merge to \`main\` deploys prod.`;
+            const { owner, repo } = context.repo;
+            const issue_number = context.issue.number;
+            const comments = await github.paginate(github.rest.issues.listComments, { owner, repo, issue_number });
+            const mine = comments.find(c => c.body?.includes(marker));
+            if (mine) await github.rest.issues.updateComment({ owner, repo, comment_id: mine.id, body });
+            else await github.rest.issues.createComment({ owner, repo, issue_number, body });

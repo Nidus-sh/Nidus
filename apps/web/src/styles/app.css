@@ -1,0 +1,615 @@
+@import "tailwindcss" source("../");
+@import "tw-animate-css";
+/* The marketing pages on the design kit (public/kit) use the kit's own class names; Tailwind must not
+   turn them into utilities (".start-7", ".fill", ".link"). */
+@source not "../components/marketing/kit";
+
+@custom-variant dark (&:is(.dark *));
+
+:root {
+  color-scheme: light;
+  /* Nidus default: graphite + amber. Company branding overrides the brand variables (lib/brand-theme.ts). */
+  --radius: 0.75rem;
+  --background: oklch(0.985 0.002 286);
+  --foreground: oklch(0.21 0.006 286);
+  --card: oklch(1 0 0);
+  --card-foreground: oklch(0.21 0.006 286);
+  --popover: oklch(1 0 0);
+  --popover-foreground: oklch(0.21 0.006 286);
+  --primary: oklch(0.21 0.006 286);
+  --primary-foreground: oklch(0.985 0 0);
+  --secondary: oklch(0.955 0.003 286);
+  --secondary-foreground: oklch(0.27 0.006 286);
+  --muted: oklch(0.965 0.002 286);
+  --muted-foreground: oklch(0.5 0.01 286);
+  --accent: oklch(0.955 0.03 85);
+  --accent-foreground: oklch(0.3 0.05 60);
+  --destructive: oklch(0.55 0.18 25);
+  --border: oklch(0.91 0.004 286);
+  --input: oklch(0.91 0.004 286);
+  --ring: oklch(0.62 0.16 55);
+  --sidebar: oklch(0.21 0.006 286);
+  --sidebar-foreground: oklch(0.96 0.003 286);
+  --sidebar-primary: oklch(0.77 0.165 70);
+  --sidebar-primary-foreground: oklch(0.21 0.006 286);
+  --sidebar-accent: oklch(0.29 0.006 286);
+  --sidebar-accent-foreground: oklch(0.97 0 0);
+  --sidebar-border: oklch(0.32 0.006 286);
+  --sidebar-ring: oklch(0.77 0.165 70);
+  /* Scrollbar thumb clears 3:1 contrast against white cards and --background (WCAG 1.4.11). */
+  --scrollbar-thumb: oklch(0.59 0.008 286);
+  --scrollbar-thumb-hover: oklch(0.45 0.008 286);
+  --scrollbar-track: transparent;
+}
+
+@theme inline {
+  --radius-sm: calc(var(--radius) - 4px);
+  --radius-md: calc(var(--radius) - 2px);
+  --radius-lg: var(--radius);
+  --radius-xl: calc(var(--radius) + 4px);
+  --color-background: var(--background);
+  --color-foreground: var(--foreground);
+  --color-card: var(--card);
+  --color-card-foreground: var(--card-foreground);
+  --color-popover: var(--popover);
+  --color-popover-foreground: var(--popover-foreground);
+  --color-primary: var(--primary);
+  --color-primary-foreground: var(--primary-foreground);
+  --color-secondary: var(--secondary);
+  --color-secondary-foreground: var(--secondary-foreground);
+  --color-muted: var(--muted);
+  --color-muted-foreground: var(--muted-foreground);
+  --color-accent: var(--accent);
+  --color-accent-foreground: var(--accent-foreground);
+  --color-destructive: var(--destructive);
+  --color-border: var(--border);
+  --color-input: var(--input);
+  --color-ring: var(--ring);
+  --color-sidebar: var(--sidebar);
+  --color-sidebar-foreground: var(--sidebar-foreground);
+  --color-sidebar-primary: var(--sidebar-primary);
+  --color-sidebar-primary-foreground: var(--sidebar-primary-foreground);
+  --color-sidebar-accent: var(--sidebar-accent);
+  --color-sidebar-accent-foreground: var(--sidebar-accent-foreground);
+  --color-sidebar-border: var(--sidebar-border);
+  --color-sidebar-ring: var(--sidebar-ring);
+  --color-brand: var(--brand-text);
+  --font-sans: "Source Sans 3", "Segoe UI", sans-serif;
+  --font-mono: "IBM Plex Mono", ui-monospace, monospace;
+}
+
+.dark {
+  color-scheme: dark;
+  --background: oklch(0.17 0.004 286);
+  --foreground: oklch(0.96 0.003 286);
+  --card: oklch(0.21 0.005 286);
+  --card-foreground: oklch(0.96 0.003 286);
+  --popover: oklch(0.21 0.005 286);
+  --popover-foreground: oklch(0.96 0.003 286);
+  --primary: oklch(0.77 0.165 70);
+  --primary-foreground: oklch(0.21 0.006 286);
+  --secondary: oklch(0.27 0.005 286);
+  --secondary-foreground: oklch(0.96 0.003 286);
+  --muted: oklch(0.27 0.005 286);
+  --muted-foreground: oklch(0.74 0.01 286);
+  --accent: oklch(0.31 0.012 70);
+  --accent-foreground: oklch(0.96 0.003 286);
+  --destructive: oklch(0.65 0.18 25);
+  --border: oklch(1 0 0 / 12%);
+  --input: oklch(1 0 0 / 16%);
+  --ring: oklch(0.77 0.165 70);
+  --sidebar: oklch(0.15 0.004 286);
+  --sidebar-foreground: oklch(0.95 0.003 286);
+  --sidebar-primary: oklch(0.77 0.165 70);
+  --sidebar-primary-foreground: oklch(0.21 0.006 286);
+  --sidebar-accent: oklch(0.26 0.005 286);
+  --sidebar-accent-foreground: oklch(0.97 0 0);
+  --sidebar-border: oklch(1 0 0 / 12%);
+  --sidebar-ring: oklch(0.77 0.165 70);
+  --scrollbar-thumb: color-mix(in oklch, var(--foreground) 48%, var(--card));
+  --scrollbar-thumb-hover: color-mix(in oklch, var(--foreground) 64%, var(--card));
+  --scrollbar-track: transparent;
+}
+
+/*
+ * Brand-colored text (`text-brand`). `--primary` is a fill and the company
+ * sets one value for both modes, so a dark brand color vanishes as text on the
+ * dark page. `--brand-text-light`/`-dark` come from `brandCssVars` (shifted to
+ * clear AA in each mode); without a company it is the default primary.
+ */
+:root,
+.brand-tint {
+  --brand-text: var(--brand-text-light, var(--primary));
+}
+.dark,
+.dark .brand-tint,
+.dark.brand-tint {
+  --brand-text: var(--brand-text-dark, var(--primary));
+}
+
+/*
+ * Company dark tint. `companyThemeVars` (lib/brand-theme.ts) emits `--tint-*`
+ * surfaces in the accent's hue on a `.brand-tint` element (and on `html` while
+ * a company shell or sign-in is mounted). Only dark mode reads them; without a
+ * company the default Nidus dark palette above is untouched.
+ */
+.dark .brand-tint,
+.dark.brand-tint {
+  --background: var(--tint-background);
+  --foreground: var(--tint-foreground);
+  --card: var(--tint-card);
+  --card-foreground: var(--tint-card-foreground);
+  --popover: var(--tint-popover);
+  --popover-foreground: var(--tint-popover-foreground);
+  --secondary: var(--tint-secondary);
+  --secondary-foreground: var(--tint-secondary-foreground);
+  --muted: var(--tint-muted);
+  --muted-foreground: var(--tint-muted-foreground);
+  --accent: var(--tint-accent);
+  --accent-foreground: var(--tint-accent-foreground);
+  --scrollbar-thumb: color-mix(in oklch, var(--foreground) 48%, var(--card));
+  --scrollbar-thumb-hover: color-mix(in oklch, var(--foreground) 64%, var(--card));
+}
+
+[data-sidebar="sidebar"] {
+  --scrollbar-thumb: color-mix(in oklch, var(--sidebar-foreground) 48%, var(--sidebar));
+  --scrollbar-thumb-hover: color-mix(in oklch, var(--sidebar-foreground) 64%, var(--sidebar));
+  --scrollbar-track: transparent;
+}
+
+@media (prefers-contrast: more) {
+  :root {
+    --scrollbar-thumb: var(--foreground);
+    --scrollbar-thumb-hover: var(--foreground);
+    --scrollbar-track: var(--muted);
+  }
+  .dark,
+  .dark .brand-tint,
+  .dark.brand-tint {
+    --scrollbar-thumb: var(--foreground);
+    --scrollbar-thumb-hover: var(--foreground);
+    --scrollbar-track: var(--background);
+  }
+  [data-sidebar="sidebar"] {
+    --scrollbar-thumb: var(--sidebar-foreground);
+    --scrollbar-thumb-hover: var(--sidebar-foreground);
+    --scrollbar-track: var(--sidebar);
+  }
+}
+
+@layer base {
+  html,
+  * {
+    scrollbar-width: thin;
+    scrollbar-color: var(--scrollbar-thumb) var(--scrollbar-track);
+  }
+
+  /* Legacy WebKit fallback for browsers without standard scrollbar-color (e.g. Safari < 26.2). */
+  @supports not (scrollbar-color: auto) {
+    html,
+    * {
+      scrollbar-width: auto;
+    }
+    ::-webkit-scrollbar {
+      width: 8px;
+      height: 8px;
+    }
+    ::-webkit-scrollbar-track {
+      background: var(--scrollbar-track);
+    }
+    ::-webkit-scrollbar-thumb {
+      background: var(--scrollbar-thumb);
+      border-radius: 9999px;
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+    ::-webkit-scrollbar-thumb:hover {
+      background: var(--scrollbar-thumb-hover);
+      border: 2px solid transparent;
+      background-clip: content-box;
+    }
+    ::-webkit-scrollbar-corner {
+      background: transparent;
+    }
+  }
+
+  * {
+    @apply border-border outline-ring/50;
+  }
+  body {
+    @apply bg-background text-foreground antialiased;
+    font-family: var(--font-sans);
+  }
+}
+
+@media (prefers-reduced-motion: reduce) {
+  html {
+    scroll-behavior: auto;
+  }
+  *,
+  *::before,
+  *::after {
+    animation-duration: 0.01ms !important;
+    animation-iteration-count: 1 !important;
+    transition-duration: 0.01ms !important;
+  }
+}
+
+/* Marketing site (apex only). Decorative backgrounds are pure CSS. */
+@layer components {
+  /* Display type on the sign-in and link pages, the marketing site's Host Grotesk */
+  .auth-display {
+    font-family: "Host Grotesk", var(--font-sans), ui-sans-serif, system-ui, sans-serif;
+    font-weight: 500;
+    letter-spacing: -0.035em;
+    line-height: 1.05;
+  }
+
+  /* Top-of-page glow for the whole marketing layout, so it runs under the floating header and the hero. */
+  .mk-backdrop {
+    background:
+      radial-gradient(56rem 26rem at 80% -6rem, color-mix(in oklch, #f59e0b 14%, transparent), transparent 70%),
+      radial-gradient(40rem 22rem at 5% 4rem, color-mix(in oklch, #fbbf24 12%, transparent), transparent 70%);
+  }
+  /* Soft panel behind a product mock. */
+  .mk-stage {
+    background:
+      radial-gradient(70% 60% at 50% 0%, color-mix(in oklch, var(--primary) 22%, transparent), transparent 75%),
+      color-mix(in oklch, var(--muted) 55%, transparent);
+  }
+  .mk-grid {
+    background-image:
+      linear-gradient(to right, color-mix(in oklch, var(--foreground) 6%, transparent) 1px, transparent 1px),
+      linear-gradient(to bottom, color-mix(in oklch, var(--foreground) 6%, transparent) 1px, transparent 1px);
+    background-size: 44px 44px;
+    mask-image: radial-gradient(ellipse 80% 70% at 50% 0%, #000 30%, transparent 80%);
+  }
+  .mk-grid-dark {
+    background-image:
+      linear-gradient(to right, rgb(255 255 255 / 6%) 1px, transparent 1px),
+      linear-gradient(to bottom, rgb(255 255 255 / 6%) 1px, transparent 1px);
+    background-size: 36px 36px;
+    mask-image: radial-gradient(ellipse 90% 90% at 100% 0%, #000 20%, transparent 75%);
+  }
+  .mk-cta {
+    background:
+      radial-gradient(36rem 20rem at 100% 0%, rgb(251 191 36 / 22%), transparent 70%),
+      radial-gradient(30rem 18rem at 0% 100%, rgb(245 158 11 / 18%), transparent 70%),
+      #18181b;
+  }
+  .mk-scanline {
+    top: 20%;
+    animation: mk-scan 2.6s ease-in-out infinite alternate;
+  }
+}
+
+@keyframes mk-scan {
+  from {
+    top: 20%;
+  }
+  to {
+    top: 78%;
+  }
+}
+
+/*
+ * Phones: tables with `data-stack` (the default for <Table>) become a list of
+ * compact cards, one per row. The first labelled cell is the card title; the
+ * other labelled cells sit in two columns, each a small label over its value
+ * (labels come from the column headers, copied into `data-label` by <Table>).
+ * Cells with form controls, and cells without a label (row actions), take the
+ * full width. A cell holding only an icon (the "open" chevron) sits in the
+ * top-right corner. Unlayered on purpose so it wins over per-cell utilities
+ * like `hidden md:table-cell`, `text-right`, `truncate` or `whitespace-nowrap`:
+ * a column hidden on narrow tables still shows on the card.
+ */
+@media (max-width: 767px) {
+  [data-slot="table-frame"]:has(> [data-slot="table-container"] > table[data-stack]) {
+    border: 0;
+    border-radius: 0;
+  }
+  table[data-stack] {
+    display: block;
+  }
+  table[data-stack] > thead {
+    position: absolute;
+    width: 1px;
+    height: 1px;
+    overflow: hidden;
+    clip-path: inset(50%);
+    white-space: nowrap;
+  }
+  table[data-stack] > tbody,
+  table[data-stack] > tfoot {
+    display: grid;
+    gap: 0.5rem;
+  }
+  table[data-stack] > tbody > tr,
+  table[data-stack] > tfoot > tr {
+    position: relative;
+    display: grid;
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+    gap: 0.625rem 1rem;
+    border: 1px solid var(--border);
+    border-radius: calc(var(--radius) + 2px);
+    background: var(--card);
+    color: var(--card-foreground);
+    padding: 0.75rem 0.875rem;
+    -webkit-tap-highlight-color: transparent;
+  }
+  table[data-stack] > tbody > tr[tabindex]:active {
+    background: var(--muted);
+  }
+  table[data-stack] > tbody > tr > td,
+  table[data-stack] > tfoot > tr > td {
+    display: block;
+    min-width: 0;
+    padding: 0;
+    white-space: normal;
+    overflow-wrap: anywhere;
+    text-overflow: clip;
+    text-align: left;
+    width: auto !important;
+    max-width: none !important;
+  }
+  table[data-stack] > tbody > tr > td[data-label]::before,
+  table[data-stack] > tfoot > tr > td[data-label]::before {
+    content: attr(data-label);
+    display: block;
+    margin-bottom: 0.125rem;
+    font-family: var(--font-sans);
+    font-size: 0.75rem;
+    font-weight: 500;
+    line-height: 1rem;
+    color: var(--muted-foreground);
+    overflow-wrap: anywhere;
+  }
+  /* Card title: the first labelled cell, full width, no label. */
+  table[data-stack] > tbody > tr > td[data-label]:not(td[data-label] ~ td) {
+    grid-column: 1 / -1;
+    padding-right: 1.75rem;
+    font-size: 0.9375rem;
+    font-weight: 600;
+    line-height: 1.35;
+  }
+  table[data-stack] > tbody > tr > td[data-label]:not(td[data-label] ~ td)::before {
+    content: none;
+  }
+  table[data-stack] > tbody > tr > td:not([data-label]),
+  table[data-stack] > tfoot > tr > td:not([data-label]),
+  table[data-stack] > tbody > tr > td:has(input:not([type="checkbox"], [type="radio"]), textarea, select, [data-slot="select-trigger"], [role="combobox"]) {
+    grid-column: 1 / -1;
+  }
+  /* The "open" chevron: top-right corner, out of the flow. */
+  table[data-stack] > tbody > tr > td:not([data-label]):has(> svg:only-child) {
+    position: absolute;
+    top: 0.875rem;
+    right: 0.75rem;
+    pointer-events: none;
+  }
+  /* A row's own buttons (edit, delete, open) sit on one wrapped line. */
+  table[data-stack] > tbody > tr > td:not([data-label]):has(button, a[data-slot="button"]) > div {
+    justify-content: flex-start;
+    flex-wrap: wrap;
+  }
+  table[data-stack] > tbody > tr > td:empty {
+    display: none;
+  }
+  /* Text links in a card (an asset tag, a person) get a 44px tap area without moving the layout. */
+  table[data-stack] > tbody > tr > td > a:not([data-slot="button"]),
+  table[data-stack] > tbody > tr > td > :is(div, span) > a:not([data-slot="button"]):only-child {
+    display: inline-flex;
+    align-items: center;
+    min-height: 2.75rem;
+    margin-block: -0.75rem;
+  }
+}
+
+/*
+ * iPhone/iPad Safari zooms the page when a focused field's text is under
+ * 16px, and the page stays zoomed after. Keep typed text at 16px there
+ * (search, the scan box, compact filters).
+ */
+@supports (-webkit-touch-callout: none) {
+  @media (pointer: coarse) {
+    input:not([type="checkbox"], [type="radio"], [type="range"], [type="color"], [type="file"]),
+    textarea,
+    select {
+      font-size: max(16px, 1em) !important;
+    }
+  }
+}
+
+/* Touch: no grey flash on tap, no long-press link preview on the tab bar. */
+@media (pointer: coarse) {
+  body {
+    -webkit-tap-highlight-color: transparent;
+  }
+  .mobile-tabbar a,
+  .mobile-tabbar button {
+    -webkit-touch-callout: none;
+    user-select: none;
+  }
+}
+
+/* Installed app (standalone): keep content clear of the home indicator. */
+.pb-safe {
+  padding-bottom: env(safe-area-inset-bottom);
+}
+
+/* The phone tab bar steps aside while the on-screen keyboard is up. */
+@media (max-width: 767px) {
+  body:has(input:not([type="checkbox"], [type="radio"], [type="button"], [type="submit"]):focus, textarea:focus, [contenteditable="true"]:focus) .mobile-tabbar {
+    display: none;
+  }
+}
+
+/*
+ * Desktop app (apps/desktop). <html data-desktop="mac|windows|linux"> is set
+ * before first paint. The window has no separate title bar: a strip at the
+ * top drags the window and holds the Mac traffic lights or the Windows
+ * controls. Inside the app shell (its provider has .desktop-shell) the layout is shadcn's inset
+ * sidebar: a neutral sidebar flush with the window that follows light and
+ * dark, and the page in a rounded card. The company color stays on the active
+ * item, the focus ring and the logo (--sidebar-primary, --sidebar-ring).
+ */
+.desktop-titlebar {
+  display: none;
+}
+html[data-desktop] {
+  --desktop-titlebar: 0px;
+}
+html[data-desktop="mac"] {
+  /* The traffic lights sit at 17,20 (apps/desktop/src/main.js), the yellow one over the collapsed sidebar's center. */
+  --desktop-titlebar: 44px;
+}
+html[data-desktop="windows"] {
+  --desktop-titlebar: env(titlebar-area-height, 32px);
+}
+html[data-desktop] .desktop-titlebar {
+  display: block;
+  position: fixed;
+  inset: 0 0 auto 0;
+  z-index: 60;
+  height: var(--desktop-titlebar);
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+html[data-desktop] body {
+  padding-top: var(--desktop-titlebar);
+}
+html[data-desktop] [data-slot="sidebar-container"] {
+  top: var(--desktop-titlebar);
+  height: calc(100svh - var(--desktop-titlebar));
+}
+html[data-desktop] [data-slot="sidebar-wrapper"] {
+  min-height: calc(100svh - var(--desktop-titlebar));
+}
+html[data-desktop] [data-slot="sidebar-inset"] {
+  min-height: calc(100svh - var(--desktop-titlebar) - 1rem);
+}
+/* Desktop apps don't select interface text on a drag; page content still can be. */
+html[data-desktop] [data-slot="sidebar-inner"] {
+  user-select: none;
+}
+/* The title strip takes the sidebar's color, so the window reads as one surface. */
+html[data-desktop]:has(.desktop-shell) body {
+  background: var(--desktop-sidebar);
+}
+/* Neutral sidebar surfaces (the company's own colors are inline on the provider, hence !important). */
+html[data-desktop] {
+  --desktop-sidebar: oklch(0.967 0.001 286);
+  --desktop-sidebar-foreground: oklch(0.21 0.006 286);
+  --desktop-sidebar-muted: oklch(0.45 0.01 286);
+  --desktop-sidebar-accent: oklch(0.92 0.004 286);
+  --desktop-sidebar-border: oklch(0.9 0.004 286);
+}
+html[data-desktop].dark {
+  --desktop-sidebar: oklch(0.13 0.003 286);
+  --desktop-sidebar-foreground: oklch(0.94 0.003 286);
+  --desktop-sidebar-muted: oklch(0.72 0.01 286);
+  --desktop-sidebar-accent: oklch(0.22 0.005 286);
+  --desktop-sidebar-border: oklch(1 0 0 / 10%);
+}
+/*
+ * The sidebar takes a slight tint of the company's accent (--sidebar-primary,
+ * set inline on the provider), so it sits with the page beside it. In dark
+ * mode it is a shade below the page's own (company-tinted) background.
+ */
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-wrapper"] {
+  --sidebar: color-mix(in oklch, var(--sidebar-primary) 7%, var(--desktop-sidebar)) !important;
+  --sidebar-foreground: var(--desktop-sidebar-foreground) !important;
+  --sidebar-accent: color-mix(in oklch, var(--sidebar-primary) 14%, var(--desktop-sidebar-accent)) !important;
+  --sidebar-accent-foreground: var(--desktop-sidebar-foreground) !important;
+  --sidebar-border: color-mix(in oklch, var(--sidebar-primary) 12%, var(--desktop-sidebar-border)) !important;
+}
+html[data-desktop].dark:has(.desktop-shell) [data-slot="sidebar-wrapper"] {
+  --sidebar: color-mix(in oklch, var(--sidebar-primary) 5%, color-mix(in oklch, var(--background) 72%, black)) !important;
+  --sidebar-accent: color-mix(in oklch, var(--sidebar-primary) 14%, color-mix(in oklch, var(--background) 90%, white)) !important;
+}
+html[data-desktop]:has(.desktop-shell) [data-sidebar="group-label"] {
+  color: var(--desktop-sidebar-muted);
+}
+/*
+ * Inside the app shell the page card fills the window with the same 8px edge
+ * on every side: no title strip. The Mac traffic lights sit at the top of the
+ * sidebar (its header leaves room for them), and the window drags by the
+ * sidebar's top, the page header, and the 8px edge above the card.
+ * Windows keeps its 32px strip: the minimize, maximize and close buttons sit
+ * in it, painted in the strip's color (apps/desktop/src/main.js), never over
+ * the page's own header buttons.
+ */
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) body {
+  padding-top: 0;
+}
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) .desktop-titlebar {
+  height: 0.5rem;
+}
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) [data-slot="sidebar-container"] {
+  top: 0;
+  height: 100svh;
+}
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) [data-slot="sidebar-wrapper"] {
+  min-height: 100svh;
+}
+html[data-desktop]:not([data-desktop="windows"]):has(.desktop-shell) [data-slot="sidebar-inset"] {
+  min-height: calc(100svh - 1rem);
+}
+/* Windows: the title strip is the window's chrome color everywhere, sign-in included. */
+html[data-desktop="windows"] body {
+  background: var(--desktop-sidebar);
+}
+html[data-desktop="mac"]:has(.desktop-shell) [data-slot="sidebar-header"] {
+  padding-top: 2.75rem;
+}
+/*
+ * The collapsed (icon) sidebar: on a Mac it is wide enough for the traffic
+ * lights, its icons are centered, and it scrolls like the full one when the
+ * window is short (shadcn hides the overflow in icon mode).
+ */
+/* 4.75rem + the inset's 1rem padding + 2px = a 94px rail, centered at 47px: under the yellow light (lights at x 17, apps/desktop/src/main.js). */
+html[data-desktop="mac"]:has(.desktop-shell) [data-slot="sidebar-wrapper"] {
+  --sidebar-width-icon: 4.75rem !important;
+}
+html[data-desktop]:has(.desktop-shell) [data-collapsible="icon"] [data-slot="sidebar-content"] {
+  overflow-y: auto !important;
+  scrollbar-width: none;
+}
+html[data-desktop]:has(.desktop-shell) [data-collapsible="icon"] :is([data-slot="sidebar-menu-button"], [data-slot="sidebar-header"] [data-slot="sidebar-menu-button"]) {
+  margin-inline: auto;
+}
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-header"],
+html[data-desktop]:has(.desktop-shell) .desktop-page-header {
+  -webkit-app-region: drag;
+  app-region: drag;
+}
+html[data-desktop]:has(.desktop-shell) [data-slot="sidebar-header"] :is(a, button, input, [role="button"], kbd),
+html[data-desktop]:has(.desktop-shell) .desktop-page-header :is(a, button, input, [role="button"]) {
+  -webkit-app-region: no-drag;
+  app-region: no-drag;
+}
+/* Scan is for phones on the web; in the desktop app it can use an iPhone (Continuity Camera). */
+html[data-desktop] li.nav-scan {
+  display: block;
+}
+/*
+ * Sign-in and the other doorway pages (AuthLayout) fill the window exactly in
+ * the desktop app: no page scroll. If the window is very short, only the form
+ * column scrolls, and the side panel shrinks to fit.
+ */
+html[data-desktop] .auth-layout {
+  height: calc(100dvh - var(--desktop-titlebar));
+  min-height: 0;
+  overflow: hidden;
+}
+html[data-desktop] .auth-layout > div:first-of-type {
+  min-height: 0;
+}
+html[data-desktop] .auth-layout main {
+  min-height: 0;
+  overflow-y: auto;
+  padding-block: 1rem;
+}
+html[data-desktop] .auth-layout aside > * {
+  min-height: 0;
+}

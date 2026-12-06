@@ -1,0 +1,372 @@
+/**
+ * Repairs, maintenance and disposal (module `maintenance`).
+ *
+ * - A maintenance record is one repair, service, upgrade or inspection of an
+ *   asset. Opening a repair can set an unheld asset to `in_repair`; closing
+ *   the record puts back the status it had.
+ * - A disposal retires an asset (status `retired`) and keeps how it left,
+ *   how its data was wiped (NIST 800-88 level or physical destruction), the
+ *   wipe and e-waste certificate numbers, and the certificate file in R2.
+ *
+ * Read needs `assets.read`. Repairs need `assets.write`; disposal needs
+ * `assets.archive`. Every asset is checked against the caller's location scope.
+ */
+import { NOTES_MAX, isDay, wipeNeedsNote } from "@itam/shared";
+import { v } from "convex/values";
+import type { Doc, Id } from "./_generated/dataModel";
+import { mutation, query, type QueryCtx, type MutationCtx } from "./_generated/server";
+import { writeAudit } from "./lib/audit";
+import { itamError } from "./lib/errors";
+import { requireFeature } from "./lib/features";
+import { deleteStoredFile, fileUploadUrl, resolveUpload, storedFileUrl } from "./lib/files";
+import { inScope, type LocationScope } from "./lib/locationScope";
+
+type Reader = QueryCtx | MutationCtx;
+
+const maintenanceKind = v.union(v.literal("repair"), v.literal("maintenance"), v.literal("upgrade"), v.literal("inspection"));
+const disposalMethod = v.union(v.literal("recycled"), v.literal("resold"), v.literal("donated"), v.literal("destroyed"), v.literal("returned"));
+const wipeMethod = v.union(
+  v.literal("nist_clear"),
+  v.literal("nist_purge"),
+  v.literal("physical"),
+  v.literal("none"),
+  v.literal("not_applicable"),
+);
+
+export function cleanText(value: string | undefined, max: number) {
+  const text = value?.trim();
+  return text ? text.slice(0, max) : undefined;
+}
+
+function cleanMoney(costMinor: number | undefined, currency: string | undefined) {
+  if (costMinor === undefined) return { costMinor: undefined, currency: undefined };
+  if (!Number.isInteger(costMinor) || costMinor < 0) throw itamError("BAD_REQUEST", "Amounts must be zero or more.");
+  const code = currency?.trim().toUpperCase();
+  if (!code || !/^[A-Z]{3}$/.test(code)) throw itamError("BAD_REQUEST", "Choose a currency for the amount.");
+  return { costMinor, currency: code };
+}
+
+export async function scopedAsset(ctx: Reader, tenantId: Id<"tenants">, scope: LocationScope, assetId: Id<"assets">) {
+  const asset = await ctx.db.get(assetId);
+  if (!asset || asset.tenantId !== tenantId || !inScope(scope, asset.locationId)) {
+    throw itamError("NOT_FOUND", "Asset was not found.");
+  }
+  return asset;
+}
+
+export function held(asset: Doc<"assets">) {
+  return (
+    asset.status === "assigned" ||
+    Boolean(asset.assigneeId) ||
+    Boolean(asset.assigneePersonId) ||
+    Boolean(asset.assigneeLocationId)
+  );
+}
+
+function presentRecord(row: Doc<"maintenanceRecords">, opener: string | null) {
+  return {
+    id: row._id,
+    assetId: row.assetId,
+    kind: row.kind,
+    status: row.status,
+    title: row.title,
+    vendor: row.vendor ?? null,
+    reference: row.reference ?? null,
+    costMinor: row.costMinor ?? null,
+    currency: row.currency ?? null,
+    resolution: row.resolution ?? null,
+    setInRepair: row.previousStatus !== undefined,
+    openedAt: row.openedAt,
+    openedBy: opener,
+    closedAt: row.closedAt ?? null,
+  };
+}
+
+async function presentDisposal(ctx: Reader, row: Doc<"assetDisposals">) {
+  return {
+    id: row._id,
+    assetId: row.assetId,
+    method: row.method,
+    disposedDay: row.disposedDay,
+    vendor: row.vendor ?? null,
+    wipeMethod: row.wipeMethod,
+    wipeCertificateRef: row.wipeCertificateRef ?? null,
+    ewasteCertificateRef: row.ewasteCertificateRef ?? null,
+    certificateFileName: row.certificateFileName ?? null,
+    certificateUrl: row.certificateFileKey ? await storedFileUrl(ctx, { fileKey: row.certificateFileKey }) : null,
+    proceedsMinor: row.proceedsMinor ?? null,
+    currency: row.currency ?? null,
+    notes: row.notes ?? null,
+    createdAt: row.createdAt,
+  };
+}
+
+/** Repair history and disposal for one asset. */
+export const forAsset = query({
+  args: { assetId: v.id("assets") },
+  handler: async (ctx, args) => {
+    const access = await requireFeature(ctx, "maintenance", "assets.read");
+    const tenantId = access.company._id;
+    const asset = await scopedAsset(ctx, tenantId, access.scope, args.assetId);
+    const rows = await ctx.db
+      .query("maintenanceRecords")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .order("desc")
+      .take(200);
+    const records = [];
+    for (const row of rows) {
+      if (row.tenantId !== tenantId) continue;
+      const opener = await ctx.db.get(row.openedByUserId);
+      records.push(presentRecord(row, opener && opener.tenantId === tenantId ? opener.displayName : null));
+    }
+    const disposal = await ctx.db
+      .query("assetDisposals")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .first();
+    return {
+      records,
+      disposal: disposal && disposal.tenantId === tenantId ? await presentDisposal(ctx, disposal) : null,
+      assetHeld: held(asset),
+      canRepair: access.permissions.includes("assets.write"),
+      canDispose: access.permissions.includes("assets.archive"),
+    };
+  },
+});
+
+/** Open repairs and recent disposals across the company (within the caller's scope). */
+export const overview = query({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requireFeature(ctx, "maintenance", "assets.read");
+    const tenantId = access.company._id;
+    const open = await ctx.db
+      .query("maintenanceRecords")
+      .withIndex("by_company_and_status", (q) => q.eq("tenantId", tenantId).eq("status", "open"))
+      .take(500);
+    const records = [];
+    for (const row of open) {
+      const asset = await ctx.db.get(row.assetId);
+      if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) continue;
+      records.push({ ...presentRecord(row, null), assetTag: asset.assetTag, assetName: asset.name });
+    }
+    records.sort((left, right) => left.openedAt - right.openedAt);
+    const recent = await ctx.db
+      .query("assetDisposals")
+      .withIndex("by_company_and_day", (q) => q.eq("tenantId", tenantId))
+      .order("desc")
+      .take(200);
+    const disposals = [];
+    for (const row of recent) {
+      const asset = await ctx.db.get(row.assetId);
+      if (!asset || asset.tenantId !== tenantId || !inScope(access.scope, asset.locationId)) continue;
+      disposals.push({ ...(await presentDisposal(ctx, row)), assetTag: asset.assetTag, assetName: asset.name });
+    }
+    return {
+      records,
+      disposals,
+      missingWipeEvidence: disposals.filter(
+        (row) => (row.wipeMethod === "nist_clear" || row.wipeMethod === "nist_purge" || row.wipeMethod === "physical") && !row.wipeCertificateRef && !row.certificateUrl,
+      ).length,
+    };
+  },
+});
+
+export const open = mutation({
+  args: {
+    assetId: v.id("assets"),
+    kind: maintenanceKind,
+    title: v.string(),
+    vendor: v.optional(v.string()),
+    reference: v.optional(v.string()),
+    /** Set the asset to In repair until this record is closed (only when nobody holds it). */
+    markInRepair: v.boolean(),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireFeature(ctx, "maintenance", "assets.write");
+    const tenantId = access.company._id;
+    const asset = await scopedAsset(ctx, tenantId, access.scope, args.assetId);
+    const title = cleanText(args.title, 160);
+    if (!title) throw itamError("BAD_REQUEST", "Say what is being done.");
+    if (asset.status === "retired") throw itamError("BAD_REQUEST", "This asset is retired.");
+    let previousStatus: string | undefined;
+    if (args.markInRepair) {
+      if (held(asset)) throw itamError("BAD_REQUEST", "Return the asset before marking it in repair, or leave its status as it is.");
+      if (asset.status !== "in_repair") previousStatus = asset.status;
+    }
+    const now = Date.now();
+    const recordId = await ctx.db.insert("maintenanceRecords", {
+      tenantId,
+      assetId: asset._id,
+      kind: args.kind,
+      status: "open",
+      title,
+      vendor: cleanText(args.vendor, 120),
+      reference: cleanText(args.reference, 120),
+      ...(previousStatus ? { previousStatus } : {}),
+      openedAt: now,
+      openedByUserId: access.user._id,
+    });
+    if (previousStatus) await ctx.db.patch(asset._id, { status: "in_repair", updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "maintenance.opened",
+      entityTable: "assets",
+      entityId: asset._id,
+      afterJson: JSON.stringify({ recordId, kind: args.kind, title, status: previousStatus ? "in_repair" : asset.status }),
+    });
+    return { recordId };
+  },
+});
+
+export const close = mutation({
+  args: {
+    recordId: v.id("maintenanceRecords"),
+    outcome: v.union(v.literal("done"), v.literal("cancelled")),
+    resolution: v.optional(v.string()),
+    costMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireFeature(ctx, "maintenance", "assets.write");
+    const tenantId = access.company._id;
+    const record = await ctx.db.get(args.recordId);
+    if (!record || record.tenantId !== tenantId) throw itamError("NOT_FOUND", "Record was not found.");
+    const asset = await scopedAsset(ctx, tenantId, access.scope, record.assetId);
+    if (record.status !== "open") throw itamError("BAD_REQUEST", "This record is already closed.");
+    const money = cleanMoney(args.costMinor, args.currency);
+    const now = Date.now();
+    await ctx.db.patch(record._id, {
+      status: args.outcome,
+      resolution: cleanText(args.resolution, NOTES_MAX),
+      ...(money.costMinor !== undefined ? money : {}),
+      closedAt: now,
+      closedByUserId: access.user._id,
+    });
+    // Put back the status the repair replaced, unless someone changed it since.
+    if (record.previousStatus && asset.status === "in_repair") {
+      await ctx.db.patch(asset._id, { status: record.previousStatus as Doc<"assets">["status"], updatedAt: now });
+    }
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: `maintenance.${args.outcome}`,
+      entityTable: "assets",
+      entityId: asset._id,
+      afterJson: JSON.stringify({ recordId: record._id, costMinor: money.costMinor ?? null }),
+    });
+    return { ok: true };
+  },
+});
+
+export const generateCertificateUploadUrl = mutation({
+  args: {},
+  handler: async (ctx) => {
+    const access = await requireFeature(ctx, "maintenance", "assets.archive");
+    return { uploadUrl: await fileUploadUrl(access.company._id, "invoice") };
+  },
+});
+
+export const dispose = mutation({
+  args: {
+    assetId: v.id("assets"),
+    method: disposalMethod,
+    disposedDay: v.string(),
+    vendor: v.optional(v.string()),
+    wipeMethod: wipeMethod,
+    wipeCertificateRef: v.optional(v.string()),
+    ewasteCertificateRef: v.optional(v.string()),
+    /** The upload's storageId (a signed R2 receipt) for the certificate file. */
+    certificateStorageId: v.optional(v.string()),
+    certificateFileName: v.optional(v.string()),
+    proceedsMinor: v.optional(v.number()),
+    currency: v.optional(v.string()),
+    notes: v.optional(v.string()),
+  },
+  handler: async (ctx, args) => {
+    const access = await requireFeature(ctx, "maintenance", "assets.archive");
+    const tenantId = access.company._id;
+    const asset = await scopedAsset(ctx, tenantId, access.scope, args.assetId);
+    if (held(asset)) throw itamError("BAD_REQUEST", "Return the asset before disposing of it.");
+    const existing = await ctx.db
+      .query("assetDisposals")
+      .withIndex("by_asset", (q) => q.eq("assetId", asset._id))
+      .first();
+    if (existing) throw itamError("BAD_REQUEST", "This asset already has a disposal record.");
+    if (!isDay(args.disposedDay)) throw itamError("BAD_REQUEST", "Disposal date must be a date.");
+    const notes = cleanText(args.notes, NOTES_MAX);
+    if (wipeNeedsNote(args.wipeMethod) && !notes) {
+      throw itamError("BAD_REQUEST", "Say why the device left without a data wipe.");
+    }
+    const money = cleanMoney(args.proceedsMinor, args.currency);
+    let certificate: { certificateFileKey: string; certificateFileName: string } | null = null;
+    if (args.certificateStorageId) {
+      const file = await resolveUpload(ctx, tenantId, args.certificateStorageId, "invoice");
+      if (!file || file.kind !== "r2") throw itamError("BAD_REQUEST", "Upload the certificate before saving.");
+      certificate = {
+        certificateFileKey: file.fileKey,
+        certificateFileName: cleanText(args.certificateFileName, 120) ?? "certificate",
+      };
+    }
+    const now = Date.now();
+    const disposalId = await ctx.db.insert("assetDisposals", {
+      tenantId,
+      assetId: asset._id,
+      method: args.method,
+      disposedDay: args.disposedDay,
+      vendor: cleanText(args.vendor, 120),
+      wipeMethod: args.wipeMethod,
+      wipeCertificateRef: cleanText(args.wipeCertificateRef, 120),
+      ewasteCertificateRef: cleanText(args.ewasteCertificateRef, 120),
+      ...(certificate ?? {}),
+      ...(money.costMinor !== undefined ? { proceedsMinor: money.costMinor, currency: money.currency } : {}),
+      notes,
+      previousStatus: asset.status,
+      createdByUserId: access.user._id,
+      createdAt: now,
+    });
+    await ctx.db.patch(asset._id, { status: "retired", updatedAt: now });
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "asset.disposed",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({ status: asset.status }),
+      afterJson: JSON.stringify({
+        status: "retired",
+        method: args.method,
+        wipeMethod: args.wipeMethod,
+        wipeCertificateRef: cleanText(args.wipeCertificateRef, 120) ?? null,
+        certificateFile: Boolean(certificate),
+      }),
+    });
+    return { disposalId };
+  },
+});
+
+/** Removes a disposal entered by mistake and restores the asset's earlier status. */
+export const undoDisposal = mutation({
+  args: { disposalId: v.id("assetDisposals") },
+  handler: async (ctx, args) => {
+    const access = await requireFeature(ctx, "maintenance", "assets.archive");
+    const tenantId = access.company._id;
+    const disposal = await ctx.db.get(args.disposalId);
+    if (!disposal || disposal.tenantId !== tenantId) throw itamError("NOT_FOUND", "Disposal was not found.");
+    const asset = await scopedAsset(ctx, tenantId, access.scope, disposal.assetId);
+    if (disposal.certificateFileKey) await deleteStoredFile(ctx, { fileKey: disposal.certificateFileKey });
+    await ctx.db.delete(disposal._id);
+    if (asset.status === "retired") {
+      await ctx.db.patch(asset._id, { status: disposal.previousStatus as Doc<"assets">["status"], updatedAt: Date.now() });
+    }
+    await writeAudit(ctx, {
+      tenantId,
+      actorUserId: access.user._id,
+      action: "asset.disposal_undone",
+      entityTable: "assets",
+      entityId: asset._id,
+      beforeJson: JSON.stringify({ method: disposal.method, disposedDay: disposal.disposedDay }),
+    });
+    return { ok: true };
+  },
+});

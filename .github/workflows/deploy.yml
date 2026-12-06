@@ -1,0 +1,226 @@
+# Deploy Nidus prod on push to main: Convex (vars.PROD_CONVEX_DEPLOYMENT) then
+# Cloudflare Worker nidus-web. Never targets the cloud-dev deployment.
+#
+# Required secrets, set on the `production` environment (Settings →
+# Environments → production), not as repo secrets, with "Deployment branches"
+# limited to main. Then a PR workflow that names `environment: production`
+# still cannot read them. The preview workflow uses separate secrets.
+#   CONVEX_DEPLOY_KEY       Production deploy key for vars.PROD_CONVEX_DEPLOYMENT
+#   CLOUDFLARE_API_TOKEN    Token with Workers Edit (and account read) on this CF account
+#   CLOUDFLARE_ACCOUNT_ID   Cloudflare account id that owns nidus-web / nidus.sh
+# Required variables (production environment or repo variables):
+#   PROD_CONVEX_DEPLOYMENT  Prod Convex deployment slug (e.g. my-prod-123)
+# Optional repo variable:
+#   VITE_POSTHOG_KEY        Public PostHog project key (phc_…). Unset = analytics no-op.
+#
+# Convex env (BETTER_AUTH_SECRET, SITE_URL, ITAM_*, …) lives on the Convex
+# deployment and is NOT set here. Wrangler secrets (wrangler secret put) persist
+# across deploys; plain vars come from apps/web/wrangler.jsonc.
+name: Deploy prod
+
+on:
+  push:
+    branches: [main]
+    paths:
+      - "apps/web/**"
+      - "packages/convex/**"
+      - "packages/shared/**"
+      - "package.json"
+      - "pnpm-lock.yaml"
+      - "pnpm-workspace.yaml"
+      - ".github/workflows/deploy.yml"
+  workflow_dispatch:
+
+concurrency:
+  group: deploy-prod
+  cancel-in-progress: false
+
+permissions:
+  contents: read
+
+env:
+  NODE_VERSION: "22"
+
+jobs:
+  check:
+    name: Typecheck and test
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    steps:
+      - name: Checkout
+        uses: useblacksmith/checkout@v1 # v4.2.2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.33.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Lint (oxlint, errors fail)
+        run: pnpm lint
+
+      - name: Audit production dependencies (high and critical)
+        # Ignored advisories and why: package.json pnpm.auditConfig and DECISIONS.md.
+        run: pnpm audit --prod --audit-level high
+
+      - name: Typecheck (shared, convex, web)
+        run: |
+          pnpm --filter @itam/shared typecheck
+          pnpm --filter @itam/convex typecheck
+          pnpm --filter @itam/web typecheck
+
+      - name: Test (convex, web)
+        run: |
+          pnpm --filter @itam/convex test
+          pnpm --filter @itam/web test
+
+  deploy-convex:
+    name: Deploy Convex prod
+    needs: check
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 20
+    environment: production
+    steps:
+      - name: Checkout
+        uses: useblacksmith/checkout@v1 # v4.2.2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.33.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Guard Convex deploy key targets prod deployment
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+          PROD_CONVEX: ${{ vars.PROD_CONVEX_DEPLOYMENT }}
+        run: |
+          set -euo pipefail
+          if [ -z "${PROD_CONVEX:-}" ]; then
+            echo "PROD_CONVEX_DEPLOYMENT variable is missing" >&2
+            exit 1
+          fi
+          if [ -z "${CONVEX_DEPLOY_KEY:-}" ]; then
+            echo "CONVEX_DEPLOY_KEY secret is missing" >&2
+            exit 1
+          fi
+          # Deploy keys look like prod:<deployment-name>|… — assert the name
+          # without printing the secret so wrong-project keys fail before deploy.
+          expected_prefix="prod:${PROD_CONVEX}|"
+          case "${CONVEX_DEPLOY_KEY}" in
+            "${expected_prefix}"*)
+              echo "Convex deploy key targets ${PROD_CONVEX}"
+              ;;
+            prod:*|dev:*|preview:*)
+              # Print only the deployment name segment (before |), never the key body.
+              name_part="${CONVEX_DEPLOY_KEY%%|*}"
+              echo "CONVEX_DEPLOY_KEY targets ${name_part}, expected prod:${PROD_CONVEX}" >&2
+              echo "Create a Production deploy key for ${PROD_CONVEX}, not another Convex project." >&2
+              exit 1
+              ;;
+            *)
+              echo "CONVEX_DEPLOY_KEY is not a Convex deploy key (expected prefix prod:${PROD_CONVEX}|)" >&2
+              exit 1
+              ;;
+          esac
+
+      - name: Deploy Convex (prod deploy key only)
+        working-directory: packages/convex
+        env:
+          # Production deploy key only. Do not set CONVEX_DEPLOYMENT here; the key selects the target.
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        run: npx convex deploy -y
+
+      - name: Add new role permissions (idempotent)
+        working-directory: packages/convex
+        env:
+          CONVEX_DEPLOY_KEY: ${{ secrets.CONVEX_DEPLOY_KEY }}
+        # Inserts permission rows a release added to the role matrix; never removes or changes others.
+        run: npx convex run authz:reseedRoles
+
+  deploy-web:
+    name: Deploy Cloudflare Worker
+    needs: deploy-convex
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 25
+    environment: production
+    steps:
+      - name: Checkout
+        uses: useblacksmith/checkout@v1 # v4.2.2
+
+      - name: Setup pnpm
+        uses: pnpm/action-setup@a7487c7e89a18df4991f7f222e4898a00d66ddda # v4.1.0
+        with:
+          version: 10.33.4
+
+      - name: Setup Node
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4.4.0
+        with:
+          node-version: ${{ env.NODE_VERSION }}
+          cache: pnpm
+
+      - name: Install
+        run: pnpm install --frozen-lockfile
+
+      - name: Build web (Vite inlines VITE_*)
+        working-directory: apps/web
+        env:
+          PROD_CONVEX: ${{ vars.PROD_CONVEX_DEPLOYMENT }}
+          VITE_CONVEX_URL: https://${{ vars.PROD_CONVEX_DEPLOYMENT }}.convex.cloud
+          VITE_CONVEX_SITE_URL: https://${{ vars.PROD_CONVEX_DEPLOYMENT }}.convex.site
+          VITE_SITE_URL: https://nidus.sh
+          VITE_APEX_DOMAIN: nidus.sh
+          VITE_POSTHOG_HOST: https://us.i.posthog.com
+          VITE_POSTHOG_KEY: ${{ vars.VITE_POSTHOG_KEY }}
+        run: |
+          if [ -z "${PROD_CONVEX:-}" ]; then
+            echo "PROD_CONVEX_DEPLOYMENT variable is missing" >&2
+            exit 1
+          fi
+          pnpm run build
+
+      - name: Deploy Worker nidus-web
+        working-directory: apps/web
+        env:
+          CLOUDFLARE_API_TOKEN: ${{ secrets.CLOUDFLARE_API_TOKEN }}
+          CLOUDFLARE_ACCOUNT_ID: ${{ secrets.CLOUDFLARE_ACCOUNT_ID }}
+        run: |
+          if [ -z "${CLOUDFLARE_API_TOKEN}" ] || [ -z "${CLOUDFLARE_ACCOUNT_ID}" ]; then
+            echo "CLOUDFLARE_API_TOKEN and CLOUDFLARE_ACCOUNT_ID secrets are required" >&2
+            exit 1
+          fi
+          npx wrangler deploy
+
+  smoke:
+    name: Smoke check nidus.sh
+    needs: deploy-web
+    runs-on: blacksmith-4vcpu-ubuntu-2404
+    timeout-minutes: 5
+    steps:
+      - name: GET https://nidus.sh and /sw.js
+        run: |
+          set -euo pipefail
+          for url in https://nidus.sh https://nidus.sh/sw.js; do
+            code=$(curl -fsS -o /tmp/smoke-body -w "%{http_code}" --retry 3 --retry-delay 5 --retry-all-errors "$url")
+            echo "$url -> $code"
+            if [ "$code" != "200" ]; then
+              echo "Unexpected status $code for $url" >&2
+              exit 1
+            fi
+          done

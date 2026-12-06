@@ -1,0 +1,45 @@
+node_modules/
+agent-tools/
+.pnpm-store/
+dist/
+.output/
+.wrangler/
+.turbo/
+coverage/
+*.tsbuildinfo
+*.log
+.DS_Store
+
+.env
+.env.local
+.env.*.local
+
+.convex/
+**/.convex/
+
+.tanstack/
+**/.tanstack/
+
+worker-configuration.d.ts
+
+# Xcode
+xcuserdata/
+DerivedData/
+*.xcuserstate
+
+# Local AI agent skills, hooks, and internal notes
+.agents/
+.claude/
+.grok/
+.impeccable/
+.taste-skill/
+.github/hooks/impeccable.json
+skills-lock.json
+AGENTS.md
+AI_HANDOFF.md
+DECISIONS.md
+apps/mobile/PORTING.md
+
+# Local marketing and App Store assets
+marketing-ads/
+nidus-appstore-header-1920x1080.png

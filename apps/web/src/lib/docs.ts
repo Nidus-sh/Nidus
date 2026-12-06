@@ -1,0 +1,1582 @@
+/**
+ * The Nidus user guide at nidus.sh/doc (#102). Pure data, no React or Vite
+ * imports, so `seo.ts` can register every page for the sitemap and tests can
+ * run under `node --test`.
+ *
+ * Text may use **bold** and `code`; `components/docs/doc-page.tsx` renders them.
+ * Keep the copy to what the product does today, like the marketing pages.
+ */
+
+export type DocBlock =
+  | { kind: "p"; text: string }
+  | { kind: "steps"; items: string[] }
+  | { kind: "list"; items: string[] }
+  | { kind: "note"; text: string }
+  | { kind: "table"; head: string[]; rows: string[][] };
+
+export type DocSection = { id: string; heading: string; blocks: DocBlock[] };
+
+export type DocPage = {
+  slug: string;
+  title: string;
+  /** Meta description and the lead under the title, roughly 120–160 characters. */
+  summary: string;
+  group: DocGroupKey;
+  sections: DocSection[];
+};
+
+export const DOC_GROUPS = [
+  { key: "start", label: "Getting started" },
+  { key: "everyday", label: "Assets and stock" },
+  { key: "data", label: "Integrations and data" },
+  { key: "field", label: "Projects and field work" },
+  { key: "admin", label: "Administration" },
+] as const;
+
+export type DocGroupKey = (typeof DOC_GROUPS)[number]["key"];
+
+const p = (text: string): DocBlock => ({ kind: "p", text });
+const steps = (...items: string[]): DocBlock => ({ kind: "steps", items });
+const list = (...items: string[]): DocBlock => ({ kind: "list", items });
+const note = (text: string): DocBlock => ({ kind: "note", text });
+
+export const DOC_PAGES: readonly DocPage[] = [
+  // ---------------------------------------------------------------- start
+  {
+    slug: "getting-started",
+    group: "start",
+    title: "Getting started",
+    summary:
+      "Sign in to your company's Nidus address, find your way around the dashboard, sidebar, and search, and learn what each part of the app is for.",
+    sections: [
+      {
+        id: "your-address",
+        heading: "Your company's address",
+        blocks: [
+          p(
+            "Every company on Nidus has its own address, such as `acme.nidus.sh`. Your data, branding, and sign-in settings live there and nowhere else. If you are not sure of the address, ask your IT admin, or go to **nidus.sh**, choose **Sign in**, and enter your work email.",
+          ),
+        ],
+      },
+      {
+        id: "start-a-company",
+        heading: "Starting a new company",
+        blocks: [
+          p(
+            "Go to **nidus.sh/start** and enter your company name, the subdomain you want (Nidus checks it is free as you type), your name, your work email, and a password. Then choose how to start:",
+          ),
+          list(
+            "**14-day Business trial** (the default): every plan feature and add-on, no card. Before it ends, choose a plan on the Billing page, or the company moves to the Free plan's limits. Nothing is deleted.",
+            "**Free**: one person and up to 50 assets, with no end date.",
+            "**Pick a plan now**: Starter, Team, or Business, monthly or yearly. After you confirm your email you go straight to a secure checkout, and the plan shows on the Billing page once the payment goes through.",
+          ),
+          p(
+            "Nidus emails you a link. Open it to create the company: you are signed in as its owner on your new address, and the dashboard shows a short **Get started** checklist (add a location, add an asset, invite a teammate). The subdomain is not reserved until you open the link, and the link works once and for 24 hours.",
+          ),
+          p(
+            "In the Nidus app for iPhone, iPad, and Mac, tap **Create a company** on the sign-in screen and fill in the same details. The app always starts the 14-day Business trial. Open the emailed link on the same device and the app signs you in; if the email is on another device, paste the link into the app instead.",
+          ),
+          note(
+            "Everyone signs in with email and password to start. Microsoft Entra single sign-on can be set up later under **Administration → Entra**. If signup is closed, the page says so; use **Request access** on nidus.sh and we will set up your company.",
+          ),
+        ],
+      },
+      {
+        id: "sign-in",
+        heading: "Signing in",
+        blocks: [
+          p("Your company chooses how people sign in:"),
+          list(
+            "**Email and password** is the default. Your admin adds you and either emails you an invite link or gives you a first password, which you change when you first sign in.",
+            "**Microsoft (Entra) sign-in** is available when your company has the SSO add-on. Choose **Continue with Microsoft** and use your work account. Your roles come from your Entra groups.",
+          ),
+          p(
+            "Forgot your password? Choose **Forgot password** on the sign-in page and follow the emailed link. You can add two-step verification and passkeys from your profile; see [Your account](/doc/account).",
+          ),
+        ],
+      },
+      {
+        id: "find-your-way",
+        heading: "Finding your way around",
+        blocks: [
+          list(
+            "**Sidebar**: every page you can open, grouped by area. You only see what your role allows and what your company has turned on, so two people can see different menus.",
+            "**Dashboard**: your tasks (receipts to sign, assignments to confirm, tasks due), asset and stock numbers, and integration health. You can hide cards you don't need.",
+            "**Search**: press **⌘K** (Mac) or **Ctrl+K** (Windows), or use the search box at the top of the sidebar, to jump to a page, an asset, a stock item, or a person.",
+            "**Inbox**: alerts and notices for you, such as low stock or a failed sync. See [Inbox and alerts](/doc/alerts).",
+            "**User menu** (bottom of the sidebar): your profile, the light or dark theme, **Help & docs**, installing the app, and sign out.",
+          ),
+          p("On a phone, the main pages sit in a tab bar at the bottom, and **More** opens the full menu."),
+        ],
+      },
+      {
+        id: "first-steps",
+        heading: "A good first hour",
+        blocks: [
+          p("If you are setting Nidus up for your team, this order works well:"),
+          steps(
+            "Add your **locations** (offices, rooms, shelves) and **categories** (laptops, monitors, cables). See [Locations and categories](/doc/locations-categories).",
+            "Bring in what you already have with a **CSV import**, or connect **Intune** or **Datto** and approve devices from Discovery. See [CSV import and export](/doc/import-export) and [Discovery](/doc/discovery).",
+            "Add your people, or turn on the Entra directory sync. See [People and directory](/doc/people).",
+            "Print **labels** and stick them on. See [Scanning and labels](/doc/scanning-labels).",
+            "Invite your team and give each person a role. See [Roles and permissions](/doc/roles).",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "account",
+    group: "start",
+    title: "Your account",
+    summary:
+      "Change your name and password, turn on two-step verification, add passkeys, pick your own colors and theme, report a bug, and sign out of Nidus on every device.",
+    sections: [
+      {
+        id: "profile",
+        heading: "Your profile",
+        blocks: [
+          p("Open the user menu at the bottom of the sidebar and choose **Profile**. From there you can:"),
+          list(
+            "Change your display name. If your company uses Microsoft sign-in, your name stays as you set it; **Use Microsoft name** goes back to the directory name.",
+            "Change your password. Changing it signs you out everywhere else.",
+            "Choose **My colors** to use your own primary and accent colors instead of the company's.",
+          ),
+        ],
+      },
+      {
+        id: "two-step",
+        heading: "Two-step verification and passkeys",
+        blocks: [
+          p(
+            "Under **Two-step verification**, scan the QR code with an authenticator app (such as Microsoft Authenticator or 1Password) and enter the code to turn it on. Save the recovery codes it shows somewhere safe; each one gets you in once if you lose your phone.",
+          ),
+          p(
+            "Under **Passkeys**, add a passkey to sign in with Face ID, Touch ID, Windows Hello, or a security key instead of typing a password.",
+          ),
+          note("If your company signs in with Microsoft, two-step verification is handled by your Microsoft account instead."),
+        ],
+      },
+      {
+        id: "bug-reports",
+        heading: "Report a bug",
+        blocks: [
+          p(
+            "Open the user menu and choose **Report a bug**. Give a short summary, say what happened and what you expected, and add a screenshot if it helps. Anyone signed in can send a report, whatever their role.",
+          ),
+          p(
+            "Nidus fills in the page you were on and lists the error codes (such as NX-6C3B0F2A) you saw in the last day. Untick **Include the error codes you saw today** to leave them out. Your browser version is sent too.",
+          ),
+          p(
+            "Your reports stay on the same page with their status: **Received**, **Investigating**, **Fixed**, or **Closed**, plus any reply from the Nidus team. Admins see every report from the company.",
+          ),
+          note("If you cannot sign in, or Nidus is down for everyone, email support instead."),
+        ],
+      },
+      {
+        id: "theme",
+        heading: "Theme and sign out",
+        blocks: [
+          p(
+            "The user menu has **Light**, **Dark**, and **System** themes. **Sign out** is at the bottom of the same menu.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "roles",
+    group: "start",
+    title: "Roles and permissions",
+    summary:
+      "What each Nidus role can do, how location scope limits someone to their own sites, and why parts of the menu can differ from one person to the next.",
+    sections: [
+      {
+        id: "roles",
+        heading: "The five roles",
+        blocks: [
+          p(
+            "Access is deny-by-default: you can do only what your roles allow. An admin gives roles on **Administration → Users**, or maps them to Entra groups when the company uses Microsoft sign-in.",
+          ),
+          {
+            kind: "table",
+            head: ["Role", "What it is for"],
+            rows: [
+              ["Admin", "Everything, including users, sign-in, integrations, branding, features, and the audit log."],
+              ["Manager", "Assets, custody, stock, discovery approval, reports, and approving mileage and time. Cannot change sign-in settings."],
+              ["Tech", "Look up, create, edit, and assign assets; read stock; link support tickets; work on projects."],
+              ["Inventory", "Receive, issue, transfer, and count stock. Reads assets."],
+              ["Viewer", "Read-only access to assets, stock, people, support, and reports."],
+            ],
+          },
+          p("Everyone can sign their own receipts and acknowledgments, and log their own mileage and time when those modules are on."),
+        ],
+      },
+      {
+        id: "location-scope",
+        heading: "Location scope",
+        blocks: [
+          p(
+            "An admin can limit a person to some locations on **Administration → Users → person → Locations**. They then see and change only the assets and stock in those locations and every location under them. With no locations ticked, they work everywhere.",
+          ),
+          list(
+            "An asset with no location is outside every scope.",
+            "Company-wide pages (Reports, Budgets, Exports, CSV import) are hidden for scoped people.",
+            "Moving something into or out of a scoped site needs someone who is not scoped.",
+            "Admins are never scoped.",
+          ),
+        ],
+      },
+      {
+        id: "modules",
+        heading: "Why my menu looks different",
+        blocks: [
+          p(
+            "Your company turns optional modules on and off on **Administration → Features**. If a page such as Inventory, Projects, or Mileage is missing, either the module is off or your role does not include it. Ask your admin.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "apps",
+    group: "start",
+    title: "Phone, tablet, and desktop",
+    summary:
+      "Use Nidus on the go: install the web app, get the iPhone and iPad app from the App Store, or use the desktop app on a Mac, Windows, or Linux.",
+    sections: [
+      {
+        id: "install",
+        heading: "Install the web app or the iPhone app",
+        blocks: [
+          p(
+            "Nidus works in any modern browser and can be installed like an app. In Chrome or Edge, open the user menu and choose **Install app**. On an iPhone or iPad in Safari, tap **Share**, then **Add to Home Screen**. You can also get the iPhone and iPad app from the App Store: open **Get apps** from your user menu.",
+          ),
+        ],
+      },
+      {
+        id: "ios",
+        heading: "The iPhone and iPad app",
+        blocks: [
+          p("The native Nidus app signs in to the same company and shows the same data. It is built for work away from a desk:"),
+          list(
+            "Scan asset tags, SKUs, and location labels with the camera.",
+            "Look up and assign assets, issue stock, and take photos.",
+            "Log trips (by distance, odometer, or GPS) and time. If you have no signal, trips and time are saved on the phone and sent later.",
+            "On an iPad, a sidebar shows the list and the record side by side.",
+          ),
+          note("Platform and company administration stays on the web."),
+        ],
+      },
+      {
+        id: "desktop",
+        heading: "The desktop app (Mac, Windows, and Linux)",
+        blocks: [
+          p("**Nidus for IT** is Nidus in its own window, with every page of the web app. It keeps you signed in, remembers where you were, and updates itself: when a new version is out, a bar at the top offers **Update and restart**."),
+          list(
+            "**Read invoices on a Mac**: on a Mac with Apple Intelligence, **Read invoice** reads the file on the Mac itself, so no AI key is needed and the file isn't sent anywhere to be read.",
+            "**Use your iPhone as the camera**: on **Scan**, a Mac picks your iPhone (Continuity Camera) when it is nearby, locked, and signed in to the same Apple Account. On any computer, choose another camera from the list next to **Stop camera**; your choice is remembered.",
+          ),
+          note("If you used the earlier Mac app, it updates to the new one by itself. Sign in once more after the update."),
+        ],
+      },
+      {
+        id: "get",
+        heading: "Get the apps",
+        blocks: [
+          p(
+            "Open the user menu and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Mac, Windows, and Linux downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+          ),
+          p(
+            "To check a download, compare its checksum with the one on the page. On a Mac, run `shasum -a 256` on the file in Terminal. On Windows, run `certutil -hashfile <file> SHA256` in PowerShell.",
+          ),
+        ],
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------- everyday
+  {
+    slug: "assets",
+    group: "everyday",
+    title: "Assets",
+    summary:
+      "Add tagged devices with serials, costs, and custom fields, mark leased gear, change a tag without breaking old labels, add photos, move assets, and archive them.",
+    sections: [
+      {
+        id: "what",
+        heading: "What an asset is",
+        blocks: [
+          p(
+            "An asset is one tracked thing with its own **asset tag**: a laptop, a monitor, a phone. Things you count by quantity, such as cables or toner, are stock instead; see [Inventory](/doc/inventory).",
+          ),
+          p(
+            "The tag is unique in your company. Tags are stored in capitals, spaces become hyphens, and they may use letters, digits, and `. _ / -` up to 40 characters. Serial numbers are optional and an asset can have more than one.",
+          ),
+        ],
+      },
+      {
+        id: "add",
+        heading: "Adding an asset",
+        blocks: [
+          steps(
+            "Go to **Assets** and choose **New asset**.",
+            "Pick an **Assets and stock** inventory item to pull from, choose **New item** to add it to inventory first, or choose **Standalone asset** for one-off, fixed, or leased **Tagged assets**.",
+            "Review the tag, name, category, location, and cost (pre-filled when pulling from inventory). Scanning a label fills in the tag.",
+            "Add serials, purchase date, warranty, and any custom fields the category has.",
+            "Save. When linked to an inventory item and the chosen location has stock on hand, 1 unit is pulled automatically. You can print its label straight away.",
+          ),
+          p(
+            "To link an existing asset to an inventory SKU later (for example after buying out a leased item or fixing a standalone entry), open the asset and choose **Connect to inventory** in Details. You can link without changing stock on hand, add 1 unit to inventory, pull 1 unit from inventory, or mark a leased asset as Owned at the same time.",
+          ),
+          p(
+            "To add many at once, use **Import CSV** on the Assets page. Devices from Intune or Datto come in through [Discovery](/doc/discovery).",
+          ),
+        ],
+      },
+      {
+        id: "ownership",
+        heading: "Owned and leased assets",
+        blocks: [
+          p(
+            "Every asset has an **Ownership**: Owned, Leased, Rented, or Vendor-managed (gear your ISP or MSP owns, such as a modem or a managed switch). New assets are Owned. Set it when you add the asset or with **Edit**, or with the `ownership` column in a CSV import.",
+          ),
+          p(
+            "Only owned assets depreciate. For the rest, the cost field reads **Buyout value**, the asset has no book value, and reports, the dashboard, budgets, and the month-end report leave it out of their totals. Filter the Assets list by ownership to see everything you lease.",
+          ),
+          p(
+            "Keep the lease itself (lessor, dates, monthly cost, notice period) on a **Lease** contract in [Contracts](/doc/contracts) and add the assets it covers. The asset page then shows the lease and when it ends, and the dashboard shows your monthly lease spend. A leased asset with no lease linked says so on its page.",
+          ),
+          p(
+            "When a lease is close to its decision date, the renewals alert names the assets still on it, for example *Copier lease (return or buy out PRN-1001, PRN-1002 and 4 more by 2027-03-01)*. When gear goes back, open it and choose **Return to lessor** under **Lease return**: say when, to whom, and how its data was wiped. The asset becomes Retired and drops off the lease alert. **Undo return** puts back its earlier status. This works without the Maintenance module and needs the permission to archive assets.",
+          ),
+        ],
+      },
+      {
+        id: "edit",
+        heading: "Editing and changing the tag",
+        blocks: [
+          p(
+            "Open the asset and choose **Edit**. To change the tag, use the tag button on the asset page. The old tag is kept as an alias, so labels printed before still scan to the same asset, and no other asset can take it.",
+          ),
+          note("An assigned asset's catalog details are locked until it is returned. An archived asset must be restored before you change it."),
+        ],
+      },
+      {
+        id: "photos",
+        heading: "Photos",
+        blocks: [
+          p(
+            "On the asset page, use **Take photo** or **Choose from library**. Pick one photo as the preview. HEIC photos from iPhones are converted to JPEG so every browser can show them. **Remove photo** deletes one.",
+          ),
+        ],
+      },
+      {
+        id: "move",
+        heading: "Moving an asset",
+        blocks: [
+          p(
+            "Use **Transfer** on the asset page to move it to another location. If you found it somewhere other than where Nidus expected, say where; Nidus records the difference as a discrepancy so it can be checked.",
+          ),
+        ],
+      },
+      {
+        id: "archive",
+        heading: "Archive and delete",
+        blocks: [
+          p(
+            "**Archive** takes an asset out of everyday lists and reports while keeping its history. **Restore** brings it back. An assigned asset must be returned first.",
+          ),
+          p(
+            "**Delete permanently** removes the asset and its photos for good. It is off for most companies, because the platform keeps a soft-archive-only rule on by default. The audit trail keeps a record either way.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "custody",
+    group: "everyday",
+    title: "Assigning and returning",
+    summary:
+      "Hand an asset to someone, collect their signed acknowledgment, assign to directory people who have no account, and return devices to stock when they come back.",
+    sections: [
+      {
+        id: "assign",
+        heading: "Assigning an asset",
+        blocks: [
+          steps(
+            "Open the asset and use the **Assign** form.",
+            "Pick the person. The list includes people with a Nidus account and people from your directory who have no account (marked **No account**).",
+            "Optionally tick **Email them a receipt to sign**, and pick a project if Projects is on.",
+            "Confirm. The asset's status becomes **Assigned**.",
+          ),
+          p(
+            "If Intune knows the device's primary user, Nidus suggests that person. Nothing is assigned until someone confirms it.",
+          ),
+        ],
+      },
+      {
+        id: "assign-location",
+        heading: "Assigning an asset to a location",
+        blocks: [
+          p(
+            "Some things belong to a place rather than a person: a conference-room display, a front-desk printer, a kiosk. On the asset's **Assign** form, switch to **Location** and pick the place (in the app you can also scan its location label). The asset becomes **Assigned**, held by that location, and moves there if it was somewhere else.",
+          ),
+          p(
+            "Nobody signs for a location, so no acknowledgment or receipt is sent. The assignment shows in the asset's history and on the location's page. Moving the asset later moves the assignment with it. **Return to stock** ends it as usual.",
+          ),
+        ],
+      },
+      {
+        id: "acknowledgment",
+        heading: "Acknowledgments",
+        blocks: [
+          p(
+            "When the person has an account, they get an inbox item and an email asking them to acknowledge the handoff. They type their name (and can draw a signature) to sign. Until they sign, the asset shows the handoff as not complete. Declining does not return the asset.",
+          ),
+          p(
+            "People without an account cannot sign in, so no acknowledgment is sent. Use a [staff receipt](/doc/receipts) to get their signature by email instead. If they later get an account, the unsigned handoffs move to them automatically.",
+          ),
+        ],
+      },
+      {
+        id: "return",
+        heading: "Returning an asset",
+        blocks: [
+          p(
+            "Choose **Return to stock** on the asset page and pick where it is going. The assignment stays in the asset's history. When someone leaves the company, offboarding them asks for their assets back without changing anything until they are returned.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "receipts",
+    group: "everyday",
+    title: "Staff receipts",
+    summary:
+      "Have someone sign for the equipment and stock they hold, in person on your device or from an emailed link. They get a signed PDF; you keep a tamper-evident record.",
+    sections: [
+      {
+        id: "request",
+        heading: "Requesting a receipt",
+        blocks: [
+          p("A receipt lists the assets a person holds and the stock issued to them. Start one from:"),
+          list(
+            "The assign form (**Email them a receipt to sign**).",
+            "A stock issue.",
+            "A person's page (**Request receipt**).",
+          ),
+          p(
+            "To hand someone several things at once, use **Check out** on their page. Pick unassigned assets in stock and stock on hand, then **Check out and send receipt**. Nidus assigns the assets, issues the stock, and sends one receipt covering all of it. Nothing is changed unless the whole cart goes through. Stock comes from the location you pick, and each line can't be more than that location holds.",
+          ),
+          p(
+            "The person gets an email with a link they can sign from without signing in. The link works for 14 days. People with an account can also sign from **Receipts** or their dashboard.",
+          ),
+        ],
+      },
+      {
+        id: "find",
+        heading: "Finding a receipt",
+        blocks: [
+          p(
+            "**Receipts** lists every receipt, newest first, for people who can see People. Search by the person's name or email, the receipt's reference (such as AB12-CD34), or an item's asset tag, serial, SKU or name, and filter by status.",
+          ),
+          p(
+            "In the iPhone and iPad app, open **Receipts** from Home, the sidebar, or the button at the top of **People**. **Mine** shows the receipts you were asked to sign.",
+          ),
+        ],
+      },
+      {
+        id: "in-person",
+        heading: "Signing in person",
+        blocks: [
+          p(
+            "When the person is with you, they can sign on your device instead: a phone or tablet browser, a computer, or the Nidus app on iPhone, iPad and Mac.",
+          ),
+          list(
+            "In **Request receipt**, choose **Sign on this device**. In **Check out**, choose **Check out and sign here**. When you assign an asset, tick **Email them a receipt to sign** and then **They're here: sign it on this device instead**. In the app, open the person and tap **Sign a receipt on this device**, or turn on **Sign a receipt on this device now** when you assign.",
+            "For a receipt that is already waiting, open it and choose **Sign on this device**.",
+            "Hand them the device. They check the items, type their name, can draw a signature, and tick **I received every item**. They can also tap **Something is wrong** to decline.",
+          ),
+          p(
+            "No signing link is emailed for a receipt made to sign in person. If they can't sign now, use **Email signing link** on the receipt. You are recorded as the witness and can't witness your own receipt.",
+          ),
+        ],
+      },
+      {
+        id: "sign",
+        heading: "Signing",
+        blocks: [
+          p(
+            "The recipient checks the items, ticks **I received every item**, types their name, and can draw a signature. They can also decline with a reason. The person who asked gets an inbox item either way. Signing also completes each asset's handoff.",
+          ),
+          p(
+            "However they sign, Nidus emails them a signed copy as a PDF: the items, the statement, their signature, how and when they signed, and the receipt's fingerprints. The receipt page shows whether it was sent; **Resend their copy** sends it again.",
+          ),
+          list(
+            "**Download PDF** on a signed receipt saves the signed PDF. In the app it opens in Quick Look, where you can share, print, or save it to Files. The person can also download it from their emailed link while the link works. An expired link shows nothing from the receipt; ask IT to send it again.",
+            "**Send a copy** emails the PDF to anyone: search your people and directory (their address on file is used) or type an address. IT and the person who signed can send copies. The receipt lists every copy sent, to whom, and by whom.",
+          ),
+          note("Do not forward the email: whoever holds the link can sign. This is a basic audit record, not a certified e-signature."),
+        ],
+      },
+      {
+        id: "changes",
+        heading: "When items change",
+        blocks: [
+          p(
+            "If an asset on a pending receipt is returned or reassigned, the receipt shows **Items changed**. **Reissue** sends a fresh receipt with what the person holds now. **Revoke** cancels it with a reason and keeps it on record. **Resend email** sends a new link and stops the old one. Admins can also delete a receipt for good.",
+          ),
+          p("Every receipt carries a content and signature hash, and the receipt page checks them each time it opens."),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "inventory",
+    group: "everyday",
+    title: "Inventory",
+    summary:
+      "Track quantity stock by SKU and location: receive, issue, and transfer units, set reorder points and unit costs, and get a daily low-stock summary.",
+    sections: [
+      {
+        id: "items",
+        heading: "Stock items",
+        blocks: [
+          p(
+            "A stock item is something you count rather than tag one by one, identified by its **SKU**. Each location has its own on-hand number. Go to **Inventory** to see every item, its total, and whether it is low or out.",
+          ),
+        ],
+      },
+      {
+        id: "moves",
+        heading: "Receiving, issuing, and transferring",
+        blocks: [
+          list(
+            "**Receive** adds units at a location.",
+            "**Issue** takes units out, to a person if you like (people without an account count too) and to a project when Projects is on. You can ask the person to sign a receipt.",
+            "**Transfer** moves units from one location to another. If the amount that arrives differs from what was sent, Nidus records a discrepancy.",
+          ),
+          p("Every move is written to the item's ledger with who did it and when. On-hand can never go below zero."),
+        ],
+      },
+      {
+        id: "as-assets",
+        heading: "Issuing stock as assets",
+        blocks: [
+          p(
+            "Some things you buy in bulk but track one by one once they are handed out, like laptops. Give their category the kind **Assets and stock**. When you issue the item to a person, **Create an asset for each unit** is on: each unit becomes an asset assigned to them, with its own tag and serial.",
+          ),
+          list(
+            "Tags are suggested from the SKU (for example `LT-14-0001`). Change any of them or scan a label you already stuck on.",
+            "To hand over an asset you already have, type or scan its tag or serial in a row. That asset is assigned instead of a new one; a serial you type for it is added to it. It must not be archived, retired, lost or already assigned.",
+            "Add the serial: when Intune, Datto, Jamf, Kandji or Google reports a device with that serial, Discovery links it to the asset automatically.",
+            "Up to 25 units at a time. A signed receipt, if you ask for one, lists the issue and every asset.",
+            "You need permission to create and assign assets. The Inventory role issues stock but cannot issue it as assets.",
+          ),
+        ],
+      },
+      {
+        id: "reorder",
+        heading: "Reorder points and costs",
+        blocks: [
+          p(
+            "An item is **low** when its total on hand is at or below its reorder point, and **out** at zero. Set the point on the item page (**Reorder at**); without one, the company default from **Administration → Alerts** applies (3 unless changed). A reorder point of 0 means the item is only ever flagged when out.",
+          ),
+          p("A **unit cost** on the item adds value columns to the stock report and receipts."),
+          note("Everyone who can view stock gets one low-stock summary in their inbox each day."),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "scanning-labels",
+    group: "everyday",
+    title: "Scanning and labels",
+    summary:
+      "Scan asset tags, SKUs, and location labels with a camera or handheld scanner, and print QR labels on DYMO LabelWriter stock from the browser or DYMO Connect.",
+    sections: [
+      {
+        id: "scan",
+        heading: "Scanning",
+        blocks: [
+          p(
+            "Open **Scan** and point the camera at a label, or type the code. A USB or Bluetooth handheld scanner that types the code works too. Nidus opens what it finds.",
+          ),
+          {
+            kind: "table",
+            head: ["Label holds", "Opens"],
+            rows: [
+              ["The asset tag, for example `LT-0142`", "That asset (old tags still work)"],
+              ["`SKU:` and the SKU", "That stock item"],
+              ["`LOC:` and the location code", "That location"],
+            ],
+          },
+          p("QR codes, Code 128, Code 39, EAN, UPC, Data Matrix, and PDF417 are all read."),
+        ],
+      },
+      {
+        id: "print",
+        heading: "Printing DYMO labels",
+        blocks: [
+          p(
+            "Choose **Print label** on an asset, stock item, or location. Pick the label size and the number of copies. Labels show the QR code and the name only.",
+          ),
+          {
+            kind: "table",
+            head: ["DYMO stock", "Size"],
+            rows: [
+              ["30334 (default)", "2-1/4\" × 1-1/4\""],
+              ["30336", "1\" × 2-1/8\""],
+              ["30252", "1-1/8\" × 3-1/2\""],
+              ["30347", "1\" × 1-1/2\""],
+              ["30333", "1/2\" × 1\", two labels per item: QR, then name"],
+            ],
+          },
+          p(
+            "If **DYMO Connect** is running on your computer, Nidus can print straight to the LabelWriter. Otherwise the browser's print dialog opens. In that dialog, pick the DYMO printer and matching paper size, set margins to **None** and scale to **100%**, and turn off fit to page.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "counts",
+    group: "everyday",
+    title: "Counts and discrepancies",
+    summary:
+      "Count a shelf or a room by scanning, even with no signal, then review expected against counted, and approve stock adjustments or dismiss differences.",
+    sections: [
+      {
+        id: "count",
+        heading: "Running a count",
+        blocks: [
+          steps(
+            "On **Inventory**, open the **Offline count** panel.",
+            "Scan a location label (`LOC:`) to set where you are counting.",
+            "Scan each item. Scan a SKU once per unit, or type a quantity. Scan asset tags to confirm assets are there.",
+            "Choose **Sync count** when you are done. Counts are saved on the device until then, so you can count without a connection.",
+          ),
+          p("A count never changes on-hand by itself and never creates items. Unknown codes are kept for review."),
+        ],
+      },
+      {
+        id: "review",
+        heading: "Reviewing discrepancies",
+        blocks: [
+          p(
+            "Differences between expected and counted, unknown codes, and transfer mismatches appear as discrepancies. For a stock difference, **Adjust** sets on-hand to the counted number (it is refused if on-hand changed since the count). **Dismiss** closes it with no change. You can add photos to count lines after syncing.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "locations-categories",
+    group: "everyday",
+    title: "Locations and categories",
+    summary:
+      "Build your location tree of sites, rooms, shelves, and bins, and set up asset and stock categories with their own custom fields and depreciation life.",
+    sections: [
+      {
+        id: "locations",
+        heading: "Locations",
+        blocks: [
+          p(
+            "Locations nest: a site holds rooms, a room holds shelves, a shelf holds bins. Give each a short **code** for its `LOC:` label. Open a location to see everything in it and below it, and print its label.",
+          ),
+          p(
+            "A location's page lists the **assets** and the **stock** on hand there and in every location under it. Choose **Add assets** to pick one or more assets by tag, serial, or name and move them in. Each one is recorded as a transfer and keeps its holder. Choose **Add stock** to receive new units there, or to move units in from another location that has them. The iPhone, iPad, and Mac app has the same lists and actions on a location.",
+          ),
+          p(
+            "Give a site its street **address**. The address opens in Maps, and trips to that location use it to work out the driving distance.",
+          ),
+        ],
+      },
+      {
+        id: "categories",
+        heading: "Categories and custom fields",
+        blocks: [
+          p(
+            "Categories group assets and stock (Laptops, Monitors, Cables). Each category can add **custom fields**, such as RAM or screen size, which then appear on its assets and as `field:` columns in CSV import and export. A category can also set its own depreciation life. Open a category to change its name, description, or **Used for** (Asset, Stock, or Both), add or remove custom fields, or **Delete category**. Deleting hides the category and its fields; move or archive its assets and stock items first, because a category that still has them cannot be deleted.",
+          ),
+        ],
+      },
+      {
+        id: "templates",
+        heading: "Category templates",
+        blocks: [
+          p(
+            "On **Categories**, choose **From a template** to start a category with the fields that kind of equipment needs. There are built-in templates for servers, switches, firewalls, access points, storage, UPSs, printers and copiers, laptops, phones, meeting-room gear, cameras, and more, each with fields such as hostname, IP address, MAC address, firmware, rack and U position, or end of support. Pick one, check the name, and choose **Create category**. When an admin applies it, the category also gets the template's depreciation life.",
+          ),
+          p(
+            "If you already have a category with that name, Nidus offers to add only the missing fields to it and leaves everything else alone. Applying copies the template: changing or deleting the template later never changes your categories.",
+          ),
+          p(
+            "Make your own with **New template**, or open a category and choose **Save as template**. Built-in templates can be copied and edited with **Copy and edit**. **Download** saves a template as a file, and **Import file** adds one, so you can reuse a setup in another company.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "people",
+    group: "everyday",
+    title: "People and directory",
+    summary:
+      "See who holds what, sync your Microsoft Entra directory every hour, assign to people who never sign in, and offboard people when they leave.",
+    sections: [
+      {
+        id: "people",
+        heading: "People",
+        blocks: [
+          p(
+            "**People** lists everyone in your company: people with a Nidus account and people from your directory. Open someone to see the assets they hold, the stock issued to them, their receipts, and their custody history.",
+          ),
+        ],
+      },
+      {
+        id: "directory",
+        heading: "Directory sync",
+        blocks: [
+          p(
+            "With Microsoft Entra connected, Nidus reads your directory every hour, including names, emails, departments, and managers. Directory people do not get an account; they can still hold assets and sign receipts by email. By default, people with no Microsoft license are hidden from the unfiltered list; a search by name or email always finds them.",
+          ),
+        ],
+      },
+      {
+        id: "offboarding",
+        heading: "Offboarding",
+        blocks: [
+          p(
+            "**Start offboarding** on a person's page flags every asset they hold for return. Nothing is returned or archived until IT returns each one; mark them **Offboarded** when they are done.",
+          ),
+        ],
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------- data
+  {
+    slug: "onboarding",
+    group: "data",
+    title: "Onboarding and offboarding",
+    summary:
+      "Checklists for people joining and leaving your company, started by Microsoft directory sync, with asset collection and license clean-up built in.",
+    sections: [
+      {
+        id: "templates",
+        heading: "Templates",
+        blocks: [
+          p(
+            "An admin turns on **Onboarding and offboarding** in **Administration → Features**. On **Onboarding**, people who can edit people create templates: a name and one step per line. Mark one template of each kind **Start automatically from directory sync**.",
+          ),
+        ],
+      },
+      {
+        id: "automatic",
+        heading: "What starts automatically",
+        blocks: [
+          list(
+            "When directory sync sees someone disabled or removed, it starts an offboarding checklist from the auto-start offboarding template.",
+            "When someone new appears after your first full sync, it starts an onboarding checklist from the auto-start onboarding template. The first import never starts checklists.",
+            "A person never has two open checklists of the same kind. You can also start one by hand with **Start checklist**.",
+          ),
+        ],
+      },
+      {
+        id: "offboarding",
+        heading: "Offboarding tasks that track themselves",
+        blocks: [
+          p(
+            "Every offboarding checklist starts with **Collect every asset they hold**, which lists what the person still has and ticks itself when nothing is left; **Give them a return receipt**, which ticks itself once you choose **Issue return receipt** (it lists what they handed back, is emailed to their directory address and can be printed); and, with Software licenses on, **Free their license seats**, with a button that frees them all. Mark the checklist **Done** when every task is ticked, or **Cancel** it.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "discovery",
+    group: "data",
+    title: "Discovery: Intune, Datto, Jamf, Kandji and Google",
+    summary:
+      "Connect Intune, Datto, Jamf, Kandji or Google Workspace. Devices whose serial matches an asset link automatically; approve the rest as new assets or matches.",
+    sections: [
+      {
+        id: "how",
+        heading: "How Discovery works",
+        blocks: [
+          p(
+            "Once connected on **Administration → Integrations**, each source syncs every hour (Jamf Pro computers and mobile devices, Kandji devices, Google Workspace Chromebooks). Jamf, Kandji and Google Workspace come with the Datto add-on. Each device lands in the **Discovery** queue, and nothing becomes a new asset until someone with approval rights confirms it.",
+          ),
+          list(
+            "A device whose serial matches exactly one asset is linked to it automatically on sync, even if its name, make or model differ. A make or model the asset is missing is filled in from the device.",
+            "A new device can be approved as a new asset, named and tagged after its device name.",
+            "Two matches, no serial, or a field that disagrees stays in the queue for a person to decide.",
+            "**Ignore** hides a device you don't track.",
+          ),
+        ],
+      },
+      {
+        id: "absent",
+        heading: "Devices that disappear",
+        blocks: [
+          p(
+            "If a linked device stops appearing in Intune or Datto, Nidus flags the asset as missing from the source. It never retires or deletes the asset for you.",
+          ),
+          p("From a linked asset you can jump to the device in Intune, or open Datto RMM and Datto Web Remote. Datto serial numbers, makes and models come from each device's audit, so Datto devices match existing assets by serial."),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "support",
+    group: "data",
+    title: "Support tickets",
+    summary:
+      "Connect Freshdesk to see each asset's tickets on its Support tab, link tickets by hand, and review devices that keep coming back for repairs.",
+    sections: [
+      {
+        id: "freshdesk",
+        heading: "Freshdesk",
+        blocks: [
+          p(
+            "Connect Freshdesk on **Administration → Integrations** with your domain, an API key, and the ticket field that holds the asset tag. Tickets that name a tag show on that asset's **Support** tab. You can also link a ticket by its number.",
+          ),
+          p(
+            "The Freshdesk sidebar app uses the **Sidebar token** shown on the same page, not the webhook secret. The token can look up assets and link tickets but cannot create tickets, and it changes when you rotate the webhook secret.",
+          ),
+        ],
+      },
+      {
+        id: "reviews",
+        heading: "Replacement reviews",
+        blocks: [
+          p(
+            "An asset with five tickets in 90 days opens a reliability review on **Support**, so you can decide whether to repair or replace it.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "invoices",
+    group: "data",
+    title: "Invoices",
+    summary:
+      "Upload purchase invoices, link them to assets and stock, record amounts and vendors, and have AI (your own key, or Apple Intelligence on a device) read the details.",
+    sections: [
+      {
+        id: "upload",
+        heading: "Uploading and linking",
+        blocks: [
+          p(
+            "On **Invoices**, upload a PDF or photo, then set the number, vendor, date, and amount. Link it to the assets and stock it paid for. Linked invoices show on each asset, on receipts, and in the month-end report.",
+          ),
+        ],
+      },
+      {
+        id: "ai",
+        heading: "Reading an invoice with AI",
+        blocks: [
+          p(
+            "If your admin has added an Anthropic or OpenAI API key on **Administration → AI**, Nidus can read an uploaded invoice and propose its lines. You review every line before anything is created. Nidus does not provide AI itself; the invoice goes only to your company's own provider.",
+          ),
+          p(
+            "In the Nidus app on iPhone, iPad, or Mac, open an invoice and tap **Read on this device**. Apple Intelligence reads the file on the device itself: it is not sent to any AI provider, and no API key is needed. Then tap **Review** to check each line and create or link the assets and stock. A read done on a device also shows on the invoice's web page, so you can review it there instead. It needs a device with Apple Intelligence turned on. The app can also read with your company's AI key, or you can tap **Add items by hand** and search for assets already in Nidus.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "licenses",
+    group: "data",
+    title: "Software licenses",
+    summary:
+      "Track software licenses and SaaS subscriptions: how many seats you pay for, who or which device holds each seat, what they cost, and when they renew.",
+    sections: [
+      {
+        id: "turn-on",
+        heading: "Turning it on",
+        blocks: [
+          p(
+            "An admin turns on **Software licenses** in **Administration → Features**. Anyone who can see assets can see licenses; people who can edit assets add licenses and give out seats.",
+          ),
+        ],
+      },
+      {
+        id: "seats",
+        heading: "Seats",
+        blocks: [
+          p(
+            "Open a license and choose **Assign seat** to give a seat to a person (including people who only exist in your Microsoft directory) or to a device for device-based licenses. Leave **Seats** blank for an unlimited license.",
+          ),
+          list(
+            "When every seat is taken, Nidus will not assign another until you free one or raise the seat count.",
+            "**Free seat** gives a seat back, for example when someone leaves.",
+            "A license with more seats in use than it allows is marked **Over**.",
+          ),
+        ],
+      },
+      {
+        id: "renewals",
+        heading: "Renewals and cost",
+        blocks: [
+          p(
+            "Set **Renews or ends on** and the weekly **Renewals due** alert lists the license during the 30 days before (see [Contracts and renewals](/doc/contracts#renewals)). The list shows what renews in the next 30 days and a yearly cost: monthly prices count twelve times, one-time purchases are left out.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "contracts",
+    group: "data",
+    title: "Contracts and renewals",
+    summary:
+      "Keep support, maintenance, lease and extended warranty contracts with the assets they cover, and get a heads-up before you have to decide on renewal.",
+    sections: [
+      {
+        id: "contracts",
+        heading: "Contracts",
+        blocks: [
+          p(
+            "An admin turns on **Contracts** in **Administration → Features**. People who can edit assets add a contract with its dates, cost and **notice period**: how long before the end you must cancel or renegotiate. Add the assets it covers from the contract page; each asset's page lists its contracts and license seats.",
+          ),
+        ],
+      },
+      {
+        id: "renewals",
+        heading: "Renewal alerts",
+        blocks: [
+          p(
+            "The **Renewals due** alert rule sends a weekly summary of contracts whose notice deadline is within 30 days and licenses that renew within 30 days, to people who can edit assets. Turn it off or change its channels in **Administration → Alerts**. Asset warranty dates keep their own **Warranty expiring** rule.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "repairs-disposal",
+    group: "data",
+    title: "Repairs and disposal",
+    summary:
+      "Keep each asset's repair and maintenance history, and record how it left the company with data-wipe and e-waste certificates.",
+    sections: [
+      {
+        id: "repairs",
+        heading: "Repairs and maintenance",
+        blocks: [
+          p(
+            "An admin turns on **Repairs and disposal** in **Administration → Features**. On an asset's **Repairs** tab, people who can edit assets choose **Log repair or service** with the vendor and case number. If nobody holds the asset, you can mark it **In repair** until the record is closed; closing it puts back the status it had. **Repairs** in the menu lists everything still open.",
+          ),
+        ],
+      },
+      {
+        id: "disposal",
+        heading: "Disposal and certificates",
+        blocks: [
+          p(
+            "People who can archive assets choose **Record disposal**: how it left (recycled, resold, donated, destroyed or returned), the data wipe (NIST 800-88 Clear or Purge, physical destruction, or none), the wipe and e-waste certificate numbers, and the certificate file. The asset becomes **Retired**. A disposal without a wipe needs a note saying why. **Undo disposal** removes a record entered by mistake.",
+          ),
+          p("The **Repairs** page counts disposals that claim a wipe but have no certificate number or file, so audit gaps stand out."),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "loaners",
+    group: "data",
+    title: "Loaners and reservations",
+    summary: "Keep a pool of loaner devices that people can reserve, and check them out and back in at the IT desk or on a shared iPad.",
+    sections: [
+      {
+        id: "pool",
+        heading: "The loaner pool",
+        blocks: [
+          p(
+            "An admin turns on **Loaners and reservations** in **Administration → Features**. People who can edit assets add devices to the pool on **Loaners**. A loan does not change who holds the asset in custody; the pool shows who has each loaner.",
+          ),
+        ],
+      },
+      {
+        id: "reserve",
+        heading: "Reserving",
+        blocks: [
+          p(
+            "Anyone signed in can **Reserve** a loaner for themselves for up to 90 days, up to a year ahead. People who can assign assets can reserve for someone else. Two reservations for one loaner never overlap.",
+          ),
+        ],
+      },
+      {
+        id: "desk",
+        heading: "The desk (shared iPad)",
+        blocks: [
+          p(
+            "**Desk mode** is made for a shared iPad or desk computer signed in as IT. Scan or type the tag: if the loaner is out, **Check in**; if someone reserved it, **Hand over**; otherwise pick a person and a return time and **Check out**.",
+          ),
+          p("The **Loans overdue** alert rule sends a daily summary of loaners still out past their return time."),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "import-export",
+    group: "data",
+    title: "CSV import and export",
+    summary:
+      "Load assets and stock from a spreadsheet with a dry run first, and download CSV or Excel files of assets, stock, tickets, locations, and more.",
+    sections: [
+      {
+        id: "import",
+        heading: "Importing",
+        blocks: [
+          steps(
+            "On **Assets** or **Inventory**, choose **Import CSV**.",
+            "Download the template. It has a column for every field, including your custom fields.",
+            "Fill it in and upload it. Nidus checks every row first and shows any problems by row number.",
+            "If every row is fine, commit. Either the whole file is saved or nothing is.",
+          ),
+          list(
+            "Assets match by tag and stock by SKU. A match updates; anything else is created.",
+            "A blank cell leaves the stored value alone, so an import never clears a field.",
+            "For stock, `quantity` sets on hand at that location and is recorded as an adjustment.",
+            "Up to 500 rows per file.",
+          ),
+        ],
+      },
+      {
+        id: "export",
+        heading: "Exporting",
+        blocks: [
+          p(
+            "**Exports** builds a file in the background and lists it when it is ready. Downloads are kept for 7 days. Choose the kind (assets, stock, tickets, locations, categories, and projects, mileage, or time when those are on), the filters, and CSV or Excel.",
+          ),
+          note("To import an export back, delete its read-only columns (such as `assigned_to` and timestamps) first."),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "reports",
+    group: "data",
+    title: "Reports and budgets",
+    summary:
+      "Run asset, custody, stock, discovery, reliability, and financial reports, schedule them by email, build the month-end report, and track cost center budgets.",
+    sections: [
+      {
+        id: "reports",
+        heading: "Reports",
+        blocks: [
+          p(
+            "**Reports** has six families: asset inventory, custody and acknowledgments, stock balances, discovery queue, reliability reviews, and financial forecast. Filter, save the view, and export to Excel or PDF.",
+          ),
+          p(
+            "Financial figures use straight-line depreciation to zero over the category's life, else the company's (set on **Administration → Finance**), else 36 months. Assets missing a purchase date or cost are listed separately and left out of the totals. Leased, rented, and vendor-managed assets show as **Not owned** and are not depreciated.",
+          ),
+        ],
+      },
+      {
+        id: "schedules",
+        heading: "Scheduled reports",
+        blocks: [
+          p("Schedule a report to be emailed daily, weekly, or monthly. It runs with your permissions, as you."),
+        ],
+      },
+      {
+        id: "month-end",
+        heading: "Month-end report",
+        blocks: [
+          p(
+            "The month-end report covers one month: what was received and what went out, with costs, cost centers, and the invoices behind each unit. You can print the current month too; it covers what is dated so far. Scheduled monthly, it covers the previous month.",
+          ),
+          p(
+            "**Download with invoices** saves a .zip with the report and an `invoices` folder. It holds the invoices dated in the month, plus the invoice behind anything given out to staff that month, even when that invoice is older. A receipt with nothing given out still names its invoice, but an invoice dated in another month is not in the folder.",
+          ),
+        ],
+      },
+      {
+        id: "budgets",
+        heading: "Budgets",
+        blocks: [
+          p(
+            "**Budgets** compares spend against a budget per cost center and fiscal year. Admins set the budgets and the fiscal year start on **Administration → Finance**. A fiscal year is named for the year it ends in.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "alerts",
+    group: "data",
+    title: "Inbox and alerts",
+    summary:
+      "Read alerts for expiring warranties, low stock, unsigned handoffs, the discovery backlog, and failed syncs in your inbox, by email, or in Microsoft Teams.",
+    sections: [
+      {
+        id: "inbox",
+        heading: "Your inbox",
+        blocks: [
+          p(
+            "**Inbox** collects what needs you: receipts and acknowledgments to sign, approvals, tasks, and alerts your role receives. The bell shows how many are unread.",
+          ),
+        ],
+      },
+      {
+        id: "rules",
+        heading: "Alert rules",
+        blocks: [
+          p("Admins switch alert rules on and off and choose email or Teams on **Administration → Alerts**:"),
+          list(
+            "Warranty expiring in the next 30 days.",
+            "Low or out-of-stock items, as one daily summary.",
+            "Unsigned acknowledgments, reminded at 24 and 72 hours.",
+            "Discovery backlog and devices missing from the source.",
+            "Open reliability reviews.",
+            "A failed Intune, Datto RMM, Jamf Pro, Kandji, Google Workspace, or Freshdesk sync.",
+          ),
+          p(
+            "Informational email and Teams messages wait during quiet hours. Held emails arrive in one morning digest, and held Teams posts go out at the same time. Urgent alerts send right away. Teams needs a webhook URL: in the channel, add the Workflows template \"Post to a channel when a webhook request is received\" and paste its URL. Only Teams and Power Automate webhook addresses are accepted. Each alert posts once to the channel, however many people receive it.",
+          ),
+        ],
+      },
+      {
+        id: "my-settings",
+        heading: "Your own alert settings",
+        blocks: [
+          p("Open **Profile → Notifications** (or **My settings** on the Inbox) to choose what reaches you:"),
+          list(
+            "**Daily digest**: turn the morning digest email off. Alerts it would have rolled up stay in your inbox.",
+            "**Email** and **Push**: stop company alerts from reaching you that way. They still show in your inbox.",
+            "**Alerts you receive**: turn off an alert you don't want at all. You only see the alerts your role gets, and an alert the company has switched off can't be turned on here.",
+            "**Billing reminders** (workspace owner only): the email before a trial or a free add-on ends.",
+          ),
+          p(
+            "Alert emails, the digest, and billing reminders also have an **Unsubscribe** link at the bottom. It opens a page that turns that one kind of email off without signing in, and offers an undo. Mail apps that show their own Unsubscribe button use the same setting. Account, security, invite, and receipt emails can't be unsubscribed.",
+          ),
+          p(
+            "These settings don't change approvals, scheduled reports, or vehicle service notices, and acknowledgment reminders can't be turned off. Teams posts go to a shared channel, so your settings don't affect them.",
+          ),
+        ],
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------- field
+  {
+    slug: "projects",
+    group: "field",
+    title: "Projects",
+    summary:
+      "Run IT projects in Nidus: owners and members, tasks with due dates, linked assets, invoices, and tickets, and costs counted against the project budget.",
+    sections: [
+      {
+        id: "projects",
+        heading: "Projects",
+        blocks: [
+          p(
+            "Turn on **Projects** on **Administration → Features**. A project has a name, an optional code, a status (planned, active, on hold, done, cancelled), an owner, members, dates, a cost center, locations, and a budget.",
+          ),
+          p(
+            "Link assets (deployed, replaced, loaned), invoices, and Freshdesk tickets to a project. Stock issued to a project is linked automatically.",
+          ),
+        ],
+      },
+      {
+        id: "tasks",
+        heading: "Tasks",
+        blocks: [
+          p(
+            "With **Project tasks** on, add tasks with an assignee and due date. Assignees see them under **My tasks** and can tick them off.",
+          ),
+        ],
+      },
+      {
+        id: "costs",
+        heading: "Costs",
+        blocks: [
+          p(
+            "With **Project costs** on, the project adds up linked invoices, assets, issued stock at its unit cost, and approved mileage, tolls, and labor. Anything without an amount is shown as missing, never guessed. Projects over budget show on the dashboard and on Budgets.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "mileage-time",
+    group: "field",
+    title: "Mileage, time, and vehicles",
+    summary:
+      "Log trips and hours, submit them for approval, track vehicles and service reminders, and print a mileage reimbursement statement for any date range.",
+    sections: [
+      {
+        id: "mileage",
+        heading: "Mileage",
+        blocks: [
+          p(
+            "Turn on **Mileage** on **Administration → Features**, and set the unit (miles or km) there. Approvers set rates on the **Rates** tab of **Mileage**. Then anyone can log a trip:",
+          ),
+          list(
+            "Enter the distance, or odometer start and end. Add up to 10 stops between From and To.",
+            "Tick **Round trip** to double it.",
+            "Add tolls or parking, and photos of receipts or the odometer.",
+            "On the iPhone app, **GPS** counts the distance while you drive. Only the distance and place names are saved.",
+            "On the iPhone app, tap From, To, or a stop to pick a company location or type an address (Apple Maps suggests matches). Once every place is set, the driving distance is filled in for you; **Calculate driving distance** works it out again.",
+            "On the web, pick company locations or type addresses, then choose **Calculate driving distance**. Apple Maps fills in each leg. Either way, the trip notes say when the distance came from Apple Maps.",
+          ),
+          p(
+            "While you fill in a trip, the form shows its reimbursement: the distance times the rate in force on the trip's day. Each saved trip keeps that rate, so changing rates later never changes saved trips. When an admin adds a rate, Nidus lists the unpaid saved trips from its start day that have no amount, and offers to give them one from their day's rate. Trips that already have an amount, and paid trips, do not change. **Statement** prints a reimbursement statement for one person and date range; **This month** or **Last month** fills in the dates.",
+          ),
+        ],
+      },
+      {
+        id: "time",
+        heading: "Time",
+        blocks: [
+          p(
+            "With **Time** on, log hours on **Time**, optionally against a project and task, and mark them billable. If the company sets an hourly cost, labor cost is worked out for you.",
+          ),
+          p("**My report** on Mileage and Time downloads your own month as CSV, Excel, or PDF. The current month is listed too, and covers what is dated so far."),
+        ],
+      },
+      {
+        id: "approvals",
+        heading: "Approvals",
+        blocks: [
+          p(
+            "With **Approvals** on, trips and time go draft → submitted → approved or rejected → paid. Managers and admins work through **Approvals**. Rejected entries come back with a reason to fix and resubmit. With approvals off, entries are approved when saved.",
+          ),
+        ],
+      },
+      {
+        id: "vehicles",
+        heading: "Vehicles",
+        blocks: [
+          p(
+            "With **Vehicles** on, approvers manage company vehicles and anyone can add a personal one. Trips move the odometer forward, and Nidus reminds the driver when service is due by distance or by months.",
+          ),
+        ],
+      },
+    ],
+  },
+
+  // ---------------------------------------------------------------- admin
+  {
+    slug: "admin",
+    group: "admin",
+    title: "Company administration",
+    summary:
+      "Add users, connect Microsoft Entra, device sources, and Freshdesk, choose features, set branding and finance options, and review the audit log.",
+    sections: [
+      {
+        id: "users",
+        heading: "Users",
+        blocks: [
+          p(
+            "On **Administration → Users**, choose **Add person**, pick a role, and either **Email them an invite link** or set a first password. Open a person to change their roles, name, location scope, or password.",
+          ),
+        ],
+      },
+      {
+        id: "entra",
+        heading: "Microsoft Entra sign-in and groups",
+        blocks: [
+          p(
+            "With the Microsoft Entra add-on or the Business plan, enter your Microsoft tenant and app details on **Administration → Entra**. On **Groups**, map Entra security groups to Nidus roles; people get their roles from their groups each time they sign in.",
+          ),
+        ],
+      },
+      {
+        id: "integrations",
+        heading: "Integrations",
+        blocks: [
+          p(
+            "**Administration → Integrations** connects Intune (directory ID, application ID, client secret), Datto RMM (API URL, API key and API secret key from a Datto user's API details), Jamf Pro (URL and API client), Kandji (API URL and token), Google Workspace ChromeOS devices (service account with domain-wide delegation), and Freshdesk. Secrets are write-only: once saved, only their last four characters are shown. Intune comes with the Entra add-on; Datto and Freshdesk are add-ons of their own. All three are included from Business.",
+          ),
+        ],
+      },
+      {
+        id: "features",
+        heading: "Features",
+        blocks: [
+          p(
+            "**Administration → Features** switches modules on and off. Inventory, Invoices, Discovery, Support, Receipts, Reports and budgets, and Exports and import start on. Projects, tasks, costs, Mileage, Time, Vehicles, and Approvals start off. Turning a module off hides it and keeps its data.",
+          ),
+        ],
+      },
+      {
+        id: "more",
+        heading: "Everything else",
+        blocks: [
+          list(
+            "**Alerts**: alert rules, the Teams webhook, and the default reorder point.",
+            "**Finance**: depreciation life, fiscal year start, and budgets.",
+            "**AI**: your Anthropic or OpenAI key for reading invoices.",
+            "**Branding**: company name, logo, colors, and favicon, used on your address and installed app.",
+            "**Audit**: every change, who made it, and when, plus a recovery check.",
+            "**Owner recovery**: a way back in for the company owner if sign-in breaks.",
+            "**Feature requests**: ask for features and upvote other companies' requests.",
+            "**Billing**: your plan, add-ons, usage, and limits. See [Plans and billing](/doc/billing).",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "api",
+    group: "admin",
+    title: "API and webhooks",
+    summary: "Read and update your Nidus data from other tools with a company API key, and get signed webhooks when assets, stock, licenses and more change.",
+    sections: [
+      {
+        id: "keys",
+        heading: "API keys",
+        blocks: [
+          p(
+            "An admin turns on **Public API and webhooks** in **Administration → Features**, then creates a key on **Administration → API and webhooks** and chooses what it can read. The key is shown once. Send it as `Authorization: Bearer nds_…` to your company's own address, for example `https://acme.nidus.sh/api/v1/assets`.",
+          ),
+          list(
+            "`GET /api/v1/assets` and `/api/v1/assets/{tag}`: assets with status, holder, serials, cost and warranty.",
+            "`GET /api/v1/people`, `/stock`, `/licenses`, `/contracts`.",
+            "Lists take `?limit=` (up to 200) and return `nextCursor`; pass it back as `?cursor=`. `?archived=true` lists archived records.",
+            "With **Create and update assets**, `POST /api/v1/assets` creates an asset (`assetTag`, `name`, `category` by name, optional `serials`, `location`, `status`, `purchaseDate`, `warrantyExpires`, `ownership` (`owned`, `leased`, `rented` or `vendor_managed`), `customFields`) and `PATCH /api/v1/assets/{tag}` changes only the fields you send. The same rules as the app apply, and changes are logged as the admin who created the key.",
+            "Keys are limited to 120 requests a minute. Revoke a key at any time.",
+          ),
+        ],
+      },
+      {
+        id: "scim",
+        heading: "SCIM provisioning",
+        blocks: [
+          p(
+            "With **SCIM provisioning** on, create a SCIM token on **Administration → API and webhooks** and give your identity provider (Okta, Entra ID, OneLogin) the base URL `https://<your company>.nidus.sh/scim/v2` and the token. Users it creates appear as directory people; deactivating someone disables them and removing them marks them as left, which starts offboarding when you have an auto-start template. Groups and their members are kept too and listed on that page; Nidus roles still come from your Entra group mappings.",
+          ),
+        ],
+      },
+      {
+        id: "webhooks",
+        heading: "Webhooks",
+        blocks: [
+          p(
+            "Add an https URL and pick events such as `asset.created`, `asset.assigned`, `asset.disposed`, `stock.moved` or `person.left`. Each delivery is a JSON POST with `Nidus-Event` and `Nidus-Signature: t=…,v1=…`, where `v1` is the HMAC-SHA256 of `<t>.<body>` using the signing secret shown once when you add the webhook. Failed deliveries retry for about 7 hours; 50 failures in a row turn the webhook off. **Send test** sends a `ping`.",
+          ),
+        ],
+      },
+    ],
+  },
+  {
+    slug: "billing",
+    group: "admin",
+    title: "Plans and billing",
+    summary:
+      "What each Nidus plan includes, soft asset and user limits, add-ons, paying by card or in the app, tax, and Administration → Billing.",
+    sections: [
+      {
+        id: "plans",
+        heading: "Plans",
+        blocks: [
+          {
+            kind: "table",
+            head: ["Plan", "Price", "Assets", "Users", "Includes"],
+            rows: [
+              ["Free", "$0", "50", "1", "Assets, stock, scanning, labels, custody"],
+              ["Starter", "$49/mo", "250", "5", "Free, plus reports and your own branding"],
+              ["Team", "$129/mo", "1,000", "Unlimited", "Starter, with unlimited users"],
+              ["Business", "$299/mo", "3,000", "Unlimited", "Team, plus every add-on and audit export"],
+              ["Enterprise / MSP", "Custom", "Custom", "Unlimited", "Everything, on your terms"],
+            ],
+          },
+          p("Paying yearly costs ten months for twelve, on plans and add-ons."),
+        ],
+      },
+      {
+        id: "add-ons",
+        heading: "Add-ons",
+        blocks: [
+          p(
+            "On Free, Starter, and Team you can add **Microsoft Entra** (single sign-on, directory sync, and Intune discovery, together), **Device management** (Datto RMM, Jamf Pro, Kandji, and Google Workspace ChromeOS devices), and **Freshdesk** for $20 a month or $200 a year each. Business and Enterprise include all three.",
+          ),
+          note("Without an add-on its settings stay saved, but nothing syncs and its pages are hidden. Turn it back on and it picks up where it left off."),
+        ],
+      },
+      {
+        id: "limits",
+        heading: "Asset and user limits",
+        blocks: [
+          p(
+            "Each plan includes a number of active assets. Archived assets do not count. Nidus recounts every hour and never stops you adding, editing, or scanning assets because of the limit.",
+          ),
+          {
+            kind: "table",
+            head: ["Plan", "Assets included", "Each extra asset"],
+            rows: [
+              ["Free", "50", "Not available: upgrade for more"],
+              ["Starter", "250", "$0.25 a month"],
+              ["Team", "1,000", "$0.15 a month"],
+              ["Business", "3,000", "$0.10 a month"],
+              ["Enterprise / MSP", "Custom", "Custom"],
+            ],
+          },
+          list(
+            "**Pay per extra asset.** On Starter, Team, and Business paid on the website, each active asset over your plan's allotment is billed. Nidus keeps the highest count over the allotment during the billing period, and that number times your plan's price is added to your next invoice. Yearly billing adds it at the yearly renewal, at ten months' rate per asset.",
+            "Nothing extra is billed during a trial, or while Nidus grants you a bigger plan. Changing plan starts the count again under the new plan's allotment.",
+            "When the extra assets would cost more than the next plan up, **Administration → Billing** says which plan would cost less.",
+            "**Free, and plans bought in the iPhone or iPad app**, are not billed per extra asset (the App Store cannot bill that way). From 90% of the plan's assets you see a reminder at the top of the app, you can go up to 10% over for 30 days, and after that the reminder stays until you upgrade or archive assets.",
+            "Free includes one user and Starter five. At the limit, inviting someone new asks you to upgrade. People who already have access keep it.",
+          ),
+        ],
+      },
+      {
+        id: "billing-page",
+        heading: "Administration → Billing",
+        blocks: [
+          p(
+            "**Administration → Billing** shows your plan, assets and users against the limits, add-ons, what your plan includes, and what the next renewal costs, including any extra assets so far this period. **Extra assets** explains your plan's price per extra asset. Anything Nidus granted you for free shows as **Granted by Nidus** with its end date, and is never charged.",
+          ),
+          p(
+            "Companies that joined before plans existed see **Early access terms**: no limits, and every integration they already use, until we move them onto a plan with them.",
+          ),
+        ],
+      },
+      {
+        id: "paying",
+        heading: "Paying and changing plan",
+        blocks: [
+          p(
+            "Owners and admins choose a plan under **Choose a plan** on the Billing page: pick Starter, Team, or Business, monthly or yearly, and any add-ons, then **Continue to payment**. You pay on a secure checkout page run by Link, Stripe's checkout service, and come back to Billing, where the new plan shows within a few seconds. During a trial you are not charged until the trial ends.",
+          ),
+          p(
+            "Once you pay, **Change plan** upgrades, downgrades, switches between monthly and yearly, or changes add-ons straight away. Stripe credits the unused part of your old plan and charges the difference on your next invoice.",
+          ),
+          p(
+            "**Manage billing** opens Stripe's customer portal, where you update your card, download invoices, and cancel. After canceling you keep your plan until the end of the period you paid for, then move to the Free plan's limits.",
+          ),
+          p(
+            "Link (Stripe) is the seller of record for Nidus subscriptions. Receipts, invoices, and trial reminders come from Link, and the charge shows on your card statement as `LINK.COM* NIDUS`. You can also see your order and manage the subscription at [link.com](https://link.com), and Link support can help with payment questions.",
+          ),
+          p(
+            "In the Nidus app for iPhone, iPad, and Mac, owners and admins open **Account → Plan & billing** to see the plan, trial, usage, and add-ons, and to subscribe through the App Store: Starter monthly or yearly, and Team or Business monthly. Team and Business yearly are bought on the web, because Apple's price ceiling is below their yearly price. App Store plans are billed to the Apple account that buys them and renew until you cancel in that account's Subscriptions settings (or **Manage subscription** in the app). **Restore purchases** applies a plan bought on another device. Add-ons for Starter and Team are bought on the web. If the app does not list plans to buy, in-app purchase is not available yet; choose a plan on the web instead.",
+          ),
+          p(
+            "A company pays through one of the two at a time. While Stripe bills it, the app sends you to the web to change the plan. While the App Store bills it, the web Billing page says so and plan changes happen in the app. To switch, cancel the current subscription and choose again once it ends.",
+          ),
+          p(
+            "Plans bought in the App Store are not billed per extra asset. Going over the plan's assets shows a reminder to choose a bigger plan; to pay per extra asset instead, pay on the web.",
+          ),
+          list(
+            "During a trial that Nidus runs, admins see the days left at the top of the app, with a link to choose a plan. A trial that ends with no plan chosen moves to the Free plan's limits. The owner gets an email three days before. Nothing is deleted.",
+            "If a payment fails, admins see a banner with a link to update the card. Everything keeps working while Stripe retries.",
+            "Enterprise terms are set by contract; talk to us to change them.",
+          ),
+        ],
+      },
+      {
+        id: "tax",
+        heading: "Sales tax and VAT",
+        blocks: [
+          p(
+            "Link (Stripe), as the seller of record, works out sales tax or VAT at checkout from your billing address, collects it, and pays it to the tax authorities. Prices may show in your local currency at checkout. Receipts and invoices show the tax lines.",
+          ),
+          note("Nidus can't apply tax exemption certificates for now, and plans are paid by card or another method at checkout, not by invoice."),
+        ],
+      },
+    ],
+  },
+];
+
+const PAGE_BY_SLUG = new Map(DOC_PAGES.map((page) => [page.slug, page]));
+
+export function docPage(slug: string): DocPage | undefined {
+  return PAGE_BY_SLUG.get(slug);
+}
+
+export function docPath(slug?: string): string {
+  return slug ? `/doc/${slug}` : "/doc";
+}
+
+/** The page before and after this one in reading order. */
+export function docNeighbors(slug: string): { prev?: DocPage; next?: DocPage } {
+  const index = DOC_PAGES.findIndex((page) => page.slug === slug);
+  if (index === -1) return {};
+  return { prev: DOC_PAGES[index - 1], next: DOC_PAGES[index + 1] };
+}
+
+export function docsByGroup(): { key: DocGroupKey; label: string; pages: DocPage[] }[] {
+  return DOC_GROUPS.map((group) => ({
+    key: group.key,
+    label: group.label,
+    pages: DOC_PAGES.filter((page) => page.group === group.key),
+  }));
+}
+
+/** App pages and the guide page that explains them. The longest matching prefix wins, whatever the order. */
+const APP_PATH_DOCS: readonly [string, string][] = [
+  ["/admin/billing", "billing"],
+  ["/admin", "admin"],
+  ["/assets", "assets"],
+  ["/inventory", "inventory"],
+  ["/scan", "scanning-labels"],
+  ["/locations", "locations-categories"],
+  ["/categories", "locations-categories"],
+  ["/people", "people"],
+  ["/receipts", "receipts"],
+  ["/discovery", "discovery"],
+  ["/support", "support"],
+  ["/invoices", "invoices"],
+  ["/licenses", "licenses"],
+  ["/contracts", "contracts"],
+  ["/lifecycle", "onboarding"],
+  ["/repairs", "repairs-disposal"],
+  ["/loaners", "loaners"],
+  ["/admin/api", "api"],
+  ["/import", "import-export"],
+  ["/exports", "import-export"],
+  ["/reports", "reports"],
+  ["/budgets", "reports"],
+  ["/inbox", "alerts"],
+  ["/projects", "projects"],
+  ["/mileage", "mileage-time"],
+  ["/time", "mileage-time"],
+  ["/vehicles", "mileage-time"],
+  ["/approvals", "mileage-time"],
+  ["/profile", "account"],
+  ["/bug-reports", "account"],
+  ["/dashboard", "getting-started"],
+];
+
+/** The guide page for an app path ("/assets/abc" → "assets"), or undefined for the guide's home. */
+export function docSlugForAppPath(pathname: string): string | undefined {
+  let match: readonly [string, string] | undefined;
+  for (const entry of APP_PATH_DOCS) {
+    const [prefix] = entry;
+    const hit = pathname === prefix || pathname.startsWith(`${prefix}/`) || pathname.startsWith(`${prefix}_`);
+    if (hit && (!match || prefix.length > match[0].length)) match = entry;
+  }
+  return match?.[1];
+}
+
+/**
+ * Where "Help & docs" points. The guide lives on the apex only, so a company
+ * or platform host links there by absolute URL; any other host stays relative.
+ */
+export function docsHref(
+  location: { protocol: string; port: string },
+  hostKind: string,
+  apexDomain: string,
+  slug?: string,
+): string {
+  const path = docPath(slug);
+  if (hostKind !== "company" && hostKind !== "platform") {
+    return path;
+  }
+  const port = location.port ? `:${location.port}` : "";
+  return `${location.protocol}//${apexDomain}${port}${path}`;
+}
+
+/** Find every in-guide link, `[text](/doc/slug)`, for tests. */
+export function docLinks(text: string): string[] {
+  return [...text.matchAll(/\]\((\/doc[^)]*)\)/g)].map((match) => match[1] ?? "");
+}

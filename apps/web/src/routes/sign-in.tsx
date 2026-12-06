@@ -1,0 +1,648 @@
+import { api } from "@itam/convex/api";
+import {
+  DEFAULT_APEX_DOMAIN,
+  sanitizeReturnPath,
+  normalizeCompanySlug,
+  signInCallbackUrl, readConvexError } from "@itam/shared";
+import { convexQuery } from "@convex-dev/react-query";
+import { useQuery, type QueryClient } from "@tanstack/react-query";
+import { createFileRoute, Link, redirect } from "@tanstack/react-router";
+import { useMutation } from "convex/react";
+import { ChevronDown, KeyRound } from "lucide-react";
+import { useEffect, useState, type CSSProperties } from "react";
+import { AuthHeading, AuthLayout, CompanyAside } from "~/components/auth/auth-layout";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Button } from "~/components/ui/button";
+import { Collapsible, CollapsibleContent, CollapsibleTrigger } from "~/components/ui/collapsible";
+import { Field, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
+import { Separator } from "~/components/ui/separator";
+import { track } from "~/lib/analytics";
+import { CompanyLogo } from "~/components/company-logo";
+import { useCompanyTheme } from "~/hooks/use-company-theme";
+import { useCompanyFavicon } from "~/hooks/use-company-favicon";
+import { authClient } from "~/lib/auth-client";
+import { getPasskey, passkeyErrorMessage, passkeysSupported } from "~/lib/passkey-browser";
+import { setCompanySlug } from "~/lib/company-session";
+import { useDebounced } from "~/lib/use-debounced";
+import { initialSignInCompany } from "~/lib/sign-in-company";
+import { signInMode } from "~/lib/sign-in-mode";
+import { passwordFailureMessage } from "~/lib/sign-in-errors";
+import { cn, convexIsPlaceholder } from "~/lib/utils";
+
+export const Route = createFileRoute("/sign-in")({
+  // `company` is optional: a bare /sign-in must parse and re-serialize to
+  // itself, or the router canonicalizes it to `?company=` with a 307 hop.
+  validateSearch: (search: Record<string, unknown>): { company?: string; redirect?: string } => ({
+    ...(typeof search.company === "string" && search.company.trim() ? { company: search.company.trim() } : {}),
+    ...(typeof search.redirect === "string" ? { redirect: search.redirect } : {}),
+  }),
+  beforeLoad: ({ context, search }) => {
+    // The console's host has no companies: its sign-in is the operator sign-in.
+    if (context.hostResolution.kind === "platform") {
+      throw redirect({ to: "/platform/sign-in" });
+    }
+    if (context.isAuthenticated) {
+      throw redirect({ href: sanitizeReturnPath(search.redirect) });
+    }
+    // The slug the page starts with. A company host always wins over a blank
+    // `?company=` so the first server render already shows that company.
+    return { initialCompany: initialSignInCompany(search.company, context.hostResolution) };
+  },
+  // Server render fetches the company's branding and sign-in options, so the
+  // first paint already has the logo, colors, and the right sign-in controls.
+  loader: async ({ context }) => {
+    if (convexIsPlaceholder()) {
+      return;
+    }
+    const pending = prefetchSignIn(context.queryClient, context.initialCompany);
+    if (typeof window === "undefined") {
+      await pending;
+    }
+  },
+  head: () => ({
+    meta: [
+      { title: "Sign in · Nidus" },
+      {
+        name: "description",
+        content: "Sign in to your Nidus company with email and password, or with Microsoft if your company has single sign-on set up.",
+      },
+    ],
+  }),
+  component: SignInPage,
+});
+
+/** Company names that lead to the operator console's sign-in instead (the console's own host labels). */
+const OPERATOR_SLUGS = new Set(["platform", "admin"]);
+
+/** The SSO provider companies sign in with. Entra ID is the only one today. */
+const SSO_PROVIDER = { id: "microsoft", name: "Microsoft", fullName: "Microsoft Entra ID" } as const;
+
+/** Microsoft's four-square logo, in its brand colors. */
+function MicrosoftLogo() {
+  return (
+    <svg viewBox="0 0 21 21" aria-hidden className="size-4">
+      <rect x="1" y="1" width="9" height="9" fill="#f25022" />
+      <rect x="11" y="1" width="9" height="9" fill="#7fba00" />
+      <rect x="1" y="11" width="9" height="9" fill="#00a4ef" />
+      <rect x="11" y="11" width="9" height="9" fill="#ffb900" />
+    </svg>
+  );
+}
+
+function slugQueryArgs(company: string) {
+  const slug = normalizeCompanySlug(company);
+  return slug.length < 2 ? ("skip" as const) : { slug };
+}
+
+/** Warm the Convex queries the sign-in page reads, keyed exactly as the component reads them. */
+async function prefetchSignIn(queryClient: QueryClient, company: string) {
+  const args = slugQueryArgs(company);
+  const quiet = (promise: Promise<unknown>) => promise.catch(() => undefined);
+  await Promise.all([
+    quiet(queryClient.ensureQueryData(convexQuery(api.system.signupAvailable, {}))),
+    ...(args === "skip"
+      ? []
+      : [
+          quiet(queryClient.ensureQueryData(convexQuery(api.tenants.previewBySlug, args))),
+          quiet(queryClient.ensureQueryData(convexQuery(api.ownerRecovery.signInAvailable, args))),
+          quiet(queryClient.ensureQueryData(convexQuery(api.companyUsers.signInOptions, args))),
+        ]),
+  ]);
+}
+
+/** A short server message from a Better Auth error response, or the fallback. */
+async function responseMessage(response: Response, fallback: string) {
+  try {
+    const payload = (await response.json()) as { message?: unknown };
+    if (typeof payload.message === "string" && payload.message.length > 0 && payload.message.length < 200) {
+      return payload.message;
+    }
+  } catch {
+    // Not JSON: use the fallback.
+  }
+  return fallback;
+}
+
+function SignInPage() {
+  const search = Route.useSearch();
+  const { initialCompany, hostResolution } = Route.useRouteContext();
+  const returnTo = sanitizeReturnPath(search.redirect);
+  const [company, setCompany] = useState(initialCompany);
+  const [error, setError] = useState<{ title: string; message: string } | null>(null);
+  const [pending, setPending] = useState<"microsoft" | "recovery" | "password" | "passkey" | null>(null);
+  // Set after a correct password when the account has two-step verification on.
+  const [codeStep, setCodeStep] = useState(false);
+  // Set after "Continue" when the company signs in with a password (not SSO).
+  const [passwordStep, setPasswordStep] = useState(false);
+  const [signInCode, setSignInCode] = useState("");
+  const [canUsePasskey, setCanUsePasskey] = useState(false);
+  const beginPasskey = useMutation(api.account.beginPasskeyAuthentication);
+  const [signInEmail, setSignInEmail] = useState("");
+  const [signInPassword, setSignInPassword] = useState("");
+  const [recoveryEmail, setRecoveryEmail] = useState("");
+  const [recoveryPassword, setRecoveryPassword] = useState("");
+  const [recoveryCode, setRecoveryCode] = useState("");
+  const placeholder = convexIsPlaceholder();
+  // Typing waits a moment before asking the server, instead of three queries per keystroke.
+  const queriedCompany = useDebounced(company, 250);
+  const slugArgs = placeholder ? ("skip" as const) : slugQueryArgs(queriedCompany);
+  const { data: signup } = useQuery(convexQuery(api.system.signupAvailable, placeholder ? "skip" : {}));
+  const { data: branding } = useQuery(convexQuery(api.tenants.previewBySlug, slugArgs));
+  const { data: recovery } = useQuery(convexQuery(api.ownerRecovery.signInAvailable, slugArgs));
+  const { data: signInOptions } = useQuery(convexQuery(api.companyUsers.signInOptions, slugArgs));
+  const mode = signInMode(signInOptions);
+  const brand = useCompanyTheme(branding);
+  useCompanyFavicon(branding);
+
+  useEffect(() => {
+    setCompanySlug(company);
+    setPasswordStep(false);
+    setCodeStep(false);
+    setSignInCode("");
+  }, [company]);
+
+  useEffect(() => {
+    setCanUsePasskey(passkeysSupported());
+  }, []);
+
+  async function signInWithPasskey() {
+    setPending("passkey");
+    setError(null);
+    setCompanySlug(slug);
+    try {
+      const started = await beginPasskey({ origin: window.location.origin, search: window.location.search });
+      const assertion = await getPasskey(started);
+      const response = await fetch("/api/auth/company/passkey/sign-in", {
+        method: "POST",
+        credentials: "include",
+        headers: { "content-type": "application/json", "x-itam-company": slug },
+        body: JSON.stringify(assertion),
+      });
+      if (!response.ok) {
+        throw new Error(
+          await responseMessage(response, "Passkey sign-in failed. Use a passkey saved for this company, or sign in with your password."),
+        );
+      }
+      track("sign_in_succeeded", { method: "passkey" });
+      window.location.assign(returnTo);
+    } catch (caught) {
+      setError({
+        title: "Passkey sign-in did not complete",
+        message:
+          caught instanceof DOMException
+            ? passkeyErrorMessage(caught)
+            : caught instanceof Error
+              ? readConvexError(caught, "Sign-in failed.")
+              : "Passkey sign-in failed.",
+      });
+      setPending(null);
+    }
+  }
+
+  const apexDomain = signup?.apexDomain || DEFAULT_APEX_DOMAIN;
+  const slug = normalizeCompanySlug(company);
+  const companyFound = signInOptions?.found === true;
+
+  function submitPassword() {
+    setPending("password");
+    setError(null);
+    setCompanySlug(slug);
+    void fetch("/api/auth/company/sign-in", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json", "x-itam-company": slug },
+      body: JSON.stringify({
+        email: signInEmail,
+        password: signInPassword,
+        ...(codeStep ? { code: signInCode } : {}),
+      }),
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error(
+            codeStep
+              ? await responseMessage(response, "That verification code is not right.")
+              : await passwordFailureMessage(response),
+          );
+        }
+        const payload = (await response.json().catch(() => null)) as { secondFactorRequired?: boolean } | null;
+        if (payload?.secondFactorRequired) {
+          setCodeStep(true);
+          setPending(null);
+          return;
+        }
+        track("sign_in_succeeded", { method: "password" });
+        window.location.assign(returnTo);
+      })
+      .catch((caught: unknown) => {
+        setError({
+          title: "Sign-in did not complete",
+          message: readConvexError(caught, "Sign-in failed."),
+        });
+        setPending(null);
+      });
+  }
+
+  function continueWithSso() {
+    setPending("microsoft");
+    setError(null);
+    setCompanySlug(slug);
+    void authClient.signIn
+      .social({
+        provider: SSO_PROVIDER.id,
+        callbackURL: signInCallbackUrl({
+          slug,
+          apexDomain,
+          pageUrl: window.location.href,
+          returnTo,
+        }),
+      })
+      .then((result) => {
+        if (result.error) {
+          setError({
+            title: `${SSO_PROVIDER.name} sign-in did not complete`,
+            message: result.error.message ?? `${SSO_PROVIDER.name} sign-in failed.`,
+          });
+          setPending(null);
+        } else {
+          track("sign_in_succeeded", { method: "microsoft" });
+        }
+      })
+      .catch((caught: unknown) => {
+        setError({
+          title: `${SSO_PROVIDER.name} sign-in did not complete`,
+          message: caught instanceof Error ? caught.message : `${SSO_PROVIDER.name} sign-in failed.`,
+        });
+        setPending(null);
+      });
+  }
+
+  function submitRecovery() {
+    setPending("recovery");
+    setError(null);
+    setCompanySlug(slug);
+    void fetch("/api/auth/owner-recovery/sign-in", {
+      method: "POST",
+      credentials: "include",
+      headers: { "content-type": "application/json", "x-itam-company": slug },
+      body: JSON.stringify({ email: recoveryEmail, password: recoveryPassword, code: recoveryCode }),
+    })
+      .then(async (response) => {
+        if (!response.ok) {
+          throw new Error("Owner recovery sign-in failed.");
+        }
+        window.location.assign(returnTo);
+      })
+      .catch((caught: unknown) => {
+        setError({
+          title: "Owner recovery did not complete",
+          message: readConvexError(caught, "Owner recovery sign-in failed."),
+        });
+        setPending(null);
+      });
+  }
+
+  const emailLooksValid = /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(signInEmail.trim());
+  // Still asking Convex what this slug supports: wait before choosing SSO or password.
+  // Still loading while the answer on screen is for a slug the person has since changed.
+  const optionsLoading = !placeholder && slug.length >= 2 && (signInOptions === undefined || normalizeCompanySlug(queriedCompany) !== slug);
+  // SSO companies sign in at Microsoft, so they only need the company slug.
+  // "platform" (or "admin") is never a company: it is how an operator gets to the console's sign-in.
+  const isOperator = OPERATOR_SLUGS.has(slug);
+  const canContinue = isOperator || (slug.length >= 2 && (mode.showSso || emailLooksValid) && !optionsLoading && pending === null);
+
+  /** Step 1 → decide: SSO companies go straight to their sign-in, everyone else gets the password step. */
+  function continueFromIdentify() {
+    if (!canContinue) return;
+    if (isOperator) {
+      window.location.assign("/platform/sign-in");
+      return;
+    }
+    setError(null);
+    setCompanySlug(slug);
+    if (mode.showSso) {
+      continueWithSso();
+      return;
+    }
+    if (mode.showUnconfigured) {
+      setError({
+        title: "No sign-in method yet",
+        message: "This company has no sign-in method configured yet. Ask your company admin.",
+      });
+      return;
+    }
+    setPasswordStep(true);
+  }
+
+  function backToIdentify() {
+    setPasswordStep(false);
+    setCodeStep(false);
+    setSignInCode("");
+    setSignInPassword("");
+    setError(null);
+  }
+
+  const heading = codeStep
+    ? "Two-step verification"
+    : passwordStep
+      ? "Enter your password"
+      : isOperator
+        ? "Operator sign-in"
+        : branding
+        ? `Sign in to ${branding.name}`
+        : "Sign in to Nidus";
+  const subheading = codeStep
+    ? `Enter the 6-digit code from your authenticator app for ${signInEmail}.`
+    : passwordStep
+      ? "Passwords are per company. The same email in another company has a separate password."
+      : isOperator
+        ? "The operator console has its own sign-in, separate from company accounts."
+        : mode.showSso
+        ? `Your company signs in with ${SSO_PROVIDER.fullName}.`
+        : "Enter your company and work email to continue.";
+
+  const onCompanyHost = hostResolution?.kind === "company";
+  return (
+    <AuthLayout
+      className={cn(brand && "brand-tint")}
+      style={brand ? (brand as CSSProperties) : undefined}
+      aside={
+        branding ? (
+          <CompanyAside
+            name={branding.name}
+            logoUrl={branding.logoUrl}
+            logoBackgroundColor={branding.logoBackgroundColor}
+            address={`${slug}.${apexDomain}`}
+          />
+        ) : (
+          "nidus"
+        )
+      }
+      footer={onCompanyHost ? null : <a className="hover:text-foreground" href="/platform/sign-in">Operator sign-in</a>}
+    >
+      {branding?.logoUrl ? (
+        <CompanyLogo
+          className="mb-6 size-12 rounded-xl shadow-sm lg:hidden"
+          logoUrl={branding.logoUrl}
+          backgroundColor={branding.logoBackgroundColor}
+          fallback={branding.brandName.slice(0, 2).toUpperCase()}
+        />
+      ) : null}
+      <AuthHeading kicker={isOperator ? "Platform operator" : branding ? `${slug}.${apexDomain}` : undefined} title={heading}>
+        {subheading}
+      </AuthHeading>
+      <div className="flex flex-col gap-5">
+        {placeholder ? (
+          <Alert>
+            <AlertTitle>Convex is still a placeholder</AlertTitle>
+            <AlertDescription>
+              Set VITE_CONVEX_URL and VITE_CONVEX_SITE_URL in apps/web/.env.local, then restart the web app.
+            </AlertDescription>
+          </Alert>
+        ) : null}
+        {error ? (
+          <Alert variant="destructive">
+            <AlertTitle>{error.title}</AlertTitle>
+            <AlertDescription>{error.message}</AlertDescription>
+          </Alert>
+        ) : null}
+
+        {!passwordStep && !codeStep ? (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              continueFromIdentify();
+            }}
+          >
+            <Field>
+              <FieldLabel htmlFor="company-slug">Company</FieldLabel>
+              <div className="relative">
+                <Input
+                  id="company-slug"
+                  value={company}
+                  autoComplete="organization"
+                  autoCapitalize="none"
+                  autoCorrect="off"
+                  spellCheck={false}
+                  enterKeyHint="next"
+                  placeholder="northwind"
+                  // Room for the ".apex" suffix, whatever its length (xs mono is about 0.45rem a character).
+                  style={{ paddingRight: `calc(${apexDomain.length + 1} * 0.45rem + 1.25rem)` }}
+                  onChange={(event) => setCompany(event.target.value)}
+                  required
+                />
+                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-mono text-xs text-muted-foreground">
+                  .{apexDomain}
+                </span>
+              </div>
+            </Field>
+            {mode.showSso || isOperator ? null : (
+              <Field>
+                <FieldLabel htmlFor="sign-in-email">Work email</FieldLabel>
+                <Input
+                  id="sign-in-email"
+                  type="email"
+                  autoComplete="username webauthn"
+                  autoCapitalize="none"
+                  enterKeyHint="go"
+                  placeholder="you@company.com"
+                  value={signInEmail}
+                  onChange={(e) => setSignInEmail(e.target.value)}
+                  required
+                />
+              </Field>
+            )}
+            <Button type="submit" size="lg" disabled={!canContinue}>
+              {mode.showSso && !isOperator && pending !== "microsoft" ? <MicrosoftLogo /> : null}
+              {isOperator
+                ? "Continue to operator sign-in"
+                : pending === "microsoft"
+                ? `Redirecting to ${SSO_PROVIDER.name}…`
+                : optionsLoading
+                  ? "Checking company…"
+                  : mode.showSso
+                    ? `Continue with ${SSO_PROVIDER.name}`
+                    : "Continue"}
+            </Button>
+            {canUsePasskey && !mode.showSso && !isOperator ? (
+              <>
+                <div className="flex items-center gap-3 text-xs uppercase tracking-wide text-muted-foreground">
+                  <Separator className="flex-1" />
+                  or
+                  <Separator className="flex-1" />
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="lg"
+                  disabled={pending !== null || slug.length < 2}
+                  onClick={() => void signInWithPasskey()}
+                >
+                  <KeyRound />
+                  {pending === "passkey" ? "Waiting for your passkey…" : "Sign in with a passkey"}
+                </Button>
+              </>
+            ) : null}
+          </form>
+        ) : (
+          <form
+            className="flex flex-col gap-4"
+            onSubmit={(event) => {
+              event.preventDefault();
+              submitPassword();
+            }}
+          >
+            <div className="flex items-center justify-between gap-3 rounded-lg border bg-muted/40 px-3 py-2">
+              <div className="min-w-0">
+                <p className="truncate text-sm font-medium">{signInEmail}</p>
+                <p className="truncate font-mono text-xs text-muted-foreground">
+                  {slug}.{apexDomain}
+                </p>
+              </div>
+              <Button type="button" variant="ghost" size="sm" disabled={pending !== null} onClick={backToIdentify}>
+                Change
+              </Button>
+            </div>
+            {/* Lets password managers pair the saved password with this email. */}
+            <input
+              className="sr-only"
+              type="email"
+              autoComplete="username"
+              value={signInEmail}
+              readOnly
+              tabIndex={-1}
+              aria-hidden
+            />
+            {codeStep ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="sign-in-code">Verification code</FieldLabel>
+                  <Input
+                    id="sign-in-code"
+                    autoComplete="one-time-code"
+                    inputMode="numeric"
+                    autoFocus
+                    maxLength={20}
+                    value={signInCode}
+                    onChange={(e) => setSignInCode(e.target.value)}
+                    required
+                  />
+                </Field>
+                <p className="text-xs leading-5 text-muted-foreground">
+                  No phone? Enter one of your recovery codes instead. If you have none left, ask a company admin to reset your password.
+                </p>
+              </>
+            ) : (
+              <Field>
+                <div className="flex items-center justify-between">
+                  <FieldLabel htmlFor="sign-in-password">Password</FieldLabel>
+                  <Link
+                    to="/forgot-password"
+                    search={slug ? { company: slug } : {}}
+                    className="text-xs text-muted-foreground underline-offset-4 hover:text-foreground hover:underline"
+                  >
+                    Forgot password?
+                  </Link>
+                </div>
+                <Input
+                  id="sign-in-password"
+                  type="password"
+                  autoComplete="current-password"
+                  autoFocus
+                  value={signInPassword}
+                  onChange={(e) => setSignInPassword(e.target.value)}
+                  required
+                />
+              </Field>
+            )}
+            <Button type="submit" size="lg" disabled={pending !== null}>
+              {pending === "password" ? (codeStep ? "Checking…" : "Signing in…") : codeStep ? "Verify and sign in" : "Sign in"}
+            </Button>
+          </form>
+        )}
+      </div>
+
+      {mode.showSso && companyFound && !placeholder ? (
+        <Collapsible className="mt-6 rounded-xl border bg-card/60 px-4 py-3 text-card-foreground">
+          <CollapsibleTrigger className="group flex w-full items-center justify-between text-sm font-medium">
+            Owner recovery
+            <ChevronDown className="size-4 text-muted-foreground transition-transform group-data-[state=open]:rotate-180" />
+          </CollapsibleTrigger>
+          <CollapsibleContent className="mt-3 flex flex-col gap-3">
+            <p className="text-xs leading-5 text-muted-foreground">
+              Company owners only, when {SSO_PROVIDER.name} sign-in is unavailable. Works on this company only.
+            </p>
+            {recovery?.available ? (
+              <>
+                <Field>
+                  <FieldLabel htmlFor="recovery-email">Email</FieldLabel>
+                  <Input
+                    id="recovery-email"
+                    type="email"
+                    autoComplete="username"
+                    value={recoveryEmail}
+                    onChange={(event) => setRecoveryEmail(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="recovery-password">Password</FieldLabel>
+                  <Input
+                    id="recovery-password"
+                    type="password"
+                    autoComplete="current-password"
+                    value={recoveryPassword}
+                    onChange={(event) => setRecoveryPassword(event.target.value)}
+                  />
+                </Field>
+                <Field>
+                  <FieldLabel htmlFor="recovery-code">Authenticator code</FieldLabel>
+                  <Input
+                    id="recovery-code"
+                    inputMode="numeric"
+                    autoComplete="one-time-code"
+                    value={recoveryCode}
+                    onChange={(event) => setRecoveryCode(event.target.value)}
+                  />
+                </Field>
+                <Button
+                  type="button"
+                  variant="outline"
+                  disabled={pending !== null || !recoveryEmail || recoveryPassword.length < 12 || recoveryCode.trim().length < 6}
+                  onClick={submitRecovery}
+                >
+                  {pending === "recovery" ? "Checking recovery sign-in…" : "Sign in as owner"}
+                </Button>
+              </>
+            ) : (
+              <p className="text-xs leading-5 text-muted-foreground">
+                {recovery === undefined
+                  ? "Checking whether this company has owner recovery."
+                  : "Owner recovery is not enrolled for this company."}
+              </p>
+            )}
+          </CollapsibleContent>
+        </Collapsible>
+      ) : null}
+
+      {onCompanyHost || isOperator ? null : (
+        <p className="mt-8 text-sm text-muted-foreground">
+          New to Nidus?{" "}
+          {signup?.enabled ? (
+            <>
+              <a href="/start" className="font-medium text-foreground underline underline-offset-4">
+                Start a free trial
+              </a>{" "}
+              or{" "}
+            </>
+          ) : null}
+          <a href="/demo" className="font-medium text-foreground underline underline-offset-4">
+            {signup?.enabled ? "try the demo" : "Try the demo"}
+          </a>
+          .
+        </p>
+      )}
+    </AuthLayout>
+  );
+}

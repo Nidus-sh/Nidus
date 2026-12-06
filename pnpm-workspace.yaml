@@ -1,0 +1,11 @@
+packages:
+  - "apps/*"
+  - "packages/*"
+  # The Electron desktop app has its own npm lockfile, so web and Convex
+  # installs (and their deploys) never pull Electron.
+  - "!apps/desktop"
+
+# Windows on ARM: install arm64 bindings plus x64-only ones (workerd) that run under emulation.
+supportedArchitectures:
+  os: [current]
+  cpu: [current, x64, arm64]

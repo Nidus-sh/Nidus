@@ -1,0 +1,685 @@
+import { api } from "@itam/convex/api";
+import { readConvexError, EXTERNAL_SOURCES, EXTERNAL_SOURCE_LABELS, type ExternalSource } from "@itam/shared";
+import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
+import { useMutation, useQuery } from "convex/react";
+import { useRef, useState, type ReactNode } from "react";
+import { useDebounced } from "~/lib/use-debounced";
+import { toast } from "sonner";
+import { ChevronDown, EyeOff, Link2, Plus, RefreshCw } from "lucide-react";
+import { PageSkeleton } from "~/components/loading";
+import {
+  FilterSelect,
+  Page,
+  PageHeader,
+  SearchInput,
+  StatGrid,
+  StatTile,
+  TableFrame,
+  TableMessage,
+  Toolbar,
+} from "~/components/page-kit";
+import { ToneBadge } from "~/components/status-badges";
+import { Tabs, TabsList, TabsTrigger } from "~/components/ui/tabs";
+import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
+import { Input } from "~/components/ui/input";
+import { Label } from "~/components/ui/label";
+import { OptionSelect } from "~/components/option-select";
+import {
+  Popover,
+  PopoverContent,
+  PopoverDescription,
+  PopoverHeader,
+  PopoverTitle,
+  PopoverTrigger,
+} from "~/components/ui/popover";
+import {
+  Sheet,
+  SheetContent,
+  SheetDescription,
+  SheetHeader,
+  SheetTitle,
+  SheetTrigger,
+} from "~/components/ui/sheet";
+import { Tooltip, TooltipContent, TooltipProvider, TooltipTrigger } from "~/components/ui/tooltip";
+import { useIsMobile } from "~/hooks/use-mobile";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+
+export const Route = createFileRoute("/_app/discovery")({
+  component: DiscoveryPage,
+});
+
+const BUCKETS = [
+  ["new", "New"],
+  ["proposed", "Proposed links"],
+  ["conflict", "Conflicts"],
+  ["ignored", "Ignored"],
+  ["approved", "Approvals"],
+  ["absent", "Missing"],
+] as const;
+
+type Bucket = (typeof BUCKETS)[number][0];
+type SourceFilter = "" | ExternalSource;
+
+type Filters = { search: string; source: SourceFilter; manufacturer: string };
+const NO_FILTERS: Filters = { search: "", source: "", manufacturer: "" };
+
+function DiscoveryPage() {
+  const access = useQuery(api.authz.getMyAccess, {});
+  const allowed = access?.permissions.includes("discovery.read") ?? false;
+  const [bucket, setBucket] = useState<Bucket>("new");
+  const [filters, setFilters] = useState<Filters>(NO_FILTERS);
+  const search = useDebounced(filters.search.trim());
+  const live = useQuery(
+    api.discovery.queue,
+    allowed
+      ? {
+          bucket,
+          ...(search ? { search } : {}),
+          ...(filters.source ? { source: filters.source } : {}),
+          ...(filters.manufacturer ? { manufacturer: filters.manufacturer } : {}),
+        }
+      : "skip",
+  );
+  // Keep showing the last result while a new search or tab loads, instead of a full-page skeleton.
+  const last = useRef(live);
+  if (live !== undefined) last.current = live;
+  const queue = live ?? last.current;
+
+  if (access === undefined || (allowed && queue === undefined)) {
+    return <PageSkeleton variant="list" label="Loading discovery…" />;
+  }
+  if (!allowed || !queue) {
+    return (
+      <Alert>
+        <AlertTitle>Discovery is closed</AlertTitle>
+        <AlertDescription>This role cannot read the approval queue.</AlertDescription>
+      </Alert>
+    );
+  }
+
+  const canApprove = access.permissions.includes("discovery.approve");
+  const canAdmin = access.permissions.includes("admin.access");
+
+  return (
+    <DiscoveryQueue
+      bucket={bucket}
+      onBucket={setBucket}
+      queue={queue}
+      loading={live === undefined}
+      filters={filters}
+      onFilters={setFilters}
+      canApprove={canApprove}
+      canAdmin={canAdmin}
+    />
+  );
+}
+
+function DiscoveryQueue({
+  bucket,
+  onBucket,
+  queue,
+  loading,
+  filters,
+  onFilters,
+  canApprove,
+  canAdmin,
+}: {
+  bucket: Bucket;
+  onBucket: (bucket: Bucket) => void;
+  queue: NonNullable<ReturnType<typeof useQuery<typeof api.discovery.queue>>>;
+  loading: boolean;
+  filters: Filters;
+  onFilters: (filters: Filters) => void;
+  canApprove: boolean;
+  canAdmin: boolean;
+}) {
+  const loadSample = useMutation(api.discovery.loadSample);
+  const syncNow = useMutation(api.discovery.syncNow);
+  const categories = useQuery(api.categories.list, canApprove ? {} : "skip");
+  // Remembered across rows, so the category picked once is the default for the next device.
+  const [categoryId, setCategoryId] = useState("");
+  const categoryOptions = (categories?.categories ?? [])
+    .filter((category) => category.kind !== "stock" && !category.isArchived)
+    .map((category) => ({ value: category.id, label: category.name }));
+  const filtering = Boolean(filters.search.trim() || filters.source || filters.manufacturer);
+  const manufacturerOptions = [
+    ...new Set([...queue.manufacturers, ...(filters.manufacturer ? [filters.manufacturer] : [])]),
+  ].map((value) => ({ value, label: value }));
+  // Turned-off sources stay quiet, even if their last run failed.
+  const failures = EXTERNAL_SOURCES.map((source) => queue.health[source]).filter(
+    (provider) => provider.enabled && (provider.lastStatus === "failed" || provider.problem),
+  );
+
+  // Only sources that are turned on and fully set up get a sync button and a status tile.
+  const activeSources = EXTERNAL_SOURCES.filter((source) => queue.health[source].enabled && queue.health[source].configured);
+  const syncButtons = canAdmin ? (
+    <>
+      {activeSources.map((source) => (
+        <Tip key={source} label={`Fetch devices from ${EXTERNAL_SOURCE_LABELS[source]} now instead of waiting for the hourly sync`}>
+          <Button
+            type="button"
+            variant="outline"
+            onClick={() => {
+              void syncNow({ provider: source })
+                .then(() => toast.success(`${EXTERNAL_SOURCE_LABELS[source]} sync started`))
+                .catch((error: unknown) => toast.error(readConvexError(error, `${EXTERNAL_SOURCE_LABELS[source]} sync was not started.`)));
+            }}
+          >
+            <RefreshCw />
+            Sync {EXTERNAL_SOURCE_LABELS[source]}
+          </Button>
+        </Tip>
+      ))}
+    </>
+  ) : null;
+
+  return (
+    <Page>
+      <PageHeader
+        title="Discovery"
+        description="Devices your MDM and RMM tools report (Intune, Datto, Jamf, Kandji, Google Workspace). Nothing becomes an official asset until someone approves it."
+        actions={
+          <>
+            {canApprove && queue.sampleSyncAllowed ? (
+              <Tip label="Load demo devices to try the review flow. No assets are created.">
+                <Button
+                  type="button"
+                  variant="outline"
+                  onClick={() => {
+                    void loadSample({})
+                      .then(() => toast.success("Sample devices loaded. No assets were created."))
+                      .catch((error: unknown) => toast.error(readConvexError(error, "Sample sync failed.")));
+                  }}
+                >
+                  Load sample devices
+                </Button>
+              </Tip>
+            ) : null}
+            {syncButtons}
+          </>
+        }
+      />
+
+      <StatGrid>
+        <StatTile
+          label="Waiting for review"
+          value={queue.counts.new + queue.counts.proposed}
+          tone={queue.counts.new + queue.counts.proposed > 0 ? "warn" : undefined}
+          onClick={() => onBucket("new")}
+          active={bucket === "new"}
+        />
+        <StatTile
+          label="Conflicts"
+          value={queue.counts.conflict}
+          tone={queue.counts.conflict > 0 ? "bad" : undefined}
+          onClick={() => onBucket("conflict")}
+          active={bucket === "conflict"}
+        />
+        {activeSources.map((source) => (
+          <HealthTile key={source} title={EXTERNAL_SOURCE_LABELS[source]} health={queue.health[source]} />
+        ))}
+      </StatGrid>
+
+      {failures.length > 0 ? (
+        <Alert variant="destructive">
+          <AlertTitle>A source sync needs attention</AlertTitle>
+          <AlertDescription>
+            {failures
+              .map((provider) => provider.lastError || provider.problem)
+              .filter(Boolean)
+              .join(" ")}{" "}
+            {canAdmin ? (
+              <Link to="/admin/integrations" className="underline underline-offset-4">
+                Review integrations
+              </Link>
+            ) : null}
+          </AlertDescription>
+        </Alert>
+      ) : null}
+
+      <Tabs value={bucket} onValueChange={(value) => onBucket(value as Bucket)} className="gap-4">
+        <TabsList className="w-full justify-start overflow-x-auto overflow-y-hidden [scrollbar-width:none] sm:w-auto">
+          {BUCKETS.map(([value, label]) => (
+            <TabsTrigger key={value} value={value}>
+              {label}
+              {queue.counts[value] > 0 ? (
+                <Badge variant="secondary" className="ml-1 px-1.5 tabular-nums">
+                  {queue.counts[value]}
+                </Badge>
+              ) : null}
+            </TabsTrigger>
+          ))}
+        </TabsList>
+      </Tabs>
+
+      <div className="flex flex-col gap-3">
+        <Toolbar>
+          <SearchInput
+            value={filters.search}
+            onChange={(search) => onFilters({ ...filters, search })}
+            placeholder="Search name, serial, make, or model"
+          />
+          <FilterSelect
+            ariaLabel="Source"
+            value={filters.source}
+            onValueChange={(source) => onFilters({ ...filters, source: source as SourceFilter })}
+            options={[{ value: "", label: "Any source" }, ...EXTERNAL_SOURCES.filter((source) => activeSources.includes(source) || filters.source === source).map((source) => ({ value: source, label: EXTERNAL_SOURCE_LABELS[source] }))]}
+          />
+          <FilterSelect
+            ariaLabel="Manufacturer"
+            value={filters.manufacturer}
+            onValueChange={(manufacturer) => onFilters({ ...filters, manufacturer })}
+            options={[{ value: "", label: "Any manufacturer" }, ...manufacturerOptions]}
+          />
+          {filtering ? (
+            <Button type="button" variant="ghost" onClick={() => onFilters(NO_FILTERS)}>
+              Clear
+            </Button>
+          ) : null}
+          {filtering ? (
+            <span className="text-sm text-muted-foreground" aria-live="polite">
+              {loading ? "Searching…" : `${queue.matching} ${queue.matching === 1 ? "match" : "matches"}`}
+            </span>
+          ) : null}
+        </Toolbar>
+        <TableFrame>
+          <Table>
+            <TableHeader>
+              <TableRow>
+                <TableHead>Device</TableHead>
+                <TableHead className="hidden md:table-cell">Serial</TableHead>
+                <TableHead className="hidden sm:table-cell">Source</TableHead>
+                <TableHead>Review</TableHead>
+                <TableHead className="text-right">{canApprove ? "Actions" : ""}</TableHead>
+              </TableRow>
+            </TableHeader>
+            <TableBody>
+              {queue.candidates.length === 0 ? (
+                <TableMessage colSpan={5}>
+                  {filtering
+                    ? "No devices in this queue match the search and filters."
+                    : queue.sampleSyncAllowed
+                    ? "Nothing here. Load sample devices to review matches without connecting a source."
+                    : activeSources.length === 0
+                    ? "No device source is set up yet. An admin can connect one under Administration → Integrations."
+                    : "Nothing in this queue. Hourly sync fills it."}
+                </TableMessage>
+              ) : (
+                queue.candidates.map((candidate) => (
+                  <TableRow key={candidate.id}>
+                    <TableCell>
+                      <div className="font-medium">{candidate.displayName}</div>
+                      <div className="text-xs text-muted-foreground">
+                        {[candidate.manufacturer, candidate.model].filter(Boolean).join(" ") || "No model"}
+                      </div>
+                    </TableCell>
+                    <TableCell className="hidden font-mono text-xs md:table-cell">{candidate.serialRaw ?? "—"}</TableCell>
+                    <TableCell className="hidden sm:table-cell">
+                      <ToneBadge>{EXTERNAL_SOURCE_LABELS[candidate.source]}</ToneBadge>
+                    </TableCell>
+                    <TableCell>
+                      <div className="flex flex-wrap gap-1">
+                        {candidate.proposedAssetTag ? <ToneBadge tone="info">Matches {candidate.proposedAssetTag}</ToneBadge> : null}
+                        {candidate.absentSince ? <ToneBadge tone="warn">Missing from source</ToneBadge> : null}
+                        {candidate.assetDeletedAt ? <ToneBadge tone="bad">Asset deleted · needs review</ToneBadge> : null}
+                        {candidate.conflictFlags.map((flag) => (
+                          <ToneBadge key={flag} tone="bad">
+                            {flag.replace(/_/g, " ")}
+                          </ToneBadge>
+                        ))}
+                        {!candidate.proposedAssetTag &&
+                        !candidate.absentSince &&
+                        !candidate.assetDeletedAt &&
+                        candidate.conflictFlags.length === 0 ? (
+                          <span className="text-xs text-muted-foreground">New device</span>
+                        ) : null}
+                      </div>
+                    </TableCell>
+                    <TableCell className="text-right">
+                      {canApprove ? (
+                        <CandidateActions
+                          candidate={candidate}
+                          bucket={bucket}
+                          categoryId={categoryId}
+                          onCategory={setCategoryId}
+                          categoryOptions={categoryOptions}
+                        />
+                      ) : (
+                        <span className="text-xs text-muted-foreground">Read only</span>
+                      )}
+                    </TableCell>
+                  </TableRow>
+                ))
+              )}
+            </TableBody>
+          </Table>
+        </TableFrame>
+        {queue.capped ? (
+          <p className="text-sm text-muted-foreground">
+            Showing the first 50 of {queue.matching} devices. Search or filter to narrow the list.
+          </p>
+        ) : null}
+      </div>
+    </Page>
+  );
+}
+
+/** Hover this long before a tooltip shows, so passing the pointer over a control does not flash one. */
+const TIP_DELAY_MS = 1000;
+
+/**
+ * A tooltip around any control. It opens only after the pointer rests on the control,
+ * never on focus (Radix would show it instantly when the popover moves focus).
+ * Disabled buttons get a wrapper so the reason still shows.
+ */
+function Tip({ label, children, disabled }: { label: string; children: ReactNode; disabled?: boolean }) {
+  const [open, setOpen] = useState(false);
+  const hovering = useRef(false);
+  return (
+    // Own provider: the sidebar's provider opens the next tooltip instantly after one closes.
+    <TooltipProvider delayDuration={TIP_DELAY_MS} skipDelayDuration={0}>
+      <Tooltip open={open} onOpenChange={(next) => setOpen(next && hovering.current)}>
+        <TooltipTrigger
+          asChild
+          onPointerEnter={() => {
+            hovering.current = true;
+          }}
+          onPointerLeave={() => {
+            hovering.current = false;
+            setOpen(false);
+          }}
+        >
+          {disabled ? (
+            <span className="inline-flex" aria-label={label}>
+              {children}
+            </span>
+          ) : (
+            children
+          )}
+        </TooltipTrigger>
+        <TooltipContent>{label}</TooltipContent>
+      </Tooltip>
+    </TooltipProvider>
+  );
+}
+
+function CandidateActions({
+  candidate,
+  bucket,
+  categoryId,
+  onCategory,
+  categoryOptions,
+}: {
+  candidate: {
+    id: string;
+    displayName: string;
+    proposedAssetId: string | null;
+    proposedAssetTag: string | null;
+    status: string;
+  };
+  bucket: Bucket;
+  categoryId: string;
+  onCategory: (categoryId: string) => void;
+  categoryOptions: { value: string; label: string }[];
+}) {
+  const decide = useMutation(api.discovery.decide);
+  const reopen = useMutation(api.discovery.reopen);
+  const navigate = useNavigate();
+  const [open, setOpen] = useState(false);
+  const [tag, setTag] = useState("");
+  const [busy, setBusy] = useState(false);
+  const isMobile = useIsMobile();
+
+  if (bucket === "approved") {
+    return <span className="text-xs text-muted-foreground">Approved</span>;
+  }
+  if (candidate.status === "ignored") {
+    return (
+      <Tip label="Put this device back in the review queue">
+        <Button
+          type="button"
+          size="sm"
+          variant="outline"
+          onClick={() => {
+            void reopen({ candidateId: candidate.id as never })
+              .then(() => toast.success("Candidate reopened"))
+              .catch((error: unknown) => toast.error(readConvexError(error, "Could not reopen.")));
+          }}
+        >
+          Reopen
+        </Button>
+      </Tip>
+    );
+  }
+
+  const linkTarget = tag.trim() || candidate.proposedAssetTag;
+  const linkHint = linkTarget
+    ? `Link this device to asset ${linkTarget} and update it from the source`
+    : "Type an asset tag to link to";
+  const createHint = categoryId
+    ? `Create a new asset in ${categoryOptions.find((option) => option.value === categoryId)?.label ?? "this category"}`
+    : "Choose a category first";
+
+  const run = (decision: "approve_create" | "approve_link" | "ignore") => {
+    setBusy(true);
+    void decide({
+      candidateId: candidate.id as never,
+      decision,
+      ...(decision === "approve_create" && categoryId ? { categoryId: categoryId as never } : {}),
+      ...(decision === "approve_link" && tag.trim() ? { assetTag: tag.trim() } : {}),
+      ...(decision === "approve_link" && !tag.trim() && candidate.proposedAssetId
+        ? { assetId: candidate.proposedAssetId as never }
+        : {}),
+    })
+      .then((result) => {
+        toast.success(
+          decision === "approve_create" && result.assetTag
+            ? `Created asset ${result.assetTag}`
+            : decision === "approve_link"
+              ? "Asset updated by approval"
+              : "Queue updated",
+        );
+        setOpen(false);
+        setTag("");
+        // A new asset opens straight away so it can be finished (location, assignee, details).
+        if (decision === "approve_create" && result.assetId) {
+          void navigate({ to: "/assets/$assetId", params: { assetId: result.assetId } });
+        }
+      })
+      .catch((error: unknown) => toast.error(readConvexError(error, "The decision was rejected.")))
+      .finally(() => setBusy(false));
+  };
+
+  // Phones get larger controls and 16px text, so iOS does not zoom into the tag field.
+  const control = isMobile ? "h-11 text-base" : "h-8 text-xs";
+  const buttonSize = isMobile ? "lg" : "sm";
+
+  const body = (
+    <>
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`link-${candidate.id}`} className={isMobile ? "text-sm" : "text-xs"}>
+          Link to an existing asset
+        </Label>
+        <div className={isMobile ? "flex flex-col gap-2" : "flex gap-2"}>
+          <Tip label="Asset tag to link. Leave empty to use the suggested match.">
+            <Input
+              id={`link-${candidate.id}`}
+              value={tag}
+              onChange={(event) => setTag(event.target.value.toUpperCase())}
+              onKeyDown={(event) => {
+                if (event.key === "Enter" && linkTarget && !busy) {
+                  event.preventDefault();
+                  run("approve_link");
+                }
+              }}
+              placeholder={candidate.proposedAssetTag ?? "Asset tag"}
+              autoCapitalize="characters"
+              autoCorrect="off"
+              spellCheck={false}
+              enterKeyHint="go"
+              className={`${control} flex-1 font-mono`}
+            />
+          </Tip>
+          <Tip label={linkHint} disabled={!linkTarget || busy}>
+            <Button
+              type="button"
+              size={buttonSize}
+              disabled={!linkTarget || busy}
+              onClick={() => run("approve_link")}
+              className={isMobile ? "w-full" : undefined}
+            >
+              <Link2 />
+              {isMobile && linkTarget ? `Link to ${linkTarget}` : "Link"}
+            </Button>
+          </Tip>
+        </div>
+      </div>
+
+      <div className="flex flex-col gap-1.5">
+        <Label htmlFor={`category-${candidate.id}`} className={isMobile ? "text-sm" : "text-xs"}>
+          Or create a new asset in
+        </Label>
+        <div className={isMobile ? "flex flex-col gap-2" : "flex gap-2"}>
+          <Tip label="Category for the new asset. Your choice carries over to the next device.">
+            <div className="min-w-0 flex-1">
+              <OptionSelect
+                id={`category-${candidate.id}`}
+                ariaLabel="Category for a new asset"
+                value={categoryId}
+                onValueChange={onCategory}
+                placeholder="Choose a category"
+                options={categoryOptions}
+                className={control}
+              />
+            </div>
+          </Tip>
+          <Tip label={createHint} disabled={!categoryId || busy}>
+            <Button
+              type="button"
+              size={buttonSize}
+              variant="secondary"
+              disabled={!categoryId || busy}
+              onClick={() => run("approve_create")}
+              className={isMobile ? "w-full" : undefined}
+            >
+              <Plus />
+              Create
+            </Button>
+          </Tip>
+        </div>
+      </div>
+
+      <div className={isMobile ? "border-t pt-3" : "flex justify-end border-t pt-3"}>
+        <Tip label="Hide this device from review. You can reopen it from the Ignored tab." disabled={busy}>
+          <Button
+            type="button"
+            size={buttonSize}
+            variant="ghost"
+            disabled={busy}
+            onClick={() => run("ignore")}
+            className={isMobile ? "w-full" : undefined}
+          >
+            <EyeOff />
+            Ignore
+          </Button>
+        </Tip>
+      </div>
+    </>
+  );
+
+  const trigger = (
+    <Button type="button" size="sm" variant="outline" aria-label={`Actions for ${candidate.displayName}`}>
+      Actions
+      <ChevronDown />
+    </Button>
+  );
+
+  if (isMobile) {
+    return (
+      <Sheet open={open} onOpenChange={setOpen}>
+        <SheetTrigger asChild>{trigger}</SheetTrigger>
+        <SheetContent
+          side="bottom"
+          // Do not focus the tag field on open: the keyboard would cover the sheet.
+          onOpenAutoFocus={(event) => event.preventDefault()}
+          className="max-h-[85dvh] gap-5 overflow-y-auto rounded-t-xl px-4 pt-5 text-left whitespace-normal"
+        >
+          <SheetHeader className="p-0 pr-10">
+            <SheetTitle className="truncate">{candidate.displayName}</SheetTitle>
+            <SheetDescription>Nothing changes in inventory until you pick one.</SheetDescription>
+          </SheetHeader>
+          {body}
+        </SheetContent>
+      </Sheet>
+    );
+  }
+
+  return (
+    <Popover open={open} onOpenChange={setOpen}>
+      <Tip label="Link, create or ignore this device">
+        <PopoverTrigger asChild>{trigger}</PopoverTrigger>
+      </Tip>
+      <PopoverContent
+        align="end"
+        collisionPadding={16}
+        className="flex w-80 max-w-[calc(100vw-2rem)] flex-col gap-4 text-left whitespace-normal"
+      >
+        <PopoverHeader>
+          <PopoverTitle className="font-medium">{candidate.displayName}</PopoverTitle>
+          <PopoverDescription className="text-xs">Nothing changes in inventory until you pick one.</PopoverDescription>
+        </PopoverHeader>
+        {body}
+      </PopoverContent>
+    </Popover>
+  );
+}
+
+function HealthTile({
+  title,
+  health,
+}: {
+  title: string;
+  health: {
+    enabled: boolean;
+    configured: boolean;
+    source: "database" | "environment" | "unconfigured";
+    problem: string | null;
+    lastStatus: "running" | "succeeded" | "failed" | null;
+    lastFinishedAt: number | null;
+    lastError: string | null;
+  };
+}) {
+  const failed = health.lastStatus === "failed" || Boolean(health.problem);
+  const value = !health.configured
+    ? "Not set up"
+    : !health.enabled
+      ? "Off"
+      : failed
+        ? "Failing"
+        : health.lastStatus === "running"
+          ? "Syncing"
+          : health.lastStatus === "succeeded"
+            ? "Healthy"
+            : "No sync yet";
+  return (
+    <StatTile
+      label={title}
+      value={<span className="text-lg">{value}</span>}
+      tone={failed ? "bad" : health.lastStatus === "succeeded" && health.enabled ? "good" : undefined}
+      hint={health.lastFinishedAt ? `Last sync ${formatTime(health.lastFinishedAt)}` : sourceLabel(health.source)}
+    />
+  );
+}
+
+function sourceLabel(source: "database" | "environment" | "unconfigured") {
+  if (source === "database") return "Saved in Nidus";
+  if (source === "environment") return "Bootstrap from environment";
+  return "Not configured";
+}
+
+function formatTime(value: number | null) {
+  if (!value) return "not yet";
+  return new Intl.DateTimeFormat(undefined, { dateStyle: "medium", timeStyle: "short" }).format(value);
+}

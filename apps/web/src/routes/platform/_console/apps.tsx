@@ -1,0 +1,391 @@
+import { api } from "@itam/convex/api";
+import { DOWNLOAD_PLATFORM_LABELS, formatInstallerSize, readConvexError, type DownloadPlatform } from "@itam/shared";
+import { createFileRoute } from "@tanstack/react-router";
+import { useMutation, useQuery } from "convex/react";
+import { useState } from "react";
+import { toast } from "sonner";
+import { formatWhen } from "~/components/operator/format";
+import { Page, PageHeader, Section, TableFrame, TableMessage } from "~/components/page-kit";
+import { Badge } from "~/components/ui/badge";
+import { Button } from "~/components/ui/button";
+import { Switch } from "~/components/ui/switch";
+import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
+import { Field, FieldLabel } from "~/components/ui/field";
+import { Input } from "~/components/ui/input";
+import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
+import { INSTALLER_MAX_BYTES, installerAccept, installerProblem, postInstaller } from "~/lib/app-installers";
+
+export const Route = createFileRoute("/platform/_console/apps")({
+  component: AppsPage,
+});
+
+/** Platforms the operator uploads an installer for. */
+const PLATFORMS: DownloadPlatform[] = ["mac", "windows", "linux"];
+const ALL_PLATFORMS: DownloadPlatform[] = ["mac", "windows", "linux"];
+
+function AppsPage() {
+  const view = useQuery(api.appDownloads.operatorView, {});
+  return (
+    <Page>
+      <PageHeader
+        title="Apps"
+        description="The App Store link for iPhone and iPad, and the Mac, Windows and Linux downloads people get from their Get apps page. Windows stays hidden until its switch is on."
+      />
+      {view ? (
+        <>
+          <AppStoreSection current={view.appStoreUrl} />
+          <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
+          <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled }} />
+          <Section title="Installers" description="Each upload becomes the current download for its platform. Older installer files are removed from storage after 24 hours; version history stays below.">
+            {view.uploadsEnabled ? null : (
+              <p className="text-sm text-destructive">File uploads are not set up on this deployment (ITAM_FILES_ORIGIN and ITAM_FILES_SECRET).</p>
+            )}
+            <div className="grid gap-4 lg:grid-cols-2">
+              {PLATFORMS.map((platform) => (
+                <InstallerCard
+                  key={platform}
+                  platform={platform}
+                  current={view.releases.find((release) => release.platform === platform) ?? null}
+                  disabled={!view.uploadsEnabled}
+                />
+              ))}
+            </div>
+          </Section>
+          <Section
+            title="Linked releases (GitHub)"
+            description="Optional. Point a platform at a file on a public GitHub release instead of uploading it. A private repository's release files cannot be downloaded by people outside it, so use uploads for those."
+          >
+            <div className="grid gap-4 lg:grid-cols-3">
+              {ALL_PLATFORMS.map((platform) => (
+                <ReleaseLinkCard
+                  key={platform}
+                  platform={platform}
+                  current={view.releases.find((release) => release.platform === platform && release.externalUrl) ?? null}
+                />
+              ))}
+            </div>
+          </Section>
+          <Section title="History" description="Every published installer and link, newest first.">
+            <TableFrame>
+              <Table>
+                <TableHeader>
+                  <TableRow>
+                    <TableHead>Published</TableHead>
+                    <TableHead>Platform</TableHead>
+                    <TableHead>Version</TableHead>
+                    <TableHead>File</TableHead>
+                    <TableHead>Size</TableHead>
+                    <TableHead>SHA-256</TableHead>
+                    <TableHead>By</TableHead>
+                  </TableRow>
+                </TableHeader>
+                <TableBody>
+                  {view.releases.length === 0 ? (
+                    <TableMessage colSpan={7}>Nothing published yet.</TableMessage>
+                  ) : (
+                    view.releases.map((release) => (
+                      <TableRow key={release.id}>
+                        <TableCell>{formatWhen(release.publishedAt)}</TableCell>
+                        <TableCell>{DOWNLOAD_PLATFORM_LABELS[release.platform]}</TableCell>
+                        <TableCell className="font-mono text-xs">{release.version}</TableCell>
+                        <TableCell className="max-w-56 truncate">{release.fileName}</TableCell>
+                        <TableCell>{release.size == null ? "Linked" : formatInstallerSize(release.size)}</TableCell>
+                        <TableCell className="font-mono text-xs" title={release.sha256 ?? undefined}>
+                          {release.sha256 ? `${release.sha256.slice(0, 12)}…` : "—"}
+                        </TableCell>
+                        <TableCell>{release.publishedBy}</TableCell>
+                      </TableRow>
+                    ))
+                  )}
+                </TableBody>
+              </Table>
+            </TableFrame>
+          </Section>
+        </>
+      ) : (
+        <p className="text-sm text-muted-foreground">Loading…</p>
+      )}
+    </Page>
+  );
+}
+
+function DownloadsToggle({ enabled }: { enabled: boolean }) {
+  const setEnabled = useMutation(api.appDownloads.setDesktopDownloadsEnabled);
+  const [pending, setPending] = useState(false);
+  const change = (next: boolean) => {
+    setPending(true);
+    void setEnabled({ enabled: next })
+      .then(() => toast.success(next ? "Desktop downloads are on." : "Desktop downloads are paused for everyone."))
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "Save failed.")))
+      .finally(() => setPending(false));
+  };
+  return (
+    <Card>
+      <CardContent className="flex items-center justify-between gap-4 pt-6">
+        <div>
+          <p className="text-sm font-medium">Desktop downloads</p>
+          <p className="text-sm text-muted-foreground">
+            {enabled
+              ? "The Mac, Windows and Linux apps are shown on the Get apps page and can be downloaded."
+              : "Paused: Mac, Windows and Linux downloads are hidden and cannot be downloaded. Uploads are kept, so turning this back on restores them."}
+          </p>
+        </div>
+        <Switch id="desktop-downloads-enabled" aria-label="Desktop downloads" checked={enabled} disabled={pending} onCheckedChange={change} />
+      </CardContent>
+    </Card>
+  );
+}
+
+function PlatformToggles({ enabled }: { enabled: Record<DownloadPlatform, boolean> }) {
+  return (
+    <Card>
+      <CardContent className="flex flex-col divide-y pt-2">
+        {ALL_PLATFORMS.map((platform) => (
+          <PlatformToggle key={platform} platform={platform} enabled={enabled[platform]} />
+        ))}
+      </CardContent>
+    </Card>
+  );
+}
+
+function PlatformToggle({ platform, enabled }: { platform: DownloadPlatform; enabled: boolean }) {
+  const label = DOWNLOAD_PLATFORM_LABELS[platform];
+  const setEnabled = useMutation(api.appDownloads.setPlatformEnabled);
+  const [pending, setPending] = useState(false);
+  const change = (next: boolean) => {
+    setPending(true);
+    void setEnabled({ platform, enabled: next })
+      .then(() => toast.success(next ? `The ${label} app is shown to people.` : `The ${label} app is hidden.`))
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "Save failed.")))
+      .finally(() => setPending(false));
+  };
+  return (
+    <div className="flex items-center justify-between gap-4 py-4">
+      <div>
+        <p className="text-sm font-medium">Show the {label} app</p>
+        <p className="text-sm text-muted-foreground">
+          {enabled
+            ? `Shown on the Get apps page${platform === "windows" ? " and the marketing site" : ""}.`
+            : "Hidden for now. Uploads still work, so a build can be staged first."}
+        </p>
+      </div>
+      <Switch
+        id={`${platform}-enabled`}
+        aria-label={`Show the ${label} app`}
+        checked={enabled}
+        disabled={pending}
+        onCheckedChange={change}
+      />
+    </div>
+  );
+}
+
+function AppStoreSection({ current }: { current: string | null }) {
+  const setUrl = useMutation(api.appDownloads.setAppStoreUrl);
+  const [draft, setDraft] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+  const value = draft ?? current ?? "";
+  const dirty = draft !== null && draft.trim() !== (current ?? "");
+
+  const save = (url: string | null) => {
+    setPending(true);
+    void setUrl({ url })
+      .then((result) => {
+        setDraft(null);
+        toast.success(result.appStoreUrl ? "App Store link saved." : "App Store link removed.");
+      })
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "Save failed.")))
+      .finally(() => setPending(false));
+  };
+
+  return (
+    <Section
+      title="App Store (iPhone and iPad)"
+      description="Paste the App Store product page for Nidus. Apple's badge appears on the marketing site and on the Get apps page only while this is set."
+    >
+      <Card>
+        <CardContent className="flex flex-col gap-4 pt-6">
+          <Field>
+            <FieldLabel htmlFor="app-store-url">Product page</FieldLabel>
+            <div className="flex flex-col gap-2 sm:flex-row">
+              <Input
+                id="app-store-url"
+                type="url"
+                placeholder="https://apps.apple.com/app/nidus/id…"
+                value={value}
+                onChange={(event) => setDraft(event.target.value)}
+              />
+              <Button type="button" disabled={!dirty || pending} onClick={() => save(value.trim() || null)}>
+                Save link
+              </Button>
+              {current ? (
+                <Button type="button" variant="outline" disabled={pending} onClick={() => save(null)}>
+                  Remove
+                </Button>
+              ) : null}
+            </div>
+          </Field>
+          <p className="text-sm text-muted-foreground">
+            Only apps.apple.com links are accepted. {current ? "The badge is live." : "No badge is shown until a link is saved."}
+          </p>
+        </CardContent>
+      </Card>
+    </Section>
+  );
+}
+
+type Current = {
+  version: string;
+  fileName: string;
+  size: number | null;
+  sha256: string | null;
+  externalUrl: string | null;
+  notes: string | null;
+  publishedAt: number;
+} | null;
+
+function ReleaseLinkCard({ platform, current }: { platform: DownloadPlatform; current: Current }) {
+  const label = DOWNLOAD_PLATFORM_LABELS[platform];
+  const publishLink = useMutation(api.appDownloads.publishLink);
+  const [version, setVersion] = useState("");
+  const [url, setUrl] = useState("");
+  const [notes, setNotes] = useState("");
+  const [pending, setPending] = useState(false);
+
+  const submit = () => {
+    if (!version.trim()) return toast.error("Enter the version, such as 1.14.2.");
+    if (!url.trim()) return toast.error("Paste the GitHub release file link.");
+    setPending(true);
+    void publishLink({ platform, version: version.trim(), url: url.trim(), notes: notes.trim() || undefined })
+      .then(() => {
+        toast.success(`${label} ${version.trim()} now links to the GitHub release.`);
+        setVersion("");
+        setUrl("");
+        setNotes("");
+      })
+      .catch((caught: unknown) => toast.error(readConvexError(caught, "Save failed.")))
+      .finally(() => setPending(false));
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center justify-between gap-2">
+          {label}
+          {current ? <Badge variant="secondary">v{current.version}</Badge> : <Badge variant="outline">Not linked</Badge>}
+        </CardTitle>
+        <CardDescription>
+          {current ? `Linked: ${current.externalUrl}` : `Link the ${label} file on a GitHub release.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        <div className="grid gap-3">
+          <Field>
+            <FieldLabel htmlFor={`${platform}-link-version`}>Version</FieldLabel>
+            <Input id={`${platform}-link-version`} placeholder="0.1.1" value={version} onChange={(event) => setVersion(event.target.value)} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${platform}-link-url`}>GitHub release file link</FieldLabel>
+            <Input
+              id={`${platform}-link-url`}
+              type="url"
+              placeholder="https://github.com/…/releases/download/…/file"
+              value={url}
+              onChange={(event) => setUrl(event.target.value)}
+            />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${platform}-link-notes`}>Release notes (optional)</FieldLabel>
+            <Input id={`${platform}-link-notes`} value={notes} onChange={(event) => setNotes(event.target.value)} />
+          </Field>
+        </div>
+        <div className="flex justify-end">
+          <Button type="button" disabled={pending} onClick={submit}>
+            {pending ? "Saving…" : "Save link"}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
+
+function InstallerCard({ platform, current, disabled }: { platform: DownloadPlatform; current: Current; disabled: boolean }) {
+  const label = DOWNLOAD_PLATFORM_LABELS[platform];
+  const uploadUrl = useMutation(api.appDownloads.uploadUrl);
+  const publish = useMutation(api.appDownloads.publish);
+  const [version, setVersion] = useState("");
+  const [notes, setNotes] = useState("");
+  const [file, setFile] = useState<File | null>(null);
+  const [status, setStatus] = useState<string | null>(null);
+  const [pending, setPending] = useState(false);
+
+  const submit = async () => {
+    if (!file) return toast.error("Choose an installer first.");
+    const problem = installerProblem(platform, file);
+    if (problem) return toast.error(problem);
+    if (!version.trim()) return toast.error("Enter the version, such as 1.14.2.");
+    setPending(true);
+    try {
+      setStatus("Uploading…");
+      const { uploadUrl: url } = await uploadUrl({});
+      const upload = await postInstaller(platform, file, url, (fraction) => setStatus(`Uploading… ${Math.round(fraction * 100)}%`));
+      setStatus("Publishing…");
+      await publish({ platform, version: version.trim(), fileName: file.name, upload, notes: notes.trim() || undefined });
+      toast.success(`${label} ${version.trim()} is now the download.`);
+      setFile(null);
+      setVersion("");
+      setNotes("");
+    } catch (caught: unknown) {
+      toast.error(readConvexError(caught, "Publish failed."));
+    } finally {
+      setPending(false);
+      setStatus(null);
+    }
+  };
+
+  return (
+    <Card>
+      <CardHeader>
+        <CardTitle className="flex items-center justify-between gap-2">
+          {label} app
+          {current ? <Badge variant="secondary">v{current.version}</Badge> : <Badge variant="outline">Not published</Badge>}
+        </CardTitle>
+        <CardDescription>
+          {current
+            ? `${current.fileName} · ${current.size == null ? "linked" : formatInstallerSize(current.size)} · published ${formatWhen(current.publishedAt)}`
+            : `Upload the ${label} installer people will download.`}
+        </CardDescription>
+      </CardHeader>
+      <CardContent className="flex flex-col gap-4">
+        {current?.sha256 ? (
+          <p className="break-all font-mono text-xs text-muted-foreground">SHA-256 {current.sha256}</p>
+        ) : null}
+        <div className="grid gap-3 sm:grid-cols-2">
+          <Field>
+            <FieldLabel htmlFor={`${platform}-version`}>Version</FieldLabel>
+            <Input id={`${platform}-version`} placeholder="1.14.2" value={version} onChange={(event) => setVersion(event.target.value)} />
+          </Field>
+          <Field>
+            <FieldLabel htmlFor={`${platform}-file`}>Installer</FieldLabel>
+            <Input
+              id={`${platform}-file`}
+              type="file"
+              accept={installerAccept(platform)}
+              onChange={(event) => setFile(event.target.files?.[0] ?? null)}
+            />
+          </Field>
+        </div>
+        <Field>
+          <FieldLabel htmlFor={`${platform}-notes`}>Release notes (optional)</FieldLabel>
+          <Input id={`${platform}-notes`} value={notes} onChange={(event) => setNotes(event.target.value)} />
+        </Field>
+        <div className="flex items-center justify-between gap-3">
+          <span className="text-sm text-muted-foreground">{status ?? (file ? `${file.name} · ${formatInstallerSize(file.size)}` : `Up to ${formatInstallerSize(INSTALLER_MAX_BYTES)}.`)}</span>
+          <Button type="button" disabled={disabled || pending || !file} onClick={() => void submit()}>
+            {pending ? "Working…" : "Upload and publish"}
+          </Button>
+        </div>
+      </CardContent>
+    </Card>
+  );
+}
