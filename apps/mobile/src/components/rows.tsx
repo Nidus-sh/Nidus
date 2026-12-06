@@ -1,7 +1,7 @@
 import { Column, ListItem, Row, Text } from "@expo/ui";
 import { ASSET_STATUS_LABELS, type AssetStatus } from "@itam/shared";
 import { statusColor, useTheme } from "~/lib/theme";
-import { Pill, selectedRowModifiers } from "./ui";
+import { Pill, selectedRowModifiers, useAndroidRowProps } from "./ui";
 
 /** One asset in a list: name and status, tag and category, who or where holds it. */
 export function AssetRow({
@@ -23,12 +23,14 @@ export function AssetRow({
   selected?: boolean;
 }) {
   const theme = useTheme();
+  const androidRow = useAndroidRowProps(onPress);
   const detail = [asset.assetTag, asset.categoryName, asset.isArchived ? "Archived" : null].filter(Boolean).join(" · ");
   const holder = asset.assigneeName ?? asset.locationName;
   return (
     <ListItem
-      onPress={onPress}
-      modifiers={selectedRowModifiers(selected, theme.tint)}
+      onPress={androidRow ? undefined : onPress}
+      colors={androidRow?.colors}
+      modifiers={androidRow ? androidRow.modifiers : selectedRowModifiers(selected, theme.tint)}
       trailing={<Pill label={ASSET_STATUS_LABELS[asset.status as AssetStatus] ?? asset.status} color={statusColor(theme, asset.status)} />}
       supportingText={
         <Column spacing={2}>
@@ -51,3 +53,4 @@ export function AssetRow({
     </ListItem>
   );
 }
+(AssetRow as { __selfStyledRow?: boolean }).__selfStyledRow = true;

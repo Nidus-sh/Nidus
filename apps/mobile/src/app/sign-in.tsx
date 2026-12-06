@@ -1,6 +1,7 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import { api } from "@itam/convex/api";
 import { Column, Picker, RNHostView, Row, Text } from "@expo/ui";
+import { fillMaxWidth, weight } from "@expo/ui/jetpack-compose/modifiers";
 import { useConvex } from "convex/react";
 import { Image } from "expo-image";
 import { useRouter } from "expo-router";
@@ -165,7 +166,12 @@ function SignIn() {
     <FormScreen key={formKey}>
       <Section>
         <SectionHeader>
-          <Column alignment="center" spacing={8} style={{ paddingVertical: 24, width: "100%" }}>
+          <Column
+            alignment="center"
+            spacing={8}
+            style={{ paddingVertical: 24, width: "100%" }}
+            modifiers={Platform.OS === "android" ? [fillMaxWidth()] : undefined}
+          >
             <RNHostView matchContents>
               <Image source={require("../../assets/splash-mark.png")} style={{ width: 64, height: 64 }} />
             </RNHostView>
@@ -177,7 +183,11 @@ function SignIn() {
 
       <Section title={brandName ? `Sign in to ${brandName}` : "Sign in"}>
         {step === "identify" ? (
-          <Row spacing={4} alignment="center">
+          <Row
+            spacing={6}
+            alignment="center"
+            modifiers={Platform.OS === "android" ? [fillMaxWidth()] : undefined}
+          >
             <Field
               placeholder="your-company"
               accessibilityLabel="Company"
@@ -188,8 +198,10 @@ function SignIn() {
               autoComplete="organization"
               returnKeyType="next"
               onSubmitEditing={() => void continueFromIdentify()}
+              style={Platform.OS === "android" ? { paddingVertical: 10, paddingHorizontal: 0 } : undefined}
+              modifiers={Platform.OS === "android" ? [weight(1)] : undefined}
             />
-            <Text textStyle={{ color: theme.tertiaryText }}>.nidus.sh</Text>
+            <Text textStyle={{ color: theme.tertiaryText }} numberOfLines={1}>.nidus.sh</Text>
           </Row>
         ) : null}
         {step === "password" ? (

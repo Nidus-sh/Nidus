@@ -1441,6 +1441,8 @@ export default defineSchema({
     macDownloadsEnabled: v.optional(v.boolean()),
     /** Shows the Linux app on Get apps. Unset or false hides it. */
     linuxDownloadsEnabled: v.optional(v.boolean()),
+    /** Shows the Android APK on Get apps. Unset or true shows it; false hides it. */
+    androidDownloadsEnabled: v.optional(v.boolean()),
     /** Master switch for every desktop download (Mac, Windows, Linux) on Get apps. Unset or true shows them; false pauses all of them. */
     desktopDownloadsEnabled: v.optional(v.boolean()),
     updatedAt: v.number(),
@@ -1454,7 +1456,7 @@ export default defineSchema({
    * current download.
    */
   appReleases: defineTable({
-    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux")),
+    platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux"), v.literal("android")),
     version: v.string(),
     fileKey: v.optional(v.string()),
     fileName: v.string(),

@@ -12,12 +12,36 @@ import {
   TextInput,
   type TextInputProps,
 } from "@expo/ui";
-import type { ReactNode } from "react";
-import { ActivityIndicator, Platform, View } from "react-native";
-import { useTheme } from "~/lib/theme";
-import { type IconKey, icons } from "./icons";
-import { scrollDismissesKeyboard as composeScrollDismissesKeyboard } from "@expo/ui/jetpack-compose/modifiers";
+import {
+  Column as ComposeColumn,
+  LazyColumn,
+  Text as ComposeText,
+  useMaterialColors,
+} from "@expo/ui/jetpack-compose";
+import {
+  background,
+  clickable,
+  clip,
+  fillMaxSize,
+  fillMaxWidth,
+  padding,
+  scrollDismissesKeyboard as composeScrollDismissesKeyboard,
+  Shapes,
+} from "@expo/ui/jetpack-compose/modifiers";
 import { listRowBackground, scrollDismissesKeyboard } from "@expo/ui/swift-ui/modifiers";
+import {
+  Children,
+  cloneElement,
+  type ComponentProps,
+  createContext,
+  Fragment,
+  isValidElement,
+  type ReactNode,
+  useContext,
+} from "react";
+import { ActivityIndicator, Platform, View } from "react-native";
+import { useTheme, withAlpha } from "~/lib/theme";
+import { type IconKey, icons } from "./icons";
 
 /**
  * Screen building blocks on Expo UI's universal components: SwiftUI on iOS
@@ -45,11 +69,53 @@ export function Screen({ children }: { children: ReactNode }) {
 /** Dragging a form down puts the keyboard away, like Settings and Mail. */
 const dismissKeyboardOnScroll = [ios ? scrollDismissesKeyboard("interactively") : composeScrollDismissesKeyboard()];
 
+type RowPosition = "only" | "leading" | "middle" | "trailing";
+const AndroidRowPositionContext = createContext<RowPosition | null>(null);
+
+function rowPosition(index: number, total: number): RowPosition {
+  if (total <= 1) return "only";
+  if (index === 0) return "leading";
+  if (index === total - 1) return "trailing";
+  return "middle";
+}
+
+function cornerRadii(position: RowPosition) {
+  const full = 18;
+  const small = 4;
+  switch (position) {
+    case "only":
+      return { topStart: full, topEnd: full, bottomStart: full, bottomEnd: full };
+    case "leading":
+      return { topStart: full, topEnd: full, bottomStart: small, bottomEnd: small };
+    case "trailing":
+      return { topStart: small, topEnd: small, bottomStart: full, bottomEnd: full };
+    case "middle":
+      return { topStart: small, topEnd: small, bottomStart: small, bottomEnd: small };
+  }
+}
+
+function AndroidFormBody({ children }: { children: ReactNode }) {
+  const colors = useMaterialColors();
+  return (
+    <LazyColumn
+      verticalArrangement={{ spacedBy: 20 }}
+      contentPadding={{ start: 16, end: 16, top: 16, bottom: 24 }}
+      modifiers={[fillMaxSize(), background(colors.surface), composeScrollDismissesKeyboard()]}
+    >
+      {children}
+    </LazyColumn>
+  );
+}
+
 /** A grouped settings-style screen: SwiftUI `Form` / Material grouped list. */
 export function FormScreen({ children }: { children: ReactNode }) {
   return (
     <Screen>
-      <FieldGroup modifiers={dismissKeyboardOnScroll}>{children}</FieldGroup>
+      {ios ? (
+        <FieldGroup modifiers={dismissKeyboardOnScroll}>{children}</FieldGroup>
+      ) : (
+        <AndroidFormBody>{children}</AndroidFormBody>
+      )}
     </Screen>
   );
 }
@@ -63,9 +129,129 @@ export function ListScreen({ children, onRefresh }: { children: ReactNode; onRef
   );
 }
 
-export const Section = FieldGroup.Section;
 export const SectionHeader = FieldGroup.SectionHeader;
 export const SectionFooter = FieldGroup.SectionFooter;
+
+function extractSectionSlots(children: ReactNode) {
+  let header: ReactNode = null;
+  let footer: ReactNode = null;
+  const rows: ReactNode[] = [];
+  const walk = (node: ReactNode) => {
+    Children.forEach(node, (child) => {
+      if (child == null || typeof child === "boolean") return;
+      if (isValidElement<{ children?: ReactNode }>(child)) {
+        if (child.type === SectionHeader) {
+          header = child.props.children;
+          return;
+        }
+        if (child.type === SectionFooter) {
+          footer = child.props.children;
+          return;
+        }
+        if (child.type === Fragment) {
+          walk(child.props.children);
+          return;
+        }
+      }
+      rows.push(child);
+    });
+  };
+  walk(children);
+  return { header, footer, rows };
+}
+
+function isStandaloneButton(node: ReactNode) {
+  return isValidElement(node) && (node.type === PrimaryButton || node.type === Button);
+}
+
+function isSelfStyledRow(node: ReactNode) {
+  if (!isValidElement(node)) return false;
+  if (node.type === NavRow || node.type === InfoRow || node.type === ActionRow) return true;
+  const fn = node.type as { __selfStyledRow?: boolean; name?: string; displayName?: string };
+  return Boolean(fn.__selfStyledRow || fn.name === "AssetRow" || fn.displayName === "AssetRow");
+}
+
+function AndroidSection({ children, title, hidden }: ComponentProps<typeof FieldGroup.Section>) {
+  const colors = useMaterialColors();
+  if (hidden) return null;
+  const { header, footer, rows } = extractSectionSlots(children);
+
+  // Split rows into standalone buttons (no card wrapper) and grouped card runs so corner radii match cleanly.
+  const groups: ({ kind: "button"; node: ReactNode } | { kind: "cards"; nodes: ReactNode[] })[] = [];
+  for (const row of rows) {
+    if (isStandaloneButton(row)) {
+      groups.push({ kind: "button", node: row });
+    } else {
+      const prev = groups[groups.length - 1];
+      if (prev && prev.kind === "cards") prev.nodes.push(row);
+      else groups.push({ kind: "cards", nodes: [row] });
+    }
+  }
+
+  return (
+    <ComposeColumn verticalArrangement={{ spacedBy: 8 }} modifiers={[fillMaxWidth()]}>
+      {header ? (
+        <ComposeColumn modifiers={[fillMaxWidth(), padding(4, 0, 4, 4)]}>{header}</ComposeColumn>
+      ) : title ? (
+        <ComposeColumn modifiers={[fillMaxWidth(), padding(12, 0, 12, 2)]}>
+          <ComposeText color={colors.onSurfaceVariant} style={{ typography: "titleSmall" }}>
+            {title}
+          </ComposeText>
+        </ComposeColumn>
+      ) : null}
+      {groups.map((group, groupIndex) =>
+        group.kind === "button" ? (
+          <ComposeColumn key={groupIndex} modifiers={[fillMaxWidth()]}>
+            {group.node}
+          </ComposeColumn>
+        ) : (
+          <ComposeColumn key={groupIndex} verticalArrangement={{ spacedBy: 2 }} modifiers={[fillMaxWidth()]}>
+            {group.nodes.map((child, index) => {
+              const pos = rowPosition(index, group.nodes.length);
+              if (isValidElement<ComponentProps<typeof ListItem>>(child) && child.type === ListItem) {
+                const { onPress, modifiers, colors: itemColors } = child.props;
+                return cloneElement(child, {
+                  key: index,
+                  onPress: undefined,
+                  colors: { containerColor: colors.surfaceContainer, ...itemColors },
+                  modifiers: [
+                    fillMaxWidth(),
+                    clip(Shapes.RoundedCorner(cornerRadii(pos))),
+                    ...(onPress ? [clickable(onPress)] : []),
+                    ...(modifiers ?? []),
+                  ],
+                });
+              }
+              if (isSelfStyledRow(child)) {
+                return (
+                  <AndroidRowPositionContext.Provider key={index} value={pos}>
+                    {child}
+                  </AndroidRowPositionContext.Provider>
+                );
+              }
+              return (
+                <ComposeColumn
+                  key={index}
+                  modifiers={[
+                    fillMaxWidth(),
+                    clip(Shapes.RoundedCorner(cornerRadii(pos))),
+                    background(colors.surfaceContainer),
+                    padding(16, 6, 16, 6),
+                  ]}
+                >
+                  {child}
+                </ComposeColumn>
+              );
+            })}
+          </ComposeColumn>
+        ),
+      )}
+      {footer ? <ComposeColumn modifiers={[fillMaxWidth(), padding(12, 2, 12, 0)]}>{footer}</ComposeColumn> : null}
+    </ComposeColumn>
+  );
+}
+
+export const Section = ios ? FieldGroup.Section : AndroidSection;
 
 export function Glyph({ name, color, size = 20 }: { name: IconKey; color?: string; size?: number }) {
   const theme = useTheme();
@@ -76,6 +262,20 @@ export function Glyph({ name, color, size = 20 }: { name: IconKey; color?: strin
 export function selectedRowModifiers(selected: boolean | undefined, tint: string) {
   if (!selected || !ios) return undefined;
   return [listRowBackground(`${tint}38`)];
+}
+
+export function useAndroidRowProps(onPress?: () => void) {
+  const position = useContext(AndroidRowPositionContext);
+  const colors = useMaterialColors();
+  if (ios || !position) return null;
+  return {
+    colors: { containerColor: colors.surfaceContainer },
+    modifiers: [
+      fillMaxWidth(),
+      clip(Shapes.RoundedCorner(cornerRadii(position))),
+      ...(onPress ? [clickable(onPress)] : []),
+    ],
+  };
 }
 
 /** A tappable row that opens something. */
@@ -100,6 +300,7 @@ export function NavRow({
   selected?: boolean;
 }) {
   const theme = useTheme();
+  const androidRow = useAndroidRowProps(onPress);
   const trailing =
     value || (onPress && ios) ? (
       <Row spacing={6} alignment="center">
@@ -113,8 +314,9 @@ export function NavRow({
     ) : undefined;
   return (
     <ListItem
-      onPress={onPress}
-      modifiers={selectedRowModifiers(selected, theme.tint)}
+      onPress={androidRow ? undefined : onPress}
+      colors={androidRow?.colors}
+      modifiers={androidRow ? androidRow.modifiers : selectedRowModifiers(selected, theme.tint)}
       leading={icon ? <Icon name={icons[icon]} size={20} color={iconColor ?? theme.tint} style={{ width: 28 }} /> : undefined}
       trailing={trailing}
       supportingText={subtitle}
@@ -129,9 +331,12 @@ export function NavRow({
 /** A label with its value, like SwiftUI's `LabeledContent`. */
 export function InfoRow({ label, value, onPress }: { label: string; value?: string | null; onPress?: () => void }) {
   const theme = useTheme();
+  const androidRow = useAndroidRowProps(onPress);
   return (
     <ListItem
-      onPress={onPress}
+      onPress={androidRow ? undefined : onPress}
+      colors={androidRow?.colors}
+      modifiers={androidRow?.modifiers}
       trailing={
         <Text textStyle={{ color: onPress ? theme.tint : theme.secondaryText, textAlign: "right" }} numberOfLines={2}>
           {value?.trim() ? value : "—"}
@@ -168,7 +373,16 @@ export function Field(props: TextInputProps & { label?: string }) {
 }
 
 export function PrimaryButton({ label, onPress, disabled }: { label: string; onPress: () => void; disabled?: boolean }) {
-  return <Button label={label} onPress={onPress} disabled={disabled} variant="filled" style={{ width: "100%" }} />;
+  return (
+    <Button
+      label={label}
+      onPress={onPress}
+      disabled={disabled}
+      variant="filled"
+      style={{ width: "100%" }}
+      modifiers={ios ? undefined : [fillMaxWidth()]}
+    />
+  );
 }
 
 export function ActionRow({
@@ -185,9 +399,12 @@ export function ActionRow({
   icon?: IconKey;
 }) {
   const theme = useTheme();
+  const androidRow = useAndroidRowProps(disabled ? undefined : onPress);
   return (
     <ListItem
-      onPress={disabled ? undefined : onPress}
+      onPress={androidRow ? undefined : disabled ? undefined : onPress}
+      colors={androidRow?.colors}
+      modifiers={androidRow?.modifiers}
       leading={icon ? <Icon name={icons[icon]} size={20} color={destructive ? theme.danger : theme.tint} style={{ width: 28 }} /> : undefined}
     >
       <Text textStyle={{ color: disabled ? theme.tertiaryText : destructive ? theme.danger : theme.tint }}>{label}</Text>
@@ -261,7 +478,7 @@ export function Pill({ label, color }: { label: string; color: string }) {
   return (
     <Text
       textStyle={{ color, fontSize: 12, fontWeight: "600" }}
-      style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: `${color}26` }}
+      style={{ paddingHorizontal: 8, paddingVertical: 3, borderRadius: 999, backgroundColor: withAlpha(color, 0.15) }}
     >
       {label}
     </Text>

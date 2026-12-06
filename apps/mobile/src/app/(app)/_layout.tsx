@@ -10,7 +10,7 @@ import { WideShell } from "~/components/wide-shell";
 import { useWideLayout } from "~/lib/layout";
 import { RecentsProvider } from "~/lib/recents";
 import { useSession } from "~/lib/session";
-import { useTheme } from "~/lib/theme";
+import { useTheme, withAlpha } from "~/lib/theme";
 import { useTrips } from "~/lib/trips";
 
 /**
@@ -43,7 +43,15 @@ export default function AppLayout() {
             <Slot />
           </WideShell>
         ) : (
-          <NativeTabs tintColor={theme.tint} minimizeBehavior="onScrollDown">
+          <NativeTabs
+            tintColor={theme.tint}
+            iconColor={{ default: theme.secondaryText, selected: theme.tint }}
+            backgroundColor={theme.card}
+            indicatorColor={withAlpha(theme.tint, 0.16)}
+            rippleColor={withAlpha(theme.tint, 0.12)}
+            labelVisibilityMode="labeled"
+            minimizeBehavior="onScrollDown"
+          >
             {trip.active ? (
               <NativeTabs.BottomAccessory>
                 <TripAccessory />

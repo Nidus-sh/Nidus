@@ -22,7 +22,7 @@ function GetAppsPage() {
     <Page>
       <PageHeader
         title="Get the apps"
-        description="Nidus runs on iPhone, iPad, Mac, Windows, and Linux. Sign in with your company account on each one."
+        description="Nidus runs on iPhone, iPad, Android, Mac, Windows, and Linux. Sign in with your company account on each one."
       />
       {view ? (
         <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
@@ -44,6 +44,9 @@ function GetAppsPage() {
               )}
             </CardContent>
           </Card>
+          {view.androidEnabled ? (
+            <InstallerCard platform="android" icon={<Smartphone className="size-5" aria-hidden />} release={view.android} />
+          ) : null}
           {view.downloadsEnabled ? (
             <>
               {view.macEnabled ? (

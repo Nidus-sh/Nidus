@@ -1,7 +1,7 @@
 import {
   cleanReleaseUrl,
-  DOWNLOAD_PLATFORMS,
   DOWNLOAD_VERSION_PATTERN,
+  GITHUB_ANDROID_TAG_PREFIX,
   GITHUB_DESKTOP_REPO,
   GITHUB_DESKTOP_TAG_PREFIX,
   type DownloadPlatform,
@@ -92,19 +92,35 @@ export function pickPlatformAsset(assets: readonly GitHubReleaseAsset[], platfor
       findExt(".zip", (lower) => lower.includes("win"))
     );
   }
+  if (platform === "android") {
+    return findExt(".apk");
+  }
   return findExt(".appimage") ?? findExt(".deb") ?? findExt(".tar.gz");
 }
 
-/** Finds the latest published (non-draft, non-prerelease) `desktop-v*` release. */
-export function findLatestDesktopRelease(releases: readonly GitHubRelease[]): { release: GitHubRelease; version: string } | null {
+/** Finds the latest published (non-draft, non-prerelease) release matching `prefix`. */
+function findLatestReleaseByPrefix(
+  releases: readonly GitHubRelease[],
+  prefix: string,
+): { release: GitHubRelease; version: string } | null {
   for (const release of releases) {
     if (release.draft || release.prerelease) continue;
-    if (!release.tag_name.startsWith(GITHUB_DESKTOP_TAG_PREFIX)) continue;
-    const version = release.tag_name.slice(GITHUB_DESKTOP_TAG_PREFIX.length).trim();
+    if (!release.tag_name.startsWith(prefix)) continue;
+    const version = release.tag_name.slice(prefix.length).trim();
     if (!DOWNLOAD_VERSION_PATTERN.test(version)) continue;
     return { release, version };
   }
   return null;
+}
+
+/** Finds the latest published (non-draft, non-prerelease) `desktop-v*` release. */
+export function findLatestDesktopRelease(releases: readonly GitHubRelease[]): { release: GitHubRelease; version: string } | null {
+  return findLatestReleaseByPrefix(releases, GITHUB_DESKTOP_TAG_PREFIX);
+}
+
+/** Finds the latest published (non-draft, non-prerelease) `android-v*` release. */
+export function findLatestAndroidRelease(releases: readonly GitHubRelease[]): { release: GitHubRelease; version: string } | null {
+  return findLatestReleaseByPrefix(releases, GITHUB_ANDROID_TAG_PREFIX);
 }
 
 function isAllowedGitHubAssetRedirect(raw: string): boolean {
@@ -137,41 +153,20 @@ async function fetchSha256Sums(asset: GitHubReleaseAsset): Promise<Map<string, s
   return parseSha256Sums(await response.text());
 }
 
-/**
- * Fetches the latest `desktop-v*` release from GitHub (`Nidus-sh/Nidus`) and
- * resolves the installer URL, size, and SHA-256 for Mac, Windows, and Linux.
- */
-export async function fetchLatestGitHubDesktopReleases(): Promise<{
-  version: string | null;
-  releases: SyncedPlatformRelease[];
-}> {
-  const headers: Record<string, string> = {
-    Accept: "application/vnd.github+json",
-    "User-Agent": "Nidus-Desktop-Sync",
-    "X-GitHub-Api-Version": "2022-11-28",
-  };
-  const token = process.env.GITHUB_TOKEN?.trim();
-  if (token) headers.Authorization = `Bearer ${token}`;
-
-  const response = await outboundFetch(`https://api.github.com/repos/${GITHUB_DESKTOP_REPO}/releases?per_page=10`, { headers });
-  if (!response.ok) {
-    throw new Error(`GitHub returned ${response.status} while checking releases.`);
-  }
-  const payload = (await response.json()) as unknown;
-  if (!Array.isArray(payload)) {
-    throw new Error("GitHub returned an unexpected releases response.");
-  }
-  const found = findLatestDesktopRelease(payload as GitHubRelease[]);
-  if (!found) {
-    return { version: null, releases: [] };
-  }
-
-  const { release, version } = found;
+async function collectReleaseAssets(
+  release: GitHubRelease,
+  version: string,
+  platforms: readonly DownloadPlatform[],
+): Promise<SyncedPlatformRelease[]> {
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const picked = DOWNLOAD_PLATFORMS.map((platform) => ({
-    platform,
-    asset: pickPlatformAsset(assets, platform),
-  })).filter((entry): entry is { platform: DownloadPlatform; asset: GitHubReleaseAsset } => entry.asset !== null);
+  const picked = platforms
+    .map((platform) => ({
+      platform,
+      asset: pickPlatformAsset(assets, platform),
+    }))
+    .filter((entry): entry is { platform: DownloadPlatform; asset: GitHubReleaseAsset } => entry.asset !== null);
+
+  if (picked.length === 0) return [];
 
   let checksums: Map<string, string> | null = null;
   const needsChecksums = picked.some(({ asset }) => !parseAssetDigest(asset.digest));
@@ -202,6 +197,44 @@ export async function fetchLatestGitHubDesktopReleases(): Promise<{
       publishedAt,
     });
   }
+  return synced;
+}
 
-  return { version, releases: synced };
+/**
+ * Fetches the latest `desktop-v*` and `android-v*` releases from GitHub
+ * (`Nidus-sh/Nidus`) and resolves the installer URL, size, and SHA-256 for
+ * Mac, Windows, Linux, and Android.
+ */
+export async function fetchLatestGitHubDesktopReleases(): Promise<{
+  version: string | null;
+  releases: SyncedPlatformRelease[];
+}> {
+  const headers: Record<string, string> = {
+    Accept: "application/vnd.github+json",
+    "User-Agent": "Nidus-Desktop-Sync",
+    "X-GitHub-Api-Version": "2022-11-28",
+  };
+  const token = process.env.GITHUB_TOKEN?.trim();
+  if (token) headers.Authorization = `Bearer ${token}`;
+
+  const response = await outboundFetch(`https://api.github.com/repos/${GITHUB_DESKTOP_REPO}/releases?per_page=20`, { headers });
+  if (!response.ok) {
+    throw new Error(`GitHub returned ${response.status} while checking releases.`);
+  }
+  const payload = (await response.json()) as unknown;
+  if (!Array.isArray(payload)) {
+    throw new Error("GitHub returned an unexpected releases response.");
+  }
+  const list = payload as GitHubRelease[];
+  const desktop = findLatestDesktopRelease(list);
+  const android = findLatestAndroidRelease(list);
+  const synced: SyncedPlatformRelease[] = [];
+  if (desktop) {
+    synced.push(...(await collectReleaseAssets(desktop.release, desktop.version, ["mac", "windows", "linux"])));
+  }
+  if (android) {
+    synced.push(...(await collectReleaseAssets(android.release, android.version, ["android"])));
+  }
+
+  return { version: desktop?.version ?? android?.version ?? null, releases: synced };
 }

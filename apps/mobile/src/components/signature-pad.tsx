@@ -25,12 +25,24 @@ export function strokesJson(strokes: Point[][]) {
 }
 
 /** A drawing area for an optional handwritten signature. */
-export function SignaturePad({ strokes, onChange }: { strokes: Point[][]; onChange: (strokes: Point[][]) => void }) {
+export function SignaturePad({
+  strokes,
+  onChange,
+  onDrawingChange,
+}: {
+  strokes: Point[][];
+  onChange: (strokes: Point[][]) => void;
+  onDrawingChange?: (drawing: boolean) => void;
+}) {
   const theme = useTheme();
   const [size, setSize] = useState({ width: 0, height: 0 });
   const [current, setCurrent] = useState<Point[]>([]);
   const currentRef = useRef<Point[]>([]);
 
+  const begin = (x: number, y: number) => {
+    onDrawingChange?.(true);
+    add(x, y);
+  };
   const add = (x: number, y: number) => {
     if (strokes.length >= MAX_STROKES || !size.width || !size.height) return;
     const point = { x: Math.min(Math.max(x / size.width, 0), 1), y: Math.min(Math.max(y / size.height, 0), 1) };
@@ -38,6 +50,7 @@ export function SignaturePad({ strokes, onChange }: { strokes: Point[][]; onChan
     setCurrent(currentRef.current);
   };
   const end = () => {
+    onDrawingChange?.(false);
     const stroke = currentRef.current;
     currentRef.current = [];
     setCurrent([]);
@@ -46,7 +59,8 @@ export function SignaturePad({ strokes, onChange }: { strokes: Point[][]; onChan
   };
   const pan = Gesture.Pan()
     .minDistance(0)
-    .onBegin((event) => runOnJS(add)(event.x, event.y))
+    .shouldCancelWhenOutside(false)
+    .onBegin((event) => runOnJS(begin)(event.x, event.y))
     .onUpdate((event) => runOnJS(add)(event.x, event.y))
     .onFinalize(() => runOnJS(end)());
 
@@ -61,10 +75,10 @@ export function SignaturePad({ strokes, onChange }: { strokes: Point[][]; onChan
         accessibilityHint="Optional. Your typed name is your signature if you skip this."
         onLayout={(event) => setSize({ width: event.nativeEvent.layout.width, height: event.nativeEvent.layout.height })}
         style={{
+          alignSelf: "stretch",
           width: "100%",
           // The server and the PDF draw signatures at 400 × 128, so the pad keeps that shape.
           aspectRatio: RATIO,
-          minHeight: 120,
           borderRadius: 16,
           backgroundColor: theme.dark ? "#2c2c2e" : "#f2f2f7",
           overflow: "hidden",
@@ -83,7 +97,7 @@ export function SignaturePad({ strokes, onChange }: { strokes: Point[][]; onChan
             Sign with your finger (optional)
           </Text>
         ) : null}
-        <Svg style={{ position: "absolute", inset: 0 } as never} width={size.width} height={size.height}>
+        <Svg style={{ position: "absolute", top: 0, left: 0 }} width={size.width} height={size.height}>
           {[...strokes, current].filter((s) => s.length).map((stroke, i) => (
             <Path key={i} d={path(stroke)} stroke={theme.text} strokeWidth={2.5} strokeLinecap="round" strokeLinejoin="round" fill="none" />
           ))}

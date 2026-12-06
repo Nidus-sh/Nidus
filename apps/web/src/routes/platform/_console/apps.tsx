@@ -27,8 +27,8 @@ export const Route = createFileRoute("/platform/_console/apps")({
 });
 
 /** Platforms the operator uploads an installer for. */
-const PLATFORMS: DownloadPlatform[] = ["mac", "windows", "linux"];
-const ALL_PLATFORMS: DownloadPlatform[] = ["mac", "windows", "linux"];
+const PLATFORMS: DownloadPlatform[] = ["mac", "windows", "linux", "android"];
+const ALL_PLATFORMS: DownloadPlatform[] = ["mac", "windows", "linux", "android"];
 
 function AppsPage() {
   const view = useQuery(api.appDownloads.operatorView, {});
@@ -36,13 +36,13 @@ function AppsPage() {
     <Page>
       <PageHeader
         title="Apps"
-        description="The App Store link for iPhone and iPad, and the Mac, Windows and Linux downloads people get from their Get apps page. Windows stays hidden until its switch is on."
+        description="The App Store link for iPhone and iPad, the Android APK, and the Mac, Windows and Linux downloads people get from their Get apps page. Windows stays hidden until its switch is on."
       />
       {view ? (
         <>
           <AppStoreSection current={view.appStoreUrl} />
           <DownloadsToggle enabled={view.desktopDownloadsEnabled} />
-          <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled }} />
+          <PlatformToggles enabled={{ mac: view.macEnabled, windows: view.windowsEnabled, linux: view.linuxEnabled, android: view.androidEnabled }} />
           <GitHubSyncSection />
           <Section title="Installers (manual upload)" description="Optional fallback. Each upload becomes the current download for its platform. Older installer files are removed from storage after 24 hours; version history stays below.">
             {view.uploadsEnabled ? null : (
@@ -212,7 +212,7 @@ function GitHubSyncSection() {
   return (
     <Section
       title="GitHub Releases"
-      description={`Desktop builds sync automatically every 15 minutes from ${GITHUB_DESKTOP_REPO} (desktop-v* tags). Get apps and the desktop updater both download directly from GitHub.`}
+      description={`Desktop (desktop-v*) and Android (android-v*) builds sync automatically every 15 minutes from ${GITHUB_DESKTOP_REPO}. Get apps and the desktop updater both download directly from GitHub.`}
     >
       <Card>
         <CardContent className="flex flex-wrap items-center justify-between gap-4 pt-6">
