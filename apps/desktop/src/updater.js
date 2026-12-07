@@ -7,8 +7,7 @@
 //            team with the same bundle id; it replaces this copy after the app
 //            quits, then opens (as the Swift Mac app's updater did).
 //   Windows  .exe: the installer runs silently and reopens the app.
-//   Linux    .AppImage: replaces the running AppImage and reopens it. A .deb or
-//            .tar.gz is saved to Downloads for the person to install.
+//   Linux    .flatpak: saved to Downloads for the person to install.
 
 const { app, net, shell } = require("electron");
 const { execFile, spawn } = require("node:child_process");
@@ -128,20 +127,10 @@ function installWindows(file) {
 
 /** @param {string} file */
 function installLinux(file) {
-  const running = process.env.APPIMAGE;
-  if (running && file.toLowerCase().endsWith(".appimage")) {
-    const staged = `${running}.update`;
-    fs.copyFileSync(file, staged);
-    fs.chmodSync(staged, 0o755);
-    fs.renameSync(staged, running);
-    spawn(running, [], { detached: true, stdio: "ignore" }).unref();
-    app.quit();
-    return { ok: true };
-  }
   const saved = path.join(app.getPath("downloads"), path.basename(file));
   fs.copyFileSync(file, saved);
   shell.showItemInFolder(saved);
-  return { ok: true, message: "The update was saved to Downloads. Install it the way you installed Nidus." };
+  return { ok: true, message: "The update was saved to Downloads. Open it or run flatpak install to update." };
 }
 
 /**

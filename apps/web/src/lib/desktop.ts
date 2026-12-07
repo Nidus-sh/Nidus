@@ -27,6 +27,7 @@ export type DeviceInvoiceRead = {
 
 export type DesktopBridge = {
   platform: string;
+  arch?: string;
   version: string | null;
   /** Mac only: Apple Intelligence on this computer. */
   invoiceReader?: {
@@ -66,6 +67,13 @@ export function desktopPlatform(platform: string): "mac" | "windows" | "linux" |
   if (platform === "win32") return "windows";
   if (platform === "linux") return "linux";
   return null;
+}
+
+/** The download architecture for the desktop app's CPU. */
+export function desktopArch(arch: string | undefined): "x64" | "arm64" | undefined {
+  if (arch === "arm64") return "arm64";
+  if (arch === "x64") return "x64";
+  return undefined;
 }
 
 /** Whether `candidate` (1.14.2) is newer than `current`; missing parts count as 0. */

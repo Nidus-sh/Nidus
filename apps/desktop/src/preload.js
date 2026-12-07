@@ -17,6 +17,7 @@ function subscribe(channel, listener) {
 /** @type {Record<string, unknown>} */
 const bridge = {
   platform: process.platform,
+  arch: process.arch,
   version: (process.argv.find((arg) => arg.startsWith("--nidus-version=")) ?? "").split("=")[1] || null,
   /** @param {"light" | "dark"} mode */
   setTheme: (mode) => ipcRenderer.send("theme:set", mode),

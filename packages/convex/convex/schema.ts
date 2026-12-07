@@ -1457,6 +1457,7 @@ export default defineSchema({
    */
   appReleases: defineTable({
     platform: v.union(v.literal("mac"), v.literal("windows"), v.literal("linux"), v.literal("android")),
+    arch: v.optional(v.union(v.literal("x64"), v.literal("arm64"))),
     version: v.string(),
     fileKey: v.optional(v.string()),
     fileName: v.string(),
@@ -1467,7 +1468,9 @@ export default defineSchema({
     notes: v.optional(v.string()),
     publishedAt: v.number(),
     publishedBy: v.string(),
-  }).index("by_platform", ["platform", "publishedAt"]),
+  })
+    .index("by_platform", ["platform", "publishedAt"])
+    .index("by_platform_arch", ["platform", "arch", "publishedAt"]),
 
   /**
    * A company's plan and subscription (#97). No row means a legacy company

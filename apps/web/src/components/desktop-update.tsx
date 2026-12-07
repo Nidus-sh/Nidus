@@ -5,7 +5,7 @@ import { Download, X } from "lucide-react";
 import { useEffect, useState } from "react";
 import { toast } from "sonner";
 import { Button } from "~/components/ui/button";
-import { desktop, desktopPlatform, isNewerVersion } from "~/lib/desktop";
+import { desktop, desktopArch, desktopPlatform, isNewerVersion } from "~/lib/desktop";
 
 const DISMISS_KEY = "nidus.desktopUpdateLater";
 
@@ -33,7 +33,13 @@ export function DesktopUpdateBanner() {
   });
 
   if (!bridge?.updates || !platform || !downloads) return null;
-  const release = downloads[platform];
+  const arch = platform === "windows" || platform === "linux" ? (desktopArch(bridge.arch) ?? "x64") : undefined;
+  const release =
+    platform === "windows"
+      ? downloads.windowsArches[arch!]
+      : platform === "linux"
+        ? downloads.linuxArches[arch!]
+        : downloads[platform];
   if (!release || !release.sha256 || release.size == null) return null;
   if (!isNewerVersion(release.version, bridge.version) || dismissed === release.version) return null;
 
@@ -43,7 +49,7 @@ export function DesktopUpdateBanner() {
     setProgress(0);
     const stop = updates.onProgress((fraction) => setProgress(fraction));
     try {
-      const link = await downloadLink({ platform });
+      const link = await downloadLink({ platform, arch });
       const redirectPath = githubReleaseRedirectPath(link.url);
       const url = redirectPath ? new URL(redirectPath, window.location.origin).toString() : link.url;
       const outcome = await updates.install({ url, fileName: link.fileName, sha256: release.sha256!, size: release.size! });
