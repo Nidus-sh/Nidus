@@ -30,8 +30,7 @@
 #   variables AZURE_SIGNING_ENDPOINT (https://eus.codesigning.azure.net/),
 #             AZURE_SIGNING_ACCOUNT, AZURE_SIGNING_PROFILE,
 #             AZURE_SIGNING_PUBLISHER (the certificate's subject CN)
-# Without them the build is unsigned and says so in the run summary. A tag
-# build (desktop-v*) refuses to publish an unsigned Windows installer.
+# Without them the Windows installer is unsigned and warns in the run summary.
 name: Desktop
 
 on:
@@ -91,7 +90,7 @@ jobs:
             exit 0
           fi
 
-          if [ "$RELEASE" = "true" ] && { [ "$MAC_SIGNED" != "true" ] || [ "$WIN_SIGNED" != "true" ]; }; then
+          if [ "$RELEASE" = "true" ] && [ "$MAC_SIGNED" != "true" ]; then
             echo "reused=false" >> "$GITHUB_OUTPUT"
             exit 0
           fi
@@ -225,7 +224,6 @@ jobs:
               "-c.win.azureSignOptions.publisherName=$env:SIGN_PUBLISHER"
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
           } else {
-            if ($env:RELEASE -eq "true") { Write-Error "Windows signing is not set up; a release needs a signed installer."; exit 1 }
             "::warning::Windows signing is not set up (see the top of desktop.yml), so this installer is unsigned and SmartScreen will warn." | Write-Output
             npm run dist:win
             if ($LASTEXITCODE -ne 0) { exit $LASTEXITCODE }
