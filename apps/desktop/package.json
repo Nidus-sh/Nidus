@@ -15,7 +15,7 @@
     "test": "node --test \"test/*.test.js\"",
     "native:mac": "sh native/invoice-reader/build.sh",
     "dist:mac": "sh scripts/dist-mac.sh",
-    "dist:linux": "electron-builder --linux --publish never",
+    "dist:linux": "electron-builder --linux flatpak --publish never",
     "dist:win": "electron-builder --win --publish never",
     "icon": "xcrun swift scripts/make-icon-layers.swift && xcrun swift scripts/make-icon.swift",
     "prestart": "node scripts/dev-bundle.mjs",
@@ -39,13 +39,15 @@
         {
           "target": "nsis",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         },
         {
           "target": "zip",
           "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ],
@@ -59,21 +61,10 @@
     "linux": {
       "target": [
         {
-          "target": "AppImage",
+          "target": "flatpak",
           "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "deb",
-          "arch": [
-            "x64"
-          ]
-        },
-        {
-          "target": "tar.gz",
-          "arch": [
-            "x64"
+            "x64",
+            "arm64"
           ]
         }
       ],
@@ -81,6 +72,11 @@
       "icon": "build/icon.png",
       "maintainer": "Nidus <support@nidus.sh>",
       "synopsis": "IT asset and inventory management"
+    },
+    "flatpak": {
+      "runtimeVersion": "25.08",
+      "baseVersion": "25.08",
+      "useWaylandFlags": true
     },
     "copyright": "Copyright © Nidus",
     "mac": {

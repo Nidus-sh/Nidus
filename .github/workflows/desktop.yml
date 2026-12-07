@@ -52,8 +52,20 @@ permissions:
 
 jobs:
   linux:
-    name: Linux (x86_64)
-    runs-on: blacksmith-4vcpu-ubuntu-2404
+    name: Linux Flatpak (${{ matrix.label }})
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - arch: x64
+            label: x86_64
+            flatpak_arch: x86_64
+            runs_on: blacksmith-4vcpu-ubuntu-2404
+          - arch: arm64
+            label: ARM64
+            flatpak_arch: aarch64
+            runs_on: blacksmith-4vcpu-ubuntu-2404-arm
+    runs-on: ${{ matrix.runs_on }}
     defaults:
       run:
         working-directory: apps/desktop
@@ -69,19 +81,25 @@ jobs:
         run: npm test
       - name: Audit (production dependencies)
         run: npm audit --omit=dev --audit-level=high
-      - name: Build AppImage, deb and tar.gz
-        run: npm run dist:linux
+      - name: Install Flatpak build tools and runtimes
+        run: |
+          sudo apt-get update
+          sudo apt-get install -y flatpak flatpak-builder elfutils
+          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          flatpak install --user --noninteractive --arch=${{ matrix.flatpak_arch }} flathub \
+            org.freedesktop.Platform//25.08 \
+            org.freedesktop.Sdk//25.08 \
+            org.electronjs.Electron2.BaseApp//25.08
+      - name: Build Flatpak (${{ matrix.arch }})
+        run: npx electron-builder --linux flatpak --${{ matrix.arch }} --publish never
       - uses: actions/upload-artifact@v4
         with:
-          name: nidus-desktop-linux
-          path: |
-            apps/desktop/dist/*.AppImage
-            apps/desktop/dist/*.deb
-            apps/desktop/dist/*.tar.gz
+          name: nidus-desktop-linux-${{ matrix.arch }}
+          path: apps/desktop/dist/*.flatpak
           if-no-files-found: error
 
   windows:
-    name: Windows (x86_64)
+    name: Windows (x64 & ARM64)
     runs-on: blacksmith-4vcpu-windows-2025
     defaults:
       run:
@@ -219,4 +237,4 @@ jobs:
         run: |
           gh release create "$TAG" downloads/* --repo "$GITHUB_REPOSITORY" \
             --title "Nidus for Mac, Windows and Linux ${TAG#desktop-v}" \
-            --notes "Desktop build from commit ${GITHUB_SHA}. Mac: open the .dmg (or unzip the .zip). Windows: run the .exe installer (or unzip the .zip). Linux: the AppImage, the .deb, or the .tar.gz."
+            --notes "Desktop build from commit ${GITHUB_SHA}. Mac: open the .dmg (or unzip the .zip). Windows (x64 & ARM64): run the .exe installer (or unzip the .zip). Linux (x64 & ARM64): install the .flatpak bundle."

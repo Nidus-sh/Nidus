@@ -4,6 +4,7 @@ import {
   GITHUB_ANDROID_TAG_PREFIX,
   GITHUB_DESKTOP_REPO,
   GITHUB_DESKTOP_TAG_PREFIX,
+  type DownloadArch,
   type DownloadPlatform,
 } from "@itam/shared";
 import { outboundFetch } from "./outbound";
@@ -26,6 +27,7 @@ export type GitHubRelease = {
 
 export type SyncedPlatformRelease = {
   platform: DownloadPlatform;
+  arch?: DownloadArch;
   version: string;
   fileName: string;
   externalUrl: string;
@@ -63,8 +65,20 @@ export function parseAssetDigest(digest: string | null | undefined): string | un
   return SHA256_HEX.test(hex) ? hex.toLowerCase() : undefined;
 }
 
-/** Picks the primary installer asset for a platform from a GitHub release's assets. */
-export function pickPlatformAsset(assets: readonly GitHubReleaseAsset[], platform: DownloadPlatform): GitHubReleaseAsset | null {
+function isArm64AssetName(lower: string): boolean {
+  return /(?:^|[-_.])(arm64|aarch64)(?:[-_.]|$)/.test(lower);
+}
+
+function isX64AssetName(lower: string): boolean {
+  return /(?:^|[-_.])(x64|x86_64|amd64)(?:[-_.]|$)/.test(lower);
+}
+
+/** Picks the primary installer asset for a platform (and optional architecture) from a GitHub release's assets. */
+export function pickPlatformAsset(
+  assets: readonly GitHubReleaseAsset[],
+  platform: DownloadPlatform,
+  arch?: DownloadArch,
+): GitHubReleaseAsset | null {
   const valid = assets.filter((asset) => {
     const url = cleanReleaseUrl(asset.browser_download_url);
     return !!url && url.startsWith(REPO_DOWNLOAD_PREFIX) && asset.size > 0;
@@ -76,6 +90,19 @@ export function pickPlatformAsset(assets: readonly GitHubReleaseAsset[], platfor
       return lower.endsWith(ext) && (!extra || extra(lower));
     }) ?? null;
 
+  const findForArch = (ext: string, extra?: (lower: string) => boolean) => {
+    if (arch === "arm64") {
+      return findExt(ext, (lower) => isArm64AssetName(lower) && (!extra || extra(lower)));
+    }
+    if (arch === "x64") {
+      return (
+        findExt(ext, (lower) => isX64AssetName(lower) && (!extra || extra(lower))) ??
+        findExt(ext, (lower) => !isArm64AssetName(lower) && (!extra || extra(lower)))
+      );
+    }
+    return findExt(ext, extra);
+  };
+
   if (platform === "mac") {
     return (
       findExt(".dmg") ??
@@ -85,17 +112,17 @@ export function pickPlatformAsset(assets: readonly GitHubReleaseAsset[], platfor
   }
   if (platform === "windows") {
     return (
-      findExt(".exe") ??
-      findExt(".msi") ??
-      findExt(".msixbundle") ??
-      findExt(".msix") ??
-      findExt(".zip", (lower) => lower.includes("win"))
+      findForArch(".exe") ??
+      findForArch(".msi") ??
+      findForArch(".msixbundle") ??
+      findForArch(".msix") ??
+      findForArch(".zip", (lower) => lower.includes("win"))
     );
   }
   if (platform === "android") {
     return findExt(".apk");
   }
-  return findExt(".appimage") ?? findExt(".deb") ?? findExt(".tar.gz");
+  return findForArch(".flatpak");
 }
 
 /** Finds the latest published (non-draft, non-prerelease) release matching `prefix`. */
@@ -153,18 +180,21 @@ async function fetchSha256Sums(asset: GitHubReleaseAsset): Promise<Map<string, s
   return parseSha256Sums(await response.text());
 }
 
+type ReleaseTarget = { platform: DownloadPlatform; arch?: DownloadArch };
+
 async function collectReleaseAssets(
   release: GitHubRelease,
   version: string,
-  platforms: readonly DownloadPlatform[],
+  targets: readonly ReleaseTarget[],
 ): Promise<SyncedPlatformRelease[]> {
   const assets = Array.isArray(release.assets) ? release.assets : [];
-  const picked = platforms
-    .map((platform) => ({
-      platform,
-      asset: pickPlatformAsset(assets, platform),
+  const picked = targets
+    .map((target) => ({
+      platform: target.platform,
+      arch: target.arch,
+      asset: pickPlatformAsset(assets, target.platform, target.arch),
     }))
-    .filter((entry): entry is { platform: DownloadPlatform; asset: GitHubReleaseAsset } => entry.asset !== null);
+    .filter((entry): entry is { platform: DownloadPlatform; arch: DownloadArch | undefined; asset: GitHubReleaseAsset } => entry.asset !== null);
 
   if (picked.length === 0) return [];
 
@@ -182,12 +212,13 @@ async function collectReleaseAssets(
   const publishedAt = Number.isFinite(parsedDate) ? parsedDate : Date.now();
 
   const synced: SyncedPlatformRelease[] = [];
-  for (const { platform, asset } of picked) {
+  for (const { platform, arch, asset } of picked) {
     const externalUrl = cleanReleaseUrl(asset.browser_download_url);
     if (!externalUrl) continue;
     const sha256 = parseAssetDigest(asset.digest) ?? checksums?.get(asset.name);
     synced.push({
       platform,
+      arch,
       version,
       fileName: asset.name.slice(0, 200),
       externalUrl,
@@ -200,10 +231,18 @@ async function collectReleaseAssets(
   return synced;
 }
 
+const DESKTOP_TARGETS: readonly ReleaseTarget[] = [
+  { platform: "mac" },
+  { platform: "windows", arch: "x64" },
+  { platform: "windows", arch: "arm64" },
+  { platform: "linux", arch: "x64" },
+  { platform: "linux", arch: "arm64" },
+];
+
 /**
  * Fetches the latest `desktop-v*` and `android-v*` releases from GitHub
  * (`Nidus-sh/Nidus`) and resolves the installer URL, size, and SHA-256 for
- * Mac, Windows, Linux, and Android.
+ * Mac, Windows (x64 & arm64), Linux Flatpak (x64 & arm64), and Android.
  */
 export async function fetchLatestGitHubDesktopReleases(): Promise<{
   version: string | null;
@@ -230,10 +269,10 @@ export async function fetchLatestGitHubDesktopReleases(): Promise<{
   const android = findLatestAndroidRelease(list);
   const synced: SyncedPlatformRelease[] = [];
   if (desktop) {
-    synced.push(...(await collectReleaseAssets(desktop.release, desktop.version, ["mac", "windows", "linux"])));
+    synced.push(...(await collectReleaseAssets(desktop.release, desktop.version, DESKTOP_TARGETS)));
   }
   if (android) {
-    synced.push(...(await collectReleaseAssets(android.release, android.version, ["android"])));
+    synced.push(...(await collectReleaseAssets(android.release, android.version, [{ platform: "android" }])));
   }
 
   return { version: desktop?.version ?? android?.version ?? null, releases: synced };

@@ -123,9 +123,12 @@ describe("installers", () => {
     expect(formatInstallerSize(2 * 1024 * 1024 * 1024)).toBe("2.0 GB");
   });
 
-  test("Linux takes archives and packages", () => {
-    expect(downloadExtensionOk("linux", "nidus-desktop-0.1.1-linux-x86_64.tar.gz")).toBe(true);
-    expect(downloadExtensionOk("linux", "Nidus.AppImage")).toBe(true);
+  test("Linux takes Flatpak bundles only", () => {
+    expect(downloadExtensionOk("linux", "nidus-desktop-2.1.0-linux-x64.flatpak")).toBe(true);
+    expect(downloadExtensionOk("linux", "nidus-desktop-2.1.0-linux-arm64.flatpak")).toBe(true);
+    expect(downloadExtensionOk("linux", "nidus-desktop-0.1.1-linux-x86_64.tar.gz")).toBe(false);
+    expect(downloadExtensionOk("linux", "Nidus.AppImage")).toBe(false);
+    expect(downloadExtensionOk("linux", "Nidus.deb")).toBe(false);
     expect(downloadExtensionOk("linux", "Nidus.exe")).toBe(false);
   });
 });
@@ -255,9 +258,10 @@ describe("old installer cleanup", () => {
         }),
         onlyLinux: await ctx.db.insert("appReleases", {
           platform: "linux",
+          arch: "x64",
           version: "2.0.0",
           fileKey: onlyLinuxKey,
-          fileName: "nidus-2.0.0.AppImage",
+          fileName: "nidus-2.0.0-linux-x64.flatpak",
           size: 300,
           sha256: "d".repeat(64),
           contentType: "application/octet-stream",
@@ -296,20 +300,25 @@ describe("GitHub desktop release sync", () => {
     expect(parseAssetDigest("md5:1234")).toBeUndefined();
   });
 
-  test("picks the primary installer per platform from GitHub release assets", () => {
+  test("picks the primary installer per platform and architecture from GitHub release assets", () => {
     const base = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0";
     const assets = [
       { name: "nidus-desktop-2.1.0-mac-arm64.zip", browser_download_url: `${base}/nidus-desktop-2.1.0-mac-arm64.zip`, size: 100 },
       { name: "nidus-desktop-2.1.0-mac-arm64.dmg", browser_download_url: `${base}/nidus-desktop-2.1.0-mac-arm64.dmg`, size: 110 },
       { name: "nidus-desktop-2.1.0-win-x64.zip", browser_download_url: `${base}/nidus-desktop-2.1.0-win-x64.zip`, size: 120 },
       { name: "nidus-desktop-2.1.0-win-x64.exe", browser_download_url: `${base}/nidus-desktop-2.1.0-win-x64.exe`, size: 130 },
-      { name: "nidus-desktop-2.1.0-linux-x64.tar.gz", browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.tar.gz`, size: 140 },
-      { name: "nidus-desktop-2.1.0-linux-x64.AppImage", browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.AppImage`, size: 150 },
+      { name: "nidus-desktop-2.1.0-win-arm64.zip", browser_download_url: `${base}/nidus-desktop-2.1.0-win-arm64.zip`, size: 125 },
+      { name: "nidus-desktop-2.1.0-win-arm64.exe", browser_download_url: `${base}/nidus-desktop-2.1.0-win-arm64.exe`, size: 135 },
+      { name: "nidus-desktop-2.1.0-linux-x64.AppImage", browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.AppImage`, size: 140 },
+      { name: "nidus-desktop-2.1.0-linux-x64.flatpak", browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.flatpak`, size: 150 },
+      { name: "nidus-desktop-2.1.0-linux-arm64.flatpak", browser_download_url: `${base}/nidus-desktop-2.1.0-linux-arm64.flatpak`, size: 155 },
       { name: "SHA256SUMS.txt", browser_download_url: `${base}/SHA256SUMS.txt`, size: 500 },
     ];
     expect(pickPlatformAsset(assets, "mac")?.name).toBe("nidus-desktop-2.1.0-mac-arm64.dmg");
-    expect(pickPlatformAsset(assets, "windows")?.name).toBe("nidus-desktop-2.1.0-win-x64.exe");
-    expect(pickPlatformAsset(assets, "linux")?.name).toBe("nidus-desktop-2.1.0-linux-x64.AppImage");
+    expect(pickPlatformAsset(assets, "windows", "x64")?.name).toBe("nidus-desktop-2.1.0-win-x64.exe");
+    expect(pickPlatformAsset(assets, "windows", "arm64")?.name).toBe("nidus-desktop-2.1.0-win-arm64.exe");
+    expect(pickPlatformAsset(assets, "linux", "x64")?.name).toBe("nidus-desktop-2.1.0-linux-x64.flatpak");
+    expect(pickPlatformAsset(assets, "linux", "arm64")?.name).toBe("nidus-desktop-2.1.0-linux-arm64.flatpak");
   });
 
   test("ignores drafts, prereleases, and non-desktop tags", () => {
@@ -326,8 +335,10 @@ describe("GitHub desktop release sync", () => {
     await withOperatorEnv(async () => {
       const { t, operator } = await setupOperator();
       const macHash = "1".repeat(64);
-      const winHash = "2".repeat(64);
-      const linuxHash = "3".repeat(64);
+      const winX64Hash = "2".repeat(64);
+      const winArm64Hash = "4".repeat(64);
+      const linuxX64Hash = "3".repeat(64);
+      const linuxArm64Hash = "5".repeat(64);
       const base = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.1.0";
       const originalFetch = globalThis.fetch;
       globalThis.fetch = (async (input: string | URL | Request) => {
@@ -352,10 +363,22 @@ describe("GitHub desktop release sync", () => {
                     size: 105_000_000,
                   },
                   {
-                    name: "nidus-desktop-2.1.0-linux-x64.AppImage",
-                    browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.AppImage`,
+                    name: "nidus-desktop-2.1.0-win-arm64.exe",
+                    browser_download_url: `${base}/nidus-desktop-2.1.0-win-arm64.exe`,
+                    size: 103_000_000,
+                    digest: `sha256:${winArm64Hash}`,
+                  },
+                  {
+                    name: "nidus-desktop-2.1.0-linux-x64.flatpak",
+                    browser_download_url: `${base}/nidus-desktop-2.1.0-linux-x64.flatpak`,
                     size: 120_000_000,
-                    digest: `sha256:${linuxHash}`,
+                    digest: `sha256:${linuxX64Hash}`,
+                  },
+                  {
+                    name: "nidus-desktop-2.1.0-linux-arm64.flatpak",
+                    browser_download_url: `${base}/nidus-desktop-2.1.0-linux-arm64.flatpak`,
+                    size: 118_000_000,
+                    digest: `sha256:${linuxArm64Hash}`,
                   },
                   {
                     name: "SHA256SUMS.txt",
@@ -375,7 +398,7 @@ describe("GitHub desktop release sync", () => {
           });
         }
         if (url === "https://objects.githubusercontent.com/nidus/SHA256SUMS.txt") {
-          return new Response(`${winHash}  nidus-desktop-2.1.0-win-x64.exe\n`, { status: 200 });
+          return new Response(`${winX64Hash}  nidus-desktop-2.1.0-win-x64.exe\n`, { status: 200 });
         }
         return new Response("not found", { status: 404 });
       }) as typeof fetch;
@@ -386,11 +409,15 @@ describe("GitHub desktop release sync", () => {
 
         const view = await operator.query(api.appDownloads.operatorView, {});
         const mac = view.releases.find((r) => r.platform === "mac");
-        const win = view.releases.find((r) => r.platform === "windows");
-        const linux = view.releases.find((r) => r.platform === "linux");
+        const winX64 = view.releases.find((r) => r.platform === "windows" && r.arch === "x64");
+        const winArm64 = view.releases.find((r) => r.platform === "windows" && r.arch === "arm64");
+        const linuxX64 = view.releases.find((r) => r.platform === "linux" && r.arch === "x64");
+        const linuxArm64 = view.releases.find((r) => r.platform === "linux" && r.arch === "arm64");
         expect(mac?.sha256).toBe(macHash);
-        expect(win?.sha256).toBe(winHash);
-        expect(linux?.sha256).toBe(linuxHash);
+        expect(winX64?.sha256).toBe(winX64Hash);
+        expect(winArm64?.sha256).toBe(winArm64Hash);
+        expect(linuxX64?.sha256).toBe(linuxX64Hash);
+        expect(linuxArm64?.sha256).toBe(linuxArm64Hash);
         expect(mac?.externalUrl).toBe(`${base}/nidus-desktop-2.1.0-mac-arm64.dmg`);
         expect(mac?.size).toBe(115_000_000);
         expect(mac?.publishedBy).toBe("github");

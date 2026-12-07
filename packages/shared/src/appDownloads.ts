@@ -7,6 +7,22 @@
 export const DOWNLOAD_PLATFORMS = ["mac", "windows", "linux", "android"] as const;
 export type DownloadPlatform = (typeof DOWNLOAD_PLATFORMS)[number];
 
+export const DOWNLOAD_ARCHES = ["x64", "arm64"] as const;
+export type DownloadArch = (typeof DOWNLOAD_ARCHES)[number];
+
+export const DOWNLOAD_ARCH_LABELS: Record<DownloadArch, string> = {
+  x64: "x64 (Intel / AMD)",
+  arm64: "ARM64",
+};
+
+/** Platforms that ship separate x64 and arm64 installers. */
+export const MULTI_ARCH_PLATFORMS = ["windows", "linux"] as const;
+export type MultiArchPlatform = (typeof MULTI_ARCH_PLATFORMS)[number];
+
+export function isMultiArchPlatform(platform: DownloadPlatform): platform is MultiArchPlatform {
+  return platform === "windows" || platform === "linux";
+}
+
 /** Public GitHub repository and tag prefixes for app releases. */
 export const GITHUB_DESKTOP_REPO = "Nidus-sh/Nidus";
 export const GITHUB_DESKTOP_TAG_PREFIX = "desktop-v";
@@ -24,7 +40,7 @@ export const DOWNLOAD_PLATFORM_LABELS: Record<DownloadPlatform, string> = {
 export const DOWNLOAD_EXTENSIONS: Record<DownloadPlatform, readonly string[]> = {
   mac: [".dmg", ".pkg", ".zip"],
   windows: [".exe", ".msi", ".msix", ".msixbundle", ".zip"],
-  linux: [".tar.gz", ".appimage", ".deb"],
+  linux: [".flatpak"],
   android: [".apk"],
 };
 

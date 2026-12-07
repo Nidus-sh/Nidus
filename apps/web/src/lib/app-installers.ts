@@ -22,9 +22,7 @@ const TYPE_BY_EXTENSION: Record<string, string> = {
   ".msi": "application/x-msi",
   ".msix": "application/octet-stream",
   ".msixbundle": "application/octet-stream",
-  ".tar.gz": "application/octet-stream",
-  ".appimage": "application/octet-stream",
-  ".deb": "application/octet-stream",
+  ".flatpak": "application/octet-stream",
   ".apk": "application/octet-stream",
 };
 

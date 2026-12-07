@@ -1,10 +1,14 @@
 import { api } from "@itam/convex/api";
 import {
+  DOWNLOAD_ARCH_LABELS,
+  DOWNLOAD_ARCHES,
   DOWNLOAD_PLATFORM_LABELS,
   formatInstallerSize,
   GITHUB_DESKTOP_RELEASES_URL,
   GITHUB_DESKTOP_REPO,
+  isMultiArchPlatform,
   readConvexError,
+  type DownloadArch,
   type DownloadPlatform,
 } from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
@@ -19,6 +23,7 @@ import { Switch } from "~/components/ui/switch";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Table, TableBody, TableCell, TableHead, TableHeader, TableRow } from "~/components/ui/table";
 import { INSTALLER_MAX_BYTES, installerAccept, installerProblem, postInstaller } from "~/lib/app-installers";
 
@@ -53,7 +58,7 @@ function AppsPage() {
                 <InstallerCard
                   key={platform}
                   platform={platform}
-                  current={view.releases.find((release) => release.platform === platform) ?? null}
+                  releases={view.releases.filter((release) => release.platform === platform)}
                   disabled={!view.uploadsEnabled}
                 />
               ))}
@@ -68,7 +73,7 @@ function AppsPage() {
                 <ReleaseLinkCard
                   key={platform}
                   platform={platform}
-                  current={view.releases.find((release) => release.platform === platform && release.externalUrl) ?? null}
+                  releases={view.releases.filter((release) => release.platform === platform && release.externalUrl)}
                 />
               ))}
             </div>
@@ -94,7 +99,10 @@ function AppsPage() {
                     view.releases.map((release) => (
                       <TableRow key={release.id}>
                         <TableCell>{formatWhen(release.publishedAt)}</TableCell>
-                        <TableCell>{DOWNLOAD_PLATFORM_LABELS[release.platform]}</TableCell>
+                        <TableCell>
+                          {DOWNLOAD_PLATFORM_LABELS[release.platform]}
+                          {release.arch ? ` (${release.arch})` : ""}
+                        </TableCell>
                         <TableCell className="font-mono text-xs">{release.version}</TableCell>
                         <TableCell className="max-w-56 truncate">{release.fileName}</TableCell>
                         <TableCell>{release.size == null ? "Linked" : formatInstallerSize(release.size)}</TableCell>
@@ -285,7 +293,8 @@ function AppStoreSection({ current }: { current: string | null }) {
   );
 }
 
-type Current = {
+type ReleaseItem = {
+  arch: DownloadArch | null;
   version: string;
   fileName: string;
   size: number | null;
@@ -293,23 +302,38 @@ type Current = {
   externalUrl: string | null;
   notes: string | null;
   publishedAt: number;
-} | null;
+};
 
-function ReleaseLinkCard({ platform, current }: { platform: DownloadPlatform; current: Current }) {
+function findCurrentRelease(releases: readonly ReleaseItem[], platform: DownloadPlatform, arch: DownloadArch): ReleaseItem | null {
+  if (!isMultiArchPlatform(platform)) return releases[0] ?? null;
+  return releases.find((release) => (release.arch ?? "x64") === arch) ?? null;
+}
+
+function ReleaseLinkCard({ platform, releases }: { platform: DownloadPlatform; releases: readonly ReleaseItem[] }) {
   const label = DOWNLOAD_PLATFORM_LABELS[platform];
+  const multiArch = isMultiArchPlatform(platform);
   const publishLink = useMutation(api.appDownloads.publishLink);
+  const [arch, setArch] = useState<DownloadArch>("x64");
   const [version, setVersion] = useState("");
   const [url, setUrl] = useState("");
   const [notes, setNotes] = useState("");
   const [pending, setPending] = useState(false);
 
+  const current = findCurrentRelease(releases, platform, arch);
+
   const submit = () => {
     if (!version.trim()) return toast.error("Enter the version, such as 1.14.2.");
     if (!url.trim()) return toast.error("Paste the GitHub release file link.");
     setPending(true);
-    void publishLink({ platform, version: version.trim(), url: url.trim(), notes: notes.trim() || undefined })
+    void publishLink({
+      platform,
+      arch: multiArch ? arch : undefined,
+      version: version.trim(),
+      url: url.trim(),
+      notes: notes.trim() || undefined,
+    })
       .then(() => {
-        toast.success(`${label} ${version.trim()} now links to the GitHub release.`);
+        toast.success(`${label}${multiArch ? ` (${arch})` : ""} ${version.trim()} now links to the GitHub release.`);
         setVersion("");
         setUrl("");
         setNotes("");
@@ -331,6 +355,23 @@ function ReleaseLinkCard({ platform, current }: { platform: DownloadPlatform; cu
       </CardHeader>
       <CardContent className="flex flex-col gap-4">
         <div className="grid gap-3">
+          {multiArch ? (
+            <Field>
+              <FieldLabel htmlFor={`${platform}-link-arch`}>Architecture</FieldLabel>
+              <Select value={arch} onValueChange={(value) => setArch(value as DownloadArch)}>
+                <SelectTrigger id={`${platform}-link-arch`} className="w-full">
+                  <SelectValue />
+                </SelectTrigger>
+                <SelectContent>
+                  {DOWNLOAD_ARCHES.map((item) => (
+                    <SelectItem key={item} value={item}>
+                      {DOWNLOAD_ARCH_LABELS[item]}
+                    </SelectItem>
+                  ))}
+                </SelectContent>
+              </Select>
+            </Field>
+          ) : null}
           <Field>
             <FieldLabel htmlFor={`${platform}-link-version`}>Version</FieldLabel>
             <Input id={`${platform}-link-version`} placeholder="0.1.1" value={version} onChange={(event) => setVersion(event.target.value)} />
@@ -360,15 +401,19 @@ function ReleaseLinkCard({ platform, current }: { platform: DownloadPlatform; cu
   );
 }
 
-function InstallerCard({ platform, current, disabled }: { platform: DownloadPlatform; current: Current; disabled: boolean }) {
+function InstallerCard({ platform, releases, disabled }: { platform: DownloadPlatform; releases: readonly ReleaseItem[]; disabled: boolean }) {
   const label = DOWNLOAD_PLATFORM_LABELS[platform];
+  const multiArch = isMultiArchPlatform(platform);
   const uploadUrl = useMutation(api.appDownloads.uploadUrl);
   const publish = useMutation(api.appDownloads.publish);
+  const [arch, setArch] = useState<DownloadArch>("x64");
   const [version, setVersion] = useState("");
   const [notes, setNotes] = useState("");
   const [file, setFile] = useState<File | null>(null);
   const [status, setStatus] = useState<string | null>(null);
   const [pending, setPending] = useState(false);
+
+  const current = findCurrentRelease(releases, platform, arch);
 
   const submit = async () => {
     if (!file) return toast.error("Choose an installer first.");
@@ -381,8 +426,15 @@ function InstallerCard({ platform, current, disabled }: { platform: DownloadPlat
       const { uploadUrl: url } = await uploadUrl({});
       const upload = await postInstaller(platform, file, url, (fraction) => setStatus(`Uploading… ${Math.round(fraction * 100)}%`));
       setStatus("Publishing…");
-      await publish({ platform, version: version.trim(), fileName: file.name, upload, notes: notes.trim() || undefined });
-      toast.success(`${label} ${version.trim()} is now the download.`);
+      await publish({
+        platform,
+        arch: multiArch ? arch : undefined,
+        version: version.trim(),
+        fileName: file.name,
+        upload,
+        notes: notes.trim() || undefined,
+      });
+      toast.success(`${label}${multiArch ? ` (${arch})` : ""} ${version.trim()} is now the download.`);
       setFile(null);
       setVersion("");
       setNotes("");
@@ -410,6 +462,23 @@ function InstallerCard({ platform, current, disabled }: { platform: DownloadPlat
       <CardContent className="flex flex-col gap-4">
         {current?.sha256 ? (
           <p className="break-all font-mono text-xs text-muted-foreground">SHA-256 {current.sha256}</p>
+        ) : null}
+        {multiArch ? (
+          <Field>
+            <FieldLabel htmlFor={`${platform}-arch`}>Architecture</FieldLabel>
+            <Select value={arch} onValueChange={(value) => setArch(value as DownloadArch)}>
+              <SelectTrigger id={`${platform}-arch`} className="w-full">
+                <SelectValue />
+              </SelectTrigger>
+              <SelectContent>
+                {DOWNLOAD_ARCHES.map((item) => (
+                  <SelectItem key={item} value={item}>
+                    {DOWNLOAD_ARCH_LABELS[item]}
+                  </SelectItem>
+                ))}
+              </SelectContent>
+            </Select>
+          </Field>
         ) : null}
         <div className="grid gap-3 sm:grid-cols-2">
           <Field>

@@ -1,5 +1,13 @@
 import { api } from "@itam/convex/api";
-import { DOWNLOAD_PLATFORM_LABELS, formatInstallerSize, readConvexError, type DownloadPlatform } from "@itam/shared";
+import {
+  DOWNLOAD_ARCH_LABELS,
+  DOWNLOAD_ARCHES,
+  DOWNLOAD_PLATFORM_LABELS,
+  formatInstallerSize,
+  readConvexError,
+  type DownloadArch,
+  type DownloadPlatform,
+} from "@itam/shared";
 import { createFileRoute } from "@tanstack/react-router";
 import { useMutation, useQuery } from "convex/react";
 import { Download, Laptop, Monitor, Smartphone, Terminal } from "lucide-react";
@@ -9,6 +17,7 @@ import { AppStoreBadge, AppStoreCredit } from "~/components/app-store-badge";
 import { Page, PageHeader } from "~/components/page-kit";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardFooter, CardHeader, CardTitle } from "~/components/ui/card";
+import { Select, SelectContent, SelectItem, SelectTrigger, SelectValue } from "~/components/ui/select";
 import { Skeleton } from "~/components/ui/skeleton";
 
 export const Route = createFileRoute("/_app/get-apps")({
@@ -53,10 +62,20 @@ function GetAppsPage() {
                 <InstallerCard platform="mac" icon={<Laptop className="size-5" aria-hidden />} release={view.mac} />
               ) : null}
               {view.windowsEnabled ? (
-                <InstallerCard platform="windows" icon={<Monitor className="size-5" aria-hidden />} release={view.windows} />
+                <InstallerCard
+                  platform="windows"
+                  icon={<Monitor className="size-5" aria-hidden />}
+                  release={view.windows}
+                  arches={view.windowsArches}
+                />
               ) : null}
               {view.linuxEnabled ? (
-                <InstallerCard platform="linux" icon={<Terminal className="size-5" aria-hidden />} release={view.linux} />
+                <InstallerCard
+                  platform="linux"
+                  icon={<Terminal className="size-5" aria-hidden />}
+                  release={view.linux}
+                  arches={view.linuxArches}
+                />
               ) : null}
             </>
           ) : (
@@ -82,6 +101,7 @@ function GetAppsPage() {
 }
 
 type Release = {
+  arch: DownloadArch | null;
   version: string;
   fileName: string;
   size: number | null;
@@ -91,14 +111,35 @@ type Release = {
   publishedAt: number;
 } | null;
 
-function InstallerCard({ platform, icon, release }: { platform: DownloadPlatform; icon: ReactNode; release: Release }) {
+type ArchReleases = Record<DownloadArch, Release>;
+
+function archOptionLabel(platform: DownloadPlatform, arch: DownloadArch): string {
+  const base = DOWNLOAD_ARCH_LABELS[arch];
+  return platform === "linux" ? `${base} · Flatpak` : base;
+}
+
+function InstallerCard({
+  platform,
+  icon,
+  release,
+  arches,
+}: {
+  platform: DownloadPlatform;
+  icon: ReactNode;
+  release: Release;
+  arches?: ArchReleases;
+}) {
   const label = DOWNLOAD_PLATFORM_LABELS[platform];
   const link = useMutation(api.appDownloads.downloadLink);
+  const [selectedArch, setSelectedArch] = useState<DownloadArch>(() => (arches && !arches.x64 && arches.arm64 ? "arm64" : "x64"));
   const [pending, setPending] = useState(false);
+
+  const activeRelease = arches ? arches[selectedArch] : release;
+  const activeArch = arches ? selectedArch : undefined;
 
   const download = () => {
     setPending(true);
-    void link({ platform })
+    void link({ platform, arch: activeArch })
       .then(({ url }) => {
         // A fresh link each time: the link expires within a day.
         window.location.assign(url);
@@ -107,8 +148,8 @@ function InstallerCard({ platform, icon, release }: { platform: DownloadPlatform
       .finally(() => setPending(false));
   };
 
-  const details = release
-    ? [`Version ${release.version}`, release.size == null ? "Hosted on GitHub" : formatInstallerSize(release.size)].join(" · ")
+  const details = activeRelease
+    ? [`Version ${activeRelease.version}`, activeRelease.size == null ? "Hosted on GitHub" : formatInstallerSize(activeRelease.size)].join(" · ")
     : "Not published yet.";
 
   return (
@@ -120,26 +161,41 @@ function InstallerCard({ platform, icon, release }: { platform: DownloadPlatform
         <CardDescription>{details}</CardDescription>
       </CardHeader>
       <CardContent className="flex flex-col gap-3 text-sm">
-        {release?.notes ? <p className="text-muted-foreground">{release.notes}</p> : null}
-        {release?.sha256 ? (
+        {arches ? (
+          <Select value={selectedArch} onValueChange={(value) => setSelectedArch(value as DownloadArch)}>
+            <SelectTrigger aria-label={`${label} version`} className="w-full">
+              <SelectValue />
+            </SelectTrigger>
+            <SelectContent>
+              {DOWNLOAD_ARCHES.map((arch) => (
+                <SelectItem key={arch} value={arch}>
+                  {archOptionLabel(platform, arch)}
+                  {arches[arch] ? "" : " (not published)"}
+                </SelectItem>
+              ))}
+            </SelectContent>
+          </Select>
+        ) : null}
+        {activeRelease?.notes ? <p className="text-muted-foreground">{activeRelease.notes}</p> : null}
+        {activeRelease?.sha256 ? (
           <p className="break-all font-mono text-xs text-muted-foreground" title="Compare this with the file you downloaded">
-            SHA-256 {release.sha256}
+            SHA-256 {activeRelease.sha256}
           </p>
         ) : null}
       </CardContent>
       <CardFooter className="flex flex-col items-stretch gap-2">
-        {release?.externalUrl ? (
+        {activeRelease?.externalUrl ? (
           <Button asChild>
-            <a href={release.externalUrl} target="_blank" rel="noopener noreferrer">
+            <a href={activeRelease.externalUrl} target="_blank" rel="noopener noreferrer">
               <Download aria-hidden /> Download for {label}
             </a>
           </Button>
         ) : (
-          <Button type="button" disabled={!release || pending} onClick={download}>
+          <Button type="button" disabled={!activeRelease || pending} onClick={download}>
             <Download aria-hidden /> {pending ? "Starting…" : `Download for ${label}`}
           </Button>
         )}
-        {release ? <p className="text-xs text-muted-foreground">{release.fileName}</p> : null}
+        {activeRelease ? <p className="text-xs text-muted-foreground">{activeRelease.fileName}</p> : null}
       </CardFooter>
     </Card>
   );

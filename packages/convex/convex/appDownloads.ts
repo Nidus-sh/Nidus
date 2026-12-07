@@ -3,6 +3,7 @@ import {
   cleanAppStoreUrl,
   cleanReleaseUrl,
   releaseFileName,
+  DOWNLOAD_ARCHES,
   DOWNLOAD_EXTENSIONS,
   DOWNLOAD_PLATFORM_LABELS,
   DOWNLOAD_PLATFORMS,
@@ -11,11 +12,13 @@ import {
   APP_DIRECT_MAX_BYTES,
   FILE_UPLOAD_TTL_MS,
   isAppStoreUrl,
+  isMultiArchPlatform,
   newFileKey,
   normalizeFileContentType,
   readFileReceipt,
   signedFileUrl,
   signedUploadUrl,
+  type DownloadArch,
   type DownloadPlatform,
 } from "@itam/shared";
 import { v } from "convex/values";
@@ -47,22 +50,30 @@ const SUPERSEDED_DELETE_DELAY_MS = 24 * 60 * 60 * 1000;
 
 type ReleaseRow = Doc<"appReleases">;
 
+function normalizeArch(platform: DownloadPlatform, arch?: DownloadArch): DownloadArch | undefined {
+  return isMultiArchPlatform(platform) ? (arch ?? "x64") : undefined;
+}
+
 /**
- * Clears `fileKey` on every older release for a platform and schedules R2 deletion
- * of those objects. Version history rows stay for auditing; only the old files go.
+ * Clears `fileKey` on every older release for a platform (and architecture slot)
+ * and schedules R2 deletion of those objects. Version history rows stay for
+ * auditing; only the old files go.
  */
 async function pruneSupersededFiles(
   ctx: MutationCtx,
   platform: DownloadPlatform,
   keepId: Id<"appReleases">,
   delayMs: number,
+  arch?: DownloadArch,
 ): Promise<string[]> {
+  const targetArch = normalizeArch(platform, arch);
   const rows = await ctx.db
     .query("appReleases")
     .withIndex("by_platform", (q) => q.eq("platform", platform))
     .collect();
   const keys: string[] = [];
   for (const row of rows) {
+    if (normalizeArch(platform, row.arch) !== targetArch) continue;
     if (row._id !== keepId && row.fileKey) {
       keys.push(row.fileKey);
       await ctx.db.patch(row._id, { fileKey: undefined });
@@ -100,6 +111,7 @@ async function desktopDownloadsEnabled(ctx: QueryCtx | MutationCtx): Promise<boo
 }
 
 const platformValidator = v.union(v.literal("mac"), v.literal("windows"), v.literal("linux"), v.literal("android"));
+const archValidator = v.union(v.literal("x64"), v.literal("arm64"));
 
 /**
  * Per-platform switch. Mac and Android are shown unless turned off; Windows
@@ -123,7 +135,28 @@ const PLATFORM_SETTING = {
   android: "androidDownloadsEnabled",
 } as const satisfies Record<DownloadPlatform, string>;
 
-async function latestRelease(ctx: QueryCtx | MutationCtx, platform: DownloadPlatform): Promise<ReleaseRow | null> {
+async function latestRelease(
+  ctx: QueryCtx | MutationCtx,
+  platform: DownloadPlatform,
+  arch?: DownloadArch,
+): Promise<ReleaseRow | null> {
+  if (isMultiArchPlatform(platform)) {
+    const target = arch ?? "x64";
+    const direct = await ctx.db
+      .query("appReleases")
+      .withIndex("by_platform_arch", (q) => q.eq("platform", platform).eq("arch", target))
+      .order("desc")
+      .first();
+    if (target !== "x64") return direct;
+    const legacy = await ctx.db
+      .query("appReleases")
+      .withIndex("by_platform_arch", (q) => q.eq("platform", platform).eq("arch", undefined))
+      .order("desc")
+      .first();
+    if (!direct) return legacy;
+    if (!legacy) return direct;
+    return direct.publishedAt >= legacy.publishedAt ? direct : legacy;
+  }
   return await ctx.db
     .query("appReleases")
     .withIndex("by_platform", (q) => q.eq("platform", platform))
@@ -135,6 +168,7 @@ function summarize(row: ReleaseRow | null) {
   if (!row) return null;
   return {
     platform: row.platform,
+    arch: row.arch ?? null,
     version: row.version,
     fileName: row.fileName,
     size: row.size ?? null,
@@ -162,8 +196,10 @@ export const downloads = query({
     const showLinux = on && (await platformEnabled(ctx, "linux"));
     const showAndroid = await platformEnabled(ctx, "android");
     const mac = showMac ? await latestRelease(ctx, "mac") : null;
-    const windows = showWindows ? await latestRelease(ctx, "windows") : null;
-    const linux = showLinux ? await latestRelease(ctx, "linux") : null;
+    const windowsX64 = showWindows ? await latestRelease(ctx, "windows", "x64") : null;
+    const windowsArm64 = showWindows ? await latestRelease(ctx, "windows", "arm64") : null;
+    const linuxX64 = showLinux ? await latestRelease(ctx, "linux", "x64") : null;
+    const linuxArm64 = showLinux ? await latestRelease(ctx, "linux", "arm64") : null;
     const android = showAndroid ? await latestRelease(ctx, "android") : null;
     return {
       appStoreUrl: await appStoreLink(ctx),
@@ -173,8 +209,10 @@ export const downloads = query({
       linuxEnabled: showLinux,
       androidEnabled: showAndroid,
       mac: summarize(mac),
-      windows: summarize(windows),
-      linux: summarize(linux),
+      windows: summarize(windowsX64 ?? windowsArm64),
+      windowsArches: { x64: summarize(windowsX64), arm64: summarize(windowsArm64) },
+      linux: summarize(linuxX64 ?? linuxArm64),
+      linuxArches: { x64: summarize(linuxX64), arm64: summarize(linuxArm64) },
       android: summarize(android),
     };
   },
@@ -185,7 +223,10 @@ export const downloads = query({
  * never served from the query cache, where it could outlive its expiry.
  */
 export const downloadLink = mutation({
-  args: { platform: platformValidator },
+  args: {
+    platform: platformValidator,
+    arch: v.optional(archValidator),
+  },
   handler: async (ctx, args) => {
     await requireActor(ctx);
     if (args.platform !== "android" && !(await desktopDownloadsEnabled(ctx))) {
@@ -194,7 +235,7 @@ export const downloadLink = mutation({
     if (!(await platformEnabled(ctx, args.platform))) {
       throw itamError("NOT_FOUND", "That app is not published yet.");
     }
-    const row = await latestRelease(ctx, args.platform);
+    const row = await latestRelease(ctx, args.platform, args.arch);
     if (!row) {
       throw itamError("NOT_FOUND", "That app is not published yet.");
     }
@@ -217,6 +258,7 @@ export const downloadLink = mutation({
 export const publishLink = mutation({
   args: {
     platform: platformValidator,
+    arch: v.optional(archValidator),
     version: v.string(),
     url: v.string(),
     notes: v.optional(v.string()),
@@ -235,9 +277,11 @@ export const publishLink = mutation({
     if (notes && notes.length > NOTES_MAX) {
       throw itamError("BAD_REQUEST", `Release notes are limited to ${NOTES_MAX} characters.`);
     }
+    const arch = normalizeArch(args.platform, args.arch);
     const now = Date.now();
     const id = await ctx.db.insert("appReleases", {
       platform: args.platform,
+      arch,
       version,
       fileName: releaseFileName(url),
       externalUrl: url,
@@ -245,13 +289,13 @@ export const publishLink = mutation({
       publishedAt: now,
       publishedBy: operator.email,
     });
-    await pruneSupersededFiles(ctx, args.platform, id, SUPERSEDED_DELETE_DELAY_MS);
+    await pruneSupersededFiles(ctx, args.platform, id, SUPERSEDED_DELETE_DELAY_MS, arch);
     await writeAudit(ctx, {
       actorOperatorId: operator._id,
       action: "platform.app_linked",
       entityTable: "appReleases",
       entityId: id,
-      afterJson: JSON.stringify({ platform: args.platform, version, url }),
+      afterJson: JSON.stringify({ platform: args.platform, arch, version, url }),
     });
     return { id, version };
   },
@@ -441,6 +485,7 @@ export const uploadUrl = mutation({
 export const publish = mutation({
   args: {
     platform: platformValidator,
+    arch: v.optional(archValidator),
     version: v.string(),
     fileName: v.string(),
     upload: v.string(),
@@ -476,9 +521,11 @@ export const publish = mutation({
     if (already.some((row) => row.fileKey === receipt.key)) {
       throw itamError("CONFLICT", "That file is already published.");
     }
+    const arch = normalizeArch(args.platform, args.arch);
     const now = Date.now();
     const id = await ctx.db.insert("appReleases", {
       platform: args.platform,
+      arch,
       version,
       fileKey: receipt.key,
       fileName,
@@ -489,31 +536,35 @@ export const publish = mutation({
       publishedAt: now,
       publishedBy: operator.email,
     });
-    await pruneSupersededFiles(ctx, args.platform, id, SUPERSEDED_DELETE_DELAY_MS);
+    await pruneSupersededFiles(ctx, args.platform, id, SUPERSEDED_DELETE_DELAY_MS, arch);
     await writeAudit(ctx, {
       actorOperatorId: operator._id,
       action: "platform.app_published",
       entityTable: "appReleases",
       entityId: id,
-      afterJson: JSON.stringify({ platform: args.platform, version, fileName, size: receipt.size, sha256: receipt.sha256 }),
+      afterJson: JSON.stringify({ platform: args.platform, arch, version, fileName, size: receipt.size, sha256: receipt.sha256 }),
     });
     return { id, version };
   },
 });
 
 /**
- * Deletes R2 files for any already-superseded releases across every platform,
- * keeping each platform's latest build intact. Run manually via Convex CLI if needed.
+ * Deletes R2 files for any already-superseded releases across every platform
+ * and architecture slot, keeping each latest build intact. Run manually via
+ * Convex CLI if needed.
  */
 export const pruneOldFiles = internalMutation({
   args: {},
   handler: async (ctx) => {
     let deleted = 0;
     for (const platform of DOWNLOAD_PLATFORMS) {
-      const latest = await latestRelease(ctx, platform);
-      if (!latest) continue;
-      const keys = await pruneSupersededFiles(ctx, platform, latest._id, 0);
-      deleted += keys.length;
+      const arches: (DownloadArch | undefined)[] = isMultiArchPlatform(platform) ? [...DOWNLOAD_ARCHES] : [undefined];
+      for (const arch of arches) {
+        const latest = await latestRelease(ctx, platform, arch);
+        if (!latest) continue;
+        const keys = await pruneSupersededFiles(ctx, platform, latest._id, 0, arch);
+        deleted += keys.length;
+      }
     }
     return { deleted };
   },
@@ -541,6 +592,7 @@ export const assertOperator = internalQuery({
 
 const syncedReleaseValidator = v.object({
   platform: platformValidator,
+  arch: v.optional(archValidator),
   version: v.string(),
   fileName: v.string(),
   externalUrl: v.string(),
@@ -552,7 +604,7 @@ const syncedReleaseValidator = v.object({
 
 /**
  * Records desktop releases synced from GitHub (`Nidus-sh/Nidus`). Skips any
- * platform that is already on the same release or a newer version.
+ * platform/arch slot that is already on the same release or a newer version.
  */
 export const applyGitHubReleases = internalMutation({
   args: {
@@ -560,17 +612,16 @@ export const applyGitHubReleases = internalMutation({
     actorOperatorId: v.optional(v.id("platformOperators")),
   },
   handler: async (ctx, args) => {
-    const updated: DownloadPlatform[] = [];
-    const skipped: DownloadPlatform[] = [];
+    const updatedSet = new Set<DownloadPlatform>();
+    const seenSet = new Set<DownloadPlatform>();
     const now = Date.now();
     for (const entry of args.releases) {
-      const latest = await latestRelease(ctx, entry.platform);
+      seenSet.add(entry.platform);
+      const arch = normalizeArch(entry.platform, entry.arch);
+      const latest = await latestRelease(ctx, entry.platform, arch);
       if (latest) {
         const cmp = compareVersions(entry.version, latest.version);
-        if (cmp < 0) {
-          skipped.push(entry.platform);
-          continue;
-        }
+        if (cmp < 0) continue;
         if (
           cmp === 0 &&
           latest.externalUrl === entry.externalUrl &&
@@ -578,12 +629,12 @@ export const applyGitHubReleases = internalMutation({
           latest.size === entry.size &&
           latest.sha256 === entry.sha256
         ) {
-          skipped.push(entry.platform);
           continue;
         }
       }
       const id = await ctx.db.insert("appReleases", {
         platform: entry.platform,
+        arch,
         version: entry.version,
         fileName: entry.fileName,
         externalUrl: entry.externalUrl,
@@ -593,7 +644,7 @@ export const applyGitHubReleases = internalMutation({
         publishedAt: now,
         publishedBy: "github",
       });
-      await pruneSupersededFiles(ctx, entry.platform, id, SUPERSEDED_DELETE_DELAY_MS);
+      await pruneSupersededFiles(ctx, entry.platform, id, SUPERSEDED_DELETE_DELAY_MS, arch);
       await writeAudit(ctx, {
         actorOperatorId: args.actorOperatorId,
         action: "platform.app_synced_github",
@@ -601,6 +652,7 @@ export const applyGitHubReleases = internalMutation({
         entityId: id,
         afterJson: JSON.stringify({
           platform: entry.platform,
+          arch,
           version: entry.version,
           fileName: entry.fileName,
           url: entry.externalUrl,
@@ -608,8 +660,10 @@ export const applyGitHubReleases = internalMutation({
           sha256: entry.sha256,
         }),
       });
-      updated.push(entry.platform);
+      updatedSet.add(entry.platform);
     }
+    const updated = [...updatedSet];
+    const skipped = [...seenSet].filter((platform) => !updatedSet.has(platform));
     return { updated, skipped };
   },
 });
