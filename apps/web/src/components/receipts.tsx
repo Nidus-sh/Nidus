@@ -15,7 +15,7 @@ import { ChevronRight, Download, FileSignature, Send, ShoppingCart, TabletSmartp
 import { useCallback, useEffect, useState } from "react";
 import { toast } from "sonner";
 import { CheckField } from "~/components/check-field";
-import { OptionSelect } from "~/components/option-select";
+import { LocationCombobox } from "~/components/location-picker";
 import { PersonPicker, type PickedPerson } from "~/components/person-picker";
 import { Section, TableFrame, TableMessage, clickableRow, formatDate } from "~/components/page-kit";
 import { SignaturePad } from "~/components/signature-pad";
@@ -831,7 +831,11 @@ function CartStockRow({
   const onChange = (patch: Partial<CartStock>) => onPatch(line.stockItemId, patch);
   const detail = useQuery(api.stock.get, { stockItemId: line.stockItemId as Id<"stockItems"> });
   const balances = (detail?.balances ?? []).filter((row) => row.quantity > 0);
-  const options = balances.map((row) => ({ value: row.locationId, label: `${row.locationName ?? "Unknown location"} · ${row.quantity} on hand` }));
+  const locationOptions = balances.map((row) => ({
+    id: row.locationId,
+    name: row.locationName ?? "Unknown location",
+    detail: `${row.quantity} on hand`,
+  }));
   const available = balances.find((row) => row.locationId === line.fromLocationId)?.quantity;
 
   // Start from the location holding the most, once the balances load.
@@ -867,11 +871,12 @@ function CartStockRow({
       </Field>
       <Field>
         <FieldLabel htmlFor={`cart-from-${line.stockItemId}`}>From</FieldLabel>
-        <OptionSelect
+        <LocationCombobox
           id={`cart-from-${line.stockItemId}`}
           value={line.fromLocationId}
           onValueChange={(value) => onChange({ fromLocationId: value })}
-          options={options}
+          locations={locationOptions}
+          loading={detail === undefined}
           placeholder={balances.length === 0 ? "Nothing on hand" : "Pick a location"}
         />
         {invalid ? (

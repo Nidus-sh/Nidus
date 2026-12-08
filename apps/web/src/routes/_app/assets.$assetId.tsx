@@ -564,9 +564,9 @@ function AssetDetailPage() {
                           id="assign-location"
                           value={holderLocationId}
                           onValueChange={setHolderLocationId}
-                          placeholder={locationChoices === undefined ? "Loading…" : "Choose a location"}
+                          placeholder="Choose a location"
                           locations={locationChoices?.locations ?? []}
-                          label={(location) => (location.path ? `${location.path} · ${location.name}` : location.name)}
+                          loading={locationChoices === undefined}
                         />
                       </Field>
                       <Button type="submit" disabled={!canAssign || !holderLocationId || asset.isArchived}>

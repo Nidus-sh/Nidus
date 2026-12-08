@@ -4,6 +4,7 @@ import { useMutation, useQuery } from "convex/react";
 import { useMemo, useState, type FormEvent } from "react";
 import { toast } from "sonner";
 import { LocationForm } from "~/components/location-form";
+import { LocationCombobox, type LocationOption } from "~/components/location-picker";
 import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import { Dialog, DialogContent, DialogDescription, DialogHeader, DialogTitle } from "~/components/ui/dialog";
@@ -187,8 +188,9 @@ function NewCategoryDialog({
 }
 
 /**
- * A location select with a "New location…" choice at the end. The dialog is the
- * full location form (kind, parent, code), and the new location is selected.
+ * A searchable location picker with a "New location…" choice at the bottom.
+ * The dialog is the full location form (kind, parent, code), and the new
+ * location is selected right away.
  */
 export function LocationPicker({
   id,
@@ -197,41 +199,60 @@ export function LocationPicker({
   locations,
   noneLabel,
   placeholder = "Choose a location",
-  label = (row) => row.name,
+  label,
   canCreate = true,
   ariaLabel,
+  disabled,
+  loading,
   className,
 }: {
   id?: string;
   value: string;
   onValueChange: (value: string) => void;
-  locations: readonly (Choice & { path?: string })[];
-  /** When set, the select offers an empty choice with this label. */
+  locations: readonly LocationOption[];
+  /** When set, the picker offers an empty choice with this label. */
   noneLabel?: string;
   placeholder?: string;
-  label?: (row: Choice & { path?: string }) => string;
+  label?: (row: LocationOption) => string;
   canCreate?: boolean;
   ariaLabel?: string;
+  disabled?: boolean;
+  loading?: boolean;
   className?: string;
 }) {
   const [creating, setCreating] = useState(false);
+  const [draftName, setDraftName] = useState("");
   return (
     <>
-      <OptionSelect
+      <LocationCombobox
         id={id}
         ariaLabel={ariaLabel}
         className={className}
         value={value}
         placeholder={placeholder}
-        onValueChange={(next) => (next === NEW ? setCreating(true) : onValueChange(next))}
-        options={[
-          ...(noneLabel !== undefined ? [{ value: "", label: noneLabel }] : []),
-          ...locations.map((row) => ({ value: row.id, label: label(row) })),
-          ...(canCreate ? [{ value: NEW, label: "New location…" }] : []),
-        ]}
+        noneLabel={noneLabel}
+        label={label}
+        disabled={disabled}
+        loading={loading}
+        onValueChange={onValueChange}
+        locations={locations}
+        onCreate={
+          canCreate
+            ? (typed) => {
+                setDraftName(typed);
+                setCreating(true);
+              }
+            : undefined
+        }
       />
       {canCreate ? (
-        <Dialog open={creating} onOpenChange={setCreating}>
+        <Dialog
+          open={creating}
+          onOpenChange={(next) => {
+            setCreating(next);
+            if (!next) setDraftName("");
+          }}
+        >
           <DialogContent className="max-h-[90dvh] overflow-y-auto">
             <DialogHeader>
               <DialogTitle>New location</DialogTitle>
@@ -239,9 +260,14 @@ export function LocationPicker({
             </DialogHeader>
             {creating ? (
               <NewLocationForm
-                onCancel={() => setCreating(false)}
+                initialName={draftName}
+                onCancel={() => {
+                  setCreating(false);
+                  setDraftName("");
+                }}
                 onCreated={(locationId) => {
                   setCreating(false);
+                  setDraftName("");
                   onValueChange(locationId);
                 }}
               />
@@ -253,7 +279,15 @@ export function LocationPicker({
   );
 }
 
-function NewLocationForm({ onCreated, onCancel }: { onCreated: (locationId: string) => void; onCancel: () => void }) {
+function NewLocationForm({
+  initialName,
+  onCreated,
+  onCancel,
+}: {
+  initialName?: string;
+  onCreated: (locationId: string) => void;
+  onCancel: () => void;
+}) {
   const locations = useQuery(api.locations.list, {});
   const tree = useMemo(() => treeOrder(locations?.locations ?? []), [locations]);
   if (locations === undefined) {
@@ -266,7 +300,7 @@ function NewLocationForm({ onCreated, onCancel }: { onCreated: (locationId: stri
   return (
     // The dialog can sit inside another form; keep the location form's submit to itself.
     <div onSubmit={(event) => event.stopPropagation()}>
-      <LocationForm locations={tree} onSaved={onCreated} onCancel={onCancel} />
+      <LocationForm locations={tree} initialName={initialName} onSaved={onCreated} onCancel={onCancel} />
     </div>
   );
 }

@@ -22,6 +22,7 @@ import { StockEditForm } from "~/components/stock-edit-form";
 import { CheckField } from "~/components/check-field";
 import { OptionSelect } from "~/components/option-select";
 import { LocationPicker } from "~/components/catalog-pickers";
+import type { LocationOption } from "~/components/location-picker";
 import { NoAccountBadge, PersonPicker, type PickedPerson } from "~/components/person-picker";
 import {
   DetailList,
@@ -643,7 +644,7 @@ function MoveForm({
   canIssueAsAssets,
 }: {
   stockItemId: string;
-  locations: Array<{ id: string; name: string }>;
+  locations: readonly LocationOption[];
   /** The category is "Asset and stock" and the viewer may create and assign assets. */
   canIssueAsAssets: boolean;
 }) {
@@ -688,7 +689,6 @@ function MoveForm({
   const needsFrom = movementType === "issue" || movementType === "transfer";
   const needsTo = movementType !== "issue";
   const ledgerTypes = STOCK_MOVEMENT_TYPES.filter((value) => value !== "transfer" && value !== "count");
-  const locationOptions = locations.map((location) => ({ value: location.id, label: location.name }));
   return (
     <form
       className="grid gap-3 rounded-lg border p-4"
@@ -782,7 +782,14 @@ function MoveForm({
       {needsFrom ? (
         <Field>
           <FieldLabel htmlFor="move-from">From</FieldLabel>
-          <OptionSelect id="move-from" value={fromLocationId} onValueChange={setFromLocationId} options={locationOptions} />
+          <LocationPicker
+            id="move-from"
+            value={fromLocationId}
+            onValueChange={setFromLocationId}
+            placeholder="Choose a location"
+            canCreate={false}
+            locations={locations}
+          />
         </Field>
       ) : null}
       {movementType === "issue" ? (

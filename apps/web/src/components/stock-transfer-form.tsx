@@ -3,13 +3,15 @@ import { readConvexError } from "@itam/shared";
 import { useMutation } from "convex/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
+import { LocationPicker } from "~/components/catalog-pickers";
+import type { LocationOption } from "~/components/location-picker";
 import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Input } from "~/components/ui/input";
 
 type StockChoice = { id: string; sku: string; name: string };
-type LocationChoice = { id: string; name: string; path: string };
+type LocationChoice = LocationOption;
 
 export function StockTransferForm({
   items,
@@ -75,7 +77,7 @@ export function StockTransferForm({
             options={items.map((item) => ({ value: item.id, label: `${item.sku} · ${item.name}` }))}
           />
         </Field>
-        <LocationField id="xfer-from" label="From" value={fromLocationId} onChange={setFromLocationId} locations={locations} />
+        <LocationField id="xfer-from" label="From" value={fromLocationId} onChange={setFromLocationId} locations={locations} canCreate={false} />
         <LocationField id="xfer-to" label="To" value={toLocationId} onChange={setToLocationId} locations={locations} />
         <Field>
           <FieldLabel htmlFor="xfer-expected">Expected</FieldLabel>
@@ -109,24 +111,24 @@ function LocationField({
   value,
   onChange,
   locations,
+  canCreate = true,
 }: {
   id: string;
   label: string;
   value: string;
   onChange: (value: string) => void;
   locations: LocationChoice[];
+  canCreate?: boolean;
 }) {
   return (
     <Field>
       <FieldLabel htmlFor={id}>{label}</FieldLabel>
-      <OptionSelect
+      <LocationPicker
         id={id}
         value={value}
         onValueChange={onChange}
-        options={locations.map((location) => ({
-          value: location.id,
-          label: `${location.path} · ${location.name}`,
-        }))}
+        locations={locations}
+        canCreate={canCreate}
       />
     </Field>
   );

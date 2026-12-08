@@ -13,6 +13,7 @@ import { useMutation } from "convex/react";
 import { useState } from "react";
 import { toast } from "sonner";
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
+import { LocationCombobox } from "~/components/location-picker";
 import { OptionSelect } from "~/components/option-select";
 import { Button } from "~/components/ui/button";
 import { Field, FieldDescription, FieldLabel } from "~/components/ui/field";
@@ -29,17 +30,19 @@ type TreeRow = LocationRow & { depth: number; trail: string[] };
 export function LocationForm({
   locations,
   location,
+  initialName,
   onSaved,
   onCancel,
 }: {
   locations: TreeRow[];
   location?: TreeRow;
+  initialName?: string;
   onSaved: (locationId: string) => void;
   onCancel?: () => void;
 }) {
   const create = useMutation(api.locations.create);
   const update = useMutation(api.locations.update);
-  const [name, setName] = useState(location?.name ?? "");
+  const [name, setName] = useState(location?.name ?? initialName ?? "");
   const [code, setCode] = useState(location?.code ?? "");
   const [parentId, setParentId] = useState(location?.parentId ?? "");
   const [kind, setKind] = useState<LocationKind>(location?.kind ?? "room");
@@ -115,18 +118,13 @@ export function LocationForm({
         </Field>
         <Field>
           <FieldLabel htmlFor="location-parent">Inside</FieldLabel>
-          <OptionSelect
+          <LocationCombobox
             id="location-parent"
             value={parentId}
             onValueChange={setParentId}
             placeholder="Top level"
-            options={[
-              { value: "", label: "Top level" },
-              ...parents.map((row) => ({
-                value: row.id,
-                label: [...row.trail, row.name].join(" / "),
-              })),
-            ]}
+            noneLabel="Top level"
+            locations={parents}
           />
         </Field>
       </div>

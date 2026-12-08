@@ -3,7 +3,6 @@ import { readConvexError } from "@itam/shared";
 import { useMutation, useQuery } from "convex/react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
-import { OptionSelect } from "~/components/option-select";
 import { LocationPicker } from "~/components/catalog-pickers";
 import { Button } from "~/components/ui/button";
 import { Field, FieldLabel } from "~/components/ui/field";
@@ -60,18 +59,14 @@ export function AssetTransferForm({
           {assigned ? <p>This asset stays assigned. The transfer only changes its location.</p> : null}
           <Field>
             <FieldLabel htmlFor="found-at">Found at</FieldLabel>
-            <OptionSelect
+            <LocationPicker
               id="found-at"
               value={foundAt}
               onValueChange={setFoundAt}
               placeholder="Unassigned"
-              options={[
-                { value: "", label: "Unassigned" },
-                ...(locations?.locations ?? []).map((location) => ({
-                  value: location.id,
-                  label: `${location.path} · ${location.name}`,
-                })),
-              ]}
+              noneLabel="Unassigned"
+              locations={locations?.locations ?? []}
+              loading={locations === undefined}
             />
           </Field>
           <Field>
@@ -80,9 +75,9 @@ export function AssetTransferForm({
               id="move-to"
               value={toLocationId}
               onValueChange={setToLocationId}
-              placeholder="Select"
+              placeholder="Choose a location"
               locations={locations?.locations ?? []}
-              label={(location) => `${location.path} · ${location.name}`}
+              loading={locations === undefined}
             />
           </Field>
           <Button type="submit" disabled={archived || !toLocationId}>

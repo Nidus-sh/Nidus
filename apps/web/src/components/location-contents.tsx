@@ -6,7 +6,7 @@ import { Plus, X } from "lucide-react";
 import { useRef, useState } from "react";
 import { toast } from "sonner";
 import { ItemSearchPicker, type ItemHit } from "~/components/item-search-picker";
-import { OptionSelect } from "~/components/option-select";
+import { LocationCombobox } from "~/components/location-picker";
 import { Section, TableFrame, TableMessage, clickableRow } from "~/components/page-kit";
 import { AssetStatusBadge } from "~/components/status-badges";
 import { Button } from "~/components/ui/button";
@@ -325,17 +325,17 @@ function AddStockDialog({
         <div className="grid grid-cols-[minmax(0,1fr)_7rem] gap-3">
           <Field>
             <FieldLabel htmlFor="add-stock-source">From</FieldLabel>
-            <OptionSelect
+            <LocationCombobox
               id="add-stock-source"
-              value={source}
-              onValueChange={setSource}
-              options={[
-                { value: RECEIVE, label: "New stock (receipt)" },
-                ...sources.map((row) => ({
-                  value: row.locationId,
-                  label: `${row.locationName ?? "Another location"} (${row.quantity} on hand)`,
-                })),
-              ]}
+              value={source === RECEIVE ? "" : source}
+              onValueChange={(next) => setSource(next || RECEIVE)}
+              noneLabel="New stock (receipt)"
+              placeholder="New stock (receipt)"
+              locations={sources.map((row) => ({
+                id: row.locationId,
+                name: row.locationName ?? "Another location",
+                detail: `${row.quantity} on hand`,
+              }))}
             />
           </Field>
           <Field>

@@ -371,7 +371,7 @@ export function LinkAssetInventoryDialog({
                   onValueChange={setLocationId}
                   placeholder="Choose a location"
                   locations={activeLocations}
-                  label={(loc) => (loc.path ? `${loc.path} · ${loc.name}` : loc.name)}
+                  loading={locations === undefined}
                 />
                 {selectedId && stockDetail && locationId ? (
                   <FieldDescription>

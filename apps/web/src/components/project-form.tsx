@@ -5,6 +5,7 @@ import { useMutation, useQuery } from "convex/react";
 import { X } from "lucide-react";
 import { useState } from "react";
 import { toast } from "sonner";
+import { LocationPicker } from "~/components/catalog-pickers";
 import { ExtraFieldsEditor } from "~/components/extra-fields-editor";
 import { MoneyFields, moneyDraft, readMoney } from "~/components/money-fields";
 import { OptionSelect } from "~/components/option-select";
@@ -176,14 +177,13 @@ export function ProjectForm({ initial, onDone }: { initial: ProjectDraft; onDone
 
       <Field>
         <FieldLabel htmlFor="project-location">Locations</FieldLabel>
-        <OptionSelect
+        <LocationPicker
           id="project-location"
           value=""
-          placeholder={locations === undefined ? "Loading locations…" : "Add a location"}
+          placeholder="Add a location"
+          loading={locations === undefined}
           onValueChange={(value) => value && !draft.locationIds.includes(value) && set("locationIds", [...draft.locationIds, value])}
-          options={(locations?.locations ?? [])
-            .filter((row) => !draft.locationIds.includes(row.id))
-            .map((row) => ({ value: row.id, label: row.path }))}
+          locations={(locations?.locations ?? []).filter((row) => !draft.locationIds.includes(row.id))}
         />
         <FieldDescription>People limited to some locations see a project when one of its locations is theirs.</FieldDescription>
         {draft.locationIds.length > 0 ? (
