@@ -1,0 +1,71 @@
+<?xml version="1.0" encoding="UTF-8"?>
+<component type="desktop-application">
+  <id>sh.nidus.app.prod</id>
+  <metadata_license>CC0-1.0</metadata_license>
+  <project_license>BUSL-1.1</project_license>
+
+  <name>Nidus for IT</name>
+  <summary>IT asset and inventory management</summary>
+  <developer id="sh.nidus">
+    <name>Nidus</name>
+  </developer>
+
+  <description>
+    <p>Nidus for IT is the desktop app for Nidus (nidus.sh), multi-tenant IT asset and inventory management built by IT, for IT.</p>
+    <p>Keep your Nidus workspace in its own dedicated desktop window with keyboard shortcuts, native notifications, and automatic update checks:</p>
+    <ul>
+      <li>Track hardware assets, stock inventory, locations, people, and software licenses</li>
+      <li>Manage check-in and check-out custody, signed staff receipts, and audit history</li>
+      <li>Scan asset tags and labels, generate reports, and sync devices from MDM and directory sources</li>
+      <li>Sign in with Microsoft Entra SSO or password across company workspaces</li>
+    </ul>
+  </description>
+
+  <launchable type="desktop-id">sh.nidus.app.prod.desktop</launchable>
+
+  <branding>
+    <color type="primary" scheme_preference="light">#f4f4f5</color>
+    <color type="primary" scheme_preference="dark">#18181b</color>
+  </branding>
+
+  <screenshots>
+    <screenshot type="default">
+      <caption>Nidus — Asset and inventory management for IT teams</caption>
+      <image type="source" width="1200" height="630">https://nidus.sh/og-image.png</image>
+    </screenshot>
+  </screenshots>
+
+  <url type="homepage">https://nidus.sh</url>
+  <url type="help">https://nidus.sh/doc</url>
+  <url type="bugtracker">https://github.com/Nidus-sh/Nidus/issues</url>
+  <url type="contact">https://nidus.sh/contact</url>
+  <url type="vcs-browser">https://github.com/Nidus-sh/Nidus</url>
+
+  <categories>
+    <category>Office</category>
+    <category>Utility</category>
+  </categories>
+
+  <keywords>
+    <keyword>IT</keyword>
+    <keyword>ITAM</keyword>
+    <keyword>assets</keyword>
+    <keyword>inventory</keyword>
+    <keyword>Nidus</keyword>
+  </keywords>
+
+  <recommends>
+    <control>keyboard</control>
+    <control>pointing</control>
+  </recommends>
+
+  <requires>
+    <display_length compare="ge">768</display_length>
+  </requires>
+
+  <content_rating type="oars-1.1" />
+
+  <releases>
+    <release version="2.0.2" date="2026-12-08" />
+  </releases>
+</component>

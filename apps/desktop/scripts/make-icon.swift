@@ -28,6 +28,21 @@ context.restoreGState()
 context.addPath(path)
 context.clip()
 context.draw(art, in: shape)
-let rep = NSBitmapImageRep(cgImage: context.makeImage()!)
+let masterImage = context.makeImage()!
+let rep = NSBitmapImageRep(cgImage: masterImage)
 try! rep.representation(using: .png, properties: [:])!.write(to: output)
 print("Wrote \(output.path)")
+
+// Flatpak forbids icons larger than 512x512, so also write the hicolor PNG set.
+let iconsDir = here.appending(path: "build/icons")
+try! FileManager.default.createDirectory(at: iconsDir, withIntermediateDirectories: true)
+for px in [16, 32, 48, 64, 128, 256, 512] {
+    let scaled = CGContext(data: nil, width: px, height: px, bitsPerComponent: 8, bytesPerRow: 0,
+                           space: CGColorSpace(name: CGColorSpace.sRGB)!, bitmapInfo: CGImageAlphaInfo.premultipliedLast.rawValue)!
+    scaled.interpolationQuality = .high
+    scaled.draw(masterImage, in: CGRect(x: 0, y: 0, width: px, height: px))
+    let scaledRep = NSBitmapImageRep(cgImage: scaled.makeImage()!)
+    let dest = iconsDir.appending(path: "\(px)x\(px).png")
+    try! scaledRep.representation(using: .png, properties: [:])!.write(to: dest)
+}
+print("Wrote \(iconsDir.path)")

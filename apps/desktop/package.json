@@ -15,7 +15,7 @@
     "test": "node --test \"test/*.test.js\"",
     "native:mac": "sh native/invoice-reader/build.sh",
     "dist:mac": "sh scripts/dist-mac.sh",
-    "dist:linux": "electron-builder --linux flatpak --publish never",
+    "dist:linux": "node scripts/dist-linux.mjs",
     "dist:win": "electron-builder --win --publish never",
     "icon": "xcrun swift scripts/make-icon-layers.swift && xcrun swift scripts/make-icon.swift",
     "prestart": "node scripts/dev-bundle.mjs",
@@ -69,7 +69,7 @@
         }
       ],
       "category": "Office",
-      "icon": "build/icon.png",
+      "icon": "build/icons",
       "maintainer": "Nidus <support@nidus.sh>",
       "synopsis": "IT asset and inventory management"
     },

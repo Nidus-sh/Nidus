@@ -173,14 +173,26 @@ jobs:
       - name: Install Flatpak build tools and runtimes
         run: |
           sudo apt-get update
-          sudo apt-get install -y flatpak flatpak-builder elfutils
-          flatpak remote-add --user --if-not-exists flathub https://flathub.org/repo/flathub.flatpakrepo
+          sudo apt-get install -y flatpak flatpak-builder elfutils appstream
+          flatpak remote-add --user --if-not-exists flathub https://dl.flathub.org/repo/flathub.flatpakrepo
           flatpak install --user --noninteractive --arch=${{ matrix.flatpak_arch }} flathub \
             org.freedesktop.Platform//25.08 \
             org.freedesktop.Sdk//25.08 \
             org.electronjs.Electron2.BaseApp//25.08
+      - name: Validate AppStream metadata
+        run: appstreamcli validate --pedantic --explain --no-net build/flatpak/sh.nidus.app.prod.metainfo.xml
       - name: Build Flatpak (${{ matrix.arch }})
-        run: npx electron-builder --linux flatpak --${{ matrix.arch }} --publish never
+        run: node scripts/dist-linux.mjs --${{ matrix.arch }}
+      - name: Verify Flatpak installs and exports metadata
+        run: |
+          set -euo pipefail
+          bundle=$(ls dist/nidus-desktop-*-linux-${{ matrix.arch }}.flatpak | head -1)
+          flatpak install --user --noninteractive "$bundle"
+          flatpak info --user sh.nidus.app.prod
+          export_dir="$HOME/.local/share/flatpak/app/sh.nidus.app.prod/current/active/export"
+          test -f "$export_dir/share/applications/sh.nidus.app.prod.desktop"
+          test -f "$export_dir/share/app-info/xmls/sh.nidus.app.prod.xml.gz"
+          test -f "$export_dir/share/app-info/icons/flatpak/128x128/sh.nidus.app.prod.png"
       - uses: actions/upload-artifact@v4
         with:
           name: nidus-desktop-linux-${{ matrix.arch }}-${{ needs.plan.outputs.build_key }}
