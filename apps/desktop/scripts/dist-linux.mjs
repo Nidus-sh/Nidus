@@ -224,8 +224,8 @@ function main() {
     ];
     run("flatpak-builder", builderArgs, workDir);
 
-    const appInfoXml = path.join(buildDir, "export", "share", "app-info", "xmls", `${appId}.xml.gz`);
-    const appInfoIcon = path.join(buildDir, "export", "share", "app-info", "icons", "flatpak", "128x128", `${appId}.png`);
+    const appInfoXml = path.join(buildDir, "files", "share", "app-info", "xmls", `${appId}.xml.gz`);
+    const appInfoIcon = path.join(buildDir, "files", "share", "app-info", "icons", "flatpak", "128x128", `${appId}.png`);
     if (!fs.existsSync(appInfoXml)) {
       throw new Error(`AppStream composition did not produce ${appInfoXml}`);
     }

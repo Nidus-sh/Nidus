@@ -189,10 +189,11 @@ jobs:
           bundle=$(ls dist/nidus-desktop-*-linux-${{ matrix.arch }}.flatpak | head -1)
           flatpak install --user --noninteractive "$bundle"
           flatpak info --user sh.nidus.app.prod
-          export_dir="$HOME/.local/share/flatpak/app/sh.nidus.app.prod/current/active/export"
-          test -f "$export_dir/share/applications/sh.nidus.app.prod.desktop"
-          test -f "$export_dir/share/app-info/xmls/sh.nidus.app.prod.xml.gz"
-          test -f "$export_dir/share/app-info/icons/flatpak/128x128/sh.nidus.app.prod.png"
+          app_dir="$HOME/.local/share/flatpak/app/sh.nidus.app.prod/current/active"
+          test -f "$app_dir/export/share/applications/sh.nidus.app.prod.desktop"
+          test -f "$app_dir/export/share/metainfo/sh.nidus.app.prod.metainfo.xml"
+          test -f "$app_dir/files/share/app-info/xmls/sh.nidus.app.prod.xml.gz"
+          test -f "$app_dir/files/share/app-info/icons/flatpak/128x128/sh.nidus.app.prod.png"
       - uses: actions/upload-artifact@v4
         with:
           name: nidus-desktop-linux-${{ matrix.arch }}-${{ needs.plan.outputs.build_key }}
