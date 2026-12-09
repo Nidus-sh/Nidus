@@ -193,6 +193,7 @@ jobs:
           test -f "$app_dir/export/share/applications/sh.nidus.app.prod.desktop"
           test -f "$app_dir/export/share/metainfo/sh.nidus.app.prod.metainfo.xml"
           test -f "$app_dir/files/share/app-info/xmls/sh.nidus.app.prod.xml.gz"
+          zcat "$app_dir/files/share/app-info/xmls/sh.nidus.app.prod.xml.gz" | grep -q '<screenshots>'
           test -f "$app_dir/files/share/app-info/icons/flatpak/128x128/sh.nidus.app.prod.png"
       - uses: actions/upload-artifact@v4
         with:

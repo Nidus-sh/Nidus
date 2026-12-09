@@ -30,8 +30,16 @@
 
   <screenshots>
     <screenshot type="default">
-      <caption>Nidus — Asset and inventory management for IT teams</caption>
-      <image type="source" width="1200" height="630">https://nidus.sh/og-image.png</image>
+      <caption>Dashboard with active asset counts, approvals, and book value</caption>
+      <image type="source" width="1024" height="640">https://raw.githubusercontent.com/Nidus-sh/Nidus/main/apps/desktop/build/flatpak/screenshots/dashboard.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Assets directory with status, assignee, and location tracking</caption>
+      <image type="source" width="1024" height="739">https://raw.githubusercontent.com/Nidus-sh/Nidus/main/apps/desktop/build/flatpak/screenshots/assets.png</image>
+    </screenshot>
+    <screenshot>
+      <caption>Stock inventory with per-location counts and low-stock alerts</caption>
+      <image type="source" width="1024" height="739">https://raw.githubusercontent.com/Nidus-sh/Nidus/main/apps/desktop/build/flatpak/screenshots/inventory.png</image>
     </screenshot>
   </screenshots>
 
@@ -66,6 +74,7 @@
   <content_rating type="oars-1.1" />
 
   <releases>
+    <release version="2.0.3" date="2026-12-09" />
     <release version="2.0.2" date="2026-12-08" />
   </releases>
 </component>

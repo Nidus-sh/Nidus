@@ -42,7 +42,15 @@ test("AppStream metainfo XML has complete metadata for GNOME Software", () => {
   assert.match(xml, /<project_license>BUSL-1\.1<\/project_license>/);
   assert.match(xml, /<developer id="sh\.nidus">/);
   assert.match(xml, new RegExp(`<launchable type="desktop-id">${appId.replace(/\./g, "\\.")}\\.desktop</launchable>`));
-  assert.match(xml, /<screenshots>[\s\S]*<image[^>]*>https:\/\/nidus\.sh\/og-image\.png<\/image>/);
+  for (const name of ["dashboard.png", "assets.png", "inventory.png"]) {
+    const file = path.join(desktopDir, "build", "flatpak", "screenshots", name);
+    assert.ok(fs.existsSync(file), `Missing screenshot ${file}`);
+    const { width, height } = pngSize(file);
+    assert.match(
+      xml,
+      new RegExp(`<image type="source" width="${width}" height="${height}">https://raw\\.githubusercontent\\.com/Nidus-sh/Nidus/main/apps/desktop/build/flatpak/screenshots/${name}</image>`),
+    );
+  }
   assert.match(xml, /<url type="homepage">https:\/\/nidus\.sh<\/url>/);
   assert.match(xml, /<content_rating type="oars-1\.1"\s*\/>/);
   assert.match(xml, /<recommends>[\s\S]*<control>keyboard<\/control>[\s\S]*<control>pointing<\/control>/);
