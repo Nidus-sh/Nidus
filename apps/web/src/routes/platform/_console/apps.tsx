@@ -41,7 +41,7 @@ function AppsPage() {
     <Page>
       <PageHeader
         title="Apps"
-        description="The App Store link for iPhone and iPad, the Android APK, and the Mac, Windows and Linux downloads people get from their Get apps page. Windows stays hidden until its switch is on."
+        description="The App Store link for iPhone and iPad, the Android APK, and the Mac, Windows and Linux downloads shown on the marketing Download page and the signed-in Get apps page. Windows and Linux stay hidden until their switches are on."
       />
       {view ? (
         <>
@@ -142,7 +142,7 @@ function DownloadsToggle({ enabled }: { enabled: boolean }) {
           <p className="text-sm font-medium">Desktop downloads</p>
           <p className="text-sm text-muted-foreground">
             {enabled
-              ? "The Mac, Windows and Linux apps are shown on the Get apps page and can be downloaded."
+              ? "The Mac, Windows and Linux apps are shown on the Download and Get apps pages and can be downloaded."
               : "Paused: Mac, Windows and Linux downloads are hidden and cannot be downloaded. Uploads are kept, so turning this back on restores them."}
           </p>
         </div>

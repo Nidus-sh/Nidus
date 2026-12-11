@@ -45,9 +45,9 @@ export function MarketingHome() {
         <div className="wrap">
           <div className="hero-text">
             <div className="hero__c">
-              <a className="pill" href="/doc">
-                <span>Nidus for iPhone, iPad and Mac</span>
-                <span className="muted">Read the docs</span>
+              <a className="pill" href="/download">
+                <span>Nidus for iPhone, iPad, Android, Mac, Windows and Linux</span>
+                <span className="muted">Download the apps</span>
               </a>
               <h1 id="hero-h">
                 Asset and inventory software for IT
@@ -62,6 +62,9 @@ export function MarketingHome() {
                 </a>
                 <a className="btn btn--secondary" href="/demo">
                   Try the live demo
+                </a>
+                <a className="btn btn--secondary" href="/download">
+                  Download the apps
                 </a>
               </div>
               <InviteNote />
@@ -259,6 +262,7 @@ export function MarketingHome() {
               </a>
               <ul className="nx-icons" aria-label="Apps and file formats">
                 <li><img className="ic ic-40 ic-ink" src="/kit/icons/apple.svg" alt="iPhone, iPad and Mac apps" width={33} height={40} /></li>
+                <li><img className="ic ic-40" src="/kit/icons/microsoft-windows-icon.svg" alt="Windows app" width={40} height={40} /></li>
                 <li><img className="ic ic-40" src="/kit/icons/xlsx.svg" alt="Excel export" width={40} height={40} /></li>
                 <li><img className="ic ic-40" src="/kit/icons/pdf2.svg" alt="PDF reports" width={40} height={40} /></li>
                 <li><img className="ic ic-40" src="/kit/icons/teams.svg" alt="Microsoft Teams alerts" width={40} height={37} /></li>

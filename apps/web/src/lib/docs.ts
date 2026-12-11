@@ -74,7 +74,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Nidus emails you a link. Open it to create the company: you are signed in as its owner on your new address, and the dashboard shows a short **Get started** checklist (add a location, add an asset, invite a teammate). The subdomain is not reserved until you open the link, and the link works once and for 24 hours.",
           ),
           p(
-            "In the Nidus app for iPhone, iPad, and Mac, tap **Create a company** on the sign-in screen and fill in the same details. The app always starts the 14-day Business trial. Open the emailed link on the same device and the app signs you in; if the email is on another device, paste the link into the app instead.",
+            "In the Nidus app for iPhone, iPad, and Android, tap **Create a company** on the sign-in screen and fill in the same details. The app always starts the 14-day Business trial. Open the emailed link on the same device and the app signs you in; if the email is on another device, paste the link into the app instead.",
           ),
           note(
             "Everyone signs in with email and password to start. Microsoft Entra single sign-on can be set up later under **Administration → Entra**. If signup is closed, the page says so; use **Request access** on nidus.sh and we will set up your company.",
@@ -243,27 +243,27 @@ export const DOC_PAGES: readonly DocPage[] = [
     group: "start",
     title: "Phone, tablet, and desktop",
     summary:
-      "Use Nidus on the go: install the web app, get the iPhone and iPad app from the App Store, or use the desktop app on a Mac, Windows, or Linux.",
+      "Use Nidus on any device: install the web app, get the phone and tablet app for iPhone, iPad, and Android, or install the desktop app for Mac, Windows, and Linux.",
     sections: [
       {
         id: "install",
-        heading: "Install the web app or the iPhone app",
+        heading: "Install the web app or get a native app",
         blocks: [
           p(
-            "Nidus works in any modern browser and can be installed like an app. In Chrome or Edge, open the user menu and choose **Install app**. On an iPhone or iPad in Safari, tap **Share**, then **Add to Home Screen**. You can also get the iPhone and iPad app from the App Store: open **Get apps** from your user menu.",
+            "Nidus works in any modern browser and can be installed like an app. In Chrome or Edge, open the user menu and choose **Install app**. On an iPhone or iPad in Safari, tap **Share**, then **Add to Home Screen**. To install the native apps for iPhone, iPad, Android, Mac, Windows, or Linux, visit the [Download page](/download) or open **Get apps** from your user menu.",
           ),
         ],
       },
       {
         id: "ios",
-        heading: "The iPhone and iPad app",
+        heading: "The phone and tablet app (iPhone, iPad, and Android)",
         blocks: [
           p("The native Nidus app signs in to the same company and shows the same data. It is built for work away from a desk:"),
           list(
             "Scan asset tags, SKUs, and location labels with the camera.",
-            "Look up and assign assets, issue stock, and take photos.",
-            "Log trips (by distance, odometer, or GPS) and time. If you have no signal, trips and time are saved on the phone and sent later.",
-            "On an iPad, a sidebar shows the list and the record side by side.",
+            "Look up and assign assets, issue stock, collect signatures, and take photos.",
+            "Log trips (by distance, odometer, or GPS) and time. Active GPS trips show a Live Activity on iPhone and an ongoing notification on Android. If you have no signal, trips and time are saved on the phone and sent later.",
+            "On iPad, Android tablets, and foldables, a sidebar shows the list and the record side by side.",
           ),
           note("Platform and company administration stays on the web."),
         ],
@@ -272,10 +272,11 @@ export const DOC_PAGES: readonly DocPage[] = [
         id: "desktop",
         heading: "The desktop app (Mac, Windows, and Linux)",
         blocks: [
-          p("**Nidus for IT** is Nidus in its own window, with every page of the web app. It keeps you signed in, remembers where you were, and updates itself: when a new version is out, a bar at the top offers **Update and restart**."),
+          p("**Nidus for IT** is Nidus in its own window, with every page of the web app. It runs on Mac, Windows (x64 and ARM64), and Linux (x64 and ARM64 Flatpak). It keeps you signed in, remembers where you were, and updates itself on Mac and Windows: when a new version is out, a bar at the top offers **Update and restart**."),
           list(
             "**Read invoices on a Mac**: on a Mac with Apple Intelligence, **Read invoice** reads the file on the Mac itself, so no AI key is needed and the file isn't sent anywhere to be read.",
             "**Use your iPhone as the camera**: on **Scan**, a Mac picks your iPhone (Continuity Camera) when it is nearby, locked, and signed in to the same Apple Account. On any computer, choose another camera from the list next to **Stop camera**; your choice is remembered.",
+            "**Install on Linux**: download the `.flatpak` bundle for x64 or ARM64 and run `flatpak install <file>.flatpak` (or open it in your software center).",
           ),
           note("If you used the earlier Mac app, it updates to the new one by itself. Sign in once more after the update."),
         ],
@@ -285,10 +286,10 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Get the apps",
         blocks: [
           p(
-            "Open the user menu and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Android (APK), Mac, Windows (x64 and ARM64), and Linux Flatpak (x64 and ARM64) downloads are on the same page, with the version and a SHA-256 checksum for each file.",
+            "Open the [Download page](/download) on nidus.sh, or open the user menu inside Nidus and choose **Get apps**. On iPhone or iPad, choose **Download on the App Store**. Android (APK), Mac, Windows (x64 and ARM64), and Linux Flatpak (x64 and ARM64) downloads are on the same page, with the version and a SHA-256 checksum for each file.",
           ),
           p(
-            "To check a download, compare its checksum with the one on the page. On a Mac, run `shasum -a 256` on the file in Terminal. On Windows, run `certutil -hashfile <file> SHA256` in PowerShell.",
+            "To check a download, compare its checksum with the one on the page. On a Mac, run `shasum -a 256 <file>` in Terminal. On Windows, run `certutil -hashfile <file> SHA256` in PowerShell. On Linux, run `sha256sum <file>`.",
           ),
         ],
       },
@@ -484,7 +485,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "**Receipts** lists every receipt, newest first, for people who can see People. Search by the person's name or email, the receipt's reference (such as AB12-CD34), or an item's asset tag, serial, SKU or name, and filter by status.",
           ),
           p(
-            "In the iPhone and iPad app, open **Receipts** from Home, the sidebar, or the button at the top of **People**. **Mine** shows the receipts you were asked to sign.",
+            "In the phone and tablet app, open **Receipts** from Home, the sidebar, or the button at the top of **People**. **Mine** shows the receipts you were asked to sign.",
           ),
         ],
       },
@@ -493,7 +494,7 @@ export const DOC_PAGES: readonly DocPage[] = [
         heading: "Signing in person",
         blocks: [
           p(
-            "When the person is with you, they can sign on your device instead: a phone or tablet browser, a computer, or the Nidus app on iPhone, iPad and Mac.",
+            "When the person is with you, they can sign on your device instead: a phone or tablet browser, a computer, or the Nidus app on phone, tablet, or desktop.",
           ),
           list(
             "In **Request receipt**, choose **Sign on this device**. In **Check out**, choose **Check out and sign here**. When you assign an asset, tick **Email them a receipt to sign** and then **They're here: sign it on this device instead**. In the app, open the person and tap **Sign a receipt on this device**, or turn on **Sign a receipt on this device now** when you assign.",
@@ -688,7 +689,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Locations nest: a site holds rooms, a room holds shelves, a shelf holds bins. Give each a short **code** for its `LOC:` label. Open a location to see everything in it and below it, and print its label.",
           ),
           p(
-            "A location's page lists the **assets** and the **stock** on hand there and in every location under it. Choose **Add assets** to pick one or more assets by tag, serial, or name and move them in. Each one is recorded as a transfer and keeps its holder. Choose **Add stock** to receive new units there, or to move units in from another location that has them. The iPhone, iPad, and Mac app has the same lists and actions on a location.",
+            "A location's page lists the **assets** and the **stock** on hand there and in every location under it. Choose **Add assets** to pick one or more assets by tag, serial, or name and move them in. Each one is recorded as a transfer and keeps its holder. Choose **Add stock** to receive new units there, or to move units in from another location that has them. The phone, tablet, and desktop apps have the same lists and actions on a location.",
           ),
           p(
             "Give a site its street **address**. The address opens in Maps, and trips to that location use it to work out the driving distance.",
@@ -1223,8 +1224,8 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Enter the distance, or odometer start and end. Add up to 10 stops between From and To.",
             "Tick **Round trip** to double it.",
             "Add tolls or parking, and photos of receipts or the odometer.",
-            "On the iPhone app, **GPS** counts the distance while you drive. Only the distance and place names are saved.",
-            "On the iPhone app, tap From, To, or a stop to pick a company location or type an address (Apple Maps suggests matches). Once every place is set, the driving distance is filled in for you; **Calculate driving distance** works it out again.",
+            "On the phone app (iPhone and Android), **GPS** counts the distance while you drive. Only the distance and place names are saved.",
+            "On the phone app, tap From, To, or a stop to pick a company location or type an address. Once every place is set, the driving distance is filled in for you; **Calculate driving distance** works it out again.",
             "On the web, pick company locations or type addresses, then choose **Calculate driving distance**. Apple Maps fills in each leg. Either way, the trip notes say when the distance came from Apple Maps.",
           ),
           p(
@@ -1458,7 +1459,7 @@ export const DOC_PAGES: readonly DocPage[] = [
             "Link (Stripe) is the seller of record for Nidus subscriptions. Receipts, invoices, and trial reminders come from Link, and the charge shows on your card statement as `LINK.COM* NIDUS`. You can also see your order and manage the subscription at [link.com](https://link.com), and Link support can help with payment questions.",
           ),
           p(
-            "In the Nidus app for iPhone, iPad, and Mac, owners and admins open **Account → Plan & billing** to see the plan, trial, usage, and add-ons, and to subscribe through the App Store: Starter monthly or yearly, and Team or Business monthly. Team and Business yearly are bought on the web, because Apple's price ceiling is below their yearly price. App Store plans are billed to the Apple account that buys them and renew until you cancel in that account's Subscriptions settings (or **Manage subscription** in the app). **Restore purchases** applies a plan bought on another device. Add-ons for Starter and Team are bought on the web. If the app does not list plans to buy, in-app purchase is not available yet; choose a plan on the web instead.",
+            "In the Nidus app for iPhone and iPad, owners and admins open **Account → Plan & billing** to see the plan, trial, usage, and add-ons, and to subscribe through the App Store: Starter monthly or yearly, and Team or Business monthly. Team and Business yearly are bought on the web, because Apple's price ceiling is below their yearly price. App Store plans are billed to the Apple account that buys them and renew until you cancel in that account's Subscriptions settings (or **Manage subscription** in the app). **Restore purchases** applies a plan bought on another device. Add-ons for Starter and Team are bought on the web. If the app does not list plans to buy, in-app purchase is not available yet; choose a plan on the web instead.",
           ),
           p(
             "A company pays through one of the two at a time. While Stripe bills it, the app sends you to the web to change the plan. While the App Store bills it, the web Billing page says so and plan changes happen in the app. To switch, cancel the current subscription and choose again once it ends.",

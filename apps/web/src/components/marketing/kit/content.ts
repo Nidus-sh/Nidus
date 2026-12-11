@@ -13,7 +13,7 @@ export const homeFaq: Faq[] = [
   },
   {
     q: "Which apps are there?",
-    a: "The web app, an iPhone and iPad app for scanning and counts, and a Mac app with the full dashboard. Each signs in to your company the same way.",
+    a: "The web app, phone and tablet apps for iPhone, iPad and Android for scanning and counts, and a desktop app for Mac, Windows and Linux with the full dashboard. Each signs in to your company the same way.",
   },
   {
     q: "What happens over the asset limit?",

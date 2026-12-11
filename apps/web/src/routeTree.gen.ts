@@ -17,6 +17,7 @@ import { Route as AccessDeniedRouteImport } from './routes/access-denied'
 import { Route as AuthErrorRouteImport } from './routes/auth-error'
 import { Route as ContactRouteImport } from './routes/contact'
 import { Route as DemoRouteImport } from './routes/demo'
+import { Route as DownloadRouteImport } from './routes/download'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
 import { Route as HelpRouteImport } from './routes/help'
 import { Route as ManifestDotwebmanifestRouteImport } from './routes/manifest[.]webmanifest'
@@ -172,6 +173,11 @@ const ContactRoute = ContactRouteImport.update({
 const DemoRoute = DemoRouteImport.update({
   id: '/demo',
   path: '/demo',
+  getParentRoute: () => rootRouteImport,
+} as any)
+const DownloadRoute = DownloadRouteImport.update({
+  id: '/download',
+  path: '/download',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -780,6 +786,7 @@ export interface FileRoutesByFullPath {
   '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
   '/demo': typeof DemoRoute
+  '/download': typeof DownloadRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -906,6 +913,7 @@ export interface FileRoutesByTo {
   '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
   '/demo': typeof DemoRoute
+  '/download': typeof DownloadRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -1033,6 +1041,7 @@ export interface FileRoutesById {
   '/auth-error': typeof AuthErrorRoute
   '/contact': typeof ContactRoute
   '/demo': typeof DemoRoute
+  '/download': typeof DownloadRoute
   '/forgot-password': typeof ForgotPasswordRoute
   '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
@@ -1161,6 +1170,7 @@ export interface FileRouteTypes {
     | '/auth-error'
     | '/contact'
     | '/demo'
+    | '/download'
     | '/forgot-password'
     | '/help'
     | '/manifest.webmanifest'
@@ -1287,6 +1297,7 @@ export interface FileRouteTypes {
     | '/auth-error'
     | '/contact'
     | '/demo'
+    | '/download'
     | '/forgot-password'
     | '/help'
     | '/manifest.webmanifest'
@@ -1413,6 +1424,7 @@ export interface FileRouteTypes {
     | '/auth-error'
     | '/contact'
     | '/demo'
+    | '/download'
     | '/forgot-password'
     | '/help'
     | '/manifest.webmanifest'
@@ -1541,6 +1553,7 @@ export interface RootRouteChildren {
   AuthErrorRoute: typeof AuthErrorRoute
   ContactRoute: typeof ContactRoute
   DemoRoute: typeof DemoRoute
+  DownloadRoute: typeof DownloadRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
   HelpRoute: typeof HelpRoute
   ManifestDotwebmanifestRoute: typeof ManifestDotwebmanifestRoute
@@ -1638,6 +1651,13 @@ declare module '@tanstack/react-router' {
       path: '/demo'
       fullPath: '/demo'
       preLoaderRoute: typeof DemoRouteImport
+      parentRoute: typeof rootRouteImport
+    }
+    '/download': {
+      id: '/download'
+      path: '/download'
+      fullPath: '/download'
+      preLoaderRoute: typeof DownloadRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -2747,6 +2767,7 @@ const rootRouteChildren: RootRouteChildren = {
   AuthErrorRoute: AuthErrorRoute,
   ContactRoute: ContactRoute,
   DemoRoute: DemoRoute,
+  DownloadRoute: DownloadRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
   HelpRoute: HelpRoute,
   ManifestDotwebmanifestRoute: ManifestDotwebmanifestRoute,
