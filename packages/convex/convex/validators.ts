@@ -78,6 +78,8 @@ import {
   DISTANCE_UNITS,
   ENTRY_STATUSES,
   PROJECT_ASSET_ROLES,
+  SUITE_APP_KEYS,
+  type SuiteAppKey,
   PROJECT_LINK_KINDS,
   PROJECT_STATUSES,
   VEHICLE_OWNERSHIP,
@@ -177,6 +179,8 @@ export const extraField = v.object({
   value: v.string(),
 });
 
+export const suiteAppKey = literals(SUITE_APP_KEYS);
+
 export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof roleKey>, RoleKey>>,
   Expect<Equal<Infer<typeof permission>, Permission>>,
@@ -215,4 +219,5 @@ export type SchemaValidatorChecks = [
   Expect<Equal<Infer<typeof locationScope>, LocationScope>>,
   Expect<Equal<Infer<typeof membershipSource>, MembershipSource>>,
   Expect<Equal<Infer<typeof exportKind>, ExportKind>>,
+  Expect<Equal<Infer<typeof suiteAppKey>, SuiteAppKey>>,
 ];

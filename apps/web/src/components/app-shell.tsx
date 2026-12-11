@@ -56,6 +56,7 @@ import {
 import { useCompanyModules } from "~/lib/features";
 import { GlobalSearchProvider, SearchTrigger } from "~/components/global-search";
 import { InboxBellButton, InboxNavBadge } from "~/components/inbox-badge";
+import { SuiteAppSwitcher } from "~/components/suite-app-switcher";
 import { DemoExitDialog, demoFeedbackSent } from "~/components/demo-exit-dialog";
 import { DemoTourCard, useDemoTour } from "~/components/demo-tour";
 import { InstallAppMenuItem, IosInstallDialog, useInstallAction } from "~/components/pwa";
@@ -129,7 +130,7 @@ export function AppShell({
   const { install, hintOpen, setHintOpen } = useInstallAction();
   const tabs = mobileTabItems(visible);
   const sections = navSections(visible);
-  const appTitle = company?.brandName ?? "Nidus";
+  const appTitle = company?.brandName ?? "Nidus Assets";
   const isDemo = demo;
   const [demoExitOpen, setDemoExitOpen] = useState(false);
   // Ask for feedback on the way out, unless this browser already sent some.
@@ -163,7 +164,7 @@ export function AppShell({
           <div className="flex items-center gap-1 group-data-[collapsible=icon]:flex-col">
             <SidebarMenu className="min-w-0 flex-1 group-data-[collapsible=icon]:flex-none">
             <SidebarMenuItem>
-              <SidebarMenuButton asChild size="lg" tooltip={company?.brandName ?? "Nidus"}>
+              <SidebarMenuButton asChild size="lg" tooltip={company?.brandName ?? "Nidus Assets"}>
                 <Link to="/dashboard">
                   <CompanyLogo
                     className="size-8"
@@ -174,7 +175,7 @@ export function AppShell({
                   />
                   <span className="grid flex-1 text-left leading-tight">
                     <span className="truncate font-mono text-[11px] tracking-[0.18em] text-sidebar-primary uppercase">
-                      {company?.brandName ?? "Nidus"}
+                      {company?.brandName ?? "Nidus Assets"}
                     </span>
                     <span className="truncate text-sm font-medium">{company?.name ?? "Asset operations"}</span>
                   </span>
@@ -183,6 +184,7 @@ export function AppShell({
             </SidebarMenuItem>
             </SidebarMenu>
             {/* In the desktop app the toggle sits in the page header instead, as in shadcn's inset layout. */}
+            <SuiteAppSwitcher className="max-md:size-10" />
             {desktopKind ? null : <SidebarTrigger className="shrink-0 max-md:size-10" aria-label="Toggle navigation" />}
           </div>
           <SidebarSearch />
@@ -272,6 +274,7 @@ function MobileTopBar({
         <span className="truncate text-xs text-muted-foreground">{companyName}</span>
       </div>
       <SearchTrigger compact className="ml-auto" />
+      <SuiteAppSwitcher />
       {showInbox ? <InboxBellButton /> : null}
     </header>
   );

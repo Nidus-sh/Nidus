@@ -6,6 +6,7 @@ import {
   billingStatus,
   taxExemptKind,
   planKey,
+  suiteAppKey,
   companyFeature,
   distanceUnit,
   entryStatus,
@@ -160,6 +161,11 @@ export default defineSchema({
      * started checklist. Cleared when the owner dismisses it.
      */
     onboardingOpen: v.optional(v.boolean()),
+    /**
+     * Nidus Suite apps enabled for this company (e.g. `assets`, `pdf`).
+     * Unset defaults to `["assets"]` so existing tenants require no migration.
+     */
+    enabledApps: v.optional(v.array(suiteAppKey)),
     createdAt: v.number(),
     updatedAt: v.number(),
   })

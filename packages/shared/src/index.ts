@@ -160,6 +160,13 @@ export {
   type PasskeyCeremony,
 } from "./passkey";
 export {
+  ASSETS_APP_SUBDOMAIN,
+  TENANT_SCOPED_APP_SEGMENTS,
+  assetsCompanyUrl,
+  extractCompanyFromAssetsPath,
+  isAssetsAppHost,
+  isTenantScopedAppPath,
+  legacySubdomainRedirectUrl,
   resolveHostWithPreview,
   resolveRequestHost,
   safeDecodeURIComponent,
@@ -710,3 +717,10 @@ export {
   type PlaySubscriptionSnapshot,
   type PlaySubscriptionState,
 } from "./playBilling";
+export {
+  SUITE_APP_KEYS,
+  SUITE_APP_DETAILS,
+  resolveEnabledSuiteApps,
+  type SuiteAppKey,
+  type SuiteAppDetail,
+} from "./suiteApps";

@@ -23,6 +23,10 @@
       "custom_domain": true
     },
     {
+      "pattern": "assets.nidus.sh",
+      "custom_domain": true
+    },
+    {
       "pattern": "*.nidus.sh/*",
       "zone_name": "nidus.sh"
     }
@@ -34,6 +38,8 @@
   "vars": {
     "VITE_SITE_URL": "https://nidus.sh",
     "VITE_APEX_DOMAIN": "nidus.sh",
+    // Flip to "true" once assets.nidus.sh DNS is live to 301-redirect <company>.nidus.sh/* -> assets.nidus.sh/<company>/*.
+    "VITE_LEGACY_SUBDOMAIN_REDIRECT": "false",
     // Contact form notifications (/api/contact). Set CONTACT_TO_EMAIL as a
     // Worker secret (`wrangler secret put CONTACT_TO_EMAIL`) to a verified
     // Email Routing destination address on this account. The sender must be
