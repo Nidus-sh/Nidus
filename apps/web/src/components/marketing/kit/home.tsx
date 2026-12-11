@@ -63,9 +63,6 @@ export function MarketingHome() {
                 <a className="btn btn--secondary" href="/demo">
                   Try the live demo
                 </a>
-                <a className="btn btn--secondary" href="/download">
-                  Download the apps
-                </a>
               </div>
               <InviteNote />
             </div>
