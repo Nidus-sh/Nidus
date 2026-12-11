@@ -1,4 +1,5 @@
 import * as Crypto from "expo-crypto";
+import * as SecureStore from "expo-secure-store";
 import { type Backend, ssoOrigin, usesUniversalLinkCallback } from "./backend";
 import { isCancelled } from "./safety";
 
@@ -146,6 +147,60 @@ export function microsoftStartUrl(backend: Backend, slug: string, challenge: str
 
 export function microsoftCallbackUrl(backend: Backend) {
   return usesUniversalLinkCallback(backend) ? "https://nidus.sh/mobile/sso/callback" : "nidus://sso";
+}
+
+const PENDING_SSO_KEY = "nidus.pendingSso";
+const PENDING_SSO_KEYCHAIN = { keychainService: "sh.nidus.app.session" } as const;
+const PENDING_SSO_TTL_MS = 10 * 60 * 1000;
+
+export type PendingSso = {
+  verifier: string;
+  backendId: Backend["id"];
+  callbackUrl: string;
+  startedAt: number;
+};
+
+let pendingSsoMemory: PendingSso | null = null;
+
+/** Saves the in-flight PKCE verifier so Android sign-in survives MFA app switches and process restarts. */
+export async function savePendingSso(pending: PendingSso) {
+  pendingSsoMemory = pending;
+  await SecureStore.setItemAsync(PENDING_SSO_KEY, JSON.stringify(pending), PENDING_SSO_KEYCHAIN).catch(() => undefined);
+}
+
+/** Reads and clears the in-flight PKCE verifier (single use, 10-minute window). */
+export async function consumePendingSso(): Promise<PendingSso | null> {
+  let pending = pendingSsoMemory;
+  pendingSsoMemory = null;
+  const raw = await SecureStore.getItemAsync(PENDING_SSO_KEY, PENDING_SSO_KEYCHAIN).catch(() => null);
+  await SecureStore.deleteItemAsync(PENDING_SSO_KEY, PENDING_SSO_KEYCHAIN).catch(() => undefined);
+  if (!pending && raw) {
+    try {
+      const parsed = JSON.parse(raw) as Partial<PendingSso>;
+      if (
+        typeof parsed.verifier === "string" &&
+        (parsed.backendId === "production" || parsed.backendId === "development") &&
+        typeof parsed.callbackUrl === "string" &&
+        typeof parsed.startedAt === "number"
+      ) {
+        pending = {
+          verifier: parsed.verifier,
+          backendId: parsed.backendId,
+          callbackUrl: parsed.callbackUrl,
+          startedAt: parsed.startedAt,
+        };
+      }
+    } catch {
+      pending = null;
+    }
+  }
+  if (!pending || Date.now() - pending.startedAt > PENDING_SSO_TTL_MS) return null;
+  return pending;
+}
+
+export async function clearPendingSso() {
+  pendingSsoMemory = null;
+  await SecureStore.deleteItemAsync(PENDING_SSO_KEY, PENDING_SSO_KEYCHAIN).catch(() => undefined);
 }
 
 export async function exchangeMicrosoftCode(backend: Backend, code: string, verifier: string) {

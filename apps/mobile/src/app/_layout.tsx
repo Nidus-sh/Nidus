@@ -3,8 +3,10 @@ import { DarkTheme, DefaultTheme, ThemeProvider as NavigationThemeProvider, Stac
 import * as SplashScreen from "expo-splash-screen";
 import { StatusBar } from "expo-status-bar";
 import { type ReactNode, useEffect, useMemo } from "react";
+import { Platform } from "react-native";
 import { GestureHandlerRootView } from "react-native-gesture-handler";
 import { KeyboardProvider } from "react-native-keyboard-controller";
+import { isAnySsoCallback } from "~/lib/safety";
 import { SessionProvider, signupToken, useSession } from "~/lib/session";
 import { ThemeProvider, useTheme } from "~/lib/theme";
 
@@ -81,6 +83,23 @@ function Gate() {
     if (token) session.setPendingSignupToken(token);
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [url]);
+
+  // Android Microsoft sign-in returns here via deep link (both warm onNewIntent and cold start).
+  useEffect(() => {
+    if (Platform.OS !== "android") return;
+    const handle = (incoming: string | null) => {
+      if (!incoming || !isAnySsoCallback(incoming)) return;
+      session.setPendingSsoUrl(incoming);
+    };
+    const initial = Linking.getLinkingURL();
+    if (initial && isAnySsoCallback(initial)) {
+      Linking.clearInitialURL();
+      handle(initial);
+    }
+    const sub = Linking.addEventListener("url", (event) => handle(event.url));
+    return () => sub.remove();
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
 
 
   const signedIn = phase === "signedIn";

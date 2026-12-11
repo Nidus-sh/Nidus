@@ -1,5 +1,6 @@
 import AsyncStorage from "@react-native-async-storage/async-storage";
 import Constants from "expo-constants";
+import { Platform } from "react-native";
 import { cleanCompanySlug } from "./safety";
 
 /**
@@ -78,7 +79,13 @@ export function ssoOrigin(backend: Backend, slug: string) {
   return backend.id === "production" ? `https://${cleanCompanySlug(slug)}.nidus.sh` : "http://127.0.0.1:43123";
 }
 
-/** Production returns through the https App Link / Universal Link only this app can claim. */
+/**
+ * Production iOS returns through the https Universal Link only this app can claim.
+ * Android uses `nidus://sso` because Chrome Custom Tabs often keeps same-origin
+ * redirects (`nidus.sh/api/auth/mobile/sso/finish` → `nidus.sh/mobile/sso/callback`)
+ * inside the browser instead of dispatching an App Link; the code is still bound
+ * to this device's PKCE verifier and signed `nidus_mobile_sso` cookie.
+ */
 export function usesUniversalLinkCallback(backend: Backend) {
-  return backend.id === "production";
+  return Platform.OS === "ios" && backend.id === "production";
 }

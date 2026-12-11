@@ -4,8 +4,10 @@ import {
   cleanCompanySlug,
   countDraftKey,
   endsSession,
+  isAnySsoCallback,
   isCancelled,
   isSsoCallback,
+  isSsoCallbackPath,
   mailtoUrl,
   signupToken,
   singleFlight,
@@ -59,6 +61,21 @@ describe("deep links", () => {
     expect(isSsoCallback("nidus://sso?code=x", prod)).toBe(false);
     expect(isSsoCallback("nidus://sso?code=x", "nidus://sso")).toBe(true);
     expect(isSsoCallback("evil://sso?code=x", "nidus://sso")).toBe(false);
+  });
+
+  it("recognizes Microsoft sign-in return links and router paths", () => {
+    expect(isAnySsoCallback("nidus://sso?code=x")).toBe(true);
+    expect(isAnySsoCallback("https://nidus.sh/mobile/sso/callback?code=x")).toBe(true);
+    expect(isAnySsoCallback("https://evil.sh/mobile/sso/callback?code=x")).toBe(false);
+    expect(isAnySsoCallback("nidus://shortcut/trip-start")).toBe(false);
+
+    expect(isSsoCallbackPath("nidus://sso?code=x")).toBe(true);
+    expect(isSsoCallbackPath("https://nidus.sh/mobile/sso/callback?code=x")).toBe(true);
+    expect(isSsoCallbackPath("/sso?code=x")).toBe(true);
+    expect(isSsoCallbackPath("sso?code=x")).toBe(true);
+    expect(isSsoCallbackPath("/mobile/sso/callback?code=x")).toBe(true);
+    expect(isSsoCallbackPath("https://evil.sh/mobile/sso/callback?code=x")).toBe(false);
+    expect(isSsoCallbackPath("/assets/123")).toBe(false);
   });
 });
 

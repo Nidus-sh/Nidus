@@ -61,6 +61,18 @@ export function isSsoCallback(url: string, expected: string) {
   }
 }
 
+/** Whether `url` is a Microsoft sign-in return (custom scheme or nidus.sh App/Universal Link). */
+export function isAnySsoCallback(url: string) {
+  return isSsoCallback(url, "nidus://sso") || isSsoCallback(url, "https://nidus.sh/mobile/sso/callback");
+}
+
+/** Whether a system path handed to Expo Router's `+native-intent` is a Microsoft sign-in return. */
+export function isSsoCallbackPath(path: string) {
+  if (isAnySsoCallback(path)) return true;
+  const pathname = path.split(/[?#]/, 1)[0];
+  return pathname === "/sso" || pathname === "sso" || pathname === "/mobile/sso/callback";
+}
+
 /** A failed request the person or the app called off (leaving a screen, typing on). Not shown as an error. */
 export function isCancelled(error: unknown) {
   if (!error || typeof error !== "object") return false;

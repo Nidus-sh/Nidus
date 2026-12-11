@@ -74,6 +74,22 @@ function SignIn() {
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [session.pendingSignupToken]);
 
+  // Android (or cold-started) Microsoft sign-in return arrived through Linking.
+  useEffect(() => {
+    const url = session.pendingSsoUrl;
+    if (!url || busy) return;
+    session.setPendingSsoUrl(null);
+    void run(async () => {
+      const pending = await Auth.consumePendingSso();
+      if (!pending || pending.backendId !== session.backend.id) {
+        throw new Error("Microsoft sign-in expired. Start again.");
+      }
+      setStep("microsoft");
+      await finishMicrosoftCallback(url, pending.callbackUrl, pending.verifier);
+    });
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, [session.pendingSsoUrl, busy]);
+
   async function run(work: () => Promise<void>) {
     if (busy) return;
     setBusy(true);
@@ -88,6 +104,7 @@ function SignIn() {
   }
 
   function reset() {
+    void Auth.clearPendingSso();
     setStep("identify");
     setPassword("");
     setCode("");
@@ -95,25 +112,44 @@ function SignIn() {
     setBrandName(null);
   }
 
-  async function microsoft() {
-    const pkce = await Auth.createPkce();
-    const result = await WebBrowser.openAuthSessionAsync(
-      Auth.microsoftStartUrl(session.backend, slug, pkce.challenge),
-      Auth.microsoftCallbackUrl(session.backend),
-      // The production return is an https Universal Link; without this the session waits for a URL scheme named "https".
-      { preferEphemeralSession: true, preferUniversalLinks: true },
-    );
-    if (result.type !== "success") return; // Closed: the Microsoft step offers a retry.
-    // Only the callback this app asked for (https://nidus.sh in production) may finish the sign-in.
-    if (!isSsoCallback(result.url, Auth.microsoftCallbackUrl(session.backend))) {
+  async function finishMicrosoftCallback(url: string, expectedCallback: string, verifier: string) {
+    // Only the callback this app asked for may finish the sign-in.
+    if (!isSsoCallback(url, expectedCallback)) {
       throw new Error("Microsoft sign-in did not complete. Try again.");
     }
-    const params = new URL(result.url).searchParams;
+    const params = new URL(url).searchParams;
     const failure = params.get("error");
     if (failure) throw new Error(Auth.microsoftMessage(failure));
     const authCode = params.get("code");
     if (!authCode) throw new Error("Microsoft sign-in did not complete. Try again.");
-    await session.begin(await Auth.exchangeMicrosoftCode(session.backend, authCode, pkce.verifier));
+    await session.begin(await Auth.exchangeMicrosoftCode(session.backend, authCode, verifier));
+  }
+
+  async function microsoft() {
+    const pkce = await Auth.createPkce();
+    const startUrl = Auth.microsoftStartUrl(session.backend, slug, pkce.challenge);
+    const callbackUrl = Auth.microsoftCallbackUrl(session.backend);
+    if (Platform.OS === "android") {
+      // Android has no ASWebAuthenticationSession; openAuthSessionAsync races AppState against Linking
+      // and drops callbacks after MFA app switches or process restarts. Open a Custom Tab in this task
+      // and finish when the deep link arrives at the root Linking listener.
+      await Auth.savePendingSso({
+        verifier: pkce.verifier,
+        backendId: session.backend.id,
+        callbackUrl,
+        startedAt: Date.now(),
+      });
+      await WebBrowser.openBrowserAsync(startUrl, { createTask: false, showInRecents: false });
+      return;
+    }
+    const result = await WebBrowser.openAuthSessionAsync(
+      startUrl,
+      callbackUrl,
+      // The production return is an https Universal Link; without this the session waits for a URL scheme named "https".
+      { preferEphemeralSession: true, preferUniversalLinks: true },
+    );
+    if (result.type !== "success") return; // Closed: the Microsoft step offers a retry.
+    await finishMicrosoftCallback(result.url, callbackUrl, pkce.verifier);
   }
 
   const continueFromIdentify = () =>

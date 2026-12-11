@@ -60,6 +60,9 @@ type SessionValue = {
   /** A company-signup link that arrived while signed out (`/start/confirm?token=`). */
   pendingSignupToken: string | null;
   setPendingSignupToken: (token: string | null) => void;
+  /** A Microsoft sign-in return link that arrived via Linking (Android). */
+  pendingSsoUrl: string | null;
+  setPendingSsoUrl: (url: string | null) => void;
 };
 
 const SessionContext = createContext<SessionValue | null>(null);
@@ -91,6 +94,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   const [restored, setRestored] = useState(false);
   const [demo, setDemo] = useState(false);
   const [pendingSignupToken, setPendingSignupToken] = useState<string | null>(null);
+  const [pendingSsoUrl, setPendingSsoUrl] = useState<string | null>(null);
   const pushToken = useRef<string | null>(null);
 
   // Restore the saved backend and its session (migrating once from the Swift app's Keychain item on iOS).
@@ -225,6 +229,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         pushToken={pushToken}
         pendingSignupToken={pendingSignupToken}
         setPendingSignupToken={setPendingSignupToken}
+        pendingSsoUrl={pendingSsoUrl}
+        setPendingSsoUrl={setPendingSsoUrl}
       >
         {children}
       </AccessProvider>
@@ -244,6 +250,8 @@ function AccessProvider(props: {
   pushToken: React.MutableRefObject<string | null>;
   pendingSignupToken: string | null;
   setPendingSignupToken: (token: string | null) => void;
+  pendingSsoUrl: string | null;
+  setPendingSsoUrl: (url: string | null) => void;
   children: ReactNode;
 }) {
   const { backend, token, demo, persist, endSession } = props;
@@ -328,6 +336,8 @@ function AccessProvider(props: {
       pushToken: props.pushToken,
       pendingSignupToken: props.pendingSignupToken,
       setPendingSignupToken: props.setPendingSignupToken,
+      pendingSsoUrl: props.pendingSsoUrl,
+      setPendingSsoUrl: props.setPendingSsoUrl,
     };
   }, [backend, phase, current, accessError, modules, isDemo, token, persist, endSession, demo, props]);
 
