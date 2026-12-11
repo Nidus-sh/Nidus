@@ -436,6 +436,7 @@ html[data-kit] .nx-tw {
 .nx-tw :is(h1, h2, h3, h4, h5, h6) { font-size: revert-layer; line-height: revert-layer; font-weight: revert-layer; letter-spacing: revert-layer; margin: revert-layer; }
 .nx-tw :is(ul, ol) { padding: revert-layer; list-style: revert-layer; margin: revert-layer; }
 .nx-tw :is(p, figure, blockquote) { margin: revert-layer; }
+.nx-tw a { color: revert-layer; text-decoration: revert-layer; }
 .nx-tw :is(button, input, select, textarea) { font-family: inherit; }
 .nx-tw .font-mono, .nx-tw code, .nx-tw kbd { font-family: var(--font-mono); }
 /* Tailwind's own class names the kit also defines (.grid, .group, .muted): the app's meaning wins in the body */

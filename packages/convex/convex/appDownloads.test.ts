@@ -442,3 +442,40 @@ describe("GitHub desktop release sync", () => {
     });
   });
 });
+
+describe("public downloads", () => {
+  test("unauthenticated visitors see enabled platforms and can resolve links", async () => {
+    await withOperatorEnv(async () => {
+      const { t, operator } = await setupOperator();
+      const macUrl = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.3/nidus-desktop-2.0.3-mac-arm64.dmg";
+      const winUrl = "https://github.com/Nidus-sh/Nidus/releases/download/desktop-v2.0.3/nidus-desktop-2.0.3-win-x64.exe";
+      const apkUrl = "https://github.com/Nidus-sh/Nidus/releases/download/android-v2.1.2/nidus-2.1.2.apk";
+
+      await operator.mutation(api.appDownloads.setAppStoreUrl, { url: "https://apps.apple.com/app/nidus/id1234567890" });
+      await operator.mutation(api.appDownloads.publishLink, { platform: "mac", version: "2.0.3", url: macUrl });
+      await operator.mutation(api.appDownloads.publishLink, { platform: "windows", arch: "x64", version: "2.0.3", url: winUrl });
+      await operator.mutation(api.appDownloads.publishLink, { platform: "android", version: "2.1.2", url: apkUrl });
+
+      // Windows is hidden until enabled.
+      const before = await t.query(api.appDownloads.publicDownloads, {});
+      expect(before.appStoreUrl).toBe("https://apps.apple.com/app/nidus/id1234567890");
+      expect(before.macEnabled).toBe(true);
+      expect(before.mac?.externalUrl).toBe(macUrl);
+      expect(before.androidEnabled).toBe(true);
+      expect(before.android?.externalUrl).toBe(apkUrl);
+      expect(before.windowsEnabled).toBe(false);
+      expect(before.windows).toBeNull();
+
+      await expect(t.mutation(api.appDownloads.publicDownloadLink, { platform: "windows", arch: "x64" })).rejects.toThrow();
+      const macLink = await t.mutation(api.appDownloads.publicDownloadLink, { platform: "mac" });
+      expect(macLink.url).toBe(macUrl);
+
+      await operator.mutation(api.appDownloads.setPlatformEnabled, { platform: "windows", enabled: true });
+      const after = await t.query(api.appDownloads.publicDownloads, {});
+      expect(after.windowsEnabled).toBe(true);
+      expect(after.windowsArches.x64?.externalUrl).toBe(winUrl);
+      const winLink = await t.mutation(api.appDownloads.publicDownloadLink, { platform: "windows", arch: "x64" });
+      expect(winLink.url).toBe(winUrl);
+    });
+  });
+});

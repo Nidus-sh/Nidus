@@ -179,10 +179,65 @@ function summarize(row: ReleaseRow | null) {
   };
 }
 
-/** The App Store link only, for the public marketing site. */
+async function loadDownloads(ctx: QueryCtx) {
+  const on = await desktopDownloadsEnabled(ctx);
+  const showMac = on && (await platformEnabled(ctx, "mac"));
+  const showWindows = on && (await platformEnabled(ctx, "windows"));
+  const showLinux = on && (await platformEnabled(ctx, "linux"));
+  const showAndroid = await platformEnabled(ctx, "android");
+  const mac = showMac ? await latestRelease(ctx, "mac") : null;
+  const windowsX64 = showWindows ? await latestRelease(ctx, "windows", "x64") : null;
+  const windowsArm64 = showWindows ? await latestRelease(ctx, "windows", "arm64") : null;
+  const linuxX64 = showLinux ? await latestRelease(ctx, "linux", "x64") : null;
+  const linuxArm64 = showLinux ? await latestRelease(ctx, "linux", "arm64") : null;
+  const android = showAndroid ? await latestRelease(ctx, "android") : null;
+  return {
+    appStoreUrl: await appStoreLink(ctx),
+    downloadsEnabled: on,
+    macEnabled: showMac,
+    windowsEnabled: showWindows,
+    linuxEnabled: showLinux,
+    androidEnabled: showAndroid,
+    mac: summarize(mac),
+    windows: summarize(windowsX64 ?? windowsArm64),
+    windowsArches: { x64: summarize(windowsX64), arm64: summarize(windowsArm64) },
+    linux: summarize(linuxX64 ?? linuxArm64),
+    linuxArches: { x64: summarize(linuxX64), arm64: summarize(linuxArm64) },
+    android: summarize(android),
+  };
+}
+
+async function resolveDownloadLink(ctx: MutationCtx, args: { platform: DownloadPlatform; arch?: DownloadArch }) {
+  if (args.platform !== "android" && !(await desktopDownloadsEnabled(ctx))) {
+    throw itamError("NOT_FOUND", "Downloads are paused. Ask your IT team for a copy.");
+  }
+  if (!(await platformEnabled(ctx, args.platform))) {
+    throw itamError("NOT_FOUND", "That app is not published yet.");
+  }
+  const row = await latestRelease(ctx, args.platform, args.arch);
+  if (!row) {
+    throw itamError("NOT_FOUND", "That app is not published yet.");
+  }
+  if (row.externalUrl) {
+    return { url: row.externalUrl, fileName: row.fileName };
+  }
+  if (!row.fileKey) {
+    throw itamError("NOT_FOUND", "That app is not published yet.");
+  }
+  const config = requireFilesConfig();
+  return { url: await signedFileUrl(config.origin, config.secret, row.fileKey, Date.now(), row.fileName), fileName: row.fileName };
+}
+
+/** The App Store link only, for legacy callers on the public marketing site. */
 export const publicLinks = query({
   args: {},
   handler: async (ctx) => ({ appStoreUrl: await appStoreLink(ctx), windowsEnabled: await windowsEnabled(ctx) }),
+});
+
+/** Public catalog of enabled Nidus apps for the marketing site's Download page. */
+export const publicDownloads = query({
+  args: {},
+  handler: async (ctx) => loadDownloads(ctx),
 });
 
 /** Everything the signed-in Get apps page shows. Any signed-in company user may read it. */
@@ -190,32 +245,20 @@ export const downloads = query({
   args: {},
   handler: async (ctx) => {
     await requireActor(ctx);
-    const on = await desktopDownloadsEnabled(ctx);
-    const showMac = on && (await platformEnabled(ctx, "mac"));
-    const showWindows = on && (await platformEnabled(ctx, "windows"));
-    const showLinux = on && (await platformEnabled(ctx, "linux"));
-    const showAndroid = await platformEnabled(ctx, "android");
-    const mac = showMac ? await latestRelease(ctx, "mac") : null;
-    const windowsX64 = showWindows ? await latestRelease(ctx, "windows", "x64") : null;
-    const windowsArm64 = showWindows ? await latestRelease(ctx, "windows", "arm64") : null;
-    const linuxX64 = showLinux ? await latestRelease(ctx, "linux", "x64") : null;
-    const linuxArm64 = showLinux ? await latestRelease(ctx, "linux", "arm64") : null;
-    const android = showAndroid ? await latestRelease(ctx, "android") : null;
-    return {
-      appStoreUrl: await appStoreLink(ctx),
-      downloadsEnabled: on,
-      macEnabled: showMac,
-      windowsEnabled: showWindows,
-      linuxEnabled: showLinux,
-      androidEnabled: showAndroid,
-      mac: summarize(mac),
-      windows: summarize(windowsX64 ?? windowsArm64),
-      windowsArches: { x64: summarize(windowsX64), arm64: summarize(windowsArm64) },
-      linux: summarize(linuxX64 ?? linuxArm64),
-      linuxArches: { x64: summarize(linuxX64), arm64: summarize(linuxArm64) },
-      android: summarize(android),
-    };
+    return loadDownloads(ctx);
   },
+});
+
+/**
+ * A fresh, short-lived link to the current installer for the public Download
+ * page. A mutation so signed R2 links are never served from the query cache.
+ */
+export const publicDownloadLink = mutation({
+  args: {
+    platform: platformValidator,
+    arch: v.optional(archValidator),
+  },
+  handler: async (ctx, args) => resolveDownloadLink(ctx, args),
 });
 
 /**
@@ -229,24 +272,7 @@ export const downloadLink = mutation({
   },
   handler: async (ctx, args) => {
     await requireActor(ctx);
-    if (args.platform !== "android" && !(await desktopDownloadsEnabled(ctx))) {
-      throw itamError("NOT_FOUND", "Downloads are paused. Ask your IT team for a copy.");
-    }
-    if (!(await platformEnabled(ctx, args.platform))) {
-      throw itamError("NOT_FOUND", "That app is not published yet.");
-    }
-    const row = await latestRelease(ctx, args.platform, args.arch);
-    if (!row) {
-      throw itamError("NOT_FOUND", "That app is not published yet.");
-    }
-    if (row.externalUrl) {
-      return { url: row.externalUrl, fileName: row.fileName };
-    }
-    if (!row.fileKey) {
-      throw itamError("NOT_FOUND", "That app is not published yet.");
-    }
-    const config = requireFilesConfig();
-    return { url: await signedFileUrl(config.origin, config.secret, row.fileKey, Date.now(), row.fileName), fileName: row.fileName };
+    return resolveDownloadLink(ctx, args);
   },
 });
 

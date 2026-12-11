@@ -51,7 +51,7 @@ export type MarketingPage = {
  * changes, so crawlers know to come back. Google uses it; changefreq and
  * priority are ignored.
  */
-export const MARKETING_LASTMOD = "2026-11-22";
+export const MARKETING_LASTMOD = "2026-12-10";
 
 export const MARKETING_PAGES: readonly MarketingPage[] = [
   {
@@ -122,6 +122,16 @@ export const MARKETING_PAGES: readonly MarketingPage[] = [
     parent: "/",
     changefreq: "monthly",
     priority: 0.7,
+  },
+  {
+    path: "/download",
+    name: "Download",
+    title: "Download Nidus · Phone, tablet, and desktop apps",
+    description:
+      "Download the Nidus apps for iPhone, iPad, Android, Mac, Windows (x64 and ARM64), and Linux Flatpak. Sign in to your company workspace on any device.",
+    parent: "/",
+    changefreq: "monthly",
+    priority: 0.8,
   },
   {
     path: "/security",
@@ -338,7 +348,7 @@ export function softwareApplicationJsonLd(origin: string) {
     url: absoluteUrl(origin, "/"),
     applicationCategory: "BusinessApplication",
     applicationSubCategory: "IT asset management",
-    operatingSystem: "Web",
+    operatingSystem: "Web, iOS, iPadOS, Android, macOS, Windows, Linux",
     description: marketingPage("/").description,
     image: `${normalizeOrigin(origin)}${OG_IMAGE_PATH}`,
     publisher: { "@id": `${absoluteUrl(origin, "/")}#organization` },

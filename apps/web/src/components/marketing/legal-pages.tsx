@@ -192,7 +192,7 @@ export function HelpPage() {
                   <strong>What you were doing</strong> and what you expected to happen
                 </>,
                 <>
-                  <strong>Where:</strong> your browser, or the Nidus app on iPhone, iPad, or Mac and its version
+                  <strong>Where:</strong> your browser, or the Nidus app on iPhone, iPad, Android, Mac, Windows, or Linux and its version
                 </>,
                 <>
                   <strong>A screenshot</strong> if it helps show the problem
@@ -281,8 +281,8 @@ const privacySections: LegalSection[] = [
     body: (
       <>
         <p>
-          Nidus ("Nidus", "we", "us") runs nidus.sh, the company sites at their own subdomains (such as acme.nidus.sh), and the Nidus app
-          for iPhone, iPad, and Mac. Together these are the "Service". This policy explains what personal information we handle, why,
+          Nidus ("Nidus", "we", "us") runs nidus.sh, the company sites at their own subdomains (such as acme.nidus.sh), and the Nidus apps
+          for iPhone, iPad, Android, Mac, Windows, and Linux. Together these are the "Service". This policy explains what personal information we handle, why,
           and the choices you have.
         </p>
         <p>
@@ -326,7 +326,7 @@ const privacySections: LegalSection[] = [
           <li>Microsoft Teams: the webhook a company sets up to receive alerts.</li>
         </ul>
         <p>
-          <strong>The iPhone, iPad, and Mac app.</strong> The app asks before using these, and you can turn each off in Settings:
+          <strong>The phone, tablet, and desktop apps.</strong> The app asks before using these, and you can turn each off in Settings:
         </p>
         <ul>
           <li>
@@ -580,7 +580,7 @@ const termsSections: LegalSection[] = [
       <>
         <p>
           These Terms of Service ("Terms") are an agreement between Nidus ("Nidus", "we", "us") and the organization that signs up for or
-          uses Nidus ("Customer", "you"). They cover nidus.sh, every company subdomain, and the Nidus app for iPhone, iPad, and Mac (the
+          uses Nidus ("Customer", "you"). They cover nidus.sh, every company subdomain, and the Nidus apps for iPhone, iPad, Android, Mac, Windows, and Linux (the
           "Service").
         </p>
         <p>

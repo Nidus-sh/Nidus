@@ -60,7 +60,7 @@ const featuresFaq: Faq[] = [
   },
   {
     q: "Is there a phone app?",
-    a: "Yes, Nidus for iPhone and iPad from the App Store, for scanning, counts and photos. A Mac app has the full dashboard.",
+    a: "Yes. Nidus runs on iPhone and iPad from the App Store and on Android (APK) for scanning, counts, trips and photos. A desktop app for Mac, Windows and Linux has the full dashboard.",
   },
 ];
 
@@ -68,7 +68,7 @@ export function FeaturesPage() {
   return (
     <KitShell current="features" close={CLOSE}>
       <HeroSplit
-        kicker="Web, iPhone, iPad and Mac"
+        kicker="Web, iPhone, iPad, Android, Mac, Windows and Linux"
         title="Asset tracking features for IT teams"
         lead="Devices, spare stock, where it all lives and who has it, in one record. Every part works with the others, with roles and an audit trail underneath."
         secondary={{ href: "/security", label: "Read about security" }}
@@ -210,7 +210,7 @@ export const mobileScanningFaq: Faq[] = [
   },
   {
     q: "Is there a phone app?",
-    a: "Yes. Get Nidus for iPhone and iPad from the App Store. It shows the same data as the web app and signs in to your company.",
+    a: "Yes. Get Nidus for iPhone and iPad from the App Store, or download the Android app. Both show the same data as the web app and sign in to your company.",
   },
   { q: "Can we use a handheld barcode scanner?", a: "Yes. USB and Bluetooth scanners that type into the page work in the Scan box, alongside the phone camera." },
 ];
@@ -220,7 +220,7 @@ export function MobileScanningPage() {
     <KitShell current="features" close={CLOSE}>
       <HeroTriptych
         title="Asset scanning and DYMO labels"
-        lead="A phone becomes the scanner, counts run from the stockroom, and QR labels print to the LabelWriter you have. On iPhone and iPad."
+        lead="A phone becomes the scanner, counts run from the stockroom, and QR labels print to the LabelWriter you have. On iPhone, iPad and Android."
         label="Nidus on an iPhone finding laptop LAP-1042 from its QR label, a printed DYMO label and a stock count"
         pieces={[SCAN_PHONE, DYMO_LABEL, UNKNOWN]}
       />

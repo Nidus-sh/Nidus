@@ -72,10 +72,11 @@ const Chev = () => (
   </svg>
 );
 
-type NavKey = "features" | "pricing" | "security" | "docs" | "about" | "contact" | null;
+type NavKey = "features" | "pricing" | "download" | "security" | "docs" | "about" | "contact" | null;
 
 const navWords: { key: Exclude<NavKey, null | "features">; href: string; label: string }[] = [
   { key: "pricing", href: "/pricing", label: "Pricing" },
+  { key: "download", href: "/download", label: "Download" },
   { key: "security", href: "/security", label: "Security" },
   { key: "docs", href: "/doc", label: "Docs" },
   { key: "about", href: "/about", label: "About" },
@@ -230,6 +231,7 @@ function KitFooter({ title, line }: { title: string; line: string }) {
             <div className="span-2 footer__col">
               <h3>Help</h3>
               <ul>
+                <li><a href="/download">Download apps</a></li>
                 <li><a href="/doc">Docs</a></li>
                 <li><a href="/help">Support</a></li>
                 <li><a href="/sign-in">Sign in</a></li>
