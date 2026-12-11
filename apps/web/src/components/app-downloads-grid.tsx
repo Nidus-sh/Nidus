@@ -46,6 +46,13 @@ export type AppDownloadsView = {
   android: AppReleaseSummary;
 };
 
+const PLATFORM_SUMMARIES: Record<DownloadPlatform, string> = {
+  android: "Scan, assign, and count on Android phones and tablets.",
+  mac: "The full Nidus workspace for Mac, with on-device invoice reading.",
+  windows: "The full Nidus workspace for Windows.",
+  linux: "The full Nidus workspace for Linux as a Flatpak.",
+};
+
 function archOptionLabel(platform: DownloadPlatform, arch: DownloadArch): string {
   const base = DOWNLOAD_ARCH_LABELS[arch];
   return platform === "linux" ? `${base} · Flatpak` : base;
@@ -60,25 +67,24 @@ export function AppDownloadsGrid({
 }) {
   if (!view) {
     return (
-      <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
-        <Skeleton className="h-56 rounded-lg" />
-        <Skeleton className="h-56 rounded-lg" />
-        <Skeleton className="h-56 rounded-lg" />
-        <Skeleton className="h-56 rounded-lg" />
+      <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+        <Skeleton className="h-64 rounded-lg" />
+        <Skeleton className="h-64 rounded-lg" />
+        <Skeleton className="h-64 rounded-lg" />
       </div>
     );
   }
 
   return (
-    <div className="grid gap-4 lg:grid-cols-2 xl:grid-cols-4">
-      <Card>
+    <div className="grid gap-4 md:grid-cols-2 lg:grid-cols-3">
+      <Card className="flex min-w-0 flex-col">
         <CardHeader>
           <CardTitle className="flex items-center gap-2">
-            <Smartphone className="size-5" aria-hidden /> iPhone and iPad
+            <Smartphone className="size-5 shrink-0" aria-hidden /> iPhone and iPad
           </CardTitle>
           <CardDescription>Scan, assign, and count from the App Store app.</CardDescription>
         </CardHeader>
-        <CardContent className="flex flex-col gap-3">
+        <CardContent className="flex flex-1 flex-col gap-3">
           {view.appStoreUrl ? (
             <>
               <AppStoreBadge href={view.appStoreUrl} />
@@ -127,7 +133,7 @@ export function AppDownloadsGrid({
           ) : null}
         </>
       ) : (
-        <Card className="lg:col-span-2 xl:col-span-3">
+        <Card className="md:col-span-2">
           <CardHeader>
             <CardTitle>Downloads are paused</CardTitle>
             <CardDescription>
@@ -177,14 +183,14 @@ function InstallerCard({
     : "Not published yet.";
 
   return (
-    <Card>
+    <Card className="flex min-w-0 flex-col">
       <CardHeader>
         <CardTitle className="flex items-center gap-2">
           {icon} {label} app
         </CardTitle>
         <CardDescription>{details}</CardDescription>
       </CardHeader>
-      <CardContent className="flex flex-col gap-3 text-sm">
+      <CardContent className="flex flex-1 flex-col gap-3 text-sm">
         {arches ? (
           <Select value={selectedArch} onValueChange={(value) => setSelectedArch(value as DownloadArch)}>
             <SelectTrigger aria-label={`${label} version`} className="w-full">
@@ -200,12 +206,20 @@ function InstallerCard({
             </SelectContent>
           </Select>
         ) : null}
-        {activeRelease?.notes ? <p className="text-muted-foreground">{activeRelease.notes}</p> : null}
-        {activeRelease?.sha256 ? (
-          <p className="break-all font-mono text-xs text-muted-foreground" title="Compare this with the file you downloaded">
-            SHA-256 {activeRelease.sha256}
-          </p>
-        ) : null}
+        {isPublic ? (
+          <p className="text-muted-foreground">{PLATFORM_SUMMARIES[platform]}</p>
+        ) : (
+          <>
+            {activeRelease?.notes ? (
+              <p className="break-words text-muted-foreground [overflow-wrap:anywhere]">{activeRelease.notes}</p>
+            ) : null}
+            {activeRelease?.sha256 ? (
+              <p className="break-all font-mono text-xs text-muted-foreground" title="Compare this with the file you downloaded">
+                SHA-256 {activeRelease.sha256}
+              </p>
+            ) : null}
+          </>
+        )}
       </CardContent>
       <CardFooter className="flex flex-col items-stretch gap-2">
         {activeRelease?.externalUrl ? (
@@ -219,7 +233,7 @@ function InstallerCard({
             <Download aria-hidden /> {pending ? "Starting…" : `Download for ${label}`}
           </Button>
         )}
-        {activeRelease ? <p className="text-xs text-muted-foreground">{activeRelease.fileName}</p> : null}
+        {activeRelease ? <p className="break-words text-xs text-muted-foreground [overflow-wrap:anywhere]">{activeRelease.fileName}</p> : null}
       </CardFooter>
     </Card>
   );

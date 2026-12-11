@@ -1,6 +1,6 @@
 import { convexQuery } from "@convex-dev/react-query";
 import { api } from "@itam/convex/api";
-import { GITHUB_DESKTOP_RELEASES_URL } from "@itam/shared";
+import { GITHUB_DESKTOP_RELEASES_URL, GITHUB_DESKTOP_REPO } from "@itam/shared";
 import { useQuery } from "@tanstack/react-query";
 import { createFileRoute } from "@tanstack/react-router";
 import { ExternalLink } from "lucide-react";
@@ -98,6 +98,20 @@ function DownloadPage() {
               for Linux Flatpak and checksum commands.
             </p>
           </div>
+        </div>
+        <div className="mt-10 border-t pt-6">
+          <p className="text-xs text-muted-foreground">
+            Nidus is source-available.{" "}
+            <a
+              href={`https://github.com/${GITHUB_DESKTOP_REPO}`}
+              target="_blank"
+              rel="noopener noreferrer"
+              className="inline-flex items-center gap-1 underline-offset-4 hover:text-foreground hover:underline"
+            >
+              View source code on GitHub
+              <ExternalLink className="size-3" aria-hidden />
+            </a>
+          </p>
         </div>
       </div>
     </KitAppPage>
