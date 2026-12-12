@@ -159,6 +159,8 @@ jobs:
           VITE_CONVEX_SITE_URL: https://${{ vars.DEV_CONVEX_DEPLOYMENT }}.convex.site
           VITE_SITE_URL: ${{ steps.cfsub.outputs.url }}
           VITE_APEX_DOMAIN: nidus.sh
+          VITE_NIDUS_PLATFORM_URL: https://${{ env.PREVIEW_ALIAS }}-nidus-platform.${{ steps.cfsub.outputs.subdomain }}.workers.dev/launchpad
+          VITE_NIDUS_PDF_URL: https://${{ env.PREVIEW_ALIAS }}-nidus-folio.${{ steps.cfsub.outputs.subdomain }}.workers.dev
           VITE_POSTHOG_HOST: https://us.i.posthog.com
           VITE_POSTHOG_KEY: ""   # keep preview traffic out of prod analytics
         run: pnpm run build
