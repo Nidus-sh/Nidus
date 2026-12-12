@@ -8,6 +8,9 @@ import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { convexIsPlaceholder } from "~/lib/utils";
 
 export const Route = createFileRoute("/_app")({
+  head: () => ({
+    meta: [{ title: "Nidus Assets" }],
+  }),
   beforeLoad: ({ context, location }) => {
     if (!context.isAuthenticated) {
       throw redirect({

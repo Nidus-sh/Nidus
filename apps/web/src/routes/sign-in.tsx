@@ -418,9 +418,13 @@ function SignInPage() {
           >
             <Field>
               <FieldLabel htmlFor="company-slug">Company</FieldLabel>
-              <div className="relative">
+              <div className="flex items-center rounded-md border border-input bg-transparent shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
+                <span className="pointer-events-none shrink-0 select-none pl-3 font-mono text-xs text-muted-foreground">
+                  {apexDomain}/
+                </span>
                 <Input
                   id="company-slug"
+                  className="border-0 bg-transparent pl-0.5 shadow-none focus-visible:ring-0 dark:bg-transparent"
                   value={company}
                   autoComplete="organization"
                   autoCapitalize="none"
@@ -428,14 +432,9 @@ function SignInPage() {
                   spellCheck={false}
                   enterKeyHint="next"
                   placeholder="northwind"
-                  // Room for the ".apex" suffix, whatever its length (xs mono is about 0.45rem a character).
-                  style={{ paddingRight: `calc(${apexDomain.length + 1} * 0.45rem + 1.25rem)` }}
                   onChange={(event) => setCompany(event.target.value)}
                   required
                 />
-                <span className="pointer-events-none absolute inset-y-0 right-3 flex items-center font-mono text-xs text-muted-foreground">
-                  .{apexDomain}
-                </span>
               </div>
             </Field>
             {mode.showSso || isOperator ? null : (

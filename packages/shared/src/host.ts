@@ -8,6 +8,84 @@ export type HostResolution =
 
 const PLATFORM_LABELS = new Set(["platform", "admin"]);
 const APEX_LABELS = new Set(["www", "app"]);
+export const ASSETS_APP_SUBDOMAIN = "assets";
+
+/** Top-level route segments that live inside a company workspace (`/_app/*`). */
+export const TENANT_SCOPED_APP_SEGMENTS = [
+  "admin",
+  "approvals",
+  "assets",
+  "budgets",
+  "bug-reports",
+  "categories",
+  "contracts",
+  "dashboard",
+  "discovery",
+  "exports",
+  "get-apps",
+  "import",
+  "inbox",
+  "inventory",
+  "invoices",
+  "licenses",
+  "lifecycle",
+  "loaners",
+  "locations",
+  "mileage",
+  "people",
+  "profile",
+  "projects",
+  "receipts",
+  "repairs",
+  "reports",
+  "scan",
+  "support",
+  "time",
+  "vehicles",
+] as const;
+
+const TENANT_SCOPED_SET = new Set<string>(TENANT_SCOPED_APP_SEGMENTS);
+
+const NON_COMPANY_FIRST_SEGMENTS = new Set<string>([
+  ...TENANT_SCOPED_APP_SEGMENTS,
+  ".well-known",
+  "about",
+  "accept-invite",
+  "access-denied",
+  "auth-error",
+  "company-icon",
+  "contact",
+  "counts",
+  "custody",
+  "discrepancies",
+  "doc",
+  "download",
+  "features",
+  "files",
+  "forgot-password",
+  "manifest.webmanifest",
+  "mobile",
+  "pricing",
+  "privacy",
+  "reset-password",
+  "robots.txt",
+  "scim",
+  "sign-receipt",
+  "site.webmanifest",
+  "sitemap.xml",
+  "stock",
+  "terms",
+  "unsubscribe",
+  "verify-email",
+]);
+
+/** True when a router pathname belongs inside a company workspace (`/_app/*`). */
+export function isTenantScopedAppPath(pathname: string): boolean {
+  const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const slash = normalized.indexOf("/", 1);
+  const first = (slash === -1 ? normalized.slice(1) : normalized.slice(1, slash)).toLowerCase();
+  return TENANT_SCOPED_SET.has(first);
+}
 
 /** `decodeURIComponent` that returns null on malformed percent-encoding instead of throwing (#173). */
 export function safeDecodeURIComponent(value: string): string | null {
@@ -105,4 +183,65 @@ export function resolveHostWithPreview(hostHeader: string, search: string, apexD
     return direct;
   }
   return resolveRequestHost(preview, apexDomain);
+}
+
+/** True when the request host is the dedicated Assets app host (`assets.<apex>`). */
+export function isAssetsAppHost(hostHeader: string, apexDomain: string): boolean {
+  const host = hostnameOf(hostHeader);
+  const apex = apexDomain.trim().toLowerCase().replace(/\.$/, "");
+  if (!host || !apex) {
+    return false;
+  }
+  return host === `${ASSETS_APP_SUBDOMAIN}.${apex}`;
+}
+
+/**
+ * Extracts a company slug prefix from an `assets.nidus.sh/<company>/...` path.
+ * Returns null for reserved app routes (e.g. `/dashboard`, `/api/...`, `/sign-in`).
+ */
+export function extractCompanyFromAssetsPath(
+  pathname: string,
+): { slug: string; restPath: string } | null {
+  const normalized = pathname.startsWith("/") ? pathname : `/${pathname}`;
+  const slash = normalized.indexOf("/", 1);
+  const first = (slash === -1 ? normalized.slice(1) : normalized.slice(1, slash)).toLowerCase();
+  if (!first || NON_COMPANY_FIRST_SEGMENTS.has(first) || !isCompanySlug(first)) {
+    return null;
+  }
+  const rest = slash === -1 ? "/dashboard" : normalized.slice(slash) || "/dashboard";
+  return {
+    slug: first,
+    restPath: rest === "/" ? "/dashboard" : rest,
+  };
+}
+
+/** Build the path-based Nidus Assets URL for a company (`https://assets.<apex>/<slug>...`). */
+export function assetsCompanyUrl(slug: string, apexDomain: string, restPath = ""): string {
+  const apex = apexDomain.trim().toLowerCase().replace(/\.$/, "");
+  const cleanRest = restPath && restPath !== "/" ? (restPath.startsWith("/") ? restPath : `/${restPath}`) : "";
+  return `https://${ASSETS_APP_SUBDOMAIN}.${apex}/${slug}${cleanRest}`;
+}
+
+/**
+ * Maps a legacy `<company>.nidus.sh/<path>` request to `https://assets.nidus.sh/<company>/<path>`.
+ * Returns null for apex, platform, Assets, Folio, localhost, or non-company hosts.
+ */
+export function legacySubdomainRedirectUrl(requestUrl: string, apexDomain: string): string | null {
+  let parsed: URL;
+  try {
+    parsed = new URL(requestUrl);
+  } catch {
+    return null;
+  }
+  const resolved = resolveRequestHost(parsed.host, apexDomain);
+  if (resolved.kind !== "company") {
+    return null;
+  }
+  const apex = apexDomain.trim().toLowerCase().replace(/\.$/, "");
+  if (!apex) {
+    return null;
+  }
+  const port = parsed.port ? `:${parsed.port}` : "";
+  const rest = parsed.pathname === "/" ? "" : parsed.pathname;
+  return `${parsed.protocol}//${ASSETS_APP_SUBDOMAIN}.${apex}${port}/${resolved.slug}${rest}${parsed.search}`;
 }

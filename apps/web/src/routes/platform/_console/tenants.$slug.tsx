@@ -1,6 +1,6 @@
 import { api } from "@itam/convex/api";
 import type { Id } from "@itam/convex/dataModel";
-import { LOCAL_PREVIEW_SLUG, PLANS, readConvexError, type PlatformTenets } from "@itam/shared";
+import { LOCAL_PREVIEW_SLUG, PLANS, SUITE_APP_DETAILS, SUITE_APP_KEYS, readConvexError, type PlatformTenets, type SuiteAppKey } from "@itam/shared";
 import { createFileRoute, Link, useNavigate } from "@tanstack/react-router";
 import { useAction, useMutation, useQuery } from "convex/react";
 import { ChevronDown, ChevronLeft, KeyRound } from "lucide-react";
@@ -36,6 +36,7 @@ import {
 } from "~/components/ui/dropdown-menu";
 import { Field, FieldLabel } from "~/components/ui/field";
 import { Skeleton } from "~/components/ui/skeleton";
+import { SwitchField } from "~/components/switch-field";
 import { Tabs, TabsContent, TabsList, TabsTrigger } from "~/components/ui/tabs";
 
 export const Route = createFileRoute("/platform/_console/tenants/$slug")({
@@ -315,6 +316,7 @@ function TenantDetail({ slug, skip }: { slug: string; skip: boolean }) {
                 }
               />
             </Panel>
+            <SuiteAppsPanel slug={detail.slug} disabled={!managed} />
           </div>
           {detail.stage === "preview" ? (
             <p className="text-sm text-muted-foreground">The localhost preview company is not managed from this screen.</p>
@@ -581,5 +583,59 @@ function Swatch({ label, color }: { label: string; color: string }) {
         <span className="font-mono text-xs">{color}</span>
       </span>
     </div>
+  );
+}
+
+function SuiteAppsPanel({ slug, disabled }: { slug: string; disabled: boolean }) {
+  const data = useQuery(api.suiteApps.companyApps, { slug });
+  const setApps = useMutation(api.suiteApps.setCompanyApps);
+  const [saving, setSaving] = useState(false);
+
+  const enabled = new Set<SuiteAppKey>(data?.apps ?? ["assets"]);
+
+  async function toggleApp(key: SuiteAppKey, nextChecked: boolean) {
+    const next = SUITE_APP_KEYS.filter((item) => (item === key ? nextChecked : enabled.has(item)));
+    if (next.length === 0) {
+      toast.error("At least one Nidus Suite app must remain enabled.");
+      return;
+    }
+    setSaving(true);
+    try {
+      await setApps({ slug, apps: next });
+      toast.success(`${SUITE_APP_DETAILS[key].name} ${nextChecked ? "enabled" : "disabled"}.`);
+    } catch (caught) {
+      toast.error(readConvexError(caught, "Could not update suite apps."));
+    } finally {
+      setSaving(false);
+    }
+  }
+
+  return (
+    <Panel
+      title="Nidus Suite apps"
+      description="Control which Nidus apps appear in this company's app switcher."
+    >
+      <div className="grid gap-3">
+        {SUITE_APP_KEYS.map((key) => {
+          const app = SUITE_APP_DETAILS[key];
+          const checked = enabled.has(key);
+          return (
+            <div key={key} className="flex items-start justify-between gap-4">
+              <div>
+                <p className="font-medium leading-tight">{app.name}</p>
+                <p className="text-xs text-muted-foreground">{app.description}</p>
+              </div>
+              <SwitchField
+                id={`suite-app-${key}`}
+                label={checked ? "On" : "Off"}
+                checked={checked}
+                disabled={disabled || saving || data === undefined}
+                onCheckedChange={(nextChecked) => void toggleApp(key, nextChecked)}
+              />
+            </div>
+          );
+        })}
+      </div>
+    </Panel>
   );
 }

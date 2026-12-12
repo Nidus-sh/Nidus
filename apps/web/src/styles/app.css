@@ -1,8 +1,5 @@
 @import "tailwindcss" source("../");
 @import "tw-animate-css";
-/* The marketing pages on the design kit (public/kit) use the kit's own class names; Tailwind must not
-   turn them into utilities (".start-7", ".fill", ".link"). */
-@source not "../components/marketing/kit";
 
 @custom-variant dark (&:is(.dark *));
 

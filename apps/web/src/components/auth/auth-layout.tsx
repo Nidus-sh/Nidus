@@ -3,8 +3,10 @@ import { useEffect, type CSSProperties, type ReactNode } from "react";
 import { CheckCircle2, KeyRound, ShieldCheck } from "lucide-react";
 import { CompanyLogo } from "~/components/company-logo";
 import { applyStoredTheme, forceLightScript } from "~/components/theme-toggle";
-import { KIT_FONTS } from "~/lib/kit-head";
 import { cn } from "~/lib/utils";
+
+const KIT_FONTS =
+  "https://fonts.googleapis.com/css2?family=Host+Grotesk:wght@400..700&family=JetBrains+Mono:wght@400..500&display=swap";
 
 /*
  * The doorway pages (sign-in, password links, invites, operator sign-in, receipts by link):

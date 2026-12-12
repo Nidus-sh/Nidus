@@ -11,28 +11,19 @@
 import { Route as rootRouteImport } from './routes/__root'
 import { Route as IndexRouteImport } from './routes/index'
 import { Route as AppRouteImport } from './routes/_app'
-import { Route as AboutRouteImport } from './routes/about'
 import { Route as AcceptInviteRouteImport } from './routes/accept-invite'
 import { Route as AccessDeniedRouteImport } from './routes/access-denied'
 import { Route as AuthErrorRouteImport } from './routes/auth-error'
-import { Route as ContactRouteImport } from './routes/contact'
 import { Route as DemoRouteImport } from './routes/demo'
-import { Route as DownloadRouteImport } from './routes/download'
 import { Route as ForgotPasswordRouteImport } from './routes/forgot-password'
-import { Route as HelpRouteImport } from './routes/help'
 import { Route as ManifestDotwebmanifestRouteImport } from './routes/manifest[.]webmanifest'
-import { Route as PricingRouteImport } from './routes/pricing'
-import { Route as PrivacyRouteImport } from './routes/privacy'
 import { Route as ResetPasswordRouteImport } from './routes/reset-password'
 import { Route as RobotsDottxtRouteImport } from './routes/robots[.]txt'
-import { Route as SecurityRouteImport } from './routes/security'
 import { Route as SignInRouteImport } from './routes/sign-in'
 import { Route as SignReceiptRouteImport } from './routes/sign-receipt'
 import { Route as SignupRouteImport } from './routes/signup'
 import { Route as SiteDotwebmanifestRouteImport } from './routes/site[.]webmanifest'
-import { Route as SitemapDotxmlRouteImport } from './routes/sitemap[.]xml'
 import { Route as StartRouteImport } from './routes/start'
-import { Route as TermsRouteImport } from './routes/terms'
 import { Route as UnsubscribeRouteImport } from './routes/unsubscribe'
 import { Route as VerifyEmailRouteImport } from './routes/verify-email'
 import { Route as DotwellKnownAppleAppSiteAssociationRouteImport } from './routes/[.]well-known.apple-app-site-association'
@@ -69,13 +60,6 @@ import { Route as AppTimeRouteImport } from './routes/_app/time'
 import { Route as AppVehiclesRouteImport } from './routes/_app/vehicles'
 import { Route as ApiContactRouteImport } from './routes/api/contact'
 import { Route as CompanyIconSlugRouteImport } from './routes/company-icon.$slug'
-import { Route as DocIndexRouteImport } from './routes/doc.index'
-import { Route as DocSlugRouteImport } from './routes/doc.$slug'
-import { Route as FeaturesIndexRouteImport } from './routes/features.index'
-import { Route as FeaturesAssetInventoryRouteImport } from './routes/features.asset-inventory'
-import { Route as FeaturesCustodyAuditRouteImport } from './routes/features.custody-audit'
-import { Route as FeaturesMobileScanningRouteImport } from './routes/features.mobile-scanning'
-import { Route as FeaturesReportsAlertsRouteImport } from './routes/features.reports-alerts'
 import { Route as FilesSplatRouteImport } from './routes/files.$'
 import { Route as PlatformConsoleRouteImport } from './routes/platform/_console'
 import { Route as PlatformAcceptInviteRouteImport } from './routes/platform/accept-invite'
@@ -145,11 +129,6 @@ const AppRoute = AppRouteImport.update({
   id: '/_app',
   getParentRoute: () => rootRouteImport,
 } as any)
-const AboutRoute = AboutRouteImport.update({
-  id: '/about',
-  path: '/about',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const AcceptInviteRoute = AcceptInviteRouteImport.update({
   id: '/accept-invite',
   path: '/accept-invite',
@@ -165,19 +144,9 @@ const AuthErrorRoute = AuthErrorRouteImport.update({
   path: '/auth-error',
   getParentRoute: () => rootRouteImport,
 } as any)
-const ContactRoute = ContactRouteImport.update({
-  id: '/contact',
-  path: '/contact',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const DemoRoute = DemoRouteImport.update({
   id: '/demo',
   path: '/demo',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DownloadRoute = DownloadRouteImport.update({
-  id: '/download',
-  path: '/download',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
@@ -185,24 +154,9 @@ const ForgotPasswordRoute = ForgotPasswordRouteImport.update({
   path: '/forgot-password',
   getParentRoute: () => rootRouteImport,
 } as any)
-const HelpRoute = HelpRouteImport.update({
-  id: '/help',
-  path: '/help',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const ManifestDotwebmanifestRoute = ManifestDotwebmanifestRouteImport.update({
   id: '/manifest.webmanifest',
   path: '/manifest.webmanifest',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PricingRoute = PricingRouteImport.update({
-  id: '/pricing',
-  path: '/pricing',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const PrivacyRoute = PrivacyRouteImport.update({
-  id: '/privacy',
-  path: '/privacy',
   getParentRoute: () => rootRouteImport,
 } as any)
 const ResetPasswordRoute = ResetPasswordRouteImport.update({
@@ -213,11 +167,6 @@ const ResetPasswordRoute = ResetPasswordRouteImport.update({
 const RobotsDottxtRoute = RobotsDottxtRouteImport.update({
   id: '/robots.txt',
   path: '/robots.txt',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const SecurityRoute = SecurityRouteImport.update({
-  id: '/security',
-  path: '/security',
   getParentRoute: () => rootRouteImport,
 } as any)
 const SignInRoute = SignInRouteImport.update({
@@ -240,19 +189,9 @@ const SiteDotwebmanifestRoute = SiteDotwebmanifestRouteImport.update({
   path: '/site.webmanifest',
   getParentRoute: () => rootRouteImport,
 } as any)
-const SitemapDotxmlRoute = SitemapDotxmlRouteImport.update({
-  id: '/sitemap.xml',
-  path: '/sitemap.xml',
-  getParentRoute: () => rootRouteImport,
-} as any)
 const StartRoute = StartRouteImport.update({
   id: '/start',
   path: '/start',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const TermsRoute = TermsRouteImport.update({
-  id: '/terms',
-  path: '/terms',
   getParentRoute: () => rootRouteImport,
 } as any)
 const UnsubscribeRoute = UnsubscribeRouteImport.update({
@@ -435,41 +374,6 @@ const ApiContactRoute = ApiContactRouteImport.update({
 const CompanyIconSlugRoute = CompanyIconSlugRouteImport.update({
   id: '/company-icon/$slug',
   path: '/company-icon/$slug',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DocIndexRoute = DocIndexRouteImport.update({
-  id: '/doc/',
-  path: '/doc/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const DocSlugRoute = DocSlugRouteImport.update({
-  id: '/doc/$slug',
-  path: '/doc/$slug',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FeaturesIndexRoute = FeaturesIndexRouteImport.update({
-  id: '/features/',
-  path: '/features/',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FeaturesAssetInventoryRoute = FeaturesAssetInventoryRouteImport.update({
-  id: '/features/asset-inventory',
-  path: '/features/asset-inventory',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FeaturesCustodyAuditRoute = FeaturesCustodyAuditRouteImport.update({
-  id: '/features/custody-audit',
-  path: '/features/custody-audit',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FeaturesMobileScanningRoute = FeaturesMobileScanningRouteImport.update({
-  id: '/features/mobile-scanning',
-  path: '/features/mobile-scanning',
-  getParentRoute: () => rootRouteImport,
-} as any)
-const FeaturesReportsAlertsRoute = FeaturesReportsAlertsRouteImport.update({
-  id: '/features/reports-alerts',
-  path: '/features/reports-alerts',
   getParentRoute: () => rootRouteImport,
 } as any)
 const FilesSplatRoute = FilesSplatRouteImport.update({
@@ -780,28 +684,19 @@ const PlatformConsoleTenantsSlugRoute =
 
 export interface FileRoutesByFullPath {
   '/': typeof IndexRoute
-  '/about': typeof AboutRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
   '/auth-error': typeof AuthErrorRoute
-  '/contact': typeof ContactRoute
   '/demo': typeof DemoRoute
-  '/download': typeof DownloadRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
-  '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
-  '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/sign-receipt': typeof SignReceiptRoute
   '/signup': typeof SignupRoute
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
-  '/terms': typeof TermsRoute
   '/unsubscribe': typeof UnsubscribeRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
@@ -838,11 +733,6 @@ export interface FileRoutesByFullPath {
   '/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
-  '/doc/$slug': typeof DocSlugRoute
-  '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
-  '/features/custody-audit': typeof FeaturesCustodyAuditRoute
-  '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
-  '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/files/$': typeof FilesSplatRoute
   '/platform': typeof PlatformConsoleRouteWithChildren
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
@@ -850,8 +740,6 @@ export interface FileRoutesByFullPath {
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/start/confirm': typeof StartConfirmRoute
-  '/doc/': typeof DocIndexRoute
-  '/features/': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/api': typeof AppAdminApiRoute
@@ -907,28 +795,19 @@ export interface FileRoutesByFullPath {
 }
 export interface FileRoutesByTo {
   '/': typeof IndexRoute
-  '/about': typeof AboutRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
   '/auth-error': typeof AuthErrorRoute
-  '/contact': typeof ContactRoute
   '/demo': typeof DemoRoute
-  '/download': typeof DownloadRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
-  '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
-  '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/sign-receipt': typeof SignReceiptRoute
   '/signup': typeof SignupRoute
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
-  '/terms': typeof TermsRoute
   '/unsubscribe': typeof UnsubscribeRoute
   '/verify-email': typeof VerifyEmailRoute
   '/admin': typeof AppAdminRouteRouteWithChildren
@@ -965,19 +844,12 @@ export interface FileRoutesByTo {
   '/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
-  '/doc/$slug': typeof DocSlugRoute
-  '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
-  '/features/custody-audit': typeof FeaturesCustodyAuditRoute
-  '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
-  '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/files/$': typeof FilesSplatRoute
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
   '/platform/forgot-password': typeof PlatformForgotPasswordRoute
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/start/confirm': typeof StartConfirmRoute
-  '/doc': typeof DocIndexRoute
-  '/features': typeof FeaturesIndexRoute
   '/admin/ai': typeof AppAdminAiRoute
   '/admin/alerts': typeof AppAdminAlertsRoute
   '/admin/api': typeof AppAdminApiRoute
@@ -1035,28 +907,19 @@ export interface FileRoutesById {
   __root__: typeof rootRouteImport
   '/': typeof IndexRoute
   '/_app': typeof AppRouteWithChildren
-  '/about': typeof AboutRoute
   '/accept-invite': typeof AcceptInviteRoute
   '/access-denied': typeof AccessDeniedRoute
   '/auth-error': typeof AuthErrorRoute
-  '/contact': typeof ContactRoute
   '/demo': typeof DemoRoute
-  '/download': typeof DownloadRoute
   '/forgot-password': typeof ForgotPasswordRoute
-  '/help': typeof HelpRoute
   '/manifest.webmanifest': typeof ManifestDotwebmanifestRoute
-  '/pricing': typeof PricingRoute
-  '/privacy': typeof PrivacyRoute
   '/reset-password': typeof ResetPasswordRoute
   '/robots.txt': typeof RobotsDottxtRoute
-  '/security': typeof SecurityRoute
   '/sign-in': typeof SignInRoute
   '/sign-receipt': typeof SignReceiptRoute
   '/signup': typeof SignupRoute
   '/site.webmanifest': typeof SiteDotwebmanifestRoute
-  '/sitemap.xml': typeof SitemapDotxmlRoute
   '/start': typeof StartRoute
-  '/terms': typeof TermsRoute
   '/unsubscribe': typeof UnsubscribeRoute
   '/verify-email': typeof VerifyEmailRoute
   '/_app/admin': typeof AppAdminRouteRouteWithChildren
@@ -1093,11 +956,6 @@ export interface FileRoutesById {
   '/_app/vehicles': typeof AppVehiclesRoute
   '/api/contact': typeof ApiContactRoute
   '/company-icon/$slug': typeof CompanyIconSlugRoute
-  '/doc/$slug': typeof DocSlugRoute
-  '/features/asset-inventory': typeof FeaturesAssetInventoryRoute
-  '/features/custody-audit': typeof FeaturesCustodyAuditRoute
-  '/features/mobile-scanning': typeof FeaturesMobileScanningRoute
-  '/features/reports-alerts': typeof FeaturesReportsAlertsRoute
   '/files/$': typeof FilesSplatRoute
   '/platform/_console': typeof PlatformConsoleRouteWithChildren
   '/platform/accept-invite': typeof PlatformAcceptInviteRoute
@@ -1105,8 +963,6 @@ export interface FileRoutesById {
   '/platform/reset-password': typeof PlatformResetPasswordRoute
   '/platform/sign-in': typeof PlatformSignInRoute
   '/start_/confirm': typeof StartConfirmRoute
-  '/doc/': typeof DocIndexRoute
-  '/features/': typeof FeaturesIndexRoute
   '/_app/admin/ai': typeof AppAdminAiRoute
   '/_app/admin/alerts': typeof AppAdminAlertsRoute
   '/_app/admin/api': typeof AppAdminApiRoute
@@ -1164,28 +1020,19 @@ export interface FileRouteTypes {
   fileRoutesByFullPath: FileRoutesByFullPath
   fullPaths:
     | '/'
-    | '/about'
     | '/accept-invite'
     | '/access-denied'
     | '/auth-error'
-    | '/contact'
     | '/demo'
-    | '/download'
     | '/forgot-password'
-    | '/help'
     | '/manifest.webmanifest'
-    | '/pricing'
-    | '/privacy'
     | '/reset-password'
     | '/robots.txt'
-    | '/security'
     | '/sign-in'
     | '/sign-receipt'
     | '/signup'
     | '/site.webmanifest'
-    | '/sitemap.xml'
     | '/start'
-    | '/terms'
     | '/unsubscribe'
     | '/verify-email'
     | '/admin'
@@ -1222,11 +1069,6 @@ export interface FileRouteTypes {
     | '/vehicles'
     | '/api/contact'
     | '/company-icon/$slug'
-    | '/doc/$slug'
-    | '/features/asset-inventory'
-    | '/features/custody-audit'
-    | '/features/mobile-scanning'
-    | '/features/reports-alerts'
     | '/files/$'
     | '/platform'
     | '/platform/accept-invite'
@@ -1234,8 +1076,6 @@ export interface FileRouteTypes {
     | '/platform/reset-password'
     | '/platform/sign-in'
     | '/start/confirm'
-    | '/doc/'
-    | '/features/'
     | '/admin/ai'
     | '/admin/alerts'
     | '/admin/api'
@@ -1291,28 +1131,19 @@ export interface FileRouteTypes {
   fileRoutesByTo: FileRoutesByTo
   to:
     | '/'
-    | '/about'
     | '/accept-invite'
     | '/access-denied'
     | '/auth-error'
-    | '/contact'
     | '/demo'
-    | '/download'
     | '/forgot-password'
-    | '/help'
     | '/manifest.webmanifest'
-    | '/pricing'
-    | '/privacy'
     | '/reset-password'
     | '/robots.txt'
-    | '/security'
     | '/sign-in'
     | '/sign-receipt'
     | '/signup'
     | '/site.webmanifest'
-    | '/sitemap.xml'
     | '/start'
-    | '/terms'
     | '/unsubscribe'
     | '/verify-email'
     | '/admin'
@@ -1349,19 +1180,12 @@ export interface FileRouteTypes {
     | '/vehicles'
     | '/api/contact'
     | '/company-icon/$slug'
-    | '/doc/$slug'
-    | '/features/asset-inventory'
-    | '/features/custody-audit'
-    | '/features/mobile-scanning'
-    | '/features/reports-alerts'
     | '/files/$'
     | '/platform/accept-invite'
     | '/platform/forgot-password'
     | '/platform/reset-password'
     | '/platform/sign-in'
     | '/start/confirm'
-    | '/doc'
-    | '/features'
     | '/admin/ai'
     | '/admin/alerts'
     | '/admin/api'
@@ -1418,28 +1242,19 @@ export interface FileRouteTypes {
     | '__root__'
     | '/'
     | '/_app'
-    | '/about'
     | '/accept-invite'
     | '/access-denied'
     | '/auth-error'
-    | '/contact'
     | '/demo'
-    | '/download'
     | '/forgot-password'
-    | '/help'
     | '/manifest.webmanifest'
-    | '/pricing'
-    | '/privacy'
     | '/reset-password'
     | '/robots.txt'
-    | '/security'
     | '/sign-in'
     | '/sign-receipt'
     | '/signup'
     | '/site.webmanifest'
-    | '/sitemap.xml'
     | '/start'
-    | '/terms'
     | '/unsubscribe'
     | '/verify-email'
     | '/_app/admin'
@@ -1476,11 +1291,6 @@ export interface FileRouteTypes {
     | '/_app/vehicles'
     | '/api/contact'
     | '/company-icon/$slug'
-    | '/doc/$slug'
-    | '/features/asset-inventory'
-    | '/features/custody-audit'
-    | '/features/mobile-scanning'
-    | '/features/reports-alerts'
     | '/files/$'
     | '/platform/_console'
     | '/platform/accept-invite'
@@ -1488,8 +1298,6 @@ export interface FileRouteTypes {
     | '/platform/reset-password'
     | '/platform/sign-in'
     | '/start_/confirm'
-    | '/doc/'
-    | '/features/'
     | '/_app/admin/ai'
     | '/_app/admin/alerts'
     | '/_app/admin/api'
@@ -1547,39 +1355,25 @@ export interface FileRouteTypes {
 export interface RootRouteChildren {
   IndexRoute: typeof IndexRoute
   AppRoute: typeof AppRouteWithChildren
-  AboutRoute: typeof AboutRoute
   AcceptInviteRoute: typeof AcceptInviteRoute
   AccessDeniedRoute: typeof AccessDeniedRoute
   AuthErrorRoute: typeof AuthErrorRoute
-  ContactRoute: typeof ContactRoute
   DemoRoute: typeof DemoRoute
-  DownloadRoute: typeof DownloadRoute
   ForgotPasswordRoute: typeof ForgotPasswordRoute
-  HelpRoute: typeof HelpRoute
   ManifestDotwebmanifestRoute: typeof ManifestDotwebmanifestRoute
-  PricingRoute: typeof PricingRoute
-  PrivacyRoute: typeof PrivacyRoute
   ResetPasswordRoute: typeof ResetPasswordRoute
   RobotsDottxtRoute: typeof RobotsDottxtRoute
-  SecurityRoute: typeof SecurityRoute
   SignInRoute: typeof SignInRoute
   SignReceiptRoute: typeof SignReceiptRoute
   SignupRoute: typeof SignupRoute
   SiteDotwebmanifestRoute: typeof SiteDotwebmanifestRoute
-  SitemapDotxmlRoute: typeof SitemapDotxmlRoute
   StartRoute: typeof StartRoute
-  TermsRoute: typeof TermsRoute
   UnsubscribeRoute: typeof UnsubscribeRoute
   VerifyEmailRoute: typeof VerifyEmailRoute
   DotwellKnownAppleAppSiteAssociationRoute: typeof DotwellKnownAppleAppSiteAssociationRoute
   DotwellKnownAssetlinksDotjsonRoute: typeof DotwellKnownAssetlinksDotjsonRoute
   ApiContactRoute: typeof ApiContactRoute
   CompanyIconSlugRoute: typeof CompanyIconSlugRoute
-  DocSlugRoute: typeof DocSlugRoute
-  FeaturesAssetInventoryRoute: typeof FeaturesAssetInventoryRoute
-  FeaturesCustodyAuditRoute: typeof FeaturesCustodyAuditRoute
-  FeaturesMobileScanningRoute: typeof FeaturesMobileScanningRoute
-  FeaturesReportsAlertsRoute: typeof FeaturesReportsAlertsRoute
   FilesSplatRoute: typeof FilesSplatRoute
   PlatformConsoleRoute: typeof PlatformConsoleRouteWithChildren
   PlatformAcceptInviteRoute: typeof PlatformAcceptInviteRoute
@@ -1587,8 +1381,6 @@ export interface RootRouteChildren {
   PlatformResetPasswordRoute: typeof PlatformResetPasswordRoute
   PlatformSignInRoute: typeof PlatformSignInRoute
   StartConfirmRoute: typeof StartConfirmRoute
-  DocIndexRoute: typeof DocIndexRoute
-  FeaturesIndexRoute: typeof FeaturesIndexRoute
   ApiAuthSplatRoute: typeof ApiAuthSplatRoute
   ApiV1SplatRoute: typeof ApiV1SplatRoute
   MobileSsoCallbackRoute: typeof MobileSsoCallbackRoute
@@ -1609,13 +1401,6 @@ declare module '@tanstack/react-router' {
       path: ''
       fullPath: '/'
       preLoaderRoute: typeof AppRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/about': {
-      id: '/about'
-      path: '/about'
-      fullPath: '/about'
-      preLoaderRoute: typeof AboutRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/accept-invite': {
@@ -1639,25 +1424,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof AuthErrorRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/contact': {
-      id: '/contact'
-      path: '/contact'
-      fullPath: '/contact'
-      preLoaderRoute: typeof ContactRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/demo': {
       id: '/demo'
       path: '/demo'
       fullPath: '/demo'
       preLoaderRoute: typeof DemoRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/download': {
-      id: '/download'
-      path: '/download'
-      fullPath: '/download'
-      preLoaderRoute: typeof DownloadRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/forgot-password': {
@@ -1667,32 +1438,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof ForgotPasswordRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/help': {
-      id: '/help'
-      path: '/help'
-      fullPath: '/help'
-      preLoaderRoute: typeof HelpRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/manifest.webmanifest': {
       id: '/manifest.webmanifest'
       path: '/manifest.webmanifest'
       fullPath: '/manifest.webmanifest'
       preLoaderRoute: typeof ManifestDotwebmanifestRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/pricing': {
-      id: '/pricing'
-      path: '/pricing'
-      fullPath: '/pricing'
-      preLoaderRoute: typeof PricingRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/privacy': {
-      id: '/privacy'
-      path: '/privacy'
-      fullPath: '/privacy'
-      preLoaderRoute: typeof PrivacyRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/reset-password': {
@@ -1707,13 +1457,6 @@ declare module '@tanstack/react-router' {
       path: '/robots.txt'
       fullPath: '/robots.txt'
       preLoaderRoute: typeof RobotsDottxtRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/security': {
-      id: '/security'
-      path: '/security'
-      fullPath: '/security'
-      preLoaderRoute: typeof SecurityRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/sign-in': {
@@ -1744,25 +1487,11 @@ declare module '@tanstack/react-router' {
       preLoaderRoute: typeof SiteDotwebmanifestRouteImport
       parentRoute: typeof rootRouteImport
     }
-    '/sitemap.xml': {
-      id: '/sitemap.xml'
-      path: '/sitemap.xml'
-      fullPath: '/sitemap.xml'
-      preLoaderRoute: typeof SitemapDotxmlRouteImport
-      parentRoute: typeof rootRouteImport
-    }
     '/start': {
       id: '/start'
       path: '/start'
       fullPath: '/start'
       preLoaderRoute: typeof StartRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/terms': {
-      id: '/terms'
-      path: '/terms'
-      fullPath: '/terms'
-      preLoaderRoute: typeof TermsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/unsubscribe': {
@@ -2015,55 +1744,6 @@ declare module '@tanstack/react-router' {
       path: '/company-icon/$slug'
       fullPath: '/company-icon/$slug'
       preLoaderRoute: typeof CompanyIconSlugRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/doc/': {
-      id: '/doc/'
-      path: '/doc'
-      fullPath: '/doc/'
-      preLoaderRoute: typeof DocIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/doc/$slug': {
-      id: '/doc/$slug'
-      path: '/doc/$slug'
-      fullPath: '/doc/$slug'
-      preLoaderRoute: typeof DocSlugRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/features/': {
-      id: '/features/'
-      path: '/features'
-      fullPath: '/features/'
-      preLoaderRoute: typeof FeaturesIndexRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/features/asset-inventory': {
-      id: '/features/asset-inventory'
-      path: '/features/asset-inventory'
-      fullPath: '/features/asset-inventory'
-      preLoaderRoute: typeof FeaturesAssetInventoryRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/features/custody-audit': {
-      id: '/features/custody-audit'
-      path: '/features/custody-audit'
-      fullPath: '/features/custody-audit'
-      preLoaderRoute: typeof FeaturesCustodyAuditRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/features/mobile-scanning': {
-      id: '/features/mobile-scanning'
-      path: '/features/mobile-scanning'
-      fullPath: '/features/mobile-scanning'
-      preLoaderRoute: typeof FeaturesMobileScanningRouteImport
-      parentRoute: typeof rootRouteImport
-    }
-    '/features/reports-alerts': {
-      id: '/features/reports-alerts'
-      path: '/features/reports-alerts'
-      fullPath: '/features/reports-alerts'
-      preLoaderRoute: typeof FeaturesReportsAlertsRouteImport
       parentRoute: typeof rootRouteImport
     }
     '/files/$': {
@@ -2761,28 +2441,19 @@ const PlatformConsoleRouteWithChildren = PlatformConsoleRoute._addFileChildren(
 const rootRouteChildren: RootRouteChildren = {
   IndexRoute: IndexRoute,
   AppRoute: AppRouteWithChildren,
-  AboutRoute: AboutRoute,
   AcceptInviteRoute: AcceptInviteRoute,
   AccessDeniedRoute: AccessDeniedRoute,
   AuthErrorRoute: AuthErrorRoute,
-  ContactRoute: ContactRoute,
   DemoRoute: DemoRoute,
-  DownloadRoute: DownloadRoute,
   ForgotPasswordRoute: ForgotPasswordRoute,
-  HelpRoute: HelpRoute,
   ManifestDotwebmanifestRoute: ManifestDotwebmanifestRoute,
-  PricingRoute: PricingRoute,
-  PrivacyRoute: PrivacyRoute,
   ResetPasswordRoute: ResetPasswordRoute,
   RobotsDottxtRoute: RobotsDottxtRoute,
-  SecurityRoute: SecurityRoute,
   SignInRoute: SignInRoute,
   SignReceiptRoute: SignReceiptRoute,
   SignupRoute: SignupRoute,
   SiteDotwebmanifestRoute: SiteDotwebmanifestRoute,
-  SitemapDotxmlRoute: SitemapDotxmlRoute,
   StartRoute: StartRoute,
-  TermsRoute: TermsRoute,
   UnsubscribeRoute: UnsubscribeRoute,
   VerifyEmailRoute: VerifyEmailRoute,
   DotwellKnownAppleAppSiteAssociationRoute:
@@ -2790,11 +2461,6 @@ const rootRouteChildren: RootRouteChildren = {
   DotwellKnownAssetlinksDotjsonRoute: DotwellKnownAssetlinksDotjsonRoute,
   ApiContactRoute: ApiContactRoute,
   CompanyIconSlugRoute: CompanyIconSlugRoute,
-  DocSlugRoute: DocSlugRoute,
-  FeaturesAssetInventoryRoute: FeaturesAssetInventoryRoute,
-  FeaturesCustodyAuditRoute: FeaturesCustodyAuditRoute,
-  FeaturesMobileScanningRoute: FeaturesMobileScanningRoute,
-  FeaturesReportsAlertsRoute: FeaturesReportsAlertsRoute,
   FilesSplatRoute: FilesSplatRoute,
   PlatformConsoleRoute: PlatformConsoleRouteWithChildren,
   PlatformAcceptInviteRoute: PlatformAcceptInviteRoute,
@@ -2802,8 +2468,6 @@ const rootRouteChildren: RootRouteChildren = {
   PlatformResetPasswordRoute: PlatformResetPasswordRoute,
   PlatformSignInRoute: PlatformSignInRoute,
   StartConfirmRoute: StartConfirmRoute,
-  DocIndexRoute: DocIndexRoute,
-  FeaturesIndexRoute: FeaturesIndexRoute,
   ApiAuthSplatRoute: ApiAuthSplatRoute,
   ApiV1SplatRoute: ApiV1SplatRoute,
   MobileSsoCallbackRoute: MobileSsoCallbackRoute,

@@ -39,10 +39,11 @@ const getAuth = createServerFn({ method: "GET" }).handler(async () => {
 
 const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<HostResolution> => {
   const { getRequestHost, getRequestUrl, setCookie, setResponseHeader } = await import("@tanstack/react-start/server");
-  const { resolveHostWithPreview } = await import("@itam/shared");
+  const { isAssetsAppHost, resolveHostWithPreview } = await import("@itam/shared");
   const host = getRequestHost();
   const url = getRequestUrl();
   const apex = apexFromEnv();
+  const assetsHost = isAssetsAppHost(host, apex);
   const resolved = resolveHostWithPreview(host, url.search, apex);
   const domain = companyCookieDomain(host, apex);
   const secure = url.protocol === "https:";
@@ -55,12 +56,12 @@ const readHost = createServerFn({ method: "GET" }).handler(async (): Promise<Hos
   };
   if (resolved.kind === "company") {
     setCookie("itam_company", resolved.slug, cookie);
-  } else if (resolved.kind === "apex" || resolved.kind === "platform") {
+  } else if (!assetsHost && (resolved.kind === "apex" || resolved.kind === "platform")) {
     setCookie("itam_company", "", { ...cookie, maxAge: 0 });
   }
-  // Only apex marketing pages are indexable. Company subdomains, /platform,
-  // and every app route ask crawlers to stay out.
-  if (!shouldIndex(resolved.kind, url.pathname)) {
+  // Only apex marketing pages are indexable. Company subdomains, assets.<apex>,
+  // /platform, and every app route ask crawlers to stay out.
+  if (assetsHost || !shouldIndex(resolved.kind, url.pathname)) {
     setResponseHeader("X-Robots-Tag", "noindex, nofollow");
   }
   return resolved;

@@ -28,7 +28,7 @@ const config: ExpoConfig = {
     buildNumber: "53",
     supportsTablet: true,
     ...(process.env.APPLE_TEAM_ID ? { appleTeamId: process.env.APPLE_TEAM_ID } : {}),
-    associatedDomains: ["webcredentials:nidus.sh", "applinks:nidus.sh"],
+    associatedDomains: ["webcredentials:nidus.sh", "applinks:nidus.sh", "applinks:assets.nidus.sh"],
     infoPlist: {
       ITSAppUsesNonExemptEncryption: false,
       NSCameraUsageDescription:

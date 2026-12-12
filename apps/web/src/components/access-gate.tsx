@@ -1,5 +1,5 @@
 import { api } from "@itam/convex/api";
-import { sanitizeReturnPath } from "@itam/shared";
+import { isAssetsAppHost, isCompanySlug, isTenantScopedAppPath, sanitizeReturnPath } from "@itam/shared";
 import type { ReactNode } from "react";
 import { useAction, useConvexAuth, useQuery } from "convex/react";
 import { useCallback, useEffect, useRef, useState } from "react";
@@ -12,6 +12,8 @@ import { authClient } from "~/lib/auth-client";
 import { signOutAndGo } from "~/lib/sign-out";
 import { signInRedirectSearch } from "~/lib/sign-in-company";
 import { identifyAnalyticsUser } from "~/lib/analytics";
+import { apexFromEnv } from "~/lib/company-host";
+import { setActiveCompanyPathSlug } from "~/router";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { PageSkeleton } from "~/components/loading";
@@ -57,6 +59,25 @@ export function AccessGate({ children }: { children: ReactNode }) {
   useEffect(() => {
     if (access?.status === "allowed" && access.user && access.company?.slug) {
       identifyAnalyticsUser(access.user.id, access.company.slug);
+      const slug = access.company.slug;
+      if (isCompanySlug(slug)) {
+        setActiveCompanyPathSlug(slug);
+        const isPathHost =
+          window.location.hostname === "localhost" ||
+          window.location.hostname === "127.0.0.1" ||
+          isAssetsAppHost(window.location.hostname, apexFromEnv());
+        if (
+          isPathHost &&
+          isTenantScopedAppPath(window.location.pathname) &&
+          !window.location.pathname.startsWith(`/${slug}/`)
+        ) {
+          window.history.replaceState(
+            window.history.state,
+            "",
+            `/${slug}${window.location.pathname}${window.location.search}${window.location.hash}`,
+          );
+        }
+      }
     }
   }, [access?.status, access?.user, access?.company]);
 
