@@ -140,6 +140,17 @@ export function SuiteAppSwitcher({ className }: { className?: string }) {
             );
           })}
         </div>
+        <div className="mt-2.5 border-t pt-2.5">
+          <a
+            href={
+              (import.meta.env.VITE_NIDUS_PLATFORM_URL as string | undefined) ??
+              (isLocal ? "http://localhost:43125/launchpad" : "https://nidus.sh/launchpad")
+            }
+            className="flex w-full items-center justify-center rounded-lg bg-muted px-2.5 py-1.5 text-xs font-medium text-foreground transition hover:bg-accent"
+          >
+            Open Launchpad →
+          </a>
+        </div>
       </DropdownMenuContent>
     </DropdownMenu>
   );

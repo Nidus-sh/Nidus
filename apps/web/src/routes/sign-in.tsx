@@ -420,7 +420,7 @@ function SignInPage() {
               <FieldLabel htmlFor="company-slug">Company</FieldLabel>
               <div className="flex items-center rounded-md border border-input bg-transparent shadow-xs focus-within:border-ring focus-within:ring-[3px] focus-within:ring-ring/50 dark:bg-input/30">
                 <span className="pointer-events-none shrink-0 select-none pl-3 font-mono text-xs text-muted-foreground">
-                  assets.{apexDomain}/
+                  {apexDomain}/
                 </span>
                 <Input
                   id="company-slug"
