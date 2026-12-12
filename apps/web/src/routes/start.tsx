@@ -12,8 +12,6 @@ import { createFileRoute, Link } from "@tanstack/react-router";
 import { useQuery } from "convex/react";
 import { Check, MailCheck } from "lucide-react";
 import { useState, type ReactNode } from "react";
-import { KitAppPage } from "~/components/marketing/kit/shell";
-import { withKit } from "~/lib/kit-head";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { Card, CardContent, CardDescription, CardHeader, CardTitle } from "~/components/ui/card";
@@ -42,7 +40,7 @@ type StartSearch = { plan?: PlanPick; interval?: BillingInterval };
 const PICKS: readonly PlanPick[] = ["trial", "free", ...CHECKOUT_PLANS];
 
 export const Route = createFileRoute("/start")({
-  head: () => withKit({
+  head: () => ({
     meta: [
       { title: "Start your company · Nidus" },
       { name: "robots", content: "noindex, nofollow" },
@@ -134,7 +132,7 @@ function StartPage() {
   }
 
   return (
-    <KitAppPage>
+    <main className="min-h-screen bg-background">
       <div className="mx-auto grid max-w-6xl gap-10 px-4 py-12 sm:px-6 lg:grid-cols-[0.8fr_1.2fr]">
         <section>
           <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Get started</p>
@@ -315,9 +313,9 @@ function StartPage() {
                     <AlertTitle>Signup is closed right now</AlertTitle>
                     <AlertDescription>
                       <p>
-                        <Link to="/contact" className="font-medium text-primary underline-offset-4 hover:underline">
+                        <a href="https://nidus.sh/contact" className="font-medium text-primary underline-offset-4 hover:underline">
                           Get in touch
-                        </Link>{" "}
+                        </a>{" "}
                         and we will set up your company.
                       </p>
                     </AlertDescription>
@@ -333,13 +331,13 @@ function StartPage() {
                 </Button>
                 <p className="text-xs text-muted-foreground">
                   We email you a link to confirm. By continuing you agree to the{" "}
-                  <Link to="/terms" className="underline underline-offset-2">
+                  <a href="https://nidus.sh/terms" className="underline underline-offset-2">
                     terms
-                  </Link>{" "}
+                  </a>{" "}
                   and{" "}
-                  <Link to="/privacy" className="underline underline-offset-2">
+                  <a href="https://nidus.sh/privacy" className="underline underline-offset-2">
                     privacy policy
-                  </Link>
+                  </a>
                   .
                 </p>
               </FieldGroup>
@@ -347,7 +345,7 @@ function StartPage() {
           </Card>
         )}
       </div>
-    </KitAppPage>
+    </main>
   );
 }
 

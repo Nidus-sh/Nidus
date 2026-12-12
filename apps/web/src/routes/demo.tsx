@@ -2,8 +2,6 @@ import { DEMO_COMPANY_SLUG, signInCallbackUrl } from "@itam/shared";
 import { createFileRoute, Link } from "@tanstack/react-router";
 import { ArrowRight, Loader2 } from "lucide-react";
 import { useEffect, useRef, useState } from "react";
-import { KitAppPage } from "~/components/marketing/kit/shell";
-import { withKit } from "~/lib/kit-head";
 import { Alert, AlertDescription, AlertTitle } from "~/components/ui/alert";
 import { Button } from "~/components/ui/button";
 import { track } from "~/lib/analytics";
@@ -11,9 +9,9 @@ import { authClient } from "~/lib/auth-client";
 import { apexFromEnv } from "~/lib/company-host";
 
 export const Route = createFileRoute("/demo")({
-  head: () => withKit({
+  head: () => ({
     meta: [
-      { title: "Try the demo · Nidus" },
+      { title: "Try the demo · Nidus Assets" },
       { name: "robots", content: "noindex, nofollow" },
       {
         name: "description",
@@ -84,7 +82,7 @@ function DemoPage() {
   }, []);
 
   return (
-    <KitAppPage>
+    <main className="flex min-h-screen bg-background">
       <div className="mx-auto flex w-full max-w-xl flex-1 flex-col justify-center px-4 py-16 sm:px-6">
         <p className="font-mono text-xs tracking-[0.18em] text-primary uppercase">Live demo</p>
         <h1 className="mt-3 text-3xl font-semibold tracking-tight text-balance">Acme Demo, a working Nidus company.</h1>
@@ -127,6 +125,6 @@ function DemoPage() {
           ) : null}
         </div>
       </div>
-    </KitAppPage>
+    </main>
   );
 }
