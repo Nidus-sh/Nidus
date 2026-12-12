@@ -42,6 +42,10 @@ on:
       - "pnpm-lock.yaml"
       - "pnpm-workspace.yaml"
       - ".github/workflows/preview.yml"
+  push:
+    branches:
+      - "preview"
+      - "preview/**"
   workflow_dispatch:
 
 concurrency:

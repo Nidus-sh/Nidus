@@ -1,4 +1,4 @@
-import { resolveHostWithPreview } from "./host";
+import { isAssetsAppHost, resolveHostWithPreview } from "./host";
 
 const OPERATOR_LABELS = ["www", "app", "platform", "admin"] as const;
 
@@ -92,7 +92,7 @@ export function resolveCompanyPasskeyCeremony(input: {
     return { ok: false };
   }
   const resolved = resolveHostWithPreview(host, input.search ?? "", apex);
-  if (resolved.kind !== "apex" && resolved.kind !== "company") {
+  if (resolved.kind !== "apex" && resolved.kind !== "company" && !isAssetsAppHost(host, apex)) {
     return { ok: false };
   }
   let rpId = "";
